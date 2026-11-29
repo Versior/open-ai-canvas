@@ -141,7 +141,7 @@ func (s *Service) LinuxDOEnabled() bool {
 	return err == nil && setting.Enabled
 }
 
-func (s *Service) BeginLinuxDOLogin(nextPath string, acceptedTerms bool) (string, error) {
+func (s *Service) BeginLinuxDOLogin(nextPath string, acceptedTerms bool, qq ...string) (string, error) {
 	count, err := s.repo.UserCount()
 	if err != nil {
 		return "", err
@@ -156,7 +156,7 @@ func (s *Service) BeginLinuxDOLogin(nextPath string, acceptedTerms bool) (string
 	if !setting.Enabled {
 		return "", kernel.Forbidden("Linux.do 登录尚未启用")
 	}
-	return s.beginLinuxDOAuthorization(setting, &model.OAuthState{NextPath: safeOAuthNext(nextPath), AcceptedTerms: acceptedTerms})
+	return s.beginLinuxDOAuthorization(setting, &model.OAuthState{NextPath: safeOAuthNext(nextPath), AcceptedTerms: acceptedTerms, QQ: NormalizeQQ(firstOptional(qq))})
 }
 
 func (s *Service) BeginLinuxDOReauthentication(actor *model.User, cookie string) (string, error) {
@@ -331,10 +331,15 @@ func (s *Service) finishOAuthLogin(state *model.OAuthState, event *model.LoginLo
 		if !state.AcceptedTerms {
 			return nil, kernel.BadAuthRequest("请先同意" + s.AgreementTitleForMessage())
 		}
+		qq := NormalizeQQ(state.QQ)
+		if err := ValidateQQ(qq); err != nil {
+			return nil, kernel.BadAuthRequest("首次第三方注册必须填写 QQ 号")
+		}
 		user, identity, err = s.newOAuthUser(profile)
 		if err != nil {
 			return nil, err
 		}
+		user.QQ = qq
 		if err := s.repo.CreateOAuthUser(user, identity); err != nil {
 			return nil, err
 		}
@@ -359,6 +364,13 @@ func (s *Service) finishOAuthLogin(state *model.OAuthState, event *model.LoginLo
 		return nil, err
 	}
 	return &OAuthCallbackResult{Session: session, Next: safeOAuthNext(state.NextPath)}, nil
+}
+
+func firstOptional(values []string) string {
+	if len(values) == 0 {
+		return ""
+	}
+	return values[0]
 }
 
 func (s *Service) newOAuthUser(profile oauthProfile) (*model.User, *model.UserIdentity, error) {

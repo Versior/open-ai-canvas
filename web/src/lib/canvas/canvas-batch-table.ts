@@ -5,6 +5,9 @@ import { isStudioModel } from "./commerce-studio";
 import type { CanvasBatchOperation, CanvasBatchProductRecipe, CanvasBatchReferenceColumn, CanvasBatchRow, CanvasBatchTableData, CanvasConnection, CanvasNodeData } from "@/types/canvas";
 
 export const TRY_ON_BATCH_PROMPT = "参考图1是人物原图，参考图2是目标服装。保持人物身份、五官、姿态和背景不变，将人物服装替换为参考图2中的款式。准确还原服装版型、颜色、材质、纹理和装饰细节，穿着关系自然，光影与原图一致。";
+export const MODEL_SWAP_BATCH_PROMPT = "参考图1是目标服装，参考图2是目标模特。保持服装版型、颜色、材质、纹理和装饰细节不变，将服装自然穿到目标模特身上，保持模特身份、姿态和背景真实。";
+export const POSE_VARIATION_BATCH_PROMPT = "保持同一人物身份、服装和场景一致，只参考动作图改变人物姿势，生成自然完整的商业人物图。";
+export const ACTION_VARIATION_BATCH_PROMPT = "保持同一人物身份、服装和场景一致，按本行动作参考生成一张关键动作画面，不插帧、不合成视频。";
 export const CREATIVE_BATCH_PROMPT = "基于参考图创作一张新的商业图片，保留主体身份和关键产品细节，画面构图完整，光影自然。";
 
 /**
@@ -23,42 +26,50 @@ export type CanvasBatchProductRecipeDefinition = {
 
 export const PRODUCT_RECIPES: CanvasBatchProductRecipeDefinition[] = [
     {
-        id: "main", label: "主图",
+        id: "main",
+        label: "主图",
         hint: "商品完整、背景干净，用于列表首图",
         prompt: "生成一张电商主图：商品完整入画，居中或按三分构图，正面或微侧角度，纯白或浅灰棚拍背景，柔和均匀布光，保留自然接触阴影，画面干净、留白充足。",
     },
     {
-        id: "scene", label: "场景图",
+        id: "scene",
+        label: "场景图",
         hint: "商品放进真实使用环境",
         prompt: "生成一张商品场景图：把商品放进与其品类相符的真实使用场景，中景构图，自然光或环境光，背景适度虚化，商品仍是画面主体且清晰可辨，氛围真实不做摆拍感。",
     },
     {
-        id: "detail", label: "细节图",
+        id: "detail",
+        label: "细节图",
         hint: "聚焦材质、工艺或结构局部",
         prompt: "生成一张商品细节图：近景或微距，聚焦指定的材质、工艺或结构局部，浅景深，侧光突出纹理与质感，商品其余部分可自然出画。只放大参考图中已经存在的细节，不添加原图没有的结构。",
     },
     {
-        id: "selling_point", label: "卖点图",
+        id: "selling_point",
+        label: "卖点图",
         hint: "突出单一信息，预留文案位",
         prompt: "生成一张商品卖点图：商品占据画面主体，一侧或底部预留文案与图标位置，背景简洁低对比，信息层级清晰，画面不要自行生成文字，文案位留空。",
     },
     {
-        id: "model", label: "模特上身",
+        id: "model",
+        label: "模特上身",
         hint: "人物穿着或使用商品",
         prompt: "生成一张模特上身图：模特自然穿着或使用商品，半身或全身构图，姿态放松、机位平视，光线柔和，商品是画面焦点且版型、颜色、图案清晰可辨。人物身份与商品都必须来自参考图，不虚构未展示的版型或结构。",
     },
     {
-        id: "detail_page", label: "详情页模块",
+        id: "detail_page",
+        label: "详情页模块",
         hint: "长图分段，多个信息区",
         prompt: "生成一张详情页模块图：横向长图比例，画面分出上中下不只一个信息区，商品在不同区域以不同角度出现，留出文案与图标位置，整体风格统一，画面不要自行生成文字。",
     },
     {
-        id: "promo", label: "促销海报",
+        id: "promo",
+        label: "促销海报",
         hint: "主视觉强，预留价格与标题位",
         prompt: "生成一张促销海报主视觉：商品居中或偏侧占据主要画面，背景有明确的氛围与色彩倾向，四周预留标题、价格与行动引导的位置，视觉冲击力强，画面不要自行生成文字、价格或优惠信息。",
     },
     {
-        id: "ugc", label: "种草图",
+        id: "ugc",
+        label: "种草图",
         hint: "生活化第一人称视角",
         prompt: "生成一张生活化种草图：以第一人称或朋友视角拍摄，商品出现在真实生活场景中，光线自然、构图随意不刻意，可有手部交互，真实感优先于精致度。",
     },
@@ -233,6 +244,9 @@ export function batchRowPromptPreview(table: CanvasBatchTableData, row: CanvasBa
 /** 任务类型的中文短名，用于输出节点标题和工作流标题。 */
 export function batchOperationLabel(operation: CanvasBatchOperation) {
     if (operation === "try_on") return "换装";
+    if (operation === "model_swap") return "换模特";
+    if (operation === "pose_variation") return "换姿势";
+    if (operation === "action_variation") return "动作裂变";
     if (operation === "product") return "商品";
     return "创意";
 }
@@ -240,7 +254,8 @@ export function batchOperationLabel(operation: CanvasBatchOperation) {
 export function batchRowReady(row: CanvasBatchRow, table: CanvasBatchTableData, nodes: Map<string, CanvasNodeData>) {
     if (!row.enabled || !batchPromptForRow(table, row).trim()) return false;
     const inputs = row.inputNodeIds.filter(Boolean);
-    if (inputs.length < (table.operation === "try_on" ? 2 : 1)) return false;
+    const minimumInputs = ["try_on", "model_swap", "pose_variation", "action_variation"].includes(table.operation) ? 2 : 1;
+    if (inputs.length < minimumInputs) return false;
     return inputs.every((id) => {
         const node = nodes.get(id);
         return node?.type === "image" && Boolean(node.metadata?.content || node.metadata?.storageKey);
@@ -255,7 +270,9 @@ export function batchGenerationRows(source: CanvasNodeData, nodes: CanvasNodeDat
     const table = source.metadata?.batchTable;
     if (!table) return [];
     const byId = new Map(nodes.map((node) => [node.id, node]));
-    const active = new Set((source.metadata?.generationBatches || []).filter((batch) => batch.mode === "batch_image").flatMap((batch) => batch.items.filter((item) => ["waiting", "submitting", "queued", "running"].includes(item.status)).map((item) => item.nodeId)));
+    const active = new Set(
+        (source.metadata?.generationBatches || []).filter((batch) => batch.mode === "batch_image").flatMap((batch) => batch.items.filter((item) => ["waiting", "submitting", "queued", "running"].includes(item.status)).map((item) => item.nodeId)),
+    );
     const requested = requestedRowIds ? new Set(requestedRowIds) : null;
     // 电商组图首单只收未提交行。已有尝试必须走原批次的重试/对账。
     const attempts = isBoundImageBatch(source.type) ? new Set(source.metadata?.generationBatches?.flatMap((batch) => batch.items.map((item) => item.rowId))) : null;
@@ -273,12 +290,14 @@ export function batchInputColumns(node: CanvasNodeData, connections: CanvasConne
     const columns = batchReferenceColumns(node.metadata?.batchTable);
     const indexById = new Map(columns.map((column, index) => [column.id, index]));
     const result = columns.map(() => [] as string[]);
-    connections.filter((connection) => connection.toNodeId === node.id && connection.relation !== "batch-output" && !connection.toHandleId?.startsWith("batch-text:") && !connection.toHandleId?.startsWith("batch-cell:")).forEach((connection) => {
-        const columnId = batchReferenceColumnId(connection.toHandleId);
-        const index = columnId ? indexById.get(columnId) : 0;
-        if (index === undefined || result[index].includes(connection.fromNodeId)) return;
-        result[index].push(connection.fromNodeId);
-    });
+    connections
+        .filter((connection) => connection.toNodeId === node.id && connection.relation !== "batch-output" && !connection.toHandleId?.startsWith("batch-text:") && !connection.toHandleId?.startsWith("batch-cell:"))
+        .forEach((connection) => {
+            const columnId = batchReferenceColumnId(connection.toHandleId);
+            const index = columnId ? indexById.get(columnId) : 0;
+            if (index === undefined || result[index].includes(connection.fromNodeId)) return;
+            result[index].push(connection.fromNodeId);
+        });
     return result;
 }
 
@@ -291,7 +310,16 @@ export function createBatchRow(operation: CanvasBatchOperation, inputNodeIds: st
         id: `batch-row-${nanoid()}`,
         enabled: true,
         inputNodeIds,
-        prompt: operation === "try_on" ? TRY_ON_BATCH_PROMPT : CREATIVE_BATCH_PROMPT,
+        prompt:
+            operation === "try_on"
+                ? TRY_ON_BATCH_PROMPT
+                : operation === "model_swap"
+                  ? MODEL_SWAP_BATCH_PROMPT
+                  : operation === "pose_variation"
+                    ? POSE_VARIATION_BATCH_PROMPT
+                    : operation === "action_variation"
+                      ? ACTION_VARIATION_BATCH_PROMPT
+                      : CREATIVE_BATCH_PROMPT,
     };
 }
 
@@ -319,8 +347,8 @@ export function createBatchRowsFromInputs(operation: CanvasBatchOperation, input
     // 电商创作把全部输入当作同一件商品的多视角，合成一行；拆成多行会让模型以为是不同商品。
     if (operation === "product") return inputNodeIds.length ? [createBatchRow(operation, [...inputNodeIds])] : [];
     if (inputNodeIds.length < 2) return [];
-    const garmentId = inputNodeIds.at(-1)!;
-    return inputNodeIds.slice(0, -1).map((personId) => createBatchRow(operation, [personId, garmentId]));
+    const anchorId = inputNodeIds.at(-1)!;
+    return inputNodeIds.slice(0, -1).map((variantId) => createBatchRow(operation, operation === "model_swap" ? [anchorId, variantId] : [variantId, anchorId]));
 }
 
 /**
@@ -344,7 +372,9 @@ export function createBatchRowsFromColumns(operation: CanvasBatchOperation, colu
         return {
             ...createBatchRow(operation, inputNodeIds),
             ...(previous ? { id: previous.id, enabled: previous.enabled, prompt: previous.prompt, cells: previous.cells, textNodeIds: previous.textNodeIds } : {}),
-            ...(previous?.outputNodeId ? { outputNodeId: previous.outputNodeId, ...(previous.generatedInputSignature ? { generatedInputSignature: previous.generatedInputSignature } : {}), ...(!inputsUnchanged || previous.inputChanged ? { inputChanged: true } : {}) } : {}),
+            ...(previous?.outputNodeId
+                ? { outputNodeId: previous.outputNodeId, ...(previous.generatedInputSignature ? { generatedInputSignature: previous.generatedInputSignature } : {}), ...(!inputsUnchanged || previous.inputChanged ? { inputChanged: true } : {}) }
+                : {}),
             inputNodeIds,
         };
     });

@@ -66,7 +66,7 @@ func TestRegisterAcceptedTermsCreatesFirstAdmin(t *testing.T) {
 	svc, _ := newRegistrationTestService(t)
 	bonusHost := &signupBonusSpyHost{Host: svc.host}
 	svc.host = bonusHost
-	result, err := svc.Register(RegisterRequest{Username: "new-user", Password: "password", AcceptedTerms: true})
+	result, err := svc.Register(RegisterRequest{QQ: "12345678", Username: "new-user", Password: "password", AcceptedTerms: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +114,7 @@ func TestRegisterAcceptedTermsCreatesEmailUser(t *testing.T) {
 	if err := svc.SendRegistrationEmailCode("member@example.com"); err != nil {
 		t.Fatal(err)
 	}
-	result, err := svc.Register(RegisterRequest{Username: "member", Email: "member@example.com", EmailCode: code, Password: "password", AcceptedTerms: true})
+	result, err := svc.Register(RegisterRequest{QQ: "12345678", Username: "member", Email: "member@example.com", EmailCode: code, Password: "password", AcceptedTerms: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +183,7 @@ func TestLinuxDORegistrationAgreement(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			target, err := svc.BeginLinuxDOLogin("/create", tc.accepted)
+			target, err := svc.BeginLinuxDOLogin("/create", tc.accepted, "12345678")
 			if err != nil {
 				t.Fatal(err)
 			}

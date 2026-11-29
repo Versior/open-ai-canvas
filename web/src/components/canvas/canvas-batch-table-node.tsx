@@ -58,6 +58,9 @@ type Props = {
 
 const OPERATION_OPTIONS = [
     { value: "try_on", label: "批量换装" },
+    { value: "model_swap", label: "批量换模特" },
+    { value: "pose_variation", label: "批量换姿势" },
+    { value: "action_variation", label: "动作裂变" },
     { value: "creative", label: "创意生图" },
     { value: "product", label: "电商创作" },
 ] satisfies Array<{ value: CanvasBatchOperation; label: string }>;
@@ -279,7 +282,7 @@ export function CanvasBatchTableNodeContent({ node, nodes, connections, batch, t
                     <div className="flex items-center gap-2">
                         <label data-canvas-no-drag htmlFor={`batch-global-prompt-${node.id}`} className="shrink-0 text-sm font-semibold">全局提示词</label>
                         <span className="rounded px-2 py-0.5 font-medium" style={{ background: theme.accent.primarySoft, color: theme.node.text }}>{hasGlobalPrompt ? "所有行统一使用" : "各行分别填写"}</span>
-                        <span className="ml-auto truncate" style={{ color: theme.node.muted }}>{table.operation === "try_on" ? "换装预设 · 每行至少 2 张参考图" : table.operation === "product" ? "电商预设 · 每行至少 1 张商品参考图" : "创意预设 · 每行至少 1 张参考图"}</span>
+                        <span className="ml-auto truncate" style={{ color: theme.node.muted }}>{["try_on", "model_swap", "pose_variation", "action_variation"].includes(table.operation) ? "人物批处理 · 每行至少 2 张参考图" : table.operation === "product" ? "电商预设 · 每行至少 1 张商品参考图" : "创意预设 · 每行至少 1 张参考图"}</span>
                     </div>
                     <input
                         id={`batch-global-prompt-${node.id}`}
@@ -413,7 +416,7 @@ const BatchTableRow = memo(function BatchTableRow({ tableId, row, index, table, 
     const inputChanged = batchRowInputChanged(table, row, nodeById);
     const references = batchRowMentionReferences(row, referenceColumns, nodeById);
     const effectivePrompt = batchPromptForRow(table, row);
-    const disabledReason = status.loading ? "当前任务正在生成" : !row.enabled ? "请先启用这一行" : !effectivePrompt.trim() ? "请填写任务提示词" : table.operation === "try_on" && row.inputNodeIds.filter(Boolean).length < 2 ? "批量换装至少需要两张参考图" : !ready ? "请补齐有效参考图" : "";
+    const disabledReason = status.loading ? "当前任务正在生成" : !row.enabled ? "请先启用这一行" : !effectivePrompt.trim() ? "请填写任务提示词" : ["try_on", "model_swap", "pose_variation", "action_variation"].includes(table.operation) && row.inputNodeIds.filter(Boolean).length < 2 ? "此人物批处理至少需要两张参考图" : !ready ? "请补齐有效参考图" : "";
     return (
         <div key={row.id} data-batch-row-id={row.id} className="group grid items-center border-b px-3 py-2 transition-colors hover:bg-black/[.025] dark:hover:bg-white/[.025]" style={{ height: BATCH_ROW_HEIGHT, borderColor: theme.node.stroke, gridTemplateColumns, opacity: row.enabled ? 1 : 0.58 }}>
             <div className="flex flex-col items-center justify-center gap-2">

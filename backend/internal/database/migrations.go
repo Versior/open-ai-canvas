@@ -15,7 +15,7 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-const CurrentSchemaVersion int64 = 119
+const CurrentSchemaVersion int64 = 121
 
 const baselineSchemaChecksum = "sha256:open-ai-canvas-schema-v1-20260830"
 const schemaMigrationAppliedAtIndexChecksum = "sha256:schema-migrations-applied-at-index-v2-20260830"
@@ -483,6 +483,12 @@ var schemaMigrations = []migration{
 		return reconcileAgentStorageUsage(tx)
 	}},
 	{version: 119, name: "redeem_batch_limits_and_capability_pools", checksum: "sha256:redeem-batch-limits-and-capability-pools-v111-20261125", apply: migrateRedeemBatchLimitsAndCapabilityPools},
+	{version: 120, name: "user_qq_avatar", checksum: "sha256:user-qq-avatar-v120-20261130", apply: func(tx *gorm.DB) error {
+		return tx.AutoMigrate(&model.User{})
+	}},
+	{version: 121, name: "oauth_registration_qq", checksum: "sha256:oauth-registration-qq-v121-20261130", apply: func(tx *gorm.DB) error {
+		return tx.AutoMigrate(&model.OAuthState{})
+	}},
 }
 
 var redeemCapabilityPoolColumns = []struct {

@@ -17,8 +17,8 @@ func (s *Service) AdminWechatSetting(actor *model.User) (*PublicWechatSetting, e
 func (s *Service) UpdateWechatSetting(actor *model.User, req WechatSettingRequest) (*PublicWechatSetting, error) {
 	return s.authDomain().UpdateWechatSetting(actor, req)
 }
-func (s *Service) BeginWechatAuthorization(actor *model.User, cookie, next, purpose string, acceptedTerms bool) (string, string, error) {
-	return s.authDomain().BeginWechatAuthorization(actor, cookie, next, purpose, acceptedTerms)
+func (s *Service) BeginWechatAuthorization(actor *model.User, cookie, next, purpose string, acceptedTerms bool, qq ...string) (string, string, error) {
+	return s.authDomain().BeginWechatAuthorization(actor, cookie, next, purpose, acceptedTerms, qq...)
 }
 func (s *Service) CompleteWechatLogin(ctx context.Context, state, code, cookie string, login LoginContext) (*WechatCallbackResult, error) {
 	return s.authDomain().CompleteWechatLogin(ctx, state, code, cookie, login)

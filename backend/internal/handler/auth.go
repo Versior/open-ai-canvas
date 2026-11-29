@@ -39,6 +39,10 @@ func RegisterAuthRoutes(r *gin.RouterGroup, svc *service.Service) {
 			fail(c, http.StatusBadRequest, err)
 			return
 		}
+		if strings.TrimSpace(req.QQ) == "" {
+			failService(c, service.BadAuthRequest("注册必须填写QQ号"))
+			return
+		}
 		policy, available := loadRuntimePolicy(c, svc)
 		if !available || !enforceRateLimit(c, "register:"+c.ClientIP(), policy.Request.RegisterPerHour, time.Hour) {
 			return
@@ -152,7 +156,7 @@ func RegisterAuthRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		acceptedTerms := c.Query("acceptedTerms") == "true"
-		target, err := svc.BeginLinuxDOLogin(c.Query("next"), acceptedTerms)
+		target, err := svc.BeginLinuxDOLogin(c.Query("next"), acceptedTerms, c.Query("qq"))
 		if err != nil {
 			failService(c, err)
 			return

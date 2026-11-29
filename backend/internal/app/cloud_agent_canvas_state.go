@@ -617,7 +617,7 @@ func cloudAgentStoryboardState(storyboard map[string]any, offset int, precise bo
 // Result URLs, task IDs, storage keys and arbitrary metadata remain private.
 func cloudAgentBatchTableState(table map[string]any, offset int, precise bool) map[string]any {
 	operation := stringValue(table["operation"])
-	if operation != "creative" {
+	if operation != "creative" && operation != "model_swap" && operation != "pose_variation" && operation != "action_variation" && operation != "product" {
 		operation = "try_on"
 	}
 	concurrency := 10
@@ -658,7 +658,7 @@ func cloudAgentBatchTableState(table map[string]any, offset int, precise bool) m
 				missingPrompt++
 			}
 			minimumInputs := 1
-			if operation == "try_on" {
+			if operation == "try_on" || operation == "model_swap" || operation == "pose_variation" || operation == "action_variation" {
 				minimumInputs = 2
 			}
 			if len(inputs) < minimumInputs {

@@ -142,10 +142,10 @@ func TestWechatRegistrationIsAtomicAndExistingIdentitySurvivesClosedRegistration
 	if _, err := s.CompleteWechatLogin(context.Background(), state, "one-code", "", LoginContext{}); err == nil || *calls != 2 {
 		t.Fatal("authorization state replay accepted")
 	}
-	if _, err := s.CompleteWechatRegistration(pending.RegistrationToken, RegisterRequest{}); err == nil {
+	if _, err := s.CompleteWechatRegistration(pending.RegistrationToken, RegisterRequest{QQ: "12345678"}); err == nil {
 		t.Fatal("missing agreement accepted")
 	}
-	result, err := s.CompleteWechatRegistration(pending.RegistrationToken, RegisterRequest{AcceptedTerms: true})
+	result, err := s.CompleteWechatRegistration(pending.RegistrationToken, RegisterRequest{QQ: "12345678", AcceptedTerms: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,7 +156,7 @@ func TestWechatRegistrationIsAtomicAndExistingIdentitySurvivesClosedRegistration
 	if err != nil || identity.UserID != result.User.ID {
 		t.Fatalf("identity=%#v err=%v", identity, err)
 	}
-	if _, err := s.CompleteWechatRegistration(pending.RegistrationToken, RegisterRequest{AcceptedTerms: true}); err == nil {
+	if _, err := s.CompleteWechatRegistration(pending.RegistrationToken, RegisterRequest{QQ: "12345678", AcceptedTerms: true}); err == nil {
 		t.Fatal("signup ticket replay accepted")
 	}
 	if _, err := s.UpdateRegistrationSetting(admin, RegistrationSettingRequest{Enabled: false}); err != nil {
@@ -181,7 +181,7 @@ func TestWechatRegistrationRequiresVerificationAndRollsBackIdentityConflicts(t *
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CompleteWechatRegistration(pending.RegistrationToken, RegisterRequest{AcceptedTerms: true, Email: "creator@example.com"}); err == nil {
+	if _, err := s.CompleteWechatRegistration(pending.RegistrationToken, RegisterRequest{QQ: "12345678", AcceptedTerms: true, Email: "creator@example.com"}); err == nil {
 		t.Fatal("verification bypass accepted")
 	}
 	var delivered string
@@ -192,7 +192,7 @@ func TestWechatRegistrationRequiresVerificationAndRollsBackIdentityConflicts(t *
 	if err := db.Create(&model.UserIdentity{ID: "conflict", UserID: admin.ID, Provider: "wechat", Subject: "wx1234567890123456:openid-verified"}).Error; err != nil {
 		t.Fatal(err)
 	}
-	_, err = s.CompleteWechatRegistration(pending.RegistrationToken, RegisterRequest{AcceptedTerms: true, Email: "creator@example.com", EmailCode: delivered})
+	_, err = s.CompleteWechatRegistration(pending.RegistrationToken, RegisterRequest{QQ: "12345678", AcceptedTerms: true, Email: "creator@example.com", EmailCode: delivered})
 	if err == nil {
 		t.Fatal("identity conflict accepted")
 	}
@@ -212,7 +212,7 @@ func TestWechatRegistrationRequiresVerificationAndRollsBackIdentityConflicts(t *
 	if err := db.Delete(&model.UserIdentity{}, "id = ?", "conflict").Error; err != nil {
 		t.Fatal(err)
 	}
-	result, err := s.CompleteWechatRegistration(pending.RegistrationToken, RegisterRequest{AcceptedTerms: true, Email: "creator@example.com", EmailCode: delivered})
+	result, err := s.CompleteWechatRegistration(pending.RegistrationToken, RegisterRequest{QQ: "12345678", AcceptedTerms: true, Email: "creator@example.com", EmailCode: delivered})
 	if err != nil {
 		t.Fatal(err)
 	}

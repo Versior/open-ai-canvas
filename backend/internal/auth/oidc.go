@@ -100,7 +100,7 @@ func oidcRequestContext(ctx context.Context) (context.Context, context.CancelFun
 	return oidc.ClientContext(ctx, client), cancel
 }
 
-func (s *Service) BeginOIDCLogin(ctx context.Context, next string, acceptedTerms bool) (target, state string, err error) {
+func (s *Service) BeginOIDCLogin(ctx context.Context, next string, acceptedTerms bool, qq ...string) (target, state string, err error) {
 	count, err := s.repo.UserCount()
 	if err != nil {
 		return "", "", err
@@ -120,7 +120,7 @@ func (s *Service) BeginOIDCLogin(ctx context.Context, next string, acceptedTerms
 	state, verifier := RandomToken(), oauth2.GenerateVerifier()
 	record := model.OAuthState{
 		ID: kernel.NewID(), Provider: oidcProvider, StateHash: HashToken(state), CodeVerifier: verifier,
-		NextPath: safeOAuthNext(next), AcceptedTerms: acceptedTerms, ExpiresAt: time.Now().Add(10 * time.Minute),
+		NextPath: safeOAuthNext(next), AcceptedTerms: acceptedTerms, QQ: NormalizeQQ(firstOptional(qq)), ExpiresAt: time.Now().Add(10 * time.Minute),
 	}
 	if err := s.repo.CreateOAuthState(&record); err != nil {
 		return "", "", err

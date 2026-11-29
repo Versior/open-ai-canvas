@@ -147,7 +147,7 @@ func TestCloudAgentBatchTableToolsAreScopedAndStructured(t *testing.T) {
 }
 
 func TestCloudAgentBatchOperationGateMatchesFrontendContract(t *testing.T) {
-	for _, allowed := range []string{"try_on", "creative", "product"} {
+	for _, allowed := range []string{"try_on", "model_swap", "pose_variation", "action_variation", "creative", "product"} {
 		if !cloudAgentBatchOperationAllowed(allowed) {
 			t.Fatalf("operation %q must be accepted", allowed)
 		}

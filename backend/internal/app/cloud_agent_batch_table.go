@@ -17,8 +17,11 @@ const (
 )
 
 const (
-	cloudAgentTryOnBatchPrompt    = "参考图1是人物原图，参考图2是目标服装。保持人物身份、五官、姿态和背景不变，将人物服装替换为参考图2中的款式。准确还原服装版型、颜色、材质、纹理和装饰细节，穿着关系自然，光影与原图一致。"
-	cloudAgentCreativeBatchPrompt = "基于参考图创作一张新的商业图片，保留主体身份和关键产品细节，画面构图完整，光影自然。"
+	cloudAgentTryOnBatchPrompt           = "参考图1是人物原图，参考图2是目标服装。保持人物身份、五官、姿态和背景不变，将人物服装替换为参考图2中的款式。准确还原服装版型、颜色、材质、纹理和装饰细节，穿着关系自然，光影与原图一致。"
+	cloudAgentModelSwapBatchPrompt       = "参考图1是目标服装，参考图2是目标模特。保持服装版型、颜色、材质、纹理和装饰细节不变，将服装自然穿到目标模特身上，保持模特身份、姿态和背景真实。"
+	cloudAgentPoseVariationBatchPrompt   = "保持同一人物身份、服装和场景一致，只参考动作图改变人物姿势，生成自然完整的商业人物图。"
+	cloudAgentActionVariationBatchPrompt = "保持同一人物身份、服装和场景一致，按本行动作参考生成一张关键动作画面，不插帧、不合成视频。"
+	cloudAgentCreativeBatchPrompt        = "基于参考图创作一张新的商业图片，保留主体身份和关键产品细节，画面构图完整，光影自然。"
 )
 
 type cloudAgentBatchTableEditArgs struct {
@@ -251,6 +254,12 @@ func prepareCloudAgentBatchTableEdit(repo *repository.Repository, userID, canvas
 			prompt := cloudAgentTryOnBatchPrompt
 			if operation == "creative" {
 				prompt = cloudAgentCreativeBatchPrompt
+			} else if operation == "model_swap" {
+				prompt = cloudAgentModelSwapBatchPrompt
+			} else if operation == "pose_variation" {
+				prompt = cloudAgentPoseVariationBatchPrompt
+			} else if operation == "action_variation" {
+				prompt = cloudAgentActionVariationBatchPrompt
 			}
 			inheritedInputNodeIDs := []any{}
 			if len(rows) > 0 {
@@ -281,7 +290,7 @@ func prepareCloudAgentBatchTableEdit(repo *repository.Repository, userID, canvas
 		fields, summaryVerb = []string{"任务行"}, "删除一行自"
 	case "set_operation":
 		if !cloudAgentBatchOperationAllowed(args.Operation) {
-			return nil, BadAuthRequest("批量任务类型必须是 try_on、creative 或 product")
+			return nil, BadAuthRequest("批量任务类型必须是 try_on、model_swap、pose_variation、action_variation、creative 或 product")
 		}
 		if args.RowID != "" || len(args.Patch) != 0 || args.Concurrency != 0 {
 			return nil, BadAuthRequest("设置批量任务类型不接受行级修改参数")
@@ -394,7 +403,7 @@ func cloudAgentBatchConcurrencyAllowed(value int) bool {
 
 // 任务类型与前端 CanvasBatchOperation 一一对应，新增类型时两处必须同时改。
 func cloudAgentBatchOperationAllowed(value string) bool {
-	return value == "try_on" || value == "creative" || value == "product"
+	return value == "try_on" || value == "model_swap" || value == "pose_variation" || value == "action_variation" || value == "creative" || value == "product"
 }
 
 func applyCloudAgentBatchTableMutation(repo *repository.Repository, userID, canvasID string, call cloudAgentCall, policy RuntimePolicySetting, recorder ...cloudAgentMutationRecorder) (any, error) {

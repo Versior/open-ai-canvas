@@ -26,6 +26,7 @@ export function WechatRegistrationForm({ settings, settingsFailed, onReloadSetti
     const [verification, setVerification] = useState({ ...emptyVerification });
     const [chosenMethod, setChosenMethod] = useState<VerificationMethod | null>(null);
     const [email, setEmail] = useState("");
+    const [qq, setQq] = useState("");
     const [accepted, setAccepted] = useState(false);
     const [agreementOpen, setAgreementOpen] = useState(false);
     const [turnstileToken, setTurnstileToken] = useState("");
@@ -90,7 +91,14 @@ export function WechatRegistrationForm({ settings, settingsFailed, onReloadSetti
         try {
             if (!account) {
                 const contactEmail = method === "email" || method === "sms_email" ? verification.email : email.trim();
-                const result = await completeWechatRegistration({ ...(required ? verification : {}), email: contactEmail, acceptedTerms: accepted, referralCode: readReferralCode() || undefined, turnstileToken: turnstileToken || undefined });
+                const result = await completeWechatRegistration({
+                    ...(required ? verification : {}),
+                    email: contactEmail,
+                    qq: qq.trim(),
+                    acceptedTerms: accepted,
+                    referralCode: readReferralCode() || undefined,
+                    turnstileToken: turnstileToken || undefined,
+                });
                 // The registration ticket and Turnstile token are consumed; only restore this confirmed account.
                 account = { userId: result.user?.id || "", next: safeAuthNext(result.next) };
                 setCreatedAccount(account);
@@ -171,6 +179,7 @@ export function WechatRegistrationForm({ settings, settingsFailed, onReloadSetti
                     disabled={submitting}
                 />
             ) : null}
+            <Input size="large" value={qq} onChange={(event) => setQq(event.target.value.replace(/\D/g, "").slice(0, 12))} aria-label="QQ号" placeholder="QQ号（必填，用于头像）" inputMode="numeric" autoComplete="off" required disabled={submitting} />
             {turnstileRequired ? <TurnstileWidget siteKey={settings?.turnstileSiteKey ?? ""} resetKey={turnstileResetKey} onToken={setTurnstileToken} /> : null}
             {settings && !settingsFailed ? (
                 <div className="auth-agreement-row" data-accepted={accepted ? "true" : "false"}>

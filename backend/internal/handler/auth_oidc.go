@@ -26,7 +26,7 @@ func registerOIDCRoutes(r *gin.RouterGroup, svc *service.Service) {
 		if !enforceRateLimit(c, "oidc-start:"+c.ClientIP(), 20, 10*time.Minute) {
 			return
 		}
-		target, state, err := svc.BeginOIDCLogin(c.Request.Context(), c.Query("next"), c.Query("acceptedTerms") == "true")
+		target, state, err := svc.BeginOIDCLogin(c.Request.Context(), c.Query("next"), c.Query("acceptedTerms") == "true", c.Query("qq"))
 		if err != nil {
 			failService(c, err)
 			return

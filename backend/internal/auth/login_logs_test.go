@@ -35,7 +35,7 @@ func TestLoginLogsExcludeIncompleteProfileReauthentication(t *testing.T) {
 
 func TestLoginLogRegistrationSource(t *testing.T) {
 	s, db := newRegistrationTestService(t)
-	result, err := s.Register(RegisterRequest{Username: "creator", Password: "test-password", AcceptedTerms: true, LoginContext: LoginContext{IP: "192.0.2.2", UserAgent: "test-client"}})
+	result, err := s.Register(RegisterRequest{QQ: "12345678", Username: "creator", Password: "test-password", AcceptedTerms: true, LoginContext: LoginContext{IP: "192.0.2.2", UserAgent: "test-client"}})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -6,6 +6,8 @@ import { Button, Dropdown } from "antd";
 import { AntTooltip as Tooltip } from "@/components/ui/base/tooltip/ant-tooltip";
 
 import { WorkspaceCreditGiftMark } from "@/components/layout/workspace-credit-gift-mark";
+import { UserAvatar } from "@/components/layout/user-avatar";
+import { UserGroupAvatarRing, UserGroupBadge } from "@/components/layout/user-group-badge";
 import { useWalletBalance } from "@/hooks/use-wallet-balance";
 import { openWorkspaceWallet } from "@/lib/workspace-wallet";
 import { canvasDockStyle } from "@/lib/canvas/canvas-aceternity-style";
@@ -238,6 +240,16 @@ export function CanvasTopBar({ projectHeading, view, onViewChange, onOpenSearch,
                             >
                                 {refreshing && availableMicrocredits === null ? <LoaderCircle className="size-3.5 animate-spin opacity-60" style={{ color: theme.accent.primary }} /> : <WorkspaceCreditGiftMark className="is-compact" />}
                                 <span>{availableMicrocredits === null ? "--" : (availableMicrocredits / 1_000_000).toLocaleString("zh-CN", { maximumFractionDigits: 3 })}</span>
+                            </button>
+                        </CanvasTopBarTooltip>
+                    ) : null}
+                    {user ? (
+                        <CanvasTopBarTooltip label={`${user.displayName || user.username} · 账户信息`}>
+                            <button type="button" className="canvas-topbar-action inline-flex h-10 items-center gap-1.5 rounded-xl px-1.5" style={{ color: theme.node.text }} aria-label="账户信息" onClick={() => openWorkspaceWallet()}>
+                                <UserGroupAvatarRing className="size-7">
+                                    <UserAvatar user={user} className="size-7 rounded-full border border-current/20" iconClassName="size-5" />
+                                </UserGroupAvatarRing>
+                                <UserGroupBadge compact />
                             </button>
                         </CanvasTopBarTooltip>
                     ) : null}

@@ -1919,7 +1919,7 @@
   },
   {
     "function": {
-      "description": "操作批量创作表：增改删行、切换 try_on/creative/product、设1/5/10并发、增删参考图列或设全局提示词。先读 canvas_read_batch_table 获取最新 snapshotHash/rowId。行 patch 仅允许 enabled、inputNodeIds、prompt；prompt 可用返回的 @参考图1 等 mentionToken 指代本行图片。append 未传 inputNodeIds 继承上一行参考图；图片ID必须来自当前画布。禁止写 outputNodeId、任务状态、URL、storageKey、metadata。本工具只改计划，不提交收费生成。",
+      "description": "操作多功能批量创作表：增改删行、切换批量换装/换模特/换姿势/动作裂变/creative/product、设1/5/10并发、增删参考图列或设全局提示词。先读 canvas_read_batch_table 获取最新 snapshotHash/rowId。行 patch 仅允许 enabled、inputNodeIds、prompt；prompt 可用返回的 @参考图1 等 mentionToken 指代本行图片。append 未传 inputNodeIds 继承上一行参考图；图片ID必须来自当前画布。禁止写 outputNodeId、任务状态、URL、storageKey、metadata。本工具只改计划，不提交收费生成。",
       "name": "canvas_edit_batch_table",
       "parameters": {
         "additionalProperties": false,
@@ -1956,6 +1956,9 @@
           "operation": {
             "enum": [
               "try_on",
+              "model_swap",
+              "pose_variation",
+              "action_variation",
               "creative",
               "product"
             ],

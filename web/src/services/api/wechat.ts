@@ -6,14 +6,14 @@ export type WechatSetting = { enabled: boolean; appId: string; hasAppSecret: boo
 export type WechatSettingDraft = { enabled: boolean; appId: string; appSecret: string; redirectUrl: string };
 export const getAdminWechatSetting = () => http.get<{ setting: WechatSetting }>("/admin/settings/wechat");
 export const updateAdminWechatSetting = (input: WechatSettingDraft) => http.patch<{ setting: WechatSetting }>("/admin/settings/wechat", input);
-export function wechatLoginURL(next: string, acceptedTerms: boolean) {
-    return `${apiBaseURL.replace(/\/$/, "")}/auth/wechat/start?${new URLSearchParams({ next, acceptedTerms: String(acceptedTerms) })}`;
+export function wechatLoginURL(next: string, acceptedTerms: boolean, qq?: string) {
+    return `${apiBaseURL.replace(/\/$/, "")}/auth/wechat/start?${new URLSearchParams({ next, acceptedTerms: String(acceptedTerms), ...(qq?.trim() ? { qq: qq.trim() } : {}) })}`;
 }
 export const profileWechatURL = (purpose: "bind" | "reauth") => `${apiBaseURL.replace(/\/$/, "")}/auth/profile/wechat/${purpose === "bind" ? "bind" : "start"}`;
 export type WechatRegistrationInfo = { displayName: string; next: string; acceptedTerms: boolean };
 export const getWechatRegistration = (signal?: AbortSignal) => http.get<WechatRegistrationInfo>("/auth/wechat/registration", { signal });
 export const cancelWechatRegistration = () => http.delete<{ cleared: true }>("/auth/wechat/registration");
-export async function completeWechatRegistration(input: Partial<VerificationDraft> & { email: string; acceptedTerms: boolean; referralCode?: string; turnstileToken?: string }) {
+export async function completeWechatRegistration(input: Partial<VerificationDraft> & { email: string; qq: string; acceptedTerms: boolean; referralCode?: string; turnstileToken?: string }) {
     const result = await http.post<{ user: LocalUser; next: string }>("/auth/wechat/registration", input);
     invalidateAuthSessionCache();
     return result;

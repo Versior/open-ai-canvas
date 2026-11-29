@@ -206,7 +206,7 @@ func requireMigration(t *testing.T, db *gorm.DB, want schemaMigration) {
 }
 
 func TestCanonicalEcommerceDramaMigrationLineage(t *testing.T) {
-	if CurrentSchemaVersion != 119 {
+	if CurrentSchemaVersion != 121 {
 		t.Fatalf("CurrentSchemaVersion = %d", CurrentSchemaVersion)
 	}
 	want := []schemaMigration{
@@ -464,6 +464,8 @@ func TestMigrateSchemaNormalizesUpstreamSchemas(t *testing.T) {
 				{Version: 117, Name: "model_protocol_releases", Checksum: "sha256:model-protocol-releases-v109", AppliedAt: applied[109]},
 				{Version: 118, Name: "cloud_agent_history_archives", Checksum: "sha256:cloud-agent-history-archives-v110-20261123", AppliedAt: applied[110]},
 				{Version: 119, Name: "redeem_batch_limits_and_capability_pools", Checksum: "sha256:redeem-batch-limits-and-capability-pools-v111-20261125", AppliedAt: applied[111]},
+				{Version: 120, Name: "user_qq_avatar", Checksum: "sha256:user-qq-avatar-v120-20261130"},
+				{Version: 121, Name: "oauth_registration_qq", Checksum: "sha256:oauth-registration-qq-v121-20261130"},
 			} {
 				requireMigration(t, db, want)
 			}

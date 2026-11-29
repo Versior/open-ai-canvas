@@ -110,7 +110,7 @@ export function PairedRegionEditNodeContent({ kind, node, inputs, nodeById, onTa
                 )}
             </fieldset>
             <p className="text-muted-foreground" role="status">
-                {inputIssue || (transfer ? "AI 迁移使用双图蒙版模型；贴入只需已抠好的透明 PNG，不调用模型。" : "下一步选模型、张数和画质。框住衣物后，可把搭在衣服上的手单独标为保护区。")}
+                {inputIssue || (transfer ? "AI 迁移使用双图蒙版模型；贴入只需已抠好的透明 PNG，不调用模型。" : "模型、画质和输出数量按后台默认配置执行；框住衣物后，可把搭在衣服上的手单独标为保护区。")}
             </p>
         </FunctionCard>
     );

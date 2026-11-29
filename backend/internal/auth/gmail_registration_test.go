@@ -34,7 +34,7 @@ func TestGmailAliasRegistrationRejectsExistingMailbox(t *testing.T) {
 	if err := db.Create(&verification).Error; err != nil {
 		t.Fatal(err)
 	}
-	_, err = svc.Register(RegisterRequest{Username: "new-member", Email: email, EmailCode: code, Password: "password", AcceptedTerms: true})
+	_, err = svc.Register(RegisterRequest{QQ: "12345678", Username: "new-member", Email: email, EmailCode: code, Password: "password", AcceptedTerms: true})
 	if err == nil || !strings.Contains(err.Error(), "邮箱已被注册") {
 		t.Fatalf("registration accepted a second account for the same Gmail mailbox or failed unexpectedly: %v", err)
 	}

@@ -441,6 +441,9 @@ export function generationWorkflowMetadata(config: AiConfig): Pick<CanvasNodeMet
 
 export function buildGenerationConfig(config: AiConfig, node: CanvasNodeData | undefined, mode: CanvasNodeGenerationMode, requirements?: ModelRequirements, displayOnly = false, referenceImage?: ImageDimensions): AiConfig {
     const generationSpec = node ? readNodeGenerationSpec(node) : undefined;
+    const isConfigNode = node?.type === CanvasNodeType.Config;
+    // 普通节点不展示模型选择器，但历史节点仍然可能保存了明确的生成合同。
+    // 隐藏控件不能改变已经保存的执行语义，否则重开旧节点会静默切回全局默认模型。
     const selection = generationSpec?.mode === mode ? generationSpec.modelSelection : undefined;
     const selectedModel = resolveGenerationSelection(config, selection);
     if (selection && !selectedModel && !displayOnly) throw new Error("节点选择的模型或渠道已不可用，请重新选择模型后生成");
@@ -467,32 +470,33 @@ export function buildGenerationConfig(config: AiConfig, node: CanvasNodeData | u
         const value = workflowParameters[`source:${source}`];
         return value === undefined || value === null ? undefined : String(value);
     };
+    const nodeOption = <K extends keyof CanvasNodeMetadata>(key: K) => node?.metadata?.[key];
     const requestedConfig: AiConfig = {
         ...config,
-        quality: node?.metadata?.quality ?? workflowParameterValue("quality") ?? config.quality ?? defaultConfig.quality,
-        imageResolution: node?.metadata?.imageResolution ?? workflowParameterValue("imageResolution") ?? config.imageResolution ?? defaultConfig.imageResolution,
-        imageParameters: node?.metadata?.imageParameters ?? workflowParameterValue("imageParameters") ?? config.imageParameters ?? "{}",
-        size: workflowProvider === "model" ? (node?.metadata?.size ?? config.size ?? defaultConfig.size) : workflowOutputSize || node?.metadata?.size || config.size || defaultConfig.size,
-        transparentBackground: node?.metadata?.transparentBackground ?? config.transparentBackground ?? defaultConfig.transparentBackground,
+        quality: nodeOption("quality") ?? workflowParameterValue("quality") ?? config.quality ?? defaultConfig.quality,
+        imageResolution: nodeOption("imageResolution") ?? workflowParameterValue("imageResolution") ?? config.imageResolution ?? defaultConfig.imageResolution,
+        imageParameters: nodeOption("imageParameters") ?? workflowParameterValue("imageParameters") ?? config.imageParameters ?? "{}",
+        size: workflowProvider === "model" ? (nodeOption("size") ?? config.size ?? defaultConfig.size) : workflowOutputSize || nodeOption("size") || config.size || defaultConfig.size,
+        transparentBackground: nodeOption("transparentBackground") ?? config.transparentBackground ?? defaultConfig.transparentBackground,
         videoSeconds:
             workflowProvider === "model"
-                ? normalizeVideoDuration(node?.metadata?.seconds ?? workflowParameterValue("videoSeconds") ?? config.videoSeconds ?? defaultConfig.videoSeconds)
-                : String(node?.metadata?.seconds ?? workflowParameterValue("videoSeconds") ?? config.videoSeconds ?? defaultConfig.videoSeconds),
+                ? normalizeVideoDuration(nodeOption("seconds") ?? workflowParameterValue("videoSeconds") ?? config.videoSeconds ?? defaultConfig.videoSeconds)
+                : String(nodeOption("seconds") ?? workflowParameterValue("videoSeconds") ?? config.videoSeconds ?? defaultConfig.videoSeconds),
         vquality:
             workflowProvider === "model"
-                ? normalizeVideoResolution(node?.metadata?.vquality ?? workflowParameterValue("vquality") ?? config.vquality ?? defaultConfig.vquality)
-                : String(node?.metadata?.vquality ?? workflowParameterValue("vquality") ?? config.vquality ?? defaultConfig.vquality),
-        videoGenerateAudio: node?.metadata?.generateAudio ?? config.videoGenerateAudio ?? defaultConfig.videoGenerateAudio,
-        videoWatermark: node?.metadata?.watermark ?? config.videoWatermark ?? defaultConfig.videoWatermark,
-        videoArkPrivateAssetUpload: node?.metadata?.arkPrivateAssetUpload ?? config.videoArkPrivateAssetUpload ?? defaultConfig.videoArkPrivateAssetUpload,
-        audioMode: node?.metadata?.audioMode ?? config.audioMode ?? defaultConfig.audioMode,
-        audioVoice: node?.metadata?.audioVoice ?? config.audioVoice ?? defaultConfig.audioVoice,
-        audioFormat: node?.metadata?.audioFormat ?? config.audioFormat ?? defaultConfig.audioFormat,
-        audioSpeed: node?.metadata?.audioSpeed ?? config.audioSpeed ?? defaultConfig.audioSpeed,
-        audioLanguage: node?.metadata?.audioLanguage ?? config.audioLanguage ?? defaultConfig.audioLanguage,
-        audioDialect: node?.metadata?.audioDialect ?? config.audioDialect ?? defaultConfig.audioDialect,
-        audioInstructions: node?.metadata?.audioInstructions ?? config.audioInstructions ?? defaultConfig.audioInstructions,
-        count: String(node?.metadata?.count ?? (mode === "image" ? config.canvasImageCount || config.count || defaultConfig.count : config.count || defaultConfig.count)),
+                ? normalizeVideoResolution(nodeOption("vquality") ?? workflowParameterValue("vquality") ?? config.vquality ?? defaultConfig.vquality)
+                : String(nodeOption("vquality") ?? workflowParameterValue("vquality") ?? config.vquality ?? defaultConfig.vquality),
+        videoGenerateAudio: nodeOption("generateAudio") ?? config.videoGenerateAudio ?? defaultConfig.videoGenerateAudio,
+        videoWatermark: nodeOption("watermark") ?? config.videoWatermark ?? defaultConfig.videoWatermark,
+        videoArkPrivateAssetUpload: nodeOption("arkPrivateAssetUpload") ?? config.videoArkPrivateAssetUpload ?? defaultConfig.videoArkPrivateAssetUpload,
+        audioMode: nodeOption("audioMode") ?? config.audioMode ?? defaultConfig.audioMode,
+        audioVoice: nodeOption("audioVoice") ?? config.audioVoice ?? defaultConfig.audioVoice,
+        audioFormat: nodeOption("audioFormat") ?? config.audioFormat ?? defaultConfig.audioFormat,
+        audioSpeed: nodeOption("audioSpeed") ?? config.audioSpeed ?? defaultConfig.audioSpeed,
+        audioLanguage: nodeOption("audioLanguage") ?? config.audioLanguage ?? defaultConfig.audioLanguage,
+        audioDialect: nodeOption("audioDialect") ?? config.audioDialect ?? defaultConfig.audioDialect,
+        audioInstructions: nodeOption("audioInstructions") ?? config.audioInstructions ?? defaultConfig.audioInstructions,
+        count: String(nodeOption("count") ?? (mode === "image" ? config.canvasImageCount || config.count || defaultConfig.count : config.count || defaultConfig.count)),
     };
     const imageSize = mode === "image" ? requestedConfig.size : undefined;
     // 当前模型保持用户选择；图片/视频旧参数在共同配置层按目标能力适配。
@@ -507,19 +511,19 @@ export function buildGenerationConfig(config: AiConfig, node: CanvasNodeData | u
                   mode === "image" ? "image" : mode === "video" ? "video" : undefined,
                   mode === "image"
                       ? {
-                            size: node?.metadata?.size,
-                            imageResolution: node?.metadata?.imageResolution,
-                            imageParameters: node?.metadata?.imageParameters,
-                            quality: node?.metadata?.quality,
-                            transparentBackground: node?.metadata?.transparentBackground,
+                            size: nodeOption("size"),
+                            imageResolution: nodeOption("imageResolution"),
+                            imageParameters: nodeOption("imageParameters"),
+                            quality: nodeOption("quality"),
+                            transparentBackground: nodeOption("transparentBackground"),
                             count: requestedConfig.count,
                         }
                       : {
-                            size: node?.metadata?.size,
-                            videoSeconds: node?.metadata?.seconds,
-                            vquality: node?.metadata?.vquality,
-                            videoGenerateAudio: node?.metadata?.generateAudio,
-                            videoWatermark: node?.metadata?.watermark,
+                            size: nodeOption("size"),
+                            videoSeconds: nodeOption("seconds"),
+                            vquality: nodeOption("vquality"),
+                            videoGenerateAudio: nodeOption("generateAudio"),
+                            videoWatermark: nodeOption("watermark"),
                         },
                   {
                       size: requestedConfig.size,

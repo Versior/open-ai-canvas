@@ -25,9 +25,10 @@ export function defaultMode(type: CanvasNodeData["type"]): CanvasNodeGenerationM
 
 export function buildNodeConfig(globalConfig: AiConfig, node: CanvasNodeData, mode: CanvasNodeGenerationMode, requirements: ModelRequirements, referenceImage?: ImageDimensions): AiConfig {
     node = { ...node, metadata: canonicalGenerationMetadata(node, mode) };
+    const nodeOptions = node.metadata;
     const defaultModel = mode === "image" ? globalConfig.imageModel : mode === "video" ? globalConfig.videoModel : mode === "audio" ? globalConfig.audioModel : globalConfig.textModel;
     const fallbackModel = mode === "image" ? defaultConfig.imageModel : mode === "video" ? defaultConfig.videoModel : mode === "audio" ? defaultConfig.audioModel : defaultConfig.textModel;
-    const preferredModel = resolveCanvasGenerationModel(globalConfig, node.metadata?.model, mode) || resolveCanvasGenerationModel(globalConfig, defaultModel, mode) || fallbackModel;
+    const preferredModel = resolveCanvasGenerationModel(globalConfig, nodeOptions?.model, mode) || resolveCanvasGenerationModel(globalConfig, defaultModel, mode) || fallbackModel;
     // 与 buildGenerationConfig 使用同一规则，面板显示的尺寸就是提交的尺寸。
     if (mode === "image") node = withReferenceImageSize(globalConfig, node, preferredModel, referenceImage);
     const model = resolveCompatibleModel(globalConfig, preferredModel, mode === "image" ? { ...requirements, imageSize: node.metadata?.size || globalConfig.size || defaultConfig.size } : requirements) || preferredModel;
@@ -38,19 +39,19 @@ export function buildNodeConfig(globalConfig: AiConfig, node: CanvasNodeData, mo
         mode === "image"
             ? {
                   size: node.metadata?.size,
-                  imageResolution: node.metadata?.imageResolution,
-                  imageParameters: node.metadata?.imageParameters,
-                  quality: node.metadata?.quality,
-                  transparentBackground: node.metadata?.transparentBackground,
-                  videoWatermark: node.metadata?.watermark,
-                  count: String(node.metadata?.count || globalConfig.canvasImageCount || globalConfig.count || defaultConfig.count),
+                  imageResolution: nodeOptions?.imageResolution,
+                  imageParameters: nodeOptions?.imageParameters,
+                  quality: nodeOptions?.quality,
+                  transparentBackground: nodeOptions?.transparentBackground,
+                  videoWatermark: nodeOptions?.watermark,
+                  count: String(nodeOptions?.count || globalConfig.canvasImageCount || globalConfig.count || defaultConfig.count),
               }
             : {
-                  size: node.metadata?.size,
-                  videoSeconds: node.metadata?.seconds,
-                  vquality: node.metadata?.vquality,
-                  videoGenerateAudio: node.metadata?.generateAudio,
-                  videoWatermark: node.metadata?.watermark,
+                  size: nodeOptions?.size,
+                  videoSeconds: nodeOptions?.seconds,
+                  vquality: nodeOptions?.vquality,
+                  videoGenerateAudio: nodeOptions?.generateAudio,
+                  videoWatermark: nodeOptions?.watermark,
               },
         {
             size: globalConfig.size || defaultConfig.size,
@@ -77,25 +78,25 @@ export function buildNodeConfig(globalConfig: AiConfig, node: CanvasNodeData, mo
         vquality: defaults.vquality ?? normalizeVideoResolution(globalConfig.vquality || defaultConfig.vquality),
         videoGenerateAudio: defaults.videoGenerateAudio ?? globalConfig.videoGenerateAudio ?? defaultConfig.videoGenerateAudio,
         videoWatermark: defaults.videoWatermark ?? globalConfig.videoWatermark ?? defaultConfig.videoWatermark,
-        audioMode: node.metadata?.audioMode || "auto",
-        videoArkPrivateAssetUpload: node.metadata?.arkPrivateAssetUpload ?? globalConfig.videoArkPrivateAssetUpload ?? defaultConfig.videoArkPrivateAssetUpload,
-        audioVoice: node.metadata?.audioVoice ?? globalConfig.audioVoice ?? defaultConfig.audioVoice,
-        audioFormat: node.metadata?.audioFormat || globalConfig.audioFormat || defaultConfig.audioFormat,
-        audioSpeed: node.metadata?.audioSpeed || globalConfig.audioSpeed || defaultConfig.audioSpeed,
-        audioLanguage: node.metadata?.audioLanguage || globalConfig.audioLanguage || defaultConfig.audioLanguage,
-        audioDialect: node.metadata?.audioDialect || globalConfig.audioDialect || defaultConfig.audioDialect,
-        audioInstructions: node.metadata?.audioInstructions || globalConfig.audioInstructions || defaultConfig.audioInstructions,
-        audioEmotionControlMethod: node.metadata?.audioEmotionControlMethod || globalConfig.audioEmotionControlMethod || defaultConfig.audioEmotionControlMethod,
-        audioEmotionRandom: node.metadata?.audioEmotionRandom || globalConfig.audioEmotionRandom || defaultConfig.audioEmotionRandom,
-        audioEmotionHappy: node.metadata?.audioEmotionHappy || globalConfig.audioEmotionHappy || defaultConfig.audioEmotionHappy,
-        audioEmotionAngry: node.metadata?.audioEmotionAngry || globalConfig.audioEmotionAngry || defaultConfig.audioEmotionAngry,
-        audioEmotionSad: node.metadata?.audioEmotionSad || globalConfig.audioEmotionSad || defaultConfig.audioEmotionSad,
-        audioEmotionAfraid: node.metadata?.audioEmotionAfraid || globalConfig.audioEmotionAfraid || defaultConfig.audioEmotionAfraid,
-        audioEmotionDisgusted: node.metadata?.audioEmotionDisgusted || globalConfig.audioEmotionDisgusted || defaultConfig.audioEmotionDisgusted,
-        audioEmotionMelancholic: node.metadata?.audioEmotionMelancholic || globalConfig.audioEmotionMelancholic || defaultConfig.audioEmotionMelancholic,
-        audioEmotionSurprised: node.metadata?.audioEmotionSurprised || globalConfig.audioEmotionSurprised || defaultConfig.audioEmotionSurprised,
-        audioEmotionCalm: node.metadata?.audioEmotionCalm || globalConfig.audioEmotionCalm || defaultConfig.audioEmotionCalm,
-        count: defaults.count ?? String(node.metadata?.count || (mode === "image" ? globalConfig.canvasImageCount || globalConfig.count : globalConfig.count) || defaultConfig.count),
+        audioMode: nodeOptions?.audioMode || "auto",
+        videoArkPrivateAssetUpload: nodeOptions?.arkPrivateAssetUpload ?? globalConfig.videoArkPrivateAssetUpload ?? defaultConfig.videoArkPrivateAssetUpload,
+        audioVoice: nodeOptions?.audioVoice ?? globalConfig.audioVoice ?? defaultConfig.audioVoice,
+        audioFormat: nodeOptions?.audioFormat || globalConfig.audioFormat || defaultConfig.audioFormat,
+        audioSpeed: nodeOptions?.audioSpeed || globalConfig.audioSpeed || defaultConfig.audioSpeed,
+        audioLanguage: nodeOptions?.audioLanguage || globalConfig.audioLanguage || defaultConfig.audioLanguage,
+        audioDialect: nodeOptions?.audioDialect || globalConfig.audioDialect || defaultConfig.audioDialect,
+        audioInstructions: nodeOptions?.audioInstructions || globalConfig.audioInstructions || defaultConfig.audioInstructions,
+        audioEmotionControlMethod: nodeOptions?.audioEmotionControlMethod || globalConfig.audioEmotionControlMethod || defaultConfig.audioEmotionControlMethod,
+        audioEmotionRandom: nodeOptions?.audioEmotionRandom || globalConfig.audioEmotionRandom || defaultConfig.audioEmotionRandom,
+        audioEmotionHappy: nodeOptions?.audioEmotionHappy || globalConfig.audioEmotionHappy || defaultConfig.audioEmotionHappy,
+        audioEmotionAngry: nodeOptions?.audioEmotionAngry || globalConfig.audioEmotionAngry || defaultConfig.audioEmotionAngry,
+        audioEmotionSad: nodeOptions?.audioEmotionSad || globalConfig.audioEmotionSad || defaultConfig.audioEmotionSad,
+        audioEmotionAfraid: nodeOptions?.audioEmotionAfraid || globalConfig.audioEmotionAfraid || defaultConfig.audioEmotionAfraid,
+        audioEmotionDisgusted: nodeOptions?.audioEmotionDisgusted || globalConfig.audioEmotionDisgusted || defaultConfig.audioEmotionDisgusted,
+        audioEmotionMelancholic: nodeOptions?.audioEmotionMelancholic || globalConfig.audioEmotionMelancholic || defaultConfig.audioEmotionMelancholic,
+        audioEmotionSurprised: nodeOptions?.audioEmotionSurprised || globalConfig.audioEmotionSurprised || defaultConfig.audioEmotionSurprised,
+        audioEmotionCalm: nodeOptions?.audioEmotionCalm || globalConfig.audioEmotionCalm || defaultConfig.audioEmotionCalm,
+        count: defaults.count ?? String(nodeOptions?.count || (mode === "image" ? globalConfig.canvasImageCount || globalConfig.count : globalConfig.count) || defaultConfig.count),
     };
     return resolvedMediaConfig(result, mode);
 }

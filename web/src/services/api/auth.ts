@@ -24,6 +24,7 @@ export type LocalUser = {
     username: string;
     email?: string;
     phone?: string;
+    qq?: string;
     emailVerifiedAt?: string;
     phoneVerifiedAt?: string;
     displayName: string;
@@ -504,15 +505,16 @@ export function getAuthSettings() {
     return http.get<AuthSettings>("/auth/settings", { session: "public" });
 }
 
-export function linuxDOLoginURL(next: string, acceptedTerms?: boolean) {
+export function linuxDOLoginURL(next: string, acceptedTerms?: boolean, qq?: string) {
     const base = String(apiBaseURL).replace(/\/$/, "");
     const termsQuery = acceptedTerms === undefined ? "" : `&acceptedTerms=${acceptedTerms ? "true" : "false"}`;
-    return `${base}/auth/linuxdo/start?next=${encodeURIComponent(next)}${termsQuery}`;
+    const qqQuery = qq?.trim() ? `&qq=${encodeURIComponent(qq.trim())}` : "";
+    return `${base}/auth/linuxdo/start?next=${encodeURIComponent(next)}${termsQuery}${qqQuery}`;
 }
 
-export function oidcLoginURL(next: string, acceptedTerms: boolean) {
+export function oidcLoginURL(next: string, acceptedTerms: boolean, qq?: string) {
     const base = String(apiBaseURL).replace(/\/$/, "");
-    const query = new URLSearchParams({ next, acceptedTerms: String(acceptedTerms) });
+    const query = new URLSearchParams({ next, acceptedTerms: String(acceptedTerms), ...(qq?.trim() ? { qq: qq.trim() } : {}) });
     return `${base}/auth/oidc/start?${query}`;
 }
 
@@ -604,6 +606,7 @@ export async function register(input: {
     email?: string;
     emailCode?: string;
     phone?: string;
+    qq: string;
     smsCode?: string;
     ticket?: string;
     displayName?: string;

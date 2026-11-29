@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -83,7 +84,7 @@ func registerWechatRoutes(r *gin.RouterGroup, svc *service.Service) {
 					return
 				}
 			}
-			target, state, err := svc.BeginWechatAuthorization(user, sessionCookie(c), c.Query("next"), purpose, c.Query("acceptedTerms") == "true")
+			target, state, err := svc.BeginWechatAuthorization(user, sessionCookie(c), c.Query("next"), purpose, c.Query("acceptedTerms") == "true", c.Query("qq"))
 			if err != nil {
 				failService(c, err)
 				return
@@ -161,6 +162,10 @@ func registerWechatRoutes(r *gin.RouterGroup, svc *service.Service) {
 		var req service.RegisterRequest
 		if c.ShouldBindJSON(&req) != nil {
 			failService(c, kernel.BadAuthRequest("微信注册参数无效"))
+			return
+		}
+		if strings.TrimSpace(req.QQ) == "" {
+			failService(c, service.BadAuthRequest("注册必须填写QQ号"))
 			return
 		}
 		ticket := wechatCookieValue(c, wechatRegistrationCookie)

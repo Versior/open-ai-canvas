@@ -234,16 +234,16 @@ func (s *Service) LinuxDOEnabled() bool {
 	return s.authDomain().LinuxDOEnabled()
 }
 
-func (s *Service) BeginLinuxDOLogin(nextPath string, acceptedTerms bool) (string, error) {
-	return s.authDomain().BeginLinuxDOLogin(nextPath, acceptedTerms)
+func (s *Service) BeginLinuxDOLogin(nextPath string, acceptedTerms bool, qq ...string) (string, error) {
+	return s.authDomain().BeginLinuxDOLogin(nextPath, acceptedTerms, qq...)
 }
 
 func (s *Service) CompleteLinuxDOLogin(stateValue string, code string, cookieValue string, contexts ...LoginContext) (*LinuxDOCallbackResult, error) {
 	return s.authDomain().CompleteLinuxDOLogin(stateValue, code, cookieValue, contexts...)
 }
 
-func (s *Service) BeginOIDCLogin(ctx context.Context, next string, acceptedTerms bool) (string, string, error) {
-	return s.authDomain().BeginOIDCLogin(ctx, next, acceptedTerms)
+func (s *Service) BeginOIDCLogin(ctx context.Context, next string, acceptedTerms bool, qq ...string) (string, string, error) {
+	return s.authDomain().BeginOIDCLogin(ctx, next, acceptedTerms, qq...)
 }
 
 func (s *Service) CompleteOIDCLogin(ctx context.Context, state, code string, login LoginContext) (*auth.OAuthCallbackResult, error) {

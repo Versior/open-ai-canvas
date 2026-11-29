@@ -50,7 +50,7 @@ func TestRegisterWithoutVerificationWhenDisabled(t *testing.T) {
 	svc, db := newRegistrationTestService(t)
 	seedRegistrationSetting(t, db, `{"enabled":true,"emailVerificationRequired":false}`)
 
-	result, err := svc.Register(RegisterRequest{Username: "member", Password: "password", AcceptedTerms: true})
+	result, err := svc.Register(RegisterRequest{QQ: "12345678", Username: "member", Password: "password", AcceptedTerms: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +58,7 @@ func TestRegisterWithoutVerificationWhenDisabled(t *testing.T) {
 		t.Fatalf("user = %#v", result.User)
 	}
 	// 填写的邮箱按未验证保存，后续在账号设置里验证绑定。
-	result, err = svc.Register(RegisterRequest{Email: "Writer.One@example.com", Password: "password", AcceptedTerms: true})
+	result, err = svc.Register(RegisterRequest{QQ: "12345678", Email: "Writer.One@example.com", Password: "password", AcceptedTerms: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,10 +70,10 @@ func TestRegisterWithoutVerificationWhenDisabled(t *testing.T) {
 func TestRegisterRequiresEmailWhenConfigured(t *testing.T) {
 	svc, db := newRegistrationTestService(t)
 	seedRegistrationSetting(t, db, `{"enabled":true,"emailRequired":true,"emailVerificationRequired":false}`)
-	if _, err := svc.Register(RegisterRequest{Username: "member", Password: "password", AcceptedTerms: true}); err == nil {
+	if _, err := svc.Register(RegisterRequest{QQ: "12345678", Username: "member", Password: "password", AcceptedTerms: true}); err == nil {
 		t.Fatal("Register() without email succeeded")
 	}
-	if _, err := svc.Register(RegisterRequest{Email: "member@example.com", Password: "password", AcceptedTerms: true}); err != nil {
+	if _, err := svc.Register(RegisterRequest{QQ: "12345678", Email: "member@example.com", Password: "password", AcceptedTerms: true}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -81,7 +81,7 @@ func TestRegisterRequiresEmailWhenConfigured(t *testing.T) {
 func TestRegisterLegacySettingStillRequiresVerification(t *testing.T) {
 	svc, db := newRegistrationTestService(t)
 	seedRegistrationSetting(t, db, `{"enabled":true}`)
-	if _, err := svc.Register(RegisterRequest{Username: "member", Email: "member@example.com", Password: "password", AcceptedTerms: true}); err == nil {
+	if _, err := svc.Register(RegisterRequest{QQ: "12345678", Username: "member", Email: "member@example.com", Password: "password", AcceptedTerms: true}); err == nil {
 		t.Fatal("legacy setting registered without verification code")
 	}
 }

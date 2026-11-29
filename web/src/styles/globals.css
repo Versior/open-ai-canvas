@@ -13338,6 +13338,31 @@
         flex: 0 1 auto;
     }
 
+    .canvas-node-composer-defaults {
+        display: inline-flex;
+        min-width: 0;
+        height: var(--space-8);
+        align-items: center;
+        gap: var(--space-1);
+        padding-inline: var(--space-1);
+        color: var(--cn-muted);
+        font-size: var(--fs-caption);
+        white-space: nowrap;
+    }
+
+    .canvas-node-composer-defaults-dot {
+        width: var(--space-1-5);
+        height: var(--space-1-5);
+        flex: none;
+        border-radius: var(--r-full);
+        background: var(--control-focus-ring);
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--control-focus-ring) 16%, transparent);
+    }
+
+    .canvas-node-composer-defaults-detail {
+        color: color-mix(in srgb, var(--cn-muted) 70%, transparent);
+    }
+
     .canvas-node-composer-footer .canvas-node-composer-model-trigger {
         border-radius: var(--button-radius);
         background: transparent;

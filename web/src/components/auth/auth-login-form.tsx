@@ -37,6 +37,7 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
     const [password, setPassword] = useState("");
     const [confirmPassword, setConfirmPassword] = useState("");
     const [email, setEmail] = useState("");
+    const [qq, setQq] = useState("");
     const [submitting, setSubmitting] = useState(false);
     const [chosenMethod, setChosenMethod] = useState<LoginMethod | null>(null);
     const [verification, setVerification] = useState({ ...emptyVerification });
@@ -103,6 +104,7 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
         setPending({ accountKind });
         setConfirmPassword("");
         setEmail(accountKind === "email" ? account : "");
+        setQq("");
         // 邮箱账号直接带入验证码表单，用户只需获取验证码。
         setRegisterVerification({ ...emptyVerification, email: accountKind === "email" ? account : "" });
     };
@@ -111,6 +113,7 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
         setPending(null);
         setCreatedAccount(null);
         setConfirmPassword("");
+        setQq("");
         setRegisterVerification({ ...emptyVerification });
     };
 
@@ -156,6 +159,7 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
             const result = await register({
                 username: current.accountKind === "username" ? account : "",
                 ...contact,
+                qq: qq.trim(),
                 password,
                 acceptedTerms: agreementAccepted,
                 ...(referralCode ? { referralCode } : {}),
@@ -311,6 +315,7 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
                                         required={emailRequired}
                                     />
                                 ) : null}
+                                <Input size="large" value={qq} onChange={(event) => setQq(event.target.value.replace(/\D/g, "").slice(0, 12))} aria-label="QQ号" placeholder="QQ号（必填，用于头像）" inputMode="numeric" autoComplete="off" required />
                                 {registerMethods.length > 1 ? (
                                     <AuthTabs
                                         id={`${tabsId}-register`}
@@ -355,22 +360,23 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
             {!pending && canRegister && method === "password" ? <p className="auth-form-switch">{t("auth.login.autoRegisterHint")}</p> : null}
             {showLinuxDO || showOIDC || showWechat ? (
                 <>
+                    <Input size="large" value={qq} onChange={(event) => setQq(event.target.value.replace(/\D/g, "").slice(0, 12))} aria-label="QQ号" placeholder="首次注册请填写 QQ 号（用于头像）" inputMode="numeric" autoComplete="off" />
                     <Divider plain className="auth-scene-divider auth-form-divider">
                         {t("common.or")}
                     </Divider>
                     {/* 新 Linux.do 账号同样需要同意协议：勾选后才携带同意标志，否则只能登录已绑定账号。 */}
                     {showLinuxDO ? (
-                        <Button size="large" block icon={<LinuxDOIcon />} href={linuxDOLoginURL(next, agreementAccepted || undefined)}>
+                        <Button size="large" block icon={<LinuxDOIcon />} href={linuxDOLoginURL(next, agreementAccepted || undefined, qq)}>
                             {t("auth.login.linuxdo")}
                         </Button>
                     ) : null}
                     {showOIDC ? (
-                        <Button size="large" block href={oidcLoginURL(next, agreementAccepted)}>
+                        <Button size="large" block href={oidcLoginURL(next, agreementAccepted, qq)}>
                             {t("auth.login.oidc")}
                         </Button>
                     ) : null}
                     {showWechat ? (
-                        <Button size="large" block icon={<MessageCircle className="size-4" aria-hidden="true" />} href={wechatLoginURL(next, agreementAccepted)}>
+                        <Button size="large" block icon={<MessageCircle className="size-4" aria-hidden="true" />} href={wechatLoginURL(next, agreementAccepted, qq)}>
                             {t("auth.login.wechat", { defaultValue: "使用微信登录" })}
                         </Button>
                     ) : null}

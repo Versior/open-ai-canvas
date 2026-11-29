@@ -7,6 +7,7 @@ type User struct {
 	Username        string     `json:"username" gorm:"uniqueIndex;size:80"`
 	Email           string     `json:"email,omitempty" gorm:"size:160"`
 	Phone           string     `json:"phone,omitempty" gorm:"size:24"`
+	QQ              string     `json:"-" gorm:"size:12;index"`
 	EmailVerifiedAt *time.Time `json:"emailVerifiedAt,omitempty"`
 	PhoneVerifiedAt *time.Time `json:"phoneVerifiedAt,omitempty"`
 	DisplayName     string     `json:"displayName" gorm:"size:80"`
@@ -57,6 +58,7 @@ type OAuthState struct {
 	CodeVerifier    string     `json:"-" gorm:"size:160"`
 	NextPath        string     `json:"nextPath"`
 	AcceptedTerms   bool       `json:"acceptedTerms" gorm:"not null;default:false"`
+	QQ              string     `json:"-" gorm:"size:12"`
 	ExpiresAt       time.Time  `json:"expiresAt" gorm:"index"`
 	UsedAt          *time.Time `json:"usedAt" gorm:"index"`
 	CreatedAt       time.Time  `json:"createdAt"`

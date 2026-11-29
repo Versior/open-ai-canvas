@@ -133,7 +133,7 @@ type WechatCallbackResult struct {
 	RegistrationToken string
 }
 
-func (s *Service) BeginWechatAuthorization(actor *model.User, cookie, next, purpose string, acceptedTerms bool) (string, string, error) {
+func (s *Service) BeginWechatAuthorization(actor *model.User, cookie, next, purpose string, acceptedTerms bool, qq ...string) (string, string, error) {
 	_, setting, err := s.readWechatSetting()
 	if err != nil {
 		return "", "", err
@@ -144,7 +144,7 @@ func (s *Service) BeginWechatAuthorization(actor *model.User, cookie, next, purp
 	if err := validateWechatSetting(setting); err != nil {
 		return "", "", err
 	}
-	record := &model.OAuthState{ID: kernel.NewID(), Provider: "wechat", Purpose: purpose, ClientID: setting.AppID, NextPath: safeOAuthNext(next), AcceptedTerms: acceptedTerms, ExpiresAt: time.Now().Add(10 * time.Minute)}
+	record := &model.OAuthState{ID: kernel.NewID(), Provider: "wechat", Purpose: purpose, ClientID: setting.AppID, NextPath: safeOAuthNext(next), AcceptedTerms: acceptedTerms, QQ: NormalizeQQ(firstOptional(qq)), ExpiresAt: time.Now().Add(10 * time.Minute)}
 	switch purpose {
 	case "login":
 		count, err := s.repo.UserCount()
@@ -330,7 +330,7 @@ func (s *Service) CompleteWechatLogin(ctx context.Context, stateValue, code, coo
 		return result, err
 	}
 	ticket := RandomToken()
-	pending := &model.OAuthState{ID: kernel.NewID(), Provider: wechatRegistrationProvider, StateHash: HashToken(ticket), ClientID: setting.AppID, ProfileJSON: string(payload), NextPath: state.NextPath, AcceptedTerms: state.AcceptedTerms, ExpiresAt: time.Now().Add(10 * time.Minute)}
+	pending := &model.OAuthState{ID: kernel.NewID(), Provider: wechatRegistrationProvider, StateHash: HashToken(ticket), ClientID: setting.AppID, ProfileJSON: string(payload), NextPath: state.NextPath, AcceptedTerms: state.AcceptedTerms, QQ: state.QQ, ExpiresAt: time.Now().Add(10 * time.Minute)}
 	if err := s.repo.CreateOAuthState(pending); err != nil {
 		return result, err
 	}

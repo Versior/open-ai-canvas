@@ -236,13 +236,13 @@ func cloudAgentAllToolSchemas() []map[string]any {
 		"patch":        cloudAgentStoryboardPatchSchema(),
 	}, "snapshotHash", "nodeId", "action")
 	add("canvas_create_character", "把就绪形象图与可选声音打包为角色卡，写入角色库和画布，按权限审批。先复用同名角色卡；definition 只填有依据的设定。", cloudAgentCharacterCreateSchema(), "nodeId", "name", "imageNodeId")
-	add("canvas_edit_batch_table", "操作批量创作表：增改删行、切换 try_on/creative/product、设1/5/10并发、增删参考图列或设全局提示词。先读 canvas_read_batch_table 获取最新 snapshotHash/rowId。行 patch 仅允许 enabled、inputNodeIds、prompt；prompt 可用返回的 @参考图1 等 mentionToken 指代本行图片。append 未传 inputNodeIds 继承上一行参考图；图片ID必须来自当前画布。禁止写 outputNodeId、任务状态、URL、storageKey、metadata。本工具只改计划，不提交收费生成。", map[string]any{
+	add("canvas_edit_batch_table", "操作多功能批量创作表：增改删行、切换批量换装/换模特/换姿势/动作裂变/creative/product、设1/5/10并发、增删参考图列或设全局提示词。先读 canvas_read_batch_table 获取最新 snapshotHash/rowId。行 patch 仅允许 enabled、inputNodeIds、prompt；prompt 可用返回的 @参考图1 等 mentionToken 指代本行图片。append 未传 inputNodeIds 继承上一行参考图；图片ID必须来自当前画布。禁止写 outputNodeId、任务状态、URL、storageKey、metadata。本工具只改计划，不提交收费生成。", map[string]any{
 		"snapshotHash": str("最近一次 canvas_read_batch_table 返回的 snapshotHash（这个表节点的版本；其它节点的改动不影响它）"),
 		"nodeId":       str("真实批量创作表节点ID"),
 		"action":       map[string]any{"type": "string", "enum": []string{"append", "update", "remove", "set_operation", "set_concurrency", "add_reference_column", "remove_reference_column", "set_global_prompt"}},
 		"rowId":        str("update/remove 使用 canvas_read_batch_table 返回的真实 rowId；其他操作留空"),
 		"patch":        cloudAgentBatchTablePatchSchema(),
-		"operation":    map[string]any{"type": "string", "enum": []string{"try_on", "creative", "product"}},
+		"operation":    map[string]any{"type": "string", "enum": []string{"try_on", "model_swap", "pose_variation", "action_variation", "creative", "product"}},
 		"concurrency":  map[string]any{"type": "integer", "enum": []int{1, 5, 10}},
 		"globalPrompt": str("set_global_prompt 使用；非空时覆盖各任务提示词，空字符串清除全局提示词"),
 	}, "snapshotHash", "nodeId", "action")

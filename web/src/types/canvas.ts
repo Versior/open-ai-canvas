@@ -311,7 +311,7 @@ export type CanvasGenerationBatch = {
     updatedAt: string;
 };
 
-export type CanvasBatchOperation = "try_on" | "creative" | "product";
+export type CanvasBatchOperation = "try_on" | "model_swap" | "pose_variation" | "action_variation" | "creative" | "product";
 /** 电商创作的产物配方。只描述"怎么拍"，商品长什么样由锁定块负责。 */
 export type CanvasBatchProductRecipe = "main" | "scene" | "detail" | "selling_point" | "model" | "detail_page" | "promo" | "ugc";
 export type CanvasBatchRow = {

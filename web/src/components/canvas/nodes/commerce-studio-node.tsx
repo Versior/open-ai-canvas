@@ -314,18 +314,6 @@ export function CommerceStudioNode({ kind, node, inputs, nodeById, onConnect, on
                             />
                         </label>
                     )}
-                    {model && !angles && kind !== "studio-outfit" && (
-                        <label>
-                            出图张数
-                            <select value={o.count ?? 1} onChange={(e) => set({ count: +e.target.value })}>
-                                {[1, 2, 3, 4].map((v) => (
-                                    <option key={v} value={v}>
-                                        {v} 张
-                                    </option>
-                                ))}
-                            </select>
-                        </label>
-                    )}
                     {angles && (
                         <div className="studio-choices" role="group" aria-label="拍摄角度">
                             {(Object.entries(studioViews) as [StudioView, string][]).map(([v, label]) => (

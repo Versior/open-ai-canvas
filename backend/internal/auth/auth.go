@@ -9,6 +9,7 @@ import (
 	"errors"
 	"log"
 	"net/mail"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -28,6 +29,7 @@ const sessionMaxAge = 30 * 24 * time.Hour
 var usernamePattern = regexp.MustCompile(`^[a-zA-Z0-9_-]{3,32}$`)
 
 var usernameInvalidChars = regexp.MustCompile(`[^a-zA-Z0-9_-]+`)
+var qqPattern = regexp.MustCompile(`^[1-9][0-9]{4,11}$`)
 
 // AuthError 保留为兼容别名；跨认证域的新代码应直接使用 AppError。
 type AuthError = kernel.AppError
@@ -40,6 +42,7 @@ type RegisterRequest struct {
 	Email              string          `json:"email"`
 	EmailCode          string          `json:"emailCode"`
 	Phone              string          `json:"phone"`
+	QQ                 string          `json:"qq"`
 	SMSCode            string          `json:"smsCode"`
 	Ticket             string          `json:"ticket"`
 	DisplayName        string          `json:"displayName"`
@@ -201,6 +204,10 @@ func (s *Service) Register(req RegisterRequest) (*AuthSessionResult, error) {
 	var verifiedCode *model.EmailVerificationCode
 	var verification *model.AuthVerification
 	phone := ""
+	qq := NormalizeQQ(req.QQ)
+	if err := ValidateQQ(qq); err != nil {
+		return nil, err
+	}
 	if count > 0 {
 		_, registration, err := s.readRegistrationSetting()
 		if err != nil {
@@ -276,6 +283,7 @@ func (s *Service) Register(req RegisterRequest) (*AuthSessionResult, error) {
 		Username:     username,
 		Email:        email,
 		Phone:        phone,
+		QQ:           qq,
 		DisplayName:  displayName,
 		Role:         model.UserRoleUser,
 		Status:       model.UserStatusActive,
@@ -522,6 +530,8 @@ func (s *Service) PublicAuthUser(user *model.User) (AuthUser, error) {
 	result := AuthUser{User: *user}
 	if user.AvatarMode == "custom" {
 		result.AvatarURL = profileAvatarURL(user)
+	} else if user.QQ != "" {
+		result.AvatarURL = "https://q1.qlogo.cn/g?b=qq&nk=" + url.QueryEscape(user.QQ) + "&s=100"
 	}
 	identity, err := s.repo.UserIdentityForUser(user.ID, "linuxdo")
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -533,7 +543,7 @@ func (s *Service) PublicAuthUser(user *model.User) (AuthUser, error) {
 	if err != nil {
 		return AuthUser{}, err
 	}
-	if user.AvatarMode == "" {
+	if user.AvatarMode == "" && user.QQ == "" {
 		result.AvatarURL = identity.AvatarURL
 	}
 	result.IdentityProvider = identity.Provider
@@ -603,6 +613,17 @@ func NormalizeUsername(value string) string {
 
 func NormalizeEmail(value string) string {
 	return strings.ToLower(strings.TrimSpace(value))
+}
+
+func NormalizeQQ(value string) string {
+	return strings.TrimSpace(value)
+}
+
+func ValidateQQ(value string) error {
+	if !qqPattern.MatchString(value) {
+		return kernel.BadAuthRequest("QQ号需为 5-12 位数字")
+	}
+	return nil
 }
 
 func NormalizeDisplayName(value string, fallback string) string {
