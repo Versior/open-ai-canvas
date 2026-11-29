@@ -1,6 +1,10 @@
 import { NODE_DEFAULT_SIZE } from "@/constant/canvas";
 import { commitCanvasGenerationResult } from "@/lib/canvas/canvas-generation-result";
+import { keepsImageEditOrigin } from "./canvas-image-measurement.mjs";
 import { batchOutputResultPending } from "@/lib/canvas/canvas-batch-references";
+import { requiresTransparentPng } from "@/lib/canvas/commerce-image-edits.mjs";
+import { pngDeliveryMatches, verifyCanvasPngOutput } from "@/lib/canvas/canvas-transparent-png.mjs";
+import { readCanvasOriginalBlob } from "@/services/canvas-original-image";
 import { findCanvasNodeAsset } from "@/lib/canvas/canvas-node-asset";
 import { findAvailableGenerationGroupPosition, imageGenerationChildPosition } from "@/lib/canvas/canvas-generation-layout";
 import { fitImageNodeSize, fitNodeSize, imageNodeSizeFromRatio, preserveImageNodeSize, VIDEO_NODE_MAX_SIZE } from "@/lib/canvas/canvas-node-size";
@@ -18,20 +22,14 @@ import { useAssetStore } from "@/stores/use-asset-store";
 import { applyGenerationConsumerEffect, generationEffectApplied } from "@/services/generation-consumer-dedupe";
 import { commitProducedModel } from "@/lib/canvas/produced-model";
 import { experimentalLayerSignature, hasUsableLayerTransparency, imageLayerCompositeSignature, validateImageLayerOutput } from "@/lib/canvas/canvas-image-layers";
+import { canConsumeImageLayerTask, completedImageLayerExtraction, ImageLayerOutputError, markImageLayerFailure } from "@/lib/canvas/canvas-image-layer-run.mjs";
 import { composeCanvasImageLayerGroup, decodeAndComposeImageLayers, inspectImageLayer, normalizeImageLayerCanvas } from "@/services/canvas-image-layer-compositor";
 import { patchImageLayerBackground } from "@/services/canvas-image-layer-source";
 import { imageLayerTargetName } from "@/lib/canvas/canvas-image-layer-plan";
-import { resetGenerationTaskMetadata } from "@/lib/canvas/canvas-task-state";
+import { canvasResultTool, generationTaskInput, resetGenerationTaskMetadata } from "@/lib/canvas/canvas-task-state";
 import { CanvasNodeType, type CanvasGenerationMode, type CanvasNodeData, type CanvasNodeMetadata } from "@/types/canvas";
 
-export function generationTaskInput(task: GenerationTask) {
-    if (!task.inputJson) return null;
-    try {
-        return JSON.parse(task.inputJson) as { mode?: CanvasGenerationMode; metadata?: { nodeId?: string; sourceNodeId?: string; domainProjectId?: string; layerDecomposition?: boolean; edit?: string }; prompt?: string };
-    } catch {
-        return null;
-    }
-}
+export { generationTaskInput };
 
 export function generationTaskNodeId(task: GenerationTask) {
     return task.clientContext?.nodeId || generationTaskInput(task)?.metadata?.nodeId || "";
@@ -143,9 +141,9 @@ export function applyGeneratedMediaResultMetadata(node: CanvasNodeData, media: C
     );
 }
 
-async function uploadDerivedImageResult(input: string | Blob) {
+async function uploadDerivedImageResult(input: string | Blob, size?: { width: number; height: number }) {
     try {
-        const uploaded = await uploadImage(input);
+        const uploaded = await uploadImage(input, undefined, size);
         if (uploaded.pendingRemoteUpload) throw new Error("加工图片仅缓存在本机，服务端保存未完成；请重试保存结果");
         return uploaded;
     } catch (error) {
@@ -171,7 +169,7 @@ export async function buildSourceImageLayerNodeResult(node: CanvasNodeData, imag
     };
 }
 
-export async function buildGenerationTaskNodeResult(node: CanvasNodeData, task: GenerationTask, nodes: CanvasNodeData[] = [node], outputIndex = 0): Promise<CanvasNodeData> {
+export async function buildGenerationTaskNodeResult(node: CanvasNodeData, task: GenerationTask, nodes: CanvasNodeData[] = [node], outputIndex = 0, materializedKey?: string, tool = canvasResultTool(node, task)): Promise<CanvasNodeData> {
     const mode = generationTaskMode(task, node.type === CanvasNodeType.Text ? "text" : node.type === CanvasNodeType.Video ? "video" : node.type === CanvasNodeType.Audio ? "audio" : "image");
     const prompt = node.metadata?.prompt || task.prompt;
     const result = parseBackendGenerationResult(task);
@@ -180,22 +178,23 @@ export async function buildGenerationTaskNodeResult(node: CanvasNodeData, task: 
         const sourceResultStorageKey = result.images?.[outputIndex]?.storageKey;
         let extraction = node.metadata?.layerExtraction;
         let needsRemoval = false;
-        if (node.metadata?.layerExtraction) {
-            if (result.images?.length !== 1) throw new Error("逐层提取必须返回一张独立图片，不能返回拼版或多张候选图");
+        if (extraction) {
+            if (result.images?.length !== 1) throw new ImageLayerOutputError("逐层提取必须返回一张独立图片，不能返回拼版或多张候选图");
             const normalized = await normalizeImageLayerCanvas(result.images[0], extraction?.canvas);
             const info = normalized.info;
             result.images[0] = normalized.image;
-            if (!info.nonempty) throw new Error("提取结果是完全透明的空图层");
-            if (extraction?.canvas && (info.width !== extraction.canvas.width || info.height !== extraction.canvas.height)) throw new Error("图层尺寸与底图不一致，已停止后续调用");
-            needsRemoval = Boolean(extraction?.index && !hasUsableLayerTransparency(info) && extraction.allowBackgroundRemoval && extraction.phase === "extract");
-            if (!needsRemoval) validateImageLayerOutput(info);
+            validateImageLayerOutput(info);
+            if (extraction?.canvas && (info.width !== extraction.canvas.width || info.height !== extraction.canvas.height)) throw new ImageLayerOutputError("图层尺寸与底图不一致，已停止后续调用");
             if (extraction?.index === 0 && extraction.backgroundPatch) result.images[0] = await patchImageLayerBackground(normalized.image, extraction.backgroundPatch);
-            extraction = { ...extraction!, phase: needsRemoval ? "background-removal-required" : "complete", extractionTaskId: extraction?.phase === "extract" ? task.id : extraction?.extractionTaskId, rejectedTaskId: undefined };
+            extraction = completedImageLayerExtraction(extraction, task.id, hasUsableLayerTransparency(info));
+            needsRemoval = extraction.phase === "background-removal-required";
         }
         const listed = result.images?.[outputIndex];
         if (!listed?.dataUrl && !listed?.storageKey) throw new Error("后端任务没有返回图片");
+        const verified = await verifyCanvasPngOutput(tool, listed, readCanvasOriginalBlob, undefined, materializedKey);
         // 已持久化的图片可以只有 storageKey（素材库回传、跨设备同步时 dataUrl 为空），展示地址按资源现取。
-        const image = listed.dataUrl ? listed : { ...listed, dataUrl: await resolveImageUrl(listed.storageKey, "") };
+        const key = materializedKey || listed.storageKey;
+        const image = verified && key ? { ...listed, storageKey: key, dataUrl: await resolveImageUrl(key, "") } : listed.dataUrl ? listed : { ...listed, dataUrl: await resolveImageUrl(listed.storageKey, "") };
         if (!image.dataUrl) throw new Error("图片结果资源不可用");
         let resultDataUrl = image.dataUrl;
         const emotionEdit = node.metadata?.emotionEdit;
@@ -209,17 +208,22 @@ export async function buildGenerationTaskNodeResult(node: CanvasNodeData, task: 
         }
         const uploaded =
             image.storageKey && !emotionEdit
-                ? { url: await resolveImageUrl(image.storageKey, image.dataUrl), storageKey: image.storageKey, width: image.width || 0, height: image.height || 0, bytes: image.bytes || 0, mimeType: image.mimeType || "image/png" }
-                : extraction || emotionEdit
+                ? { url: verified ? image.dataUrl : await resolveImageUrl(image.storageKey, image.dataUrl), storageKey: image.storageKey, width: image.width || 0, height: image.height || 0, bytes: image.bytes || 0, mimeType: image.mimeType || "image/png" }
+                : verified
+                  ? await uploadDerivedImageResult(verified.blob.slice(0, verified.blob.size, "image/png"), verified.info)
+                  : extraction || emotionEdit
                   ? await uploadDerivedImageResult(resultDataUrl)
                   : await uploadImage(resultDataUrl);
+        if (verified) Object.assign(uploaded, verified.info);
         const imageConfig = NODE_DEFAULT_SIZE[CanvasNodeType.Image];
-        if (extraction) extraction = { ...extraction, sourceResultStorageKey: uploaded.storageKey !== sourceResultStorageKey ? sourceResultStorageKey : undefined };
-        const directEdit = ["mask", "region", "annotation", "text"].includes(generationTaskInput(task)?.metadata?.edit || "");
+        if (extraction) extraction = { ...extraction, sourceResultStorageKey: uploaded.storageKey !== sourceResultStorageKey ? sourceResultStorageKey : undefined,
+            ...(needsRemoval ? { removalSource: { storageKey: uploaded.storageKey, mimeType: uploaded.mimeType, dataUrl: "" } } : {}),
+        };
+        const directEdit = keepsImageEditOrigin(generationTaskInput(task)?.metadata?.edit);
         const requestedImageSize = directEdit ? null : imageNodeSizeFromRatio(node.metadata?.size || "auto");
         // 未报告文件像素时只用请求比例安排预览；不能把预览宽高冒充原图像素。
         const displaySize = uploaded.width > 0 && uploaded.height > 0 ? fitImageNodeSize(uploaded.width, uploaded.height) : requestedImageSize || fitImageNodeSize(node.width || imageConfig.width, node.height || imageConfig.height);
-        const imageSize = preserveImageNodeSize(node, displaySize);
+        const imageSize = directEdit && !(uploaded.width > 0 && uploaded.height > 0) ? { width: node.width, height: node.height } : preserveImageNodeSize(node, displaySize);
         return {
             ...node,
             type: CanvasNodeType.Image,
@@ -229,7 +233,7 @@ export async function buildGenerationTaskNodeResult(node: CanvasNodeData, task: 
             metadata: applyGeneratedMediaResultMetadata(
                 node,
                 imageMetadata(uploaded),
-                { prompt, ...completedTaskMetadata(task), generationOutputCount: 1, ...(extraction ? { layerExtraction: extraction, status: needsRemoval ? "idle" : "success" } : {}) },
+                { prompt, ...completedTaskMetadata(task), generationOutputCount: 1, verifiedPng: verified ? { taskId: task.id, outputIndex, storageKey: uploaded.storageKey } : undefined, ...(extraction ? { layerExtraction: extraction, status: needsRemoval ? "idle" : "success" } : {}) },
                 task.model,
             ),
         };
@@ -238,7 +242,7 @@ export async function buildGenerationTaskNodeResult(node: CanvasNodeData, task: 
     if (mode === "video") {
         if (!result.video?.storageKey && !result.video?.dataUrl) throw new Error("后端任务没有返回视频");
         const video = result.video.storageKey ? await resolveGeneratedStoredVideo({ ...result.video, storageKey: result.video.storageKey }) : await storeGeneratedVideo({ url: result.video.dataUrl, mimeType: result.video.mimeType || "video/mp4" });
-        const videoSize = fitNodeSize(video.width || node.width || VIDEO_NODE_MAX_SIZE.width, video.height || node.height || VIDEO_NODE_MAX_SIZE.height, VIDEO_NODE_MAX_SIZE.width, VIDEO_NODE_MAX_SIZE.height);
+        const videoSize = video.width && video.height ? preserveImageNodeSize(node, fitNodeSize(video.width, video.height, VIDEO_NODE_MAX_SIZE.width, VIDEO_NODE_MAX_SIZE.height)) : { width: node.width, height: node.height };
         const geometry = node.metadata?.locked
             ? {}
             : {
@@ -332,12 +336,21 @@ export async function applyMaterializedGenerationTaskResultToNodes(nodes: Canvas
     const asset = useAssetStore.getState().assets.find((candidate) => candidate.id === output.materializedAssetId);
     if (!asset) throw new Error("生成任务输出素材不存在");
     const result = parseBackendGenerationResult(task);
+    const verifyOriginal = requiresTransparentPng(canvasResultTool(node, task));
+    const keys = new Map<number, string>();
+    if (verifyOriginal && (asset.kind !== "image" || !result.images?.length)) throw new Error("透明 PNG 任务没有返回图片原件");
     if (asset.kind === "image") {
         const images = [...(result.images || [])];
         // materialize 已保存整个任务；画布按真实输出序号接收每张图及其素材绑定。
         for (const item of task.outputs?.length ? task.outputs : [output]) {
             const imageAsset = useAssetStore.getState().assets.find((candidate) => candidate.id === item.materializedAssetId);
             if (!imageAsset || imageAsset.kind !== "image") throw new Error("生成任务图片输出素材不存在");
+            const original = result.images?.[item.outputIndex];
+            if (verifyOriginal) {
+                if (item.mediaType !== "image" || !Number.isInteger(item.outputIndex) || (!original?.storageKey && !original?.dataUrl) || !imageAsset.data.storageKey || keys.has(item.outputIndex)) throw new Error("透明 PNG 原件与任务输出不一致，未交付到画布");
+                keys.set(item.outputIndex, imageAsset.data.storageKey);
+                continue;
+            }
             images[item.outputIndex] = {
                 dataUrl: imageAsset.data.dataUrl || imageAsset.coverUrl,
                 storageKey: imageAsset.data.storageKey,
@@ -347,6 +360,7 @@ export async function applyMaterializedGenerationTaskResultToNodes(nodes: Canvas
                 mimeType: imageAsset.data.mimeType,
             };
         }
+        if (verifyOriginal && keys.size !== images.length) throw new Error("透明 PNG 输出尚未全部入库");
         result.images = images;
     } else if (asset.kind === "video") {
         result.video = { dataUrl: asset.data.url, ...asset.data };
@@ -355,7 +369,7 @@ export async function applyMaterializedGenerationTaskResultToNodes(nodes: Canvas
     } else {
         throw new Error("生成任务输出素材类型不支持画布节点");
     }
-    const { node: updatedNode, additionalNodes } = await buildGenerationTaskNodeResults(node, { ...task, resultJson: JSON.stringify(result) }, nodes);
+    const { node: updatedNode, additionalNodes } = await buildGenerationTaskNodeResults(node, { ...task, resultJson: JSON.stringify(result) }, nodes, keys);
     const stamp = (item: CanvasNodeData) => ({ ...item, metadata: applyGenerationConsumerEffect(item.metadata || {}, effectKey, (metadata) => metadata).value });
     const durableNode = stamp({
         ...updatedNode,
@@ -383,7 +397,19 @@ export async function applyMaterializedGenerationTaskResultToNodes(nodes: Canvas
 }
 
 export function generationTaskOutputsApplied(node: CanvasNodeData, task: GenerationTask, nodes: CanvasNodeData[] = [node]) {
+    if (!canConsumeImageLayerTask(node.metadata, task.id)) return false;
     if (batchOutputResultPending(node.metadata)) return false;
+    if (requiresTransparentPng(canvasResultTool(node, task))) {
+        if (task.status !== "succeeded" || !task.resultJson) return false;
+        const originals = parseBackendGenerationResult(task).images;
+        if (!originals?.length || originals.some(image => !image?.storageKey && !image?.dataUrl) || !pngDeliveryMatches(node, nodes, task.id, originals.map(image => image.storageKey))) return false;
+        const byIndex = new Map(task.outputs?.map(output => [output.outputIndex, output]));
+        const delivered = originals.length === 1 ? [node] : nodes.filter(child => node.metadata?.batchChildIds?.includes(child.id));
+        if (delivered.some(child => {
+            const bound = byIndex.get(child.metadata!.verifiedPng!.outputIndex)?.materializedAssetId;
+            return bound && child.metadata?.assetId !== bound;
+        })) return false;
+    }
     if (generationTaskMode(task) !== "text") {
         const assets = useAssetStore.getState().assets;
         const hasBoundAsset = (item: CanvasNodeData) => Boolean(item.metadata?.assetId && findCanvasNodeAsset(assets, item, task.projectId || "")?.id === item.metadata.assetId);
@@ -403,7 +429,10 @@ export function generationTaskOutputsApplied(node: CanvasNodeData, task: Generat
     return node.metadata.generationOutputCount === count || (count > 1 && (node.metadata.batchChildIds?.length || 0) >= count);
 }
 
-export function shouldRecoverCanvasImageOutputs(node: CanvasNodeData) {
+export function shouldRecoverCanvasImageOutputs(node: CanvasNodeData, nodes = [node]) {
+    if (node.metadata?.taskId && node.metadata.status === "success" && requiresTransparentPng(canvasResultTool(node))) {
+        return !pngDeliveryMatches(node, nodes, node.metadata.taskId) && !nodes.some(root => root.id === node.metadata?.batchRootId && root.metadata?.taskId === node.metadata?.taskId);
+    }
     return (
         node.type === CanvasNodeType.Image &&
         node.metadata?.status === "success" &&
@@ -415,24 +444,21 @@ export function shouldRecoverCanvasImageOutputs(node: CanvasNodeData) {
     );
 }
 
-async function buildGenerationTaskNodeResults(node: CanvasNodeData, task: GenerationTask, nodes: CanvasNodeData[]) {
-    if (generationTaskInput(task)?.metadata?.layerDecomposition) return buildImageLayerTaskResult(node, task, nodes);
-    const resultNode = await buildGenerationTaskNodeResult(node, task, nodes);
+async function buildGenerationTaskNodeResults(node: CanvasNodeData, task: GenerationTask, nodes: CanvasNodeData[], keys?: Map<number, string>) {
+    const tool = canvasResultTool(node, task);
+    if (!requiresTransparentPng(tool) && generationTaskInput(task)?.metadata?.layerDecomposition) return buildImageLayerTaskResult(node, task, nodes);
+    const resultNode = await buildGenerationTaskNodeResult(node, task, nodes, 0, keys?.get(0), tool);
     const images = generationTaskMode(task) === "image" ? parseBackendGenerationResult(task).images || [] : [];
     if (images.length <= 1) return { node: resultNode, additionalNodes: [] as CanvasNodeData[] };
     const children: CanvasNodeData[] = [];
     for (let index = 0; index < images.length; index += 1) {
         const id = `${node.id}:task:${task.id}:image:${index}`;
         const existing = nodes.find((item) => item.id === id);
-        const child = await buildGenerationTaskNodeResult(
-            existing ? { ...node, ...existing, id, title: existing.title, position: existing.position, width: existing.width, height: existing.height } : { ...node, id, title: `${node.title} · ${index + 1}`, parentId: undefined },
-            task,
-            nodes,
-            index,
-        );
+        const base = existing || { ...node, id, title: `${node.title} · ${index + 1}`, parentId: undefined };
+        const child = index === 0 && !existing ? { ...resultNode, id, title: base.title, parentId: undefined } : await buildGenerationTaskNodeResult(base, task, nodes, index, keys?.get(index), tool);
         children.push({
             ...child,
-            ...(existing ? { title: existing.title, position: existing.position, ...preserveImageNodeSize(existing, child) } : { position: imageGenerationChildPosition(resultNode.position, resultNode.width, child, index) }),
+            ...(existing ? { title: existing.title, position: existing.position } : { position: imageGenerationChildPosition(resultNode.position, resultNode.width, child, index) }),
             metadata: {
                 ...child.metadata,
                 assetId: task.outputs?.find((output) => output.outputIndex === index)?.materializedAssetId,
@@ -465,6 +491,7 @@ async function buildGenerationTaskNodeResults(node: CanvasNodeData, task: Genera
                     mimeType: primary.metadata!.mimeType || "image/png",
                 }),
                 assetId: primary.metadata?.assetId,
+                verifiedPng: primary.metadata?.verifiedPng,
                 isBatchRoot: true,
                 batchChildIds: children.map((child) => child.id),
                 primaryImageId: primary.id,
@@ -589,15 +616,8 @@ export async function buildExperimentalImageLayerResult(root: CanvasNodeData, no
             validateImageLayerOutput(await inspectImageLayer({ dataUrl: item.node.metadata!.content!, storageKey: item.node.metadata?.storageKey }));
             ready.push(item);
         } catch (error) {
-            rejected.push({
-                ...item.node,
-                metadata: {
-                    ...item.node.metadata,
-                    status: "error",
-                    errorDetails: error instanceof Error ? error.message : "图层资源验收失败",
-                    ...(item.node.metadata?.layerExtraction ? { layerExtraction: { ...item.node.metadata.layerExtraction, rejectedTaskId: item.node.metadata.taskId } } : {}),
-                },
-            });
+            if (!(error instanceof ImageLayerOutputError)) throw error; // 读取/合成失败只重试合成，不拒绝已入库的子图。
+            rejected.push(markImageLayerFailure(item.node, item.node.metadata?.taskId, error));
         }
     }
     if (!ready.length) throw new Error("没有已验收的图层可生成合成图");
@@ -718,7 +738,8 @@ export async function syncGenerationTaskToCanvasStore(task: GenerationTask) {
 
 function findGenerationTaskNode(nodes: CanvasNodeData[], task: GenerationTask, targetNodeId?: string) {
     const nodeId = targetNodeId || generationTaskNodeId(task);
-    return nodeId ? nodes.find((node) => node.id === nodeId) : nodes.find((node) => node.metadata?.taskId === task.id);
+    const node = nodeId ? nodes.find((item) => item.id === nodeId) : nodes.find((item) => item.metadata?.taskId === task.id);
+    return node && canConsumeImageLayerTask(node.metadata, task.id) ? node : undefined;
 }
 
 function completedTaskMetadata(task: GenerationTask): CanvasNodeMetadata {

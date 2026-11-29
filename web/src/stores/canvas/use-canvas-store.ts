@@ -854,6 +854,7 @@ export const useCanvasStore = create<CanvasStore>()(
                     const current = state.projects.find((project) => project.id === id);
                     if (!current) return state;
                     const next = { ...current, ...patch };
+                    if (id === "print-handoff") console.warn("[canvas-debug] store updateProject", { before: current.nodes.length, after: next.nodes.length, patchNodes: Array.isArray(patch.nodes) ? patch.nodes.length : undefined });
                     if (Object.keys(patch).every((key) => key === "viewport")) {
                         if (samePersistenceValue(current.viewport, next.viewport)) return state;
                         return { projects: state.projects.map((project) => (project === current ? next : project)) };

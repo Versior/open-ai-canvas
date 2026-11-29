@@ -17,6 +17,8 @@ import {
     type StudioModelPage,
 } from "@/services/api/studio-models";
 import { studioImageUrl } from "./studio-parts";
+import { assertCurrentUserSession, captureUserSession } from "@/lib/user-scope";
+import "./studio.css";
 
 type Edit = (updater: (product: StudioProduct) => StudioProduct, options?: { immediate?: boolean }) => void;
 
@@ -25,7 +27,7 @@ const PAGE_SIZE = 24;
 const GENDERS: StudioModelGender[] = ["", "female", "male"];
 
 /** 从模特库挑人脸、全身模特、姿势或造型。带图的素材选中时把原图复制到自己的资源库，出图引用自己的那份。 */
-export function StudioCastPicker({ kind: initialKind, kinds = KINDS, onClose, onPick }: { kind: StudioModelKind; kinds?: StudioModelKind[]; onClose: () => void; onPick: (kind: StudioModelKind, pick: StudioModelPick) => void }) {
+export function StudioCastPicker({ kind: initialKind, kinds = KINDS, onClose, onPick }: { kind: StudioModelKind; kinds?: StudioModelKind[]; onClose: () => void; onPick: (kind: StudioModelKind, pick: StudioModelPick) => void | Promise<void> }) {
     const { message } = App.useApp();
     const [kind, setKind] = useState(initialKind);
     const [query, setQuery] = useState("");
@@ -60,8 +62,11 @@ export function StudioCastPicker({ kind: initialKind, kinds = KINDS, onClose, on
         if (item.kind === "style") return onPick("style", { itemId: item.id, name: item.name, prompt: item.prompt });
         setAttaching(item.id);
         try {
+            const session = captureUserSession();
             const copy = await attachStudioModel(item.id);
-            onPick(item.kind, { itemId: item.id, name: item.name, prompt: item.prompt, resourceId: copy.resourceId, ...(copy.width ? { width: copy.width } : {}), ...(copy.height ? { height: copy.height } : {}) });
+            assertCurrentUserSession(session);
+            if (!copy.resourceId) throw Error("未收到原图资源，请重新选择");
+            await onPick(item.kind, { itemId: item.id, name: item.name, prompt: item.prompt, resourceId: copy.resourceId, ...(copy.width ? { width: copy.width } : {}), ...(copy.height ? { height: copy.height } : {}) });
         } catch (failure) {
             message.error(failure instanceof Error ? failure.message : "选用失败，请重试");
         } finally {
@@ -83,7 +88,7 @@ export function StudioCastPicker({ kind: initialKind, kinds = KINDS, onClose, on
                 <header className="es-suite-picker-head">
                     <div>
                         <h3>模特库</h3>
-                        <span>人脸定长相，全身模特定整个人（和人脸二选一），姿势定动作，造型定妆发与穿搭；商品外观仍以你的商品图为准。</span>
+                        <span>{kinds === KINDS ? "人脸定长相，全身模特定整个人（和人脸二选一），姿势定动作，造型定妆发与穿搭；商品外观仍以你的商品图为准。" : "选中后把模特原图连接到当前节点，不立即生成。"}</span>
                     </div>
                     <SegmentedControl<StudioModelKind> ariaLabel="素材类型" value={kind} onChange={switchKind} options={kinds.map((value) => ({ value, label: STUDIO_MODEL_KIND_LABEL[value] }))} />
                 </header>

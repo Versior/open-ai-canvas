@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type CSSProperties, type ReactNode, type 
 import { BookOpenCheck, FileText, Image as ImageIcon, Music2, Pencil, Video } from "lucide-react";
 
 import type { CanvasNodeRenderLOD } from "@/lib/canvas/canvas-node-lod";
-import { CachedResourceImage } from "@/components/cached-resource-image";
+import type { ImageLayerRecoveryAction } from "@/lib/canvas/canvas-image-layer-run.mjs";
 import { canvasRichTextHTML } from "@/lib/canvas/canvas-rich-text";
 import { isMarkdownText } from "@/lib/canvas/canvas-text-format";
 import { canvasTextFontSize } from "@/lib/canvas/canvas-text-scale";
@@ -16,6 +16,8 @@ import { formatBytes } from "@/lib/image-utils";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
 import { isResourceUrl } from "@/services/api/resources";
 import { getNodeDefinition } from "@/lib/canvas/node-registry";
+import { isFashionBatchType } from "@/lib/canvas/fashion-batch";
+import { isStudioType } from "@/lib/canvas/commerce-studio";
 import { ART_CRITIQUE_NODE_TYPE } from "@/lib/art-critique/contracts";
 import { isRetiredEcommerceNode } from "@/lib/canvas/canvas-retired-nodes";
 import { CanvasResourceMentionTextarea } from "./canvas-resource-mention-textarea";
@@ -28,6 +30,11 @@ import { HtmlNodeContent } from "./nodes/html-node";
 import { PanoramaNodeContent } from "./nodes/panorama-node";
 import { ArtCritiqueNodeContent } from "./nodes/ai-art-critique-node";
 import { MediaConversionNodeContent } from "./nodes/media-conversion-node";
+import { PrintExtractionNodeContent } from "./nodes/print-extraction-node";
+import { PrintVectorNodeContent } from "./nodes/print-vector-node";
+import { PngUtilityNodeContent } from "./nodes/png-utility-node";
+import { ProductVariationNodeContent } from "./nodes/product-variation-node";
+import { SkuDeliveryNodeContent } from "./nodes/sku-delivery-node";
 import { MEDIA_CONVERSION_NODE_TYPE } from "@/lib/media-conversion/contracts";
 import { AudioNodeContent, EmptyImageContent, ImageNodeContent, VideoNodeContent } from "./canvas-node-media-content";
 import { ErrorContent, LoadingContent, UnknownNodeContent } from "./canvas-node-status-content";
@@ -50,7 +57,8 @@ export type CanvasNodeContentProps = {
     onContentChange: (nodeId: string, content: string) => void;
     onStopEditing: () => void;
     mentionReferences: CanvasResourceReference[];
-    onRetry?: (node: CanvasNodeData) => void;
+    onRetry?: (node: CanvasNodeData, action?: ImageLayerRecoveryAction) => void;
+    layerRecoveryBusy?: boolean;
     onReloadResource?: (node: CanvasNodeData) => void;
     onOpenTaskDetails?: (node: CanvasNodeData) => void;
     onToggleBatch?: () => void;
@@ -65,6 +73,12 @@ export function canvasNodeUsesCustomContent(node: CanvasNodeData, isEditingConte
         node.type === CanvasNodeType.Config ||
         node.type === CanvasNodeType.Script ||
         node.type === CanvasNodeType.BatchTable ||
+        node.type === CanvasNodeType.ProductDetailPage ||
+        node.type === CanvasNodeType.ModelTryOn ||
+        node.type === CanvasNodeType.ObjectTransfer ||
+        node.type === CanvasNodeType.LocalEdit ||
+        isFashionBatchType(node.type) ||
+        isStudioType(node.type) ||
         Boolean(node.metadata?.previsSceneId) ||
         (node.metadata?.workflowKind === "character" && Boolean(node.metadata.characterAssetId || node.metadata.officialAssetId || node.metadata.sharedCharacter)) ||
         (node.metadata?.workflowKind === "story_input" && !isEditingContent) ||
@@ -85,26 +99,22 @@ export function canvasNodeRendersStatusContent(node: CanvasNodeData, options: { 
     if (options.hasCustomRenderer && node.type === CanvasNodeType.Script) return true;
     if (options.hasCustomRenderer && canvasNodeUsesCustomContent(node, options.isEditingContent)) return false;
     if (node.type === ART_CRITIQUE_NODE_TYPE || node.type === MEDIA_CONVERSION_NODE_TYPE) return false;
-    if (options.isBatchRoot) return !node.metadata?.content && !node.metadata?.storageKey;
+    if (options.isBatchRoot && node.type !== CanvasNodeType.Image) return !node.metadata?.content && !node.metadata?.storageKey;
     return true;
 }
 
 export function CanvasNodeContent(props: CanvasNodeContentProps) {
     if (props.node.metadata?.fileUpload) return <CanvasFileUploadContent node={props.node} theme={props.theme} reduceMotion={props.disableMediaEffects} />;
-    // Preserve the decoded image across LOD changes; only its surrounding
-    // controls and batch previews become lighter in overview mode.
-    if (props.node.type === CanvasNodeType.Image && props.renderLOD !== "full" && (props.node.metadata?.content || props.node.metadata?.storageKey)) {
-        return <ImageNodeContent {...props} />;
-    }
+    const full = props.renderLOD !== "shell" && props.renderLOD !== "preview";
+    if (full && isRetiredEcommerceNode(props.node)) return <RetiredEcommerceNodeContent node={props.node} theme={props.theme} />;
+    if (full && props.renderNodeContent && canvasNodeUsesCustomContent(props.node, props.isEditingContent)) return props.renderNodeContent(props.node);
+    // Keep the same image and task controls mounted across zoom levels, even before a result exists.
+    if (props.node.type === CanvasNodeType.Image) return <ImageNodeContent {...props} />;
     if (props.renderLOD === "shell") return <CanvasNodeShellContent node={props.node} theme={props.theme} />;
     if (props.renderLOD === "preview") return <CanvasNodePreviewContent node={props.node} theme={props.theme} />;
-    // 旧版电商画布已下线：电商节点和旧电商创作表只显示占位，数据原样保留。
-    if (isRetiredEcommerceNode(props.node)) return <RetiredEcommerceNodeContent node={props.node} theme={props.theme} />;
-    const hasCustomContent = canvasNodeUsesCustomContent(props.node, props.isEditingContent);
-    if (hasCustomContent && props.renderNodeContent) return props.renderNodeContent(props.node);
     if (props.node.type === ART_CRITIQUE_NODE_TYPE) return <ArtCritiqueNodeContent node={props.node} />;
-    if (props.node.type === MEDIA_CONVERSION_NODE_TYPE) return <MediaConversionNodeContent node={props.node} theme={props.theme} />;
-    if (props.isBatchRoot || props.node.type === CanvasNodeType.Image) return <ImageNodeContent {...props} />;
+    if (props.node.type === MEDIA_CONVERSION_NODE_TYPE) return <MediaConversionNodeContent node={props.node} contentReadOnly={props.contentReadOnly} />;
+    if (props.isBatchRoot) return <ImageNodeContent {...props} />;
     if (props.node.metadata?.status === "loading") return <LoadingContent node={props.node} theme={props.theme} onOpenTaskDetails={props.onOpenTaskDetails} />;
     if (props.node.metadata?.status === "error") return <ErrorContent node={props.node} theme={props.theme} onRetry={props.onRetry} onReloadResource={props.onReloadResource} onOpenTaskDetails={props.onOpenTaskDetails} />;
 
@@ -127,21 +137,6 @@ function CanvasNodeShellContent({ node, theme }: { node: CanvasNodeData; theme: 
 }
 
 function CanvasNodePreviewContent({ node, theme }: { node: CanvasNodeData; theme: CanvasTheme }) {
-    if (node.type === CanvasNodeType.Image && (node.metadata?.content || node.metadata?.storageKey)) {
-        return (
-            <CachedResourceImage
-                storageKey={node.metadata?.storageKey}
-                src={node.metadata?.previewContent || node.metadata?.content}
-                variant="thumbnail"
-                alt={node.title}
-                loading="lazy"
-                decoding="async"
-                draggable={false}
-                className="pointer-events-none block size-full select-none object-contain"
-                fallback={<CanvasNodeShellContent node={node} theme={theme} />}
-            />
-        );
-    }
     if (node.type === CanvasNodeType.Video && (node.metadata?.content || node.metadata?.storageKey)) {
         return (
             <CanvasVideoPreviewImage
@@ -153,6 +148,22 @@ function CanvasNodePreviewContent({ node, theme }: { node: CanvasNodeData; theme
                 className="pointer-events-none block size-full select-none object-contain"
                 fallback={<CanvasNodeShellContent node={node} theme={theme} />}
             />
+        );
+    }
+    const definition = getNodeDefinition(node.type);
+    if (definition?.paletteGroup) {
+        const title = node.title?.trim() || definition.label;
+        const status = node.metadata?.status;
+        const statusLabel = status === "error" ? "处理失败" : status === "loading" ? "处理中" : status === "success" ? "已完成" : undefined;
+        return (
+            <div role="group" aria-label={`${definition.label}概览`} className="canvas-function-overview" style={{ color: theme.node.text }}>
+                <div className="canvas-function-overview-kind">
+                    <span aria-hidden>{definition.icon}</span>
+                    <span>{title === definition.label ? definition.paletteGroup : definition.label}</span>
+                </div>
+                <strong title={title}>{title}</strong>
+                {statusLabel && <small>{statusLabel}</small>}
+            </div>
         );
     }
     return <CanvasNodeShellContent node={node} theme={theme} />;
@@ -201,6 +212,21 @@ const nodeContentRenderers: Partial<Record<string, (props: CanvasNodeContentProp
     [CanvasNodeType.Frame]: UnknownNodeContent,
     [CanvasNodeType.Panorama]: PanoramaNodeContent,
     [CanvasNodeType.ColorGrade]: ColorGradeNodeContent,
+    [CanvasNodeType.PrintExtraction]: PrintExtractionNodeContent,
+    [CanvasNodeType.PrintVector]: PrintVectorNodeContent,
+    [CanvasNodeType.TrimTransparent]: PngUtilityNodeContent,
+    [CanvasNodeType.ProductPalette]: PngUtilityNodeContent,
+    [CanvasNodeType.ProductWhiteCheck]: PngUtilityNodeContent,
+    [CanvasNodeType.ProductWhiteMatte]: PngUtilityNodeContent,
+    [CanvasNodeType.ProductSquare]: PngUtilityNodeContent,
+    [CanvasNodeType.DetailSlices]: PngUtilityNodeContent,
+    [CanvasNodeType.PrintTileProof]: PngUtilityNodeContent,
+    [CanvasNodeType.PrintMirror]: PngUtilityNodeContent,
+    [CanvasNodeType.PrintAlphaPlate]: PngUtilityNodeContent,
+    [CanvasNodeType.PrintColorPlates]: PngUtilityNodeContent,
+    [CanvasNodeType.PrintDensity300]: PngUtilityNodeContent,
+    [CanvasNodeType.ProductVariation]: ProductVariationNodeContent,
+    [CanvasNodeType.SkuDelivery]: SkuDeliveryNodeContent,
 };
 
 function DrawingContent({ node, theme, drawingProjectId }: CanvasNodeContentProps) {
@@ -384,13 +410,13 @@ function skillOutputModeLabel(mode?: string) {
 }
 
 export function CanvasNodeImageInfo({ node }: { node: CanvasNodeData }) {
-    const width = Math.round(node.metadata?.naturalWidth || node.width);
-    const height = Math.round(node.metadata?.naturalHeight || node.height);
+    const { naturalWidth, naturalHeight } = node.metadata || {};
+    const dimensions = naturalWidth && naturalHeight ? `${Math.round(naturalWidth)} × ${Math.round(naturalHeight)} px` : "";
     const size = formatBytes(node.metadata?.bytes || 0);
+    if (!dimensions && !size) return null;
     return (
         <span className="ml-auto max-w-full shrink-0 truncate rounded-[var(--r-sm)] bg-black/55 px-2 py-1 text-[var(--fs-label)] font-medium leading-none text-white backdrop-blur-sm">
-            {width} x {height}
-            {size ? ` · ${size}` : ""}
+            {[dimensions, size].filter(Boolean).join(" · ")}
         </span>
     );
 }

@@ -26,14 +26,14 @@ export function useCanvasNodeResize(node: CanvasNodeData, scale: number, minimum
         const origin = { x: event.clientX, y: event.clientY };
         let pending = origin;
         let frame: number | null = null;
-        const minimum = getNodeResizeMinSize(node);
+        const minimum = getNodeResizeMinSize(node, minimumHeight);
         const snapshot = {
             position: { ...node.position },
             width: node.width,
             height: node.height,
             corner,
             minimumWidth: minimum.width,
-            minimumHeight: minimumHeight ?? minimum.height,
+            minimumHeight: minimum.height,
             ratio: shouldKeepAspectRatio(node) ? (node.metadata?.naturalWidth || node.width) / (node.metadata?.naturalHeight || node.height || 1) : undefined,
         };
         const listeners = new AbortController();

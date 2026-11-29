@@ -11,6 +11,18 @@ description: 信封、错误码与 OpenAPI
 
 客户端须在发请求**之前**保存操作号和本次意图。一整套图片的每张图、3D 场景的不同阶段、主动要求生成的新版本，各用不同的操作号；仅在重试原意图时沿用。回执未知不等于任务失败，也不是再扣一次的依据。发布时先更新后端，再切换前端；旧后端遇到该字段不保证去重。
 
+### 单图局部修改
+
+`GET /api/model-catalog` 的系统图片型号可返回 `cropRedraw: true`，表示支持单图裁片重绘，**不是蒙版实测结论**。未返回不按支持处理。首版要求固定发行版的声明式 OpenAI Images 文件协议、至少一张参考图、采用协议默认传图，并且能指定不超过 8,388,608 像素的固定画幅。仅支持 `auto` 或仅有超限预设的型号不列为可裁片；允许自定义像素时仍逐次校验所选尺寸。
+
+`capabilityConfig.image.references.strictRegionVerified` 是当前配置对外生效的严格蒙版标记，不是型号名的属性。更换成只收 URL 的适配器或改为 URL 传图后，即使后台曾登记实测，目录也不再放行，提交严格任务同样被拒绝；普通生图不因此停用。目录不代替任务创建时的身份、资源及计费校验。
+
+`POST /api/tasks` 的 `canvas_image` 输入使用 `metadata.edit="region-crop"` 或 `"region-strict"`。单图必须传 `metadata.regionCrop={x,y,width,height}`（原图像素）、自托管端可读取的冻结原图、与裁片同尺寸的本地二值 `mask` 以及固定像素 `config.size`。原图最多 1200 万像素；裁片须小于整图，裁片与模型画幅分别不超过 8,388,608 像素。按出站文件校验型号的单图字节上限。双图换装、迁移保留各自的严格合同，不接受 `region-crop`。
+
+服务端在签名或出站前替换输入：裁片重绘仅发一个裁片文件；单图严格模式另发对齐蒙版。候选须匹配固定画幅，按原坐标合成原尺寸 PNG，只能改允许区。未对齐候选不能交付；失败、重试与恢复不得改发整张原图。保存选区草稿走画布操作接口，不创建生成任务。
+
+单图的两种模式使用同一成品合成步骤：按原图像素从允许区内侧向原图过渡（最多 32 像素），不扩大蒙版。保护孔也参与边界计算，细小选区缩短过渡或直接保留候选；贴住照片边缘时不会凭空加一道边。框外及保护区的四个通道逐字节保持不变。此步骤只影响新合成的 PNG，不改写已保存资源，也不新增上游请求。
+
 ## 包装刀板
 
 `/api/packaging/catalog`、`/api/packaging/projects`、`/api/packaging/projects/:projectId` 读取目录及本人项目。新建版本 0，更新/删除提供当前 revision。严格 JSON 上限 256 KiB；尺寸、快照、就绪图片、归属、面板和配额由服务端校验。
@@ -469,12 +481,18 @@ Agent 通过 `mcp_list_tools` 分三步读取连接目录、指定连接的工�
 | `POST /api/admin/channels`、`PATCH /api/admin/channels/:id` | 原合同增加 `websiteId`；编辑可携带 `expectedUpdatedAt`。关联网站后公共连接从网站取得，Key 凭据和模型独立 |
 | `GET /api/admin/channels/:id/catalog-status` | 返回最近目录 `models/readAt?/stale`，不请求上游 |
 | `POST /api/admin/channels/:id/models/fetch` | 读取该 Key 的目录，返回 `models/added/retained/missing/firstRead/baselineReset/readAt/previousReadAt?`；缺失型号不会自动删除 |
+| `POST /api/admin/channels/:id/models` | 新建模型（包括新建副本），成功返回 `data.model`。同渠道未删除的记录即使停用也占用 `modelKey`；不同产品标识可以共用 `providerModelKey`。不会按同名记录自动更新 |
+| `PATCH /api/admin/channels/:id/models/:modelId` | 更新指定目标，携带该目标的 `expectedUpdatedAt` 和 `expectedPriceVersion`，成功返回 `data.model`。`configurationOnly: true` 仅导入协议、能力和完整价格配置，版本过期则整笔拒绝 |
 | `GET /api/admin/channels/:id/protocol-suggestion` | 查询参数 `providerModelKey/capability`；返回 `protocol?`、`source`（`selection/history/conflict/none/invalid`）、`candidates`、`reason?`、`selectedAt?`。建议不等于明确选择 |
 | `POST /api/admin/channels/:id/models/batch-update`、`POST /api/admin/channel-models/batch-update` | `{models:[{modelId,priceVersion,capabilityVersion,updatedAt,changes}]}`，分别限定单 Key 或允许跨 Key；返回 `data.updated` |
 | `POST /api/admin/channels/:id/models/batch-protocol`、`POST /api/admin/channel-models/batch-protocol` | 支持 `{groups:[{modelIds,protocol}]}`，按模型原类型分组设置协议 |
 | `GET /api/admin/request-protocols` | 返回 `data.protocols[]`，按插件注册表列出声明式请求协议、归档发行版 `releases[]`（含 `version/sha256/current/manifest/bindings`）及渠道模型绑定 |
 | `POST /api/admin/request-protocols/check` | `{manifest,request,response,phase,taskId?}`；使用生产声明式适配器离线构造请求并解析示例响应，不访问上游或创建任务，返回 `data={create,poll?,download?,parsed?,warnings}` |
 | `POST /api/admin/request-protocols` | `{id,expectedSha256?,check}`；校验通过后按稳定 `id`/`providerId` 递增 SemVer 主版本号并打包为 `.yingce-plugin` 归档发行版，摘要冲突返回 409，返回 `data.protocol` |
+
+单个模型新增或编辑时，产品标识已被同渠道另一条记录占用，返回 HTTP 400、`reason=invalid_argument`、`details.field="modelKey"`，不修改已有模型及其价格档。客户端按字段定位错误，不解析提示文案，也不把失败的新增自动改为更新。两种操作的使用说明见[模型资料预设](./model-metadata-presets)。
+
+配置导入只接受已有目标的 `PATCH`，`POST` 带 `configurationOnly: true` 会被拒绝。客户端只发送目标版本和 `protocol/protocolRelease`、`capability/capabilityConfig`、`priceTiers/priceCurrency/referenceVideoBilling`。空 `protocolRelease` 表示跟随当前可用版本，不能偷偷固定或回退到目标以前的版本。服务端从路径锁定的记录读取身份，忽略请求中的型号、上游、展示资料及启停；价格档按目标的同规格路由或目标默认上游保存，不采用请求中的来源路由。不继承严格局改实测结论，也不记录为手动选择协议。能力、价格档或版本校验失败不写入任何修改。
 
 `changes` 可包含 `capability`（仅初始化未设置类型的模型）、`protocol`、`protocolRelease`（指定目标插件发行版 SHA-256，传空串切换到当前发行版，省略沿用原行为）、`displayName`、`description`、`enabled`、`pricingEnabled`、`capabilityTemplate`、`pricingTemplate`。省略字段保持原值，不接受以 `null` 隐式清空或设置为零。`capabilityTemplate` 只需 `{capabilityConfig}`，不能用模板内容隐式切换协议；`pricingTemplate` 为 `{priceCurrency,referenceVideoBilling,priceTiers}`，金额和开关按价格档合同明确提供。
 

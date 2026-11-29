@@ -1,8 +1,19 @@
 import { CanvasNodeType, type CanvasConnection, type CanvasNodeData, type CanvasNodeMetadata } from "@/types/canvas";
 import { resetGenerationTaskMetadata } from "@/lib/canvas/canvas-task-state";
+import { isPngTaskStack, isTaskImageStack, pngDeliveryMatches } from "./canvas-transparent-png.mjs";
 
 export function hasImageBatchResult(node: CanvasNodeData) {
     return Boolean(node.metadata?.content || node.metadata?.storageKey);
+}
+
+/** 只投影选中图片的媒体字段；换主图不能改变订单，空字段也要清掉上一张的值。 */
+export function imageBatchPrimaryMedia(primary?: CanvasNodeData) {
+    const media = primary?.metadata;
+    return {
+        primaryImageId: primary?.id, content: media?.content, previewContent: media?.previewContent, storageKey: media?.storageKey,
+        assetId: media?.assetId, naturalWidth: media?.naturalWidth, naturalHeight: media?.naturalHeight, bytes: media?.bytes,
+        mimeType: media?.mimeType, producedModel: media?.producedModel, verifiedPng: media?.verifiedPng, imageRotation: media?.imageRotation,
+    };
 }
 
 export function liveImageBatchChildren(root: CanvasNodeData, nodes: CanvasNodeData[]) {
@@ -146,6 +157,10 @@ export function restoreUnsubmittedImageBatchChild(current: CanvasNodeData, origi
 export function reconcileImageBatchRoot(root: CanvasNodeData, nodes: CanvasNodeData[]) {
     if (root.metadata?.imageLayerGroup || root.metadata?.experimentalLayerPlan) return root;
     if (root.type !== CanvasNodeType.Image || !root.metadata?.isBatchRoot) return root;
+    if (isTaskImageStack(root)) {
+        if (root.metadata.status !== "success" || !isPngTaskStack(root) || pngDeliveryMatches(root, nodes, root.metadata.taskId!)) return root;
+        return { ...root, metadata: { ...root.metadata, status: "error" as const, resourceReloadAvailable: true, errorDetails: "透明 PNG 成品收据不完整，请重新获取原任务结果" } };
+    }
     const nodeById = new Map(nodes.map((node) => [node.id, node]));
     const children = (root.metadata.batchChildIds || [])
         .map((id) => nodeById.get(id))
@@ -171,32 +186,13 @@ export function reconcileImageBatchRoot(root: CanvasNodeData, nodes: CanvasNodeD
     // 批次父节点只是子任务的投影，不能保留上一轮单图任务的身份/终态。
     const metadata: CanvasNodeMetadata = root.metadata.generationOutputCount ? { ...root.metadata } : resetGenerationTaskMetadata(root.metadata, root.metadata?.status);
     metadata.batchFailedCount = children.filter((node) => node.metadata?.status === "error").length;
-
+    Object.assign(metadata, imageBatchPrimaryMedia(primary));
     if (primary) {
-        metadata.content = primary.metadata?.content;
-        metadata.storageKey = primary.metadata?.storageKey;
-        metadata.assetId = primary.metadata?.assetId;
-        metadata.mimeType = primary.metadata?.mimeType;
-        metadata.bytes = primary.metadata?.bytes;
-        metadata.naturalWidth = primary.metadata?.naturalWidth;
-        metadata.naturalHeight = primary.metadata?.naturalHeight;
-        metadata.primaryImageId = primary.id;
-        if (primary.metadata?.producedModel) metadata.producedModel = primary.metadata.producedModel;
-        else delete metadata.producedModel;
         metadata.status = "success";
         delete metadata.errorDetails;
         delete metadata.generationErrorCode;
         delete metadata.failedPromptFingerprint;
     } else {
-        delete metadata.content;
-        delete metadata.producedModel;
-        delete metadata.storageKey;
-        delete metadata.assetId;
-        delete metadata.mimeType;
-        delete metadata.bytes;
-        delete metadata.naturalWidth;
-        delete metadata.naturalHeight;
-        delete metadata.primaryImageId;
         metadata.status = loading ? "loading" : failed ? "error" : "idle";
         metadata.errorDetails = failed?.metadata?.errorDetails;
         metadata.generationErrorCode = failed?.metadata?.generationErrorCode;

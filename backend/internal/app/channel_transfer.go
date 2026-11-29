@@ -115,6 +115,7 @@ func exportChannelModel(item model.ChannelModel) (SystemChannelExportModel, erro
 	if err != nil {
 		return SystemChannelExportModel{}, err
 	}
+	capabilityConfig.clearStrictRegionVerification()
 	enabled := item.Enabled
 	tiers := make([]ChannelModelPriceTierRequest, 0, len(item.PriceTiers))
 	for _, tier := range item.PriceTiers {
@@ -273,6 +274,7 @@ func (s *Service) importSystemChannel(actor *model.User, imported SystemChannelE
 }
 
 func (s *Service) importChannelModel(actor *model.User, channelID string, imported SystemChannelExportModel) error {
+	imported.CapabilityConfig.clearStrictRegionVerification()
 	explicit := false
 	imported.ProtocolSelectionExplicit = &explicit
 	modelKey := strings.TrimPrefix(strings.TrimSpace(imported.ModelKey), "models/")

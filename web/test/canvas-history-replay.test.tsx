@@ -1,6 +1,7 @@
 import { afterAll, expect, test } from "bun:test";
 import { Window } from "happy-dom";
-import { normalizeCanvasAppearance } from "@/lib/canvas/canvas-appearance";
+import { canvasAppearanceBaseTheme, switchCanvasAppearanceTheme } from "@/lib/canvas/canvas-appearance";
+import type { CanvasColorTheme } from "@/lib/canvas-theme";
 import { createCanvasStateWriter } from "@/lib/canvas/canvas-editor-state";
 import { stampCanvasNodeChanges } from "@/lib/canvas/canvas-node-timestamps";
 import { useCanvasHistory, type CanvasHistorySnapshot } from "@/pages/canvas/use-canvas-history";
@@ -42,12 +43,19 @@ test("拖动撤销比计时器晚提交时仍保留重做；下一笔真实编�
     const root = createRoot(host);
     let history!: ReturnType<typeof useCanvasHistory>;
     let write!: ReturnType<typeof createCanvasStateWriter<typeof initial.nodes>>;
+    let selectLight!: () => void;
     let snapshot = initial;
     function Harness() {
         const [nodes, publish] = useState(initial.nodes);
         const nodesRef = useRef(nodes);
         write = useMemo(() => createCanvasStateWriter(nodesRef, publish, stampCanvasNodeChanges), []);
         const [canvasAppearance, setAppearance] = useState(initial.canvasAppearance);
+        const [themeOverride, setThemeOverride] = useState<CanvasColorTheme | null>(null);
+        const visible = switchCanvasAppearanceTheme(canvasAppearance, themeOverride ?? "dark");
+        selectLight = () => {
+            setAppearance(switchCanvasAppearanceTheme(visible, "light"));
+            setThemeOverride("light");
+        };
         snapshot = { ...initial, nodes, canvasAppearance };
         history = useCanvasHistory({
             ...snapshot,
@@ -56,11 +64,9 @@ test("拖动撤销比计时器晚提交时仍保留重做；下一笔真实编�
                 write(value);
                 return nodesRef.current;
             },
-            restoreHistoryAppearance: (value) => {
-                const normalized = normalizeCanvasAppearance(value, "light");
-                setAppearance(normalized);
-                return normalized;
-            },
+            themeOverride,
+            setThemeOverride,
+            setCanvasAppearance: setAppearance,
             setConnections: noop,
             setChatSessions: noop,
             setActiveChatId: noop,
@@ -71,7 +77,7 @@ test("拖动撤销比计时器晚提交时仍保留重做；下一笔真实编�
             setContextMenu: noop,
         });
         useLayoutEffect(() => history.resetHistory(initial), [history.resetHistory]);
-        return <span>{nodes[0].position.x}</span>;
+        return <span data-tone={canvasAppearanceBaseTheme(visible, "dark")}>{nodes[0].position.x}</span>;
     }
     const move = (x: number) => act(() => write((nodes) => nodes.map((node) => ({ ...node, position: { x, y: 0 } }))));
     try {
@@ -84,6 +90,7 @@ test("拖动撤销比计时器晚提交时仍保留重做；下一笔真实编�
             await Bun.sleep(8);
         });
         expect(host.textContent).toBe("0");
+        expect(host.firstElementChild?.getAttribute("data-tone")).toBe("dark");
         await waitForHistory();
         expect(history.historyState.canRedo).toBe(true);
         await act(async () => history.redoCanvas());
@@ -105,6 +112,14 @@ test("拖动撤销比计时器晚提交时仍保留重做；下一笔真实编�
         expect(history.historyState).toEqual({ canUndo: false, canRedo: false });
         await act(async () => history.undoCanvas());
         expect(host.textContent).toBe("72");
+        await act(async () => selectLight());
+        await waitForHistory();
+        expect(host.firstElementChild?.getAttribute("data-tone")).toBe("light");
+        await act(async () => history.undoCanvas());
+        expect(snapshot.canvasAppearance).toBe(initial.canvasAppearance);
+        expect(host.firstElementChild?.getAttribute("data-tone")).toBe("dark");
+        await act(async () => history.redoCanvas());
+        expect(host.firstElementChild?.getAttribute("data-tone")).toBe("light");
     } finally {
         await act(async () => root.unmount());
         host.remove();

@@ -14,7 +14,8 @@ import type { CreateTaskInput, GenerationTask } from "../src/services/api/task-c
 import { setActiveUserScope } from "../src/lib/user-scope";
 import { defaultConfig, useConfigStore } from "../src/stores/use-config-store";
 import { useUserStore } from "../src/stores/use-user-store";
-import { CanvasNodeType, type CanvasNodeData } from "../src/types/canvas";
+import { CanvasNodeType, type CanvasConnection, type CanvasNodeData } from "../src/types/canvas";
+import { createCanvasBatchInputSnapshot } from "../src/lib/canvas/canvas-batch-input-snapshot";
 
 const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
 const originalAct = Object.getOwnPropertyDescriptor(globalThis, "IS_REACT_ACT_ENVIRONMENT");
@@ -46,7 +47,7 @@ const table: CanvasNodeData = { id: "table", type: CanvasNodeType.BatchTable, ti
 const image = (id: string): CanvasNodeData => ({ ...table, id, type: CanvasNodeType.Image, metadata: { prompt: "Original " + id, model: "test::gpt-image-2" } });
 const envelope = () => ({ data: { code: 0, data: [], msg: "ok" }, status: 200, headers: {} });
 
-async function mountQueue(initial: CanvasNodeData[], realExecutor = false) {
+async function mountQueue(initial: CanvasNodeData[], realExecutor = false, connections: CanvasConnection[] = []) {
     Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", { configurable: true, value: true });
     const intervals = new Set<() => void>();
     const storage = new Map<string, string>();
@@ -135,7 +136,7 @@ async function mountQueue(initial: CanvasNodeData[], realExecutor = false) {
                 addedSkills: [],
                 assets: [],
                 nodesRef: ref,
-                connectionsRef: { current: [] },
+                connectionsRef: { current: connections },
                 setNodes: write,
                 setConnections() {},
                 setSelectedNodeIds() {},
@@ -209,6 +210,43 @@ async function mountQueue(initial: CanvasNodeData[], realExecutor = false) {
 }
 
 const roundTargets = Array.from({ length: 5 }, (_, index) => image("round-" + index));
+
+test("详情页等同一任务的原件真正落地才封存存储键，后续替换不改成功回执", async () => {
+    const suite: CanvasNodeData = { ...table, type: CanvasNodeType.ProductDetailPage, metadata: { generationBatches: [{ id: "receipt-batch", projectId: "test-project", userScope: "user-a", sourceNodeId: table.id, mode: "batch_image", status: "running", createdAt: "", updatedAt: "", items: [{ id: "slot", nodeId: "screen", rowId: "detail-1", status: "running", retryCount: 0, taskId: "task-a" }] }] } };
+    const screen: CanvasNodeData = { ...image("screen"), metadata: { status: "success", taskStatus: "succeeded", taskId: "task-a", content: "/screen.png", batchSourceNodeId: table.id, batchRowId: "detail-1" } };
+    const q = await mountQueue([suite, screen]);
+    const item = () => q.api().ref.current[0].metadata!.generationBatches![0].items[0];
+    const patch = async (fields: Partial<NonNullable<CanvasNodeData["metadata"]>>) => { await act(async () => { q.api().write(current => current.map(n => n.id === screen.id ? { ...n, metadata: { ...n.metadata, ...fields } } : n)); }); };
+    expect(item().status).toBe("running"); // 仅有展示 URL，不是可装订的原件。
+    await patch({ storageKey: "resource:unrelated", taskId: "another-task" });
+    expect(item().taskId).toBe("task-a");
+    expect(item().resultStorageKey).toBeUndefined();
+    await patch({ storageKey: "resource:original", taskId: "task-a" });
+    expect(item()).toMatchObject({ status: "succeeded", taskId: "task-a", resultStorageKey: "resource:original" });
+    await patch({ storageKey: "resource:replacement" });
+    expect(item().resultStorageKey).toBe("resource:original");
+    expect(q.submitted).toEqual([]);
+});
+
+test("详情页只重试原批次的失败屏，已完成两屏保持原资源，费用或回执未定不重发", async () => {
+    const outputs = [0, 1, 2].map((i): CanvasNodeData => ({ ...image(`screen-${i}`), metadata: { ...image("").metadata, batchSourceNodeId: "detail", batchRowId: `row-${i}`, taskId: `task-${i}`, taskStatus: i === 1 ? "failed" : "succeeded", status: i === 1 ? "error" : "success", ...(i === 1 ? {} : { storageKey: `resource:screen-${i}`, assetId: `asset-${i}`, content: `/screen-${i}.png` }) } }));
+    const sku = { ...image("sku"), metadata: { storageKey: "resource:sku" } };
+    const items = outputs.map((o,i) => ({ id: `item-${i}`, nodeId: o.id, rowId: `row-${i}`, status: i === 1 ? "failed" as const : "succeeded" as const, costUncertain: false, retryCount: 0, taskId: `task-${i}`, inputSnapshot: createCanvasBatchInputSnapshot(o,[o,sku],[{ id: `input-${i}`, fromNodeId: sku.id, toNodeId: o.id }],[]) }));
+    const suite: CanvasNodeData = { ...table, type: CanvasNodeType.ProductDetailPage, id: "detail", metadata: { batchTable: { operation: "product", detailSourceKey: sku.metadata.storageKey, productLock: "货号 T1", concurrency: 1, rows: items.map(i => ({ id: i.rowId, inputNodeIds: [sku.id], enabled: true, prompt: "展示商品", outputNodeId: i.nodeId })) }, generationBatches: [{ id: "detail-batch", projectId: "test-project", userScope: "user-a", sourceNodeId: "detail", mode: "batch_image", status: "partial_failed", items, createdAt: "", updatedAt: "" }] } };
+    const q = await mountQueue([suite, sku, ...outputs], false, [{ id: "in", fromNodeId: sku.id, toNodeId: suite.id }]);
+    const retry = async () => { await act(async () => { await q.api().retryFailedBatchItems("detail", "detail-batch", "item-1"); }); };
+    const stage = async (taskStage: string | undefined) => { await act(async () => { q.api().write(current => current.map(n => n.id === "screen-1" ? { ...n, metadata: { ...n.metadata, taskStage } } : n)); }); };
+    await stage("submission_unknown"); await retry();
+    expect(q.submitted).toEqual([]);
+    expect(q.api().ref.current[0].metadata!.generationBatches![0].items[1].retryCount).toBe(0);
+    await stage(undefined);
+    await act(async () => { q.api().retryFailedBatchItems("detail", "detail-batch", "item-0"); });
+    await act(async () => { await Promise.all([q.api().retryFailedBatchItems("detail", "detail-batch", "item-1"), q.api().retryFailedBatchItems("detail", "detail-batch", "item-1")]); });
+    await act(async () => { q.tick(); });
+    expect(q.submitted.map(x => x.id)).toEqual(["screen-1"]);
+    expect(q.api().ref.current[0].metadata!.generationBatches![0].items[1].retryCount).toBe(1);
+    for (const output of [outputs[0], outputs[2]]) expect(q.api().ref.current.find(n => n.id === output.id)?.metadata).toEqual(output.metadata);
+});
 
 /** 同一批节点换一轮提示词后重新入队，模拟批量表格第二轮出图。 */
 async function queueRound(queue: Awaited<ReturnType<typeof mountQueue>>, round: number) {

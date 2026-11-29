@@ -218,7 +218,9 @@ export function useCanvasRenderModel({
         for (const node of candidateNodes) {
             const inView = intersectsCanvasBounds(canvasNodeBounds(node), renderBounds.view);
             const inEntry = intersectsCanvasBounds(canvasNodeBounds(node), renderBounds.enter);
-            result.set(node.id, resolveCanvasNodeLOD(overview, inView, inEntry, node.id === activeNodeId));
+            // 远景只精简普通正文。角色卡同样是 text，但它和其他可操作面板不能等悬停才挂载。
+            const compactOverview = overview && node.type === CanvasNodeType.Text && !node.metadata?.workflowKind && !node.metadata?.previsSceneId && node.metadata?.status !== "loading" && node.metadata?.status !== "error";
+            result.set(node.id, resolveCanvasNodeLOD(compactOverview, inView, inEntry, node.id === activeNodeId));
         }
         return result;
     }, [overview, activeNodeId, renderBounds.enter, renderBounds.view, candidateNodes]);

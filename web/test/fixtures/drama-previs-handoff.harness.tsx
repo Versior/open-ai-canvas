@@ -77,6 +77,7 @@ function Harness() {
         previsScenes: scenes,
         nodesRef,
         connectionsRef,
+        viewportRef: useRef({ k: 2 }),
         getCanvasCenter: () => ({ x: 0, y: 0 }),
         setNodes,
         setConnections,
@@ -394,6 +395,12 @@ test("空画布第一次进入导演台会先投送段视频与参考，再打�
     expect(source?.metadata?.dramaRef?.id).toBe("segment-a");
     expect(previsNode?.metadata?.previsSceneId).toBe(current.scenes[0].id);
     expect(previsNode?.metadata?.referenceAssetNodeIds).toHaveLength(1);
+    expect(previsNode?.width).toBe(260);
+    expect(previsNode?.height).toBe(170);
+    for (const other of current.nodes.current.filter((node) => node !== previsNode)) {
+        const { position: p, width, height } = previsNode!;
+        expect(p.x + width <= other.position.x || other.position.x + other.width <= p.x || p.y + height <= other.position.y || other.position.y + other.height <= p.y).toBe(true);
+    }
 });
 
 test("重复切到动画时间轴会复用已有场景，保留导演修改", async () => {

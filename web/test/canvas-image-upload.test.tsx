@@ -53,6 +53,7 @@ async function mountCanvasUpload(initialNodes: CanvasNodeData[] = []) {
     const noop = () => {};
     function Harness() {
         controller = useCanvasUpload({
+            viewportRef: { current: { k: 1 } },
             canvasId: "canvas-upload-test",
             nodesRef,
             selectedNodeIdsRef: { current: new Set() },

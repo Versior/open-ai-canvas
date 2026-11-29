@@ -9,6 +9,7 @@ import { CanvasSettingsPopover, type CanvasSettingsPlacement } from "./canvas-se
 
 type CanvasImageSettingsPopoverProps = {
     config: AiConfig;
+    referenceCounts: readonly number[];
     onConfigChange: (key: keyof AiConfig, value: string) => void;
     onMissingConfig?: () => void;
     onOpenChange?: (open: boolean) => void;
@@ -22,7 +23,7 @@ type CanvasImageSettingsPopoverProps = {
     showTransparent?: boolean;
 };
 
-export function CanvasImageSettingsPopover({ config, onConfigChange, showCount = true, showTransparent = true, countLimit, onMissingConfig: _unused, ...popover }: CanvasImageSettingsPopoverProps) {
+export function CanvasImageSettingsPopover({ config, referenceCounts, onConfigChange, showCount = true, showTransparent = true, countLimit, onMissingConfig: _unused, ...popover }: CanvasImageSettingsPopoverProps) {
     const { t } = useTranslation();
     const theme = canvasThemes[useActiveTheme()];
     const profile = modelCapabilityConfigFor(config, config.model || config.imageModel).image;
@@ -30,6 +31,7 @@ export function CanvasImageSettingsPopover({ config, onConfigChange, showCount =
     const current = normalizeImageValue(profile, config, resolveModelRequestConfig(config, config.model || config.imageModel).interfaceType);
     const parts: string[] = [];
     if (profile.size.parameter !== "none") parts.push(imageSizeLabel(current.size));
+    if (profile.resolution.supported && current.imageResolution && current.imageResolution !== "auto") parts.push(current.imageResolution.toUpperCase());
     if (profile.quality.supported) parts.push(imageQualityLabel(current.quality));
     // 传了 countLimit 时摘要用原始 config.count，不受单模型 maxOutputs=1 影响。
     if (showCount && (countLimit === undefined ? profile.maxOutputs > 1 : countLimit > 1))
@@ -38,7 +40,7 @@ export function CanvasImageSettingsPopover({ config, onConfigChange, showCount =
     if (!parts.length && !profile.transparentBackground.supported && !profile.parameters?.some((p) => p.enabled !== false)) return null;
     return (
         <CanvasSettingsPopover {...popover} label={t("canvasB.imageSettings.label")} summary={parts.join(" · ") || t("canvasB.imageSettings.background")} width={420}>
-            <ImageSettingsPanel config={config} onConfigChange={onConfigChange} theme={theme} showCount={showCount} showTransparent={showTransparent} quickCount={3} className="space-y-3" countLimit={countLimit} />
+            <ImageSettingsPanel config={config} referenceCounts={referenceCounts} onConfigChange={onConfigChange} theme={theme} showCount={showCount} showTransparent={showTransparent} quickCount={3} className="space-y-3" countLimit={countLimit} />
         </CanvasSettingsPopover>
     );
 }

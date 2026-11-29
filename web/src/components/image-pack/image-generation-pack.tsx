@@ -1,104 +1,113 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { PackImage } from "./image-pack-scene";
+import { useImagePackCycle } from "./use-image-pack-cycle.mjs";
 import "./image-pack-reveal.css";
 
 const ImagePackReveal = lazy(() => import("./image-pack-reveal"));
+const RESULT_IMAGES = "[data-image-pack-result] img, img[data-image-pack-result]";
 
 /** 只为本次挂载亲眼看到生成完成的图片开包；图片加载和任务状态各自负责就绪。 */
 export function ImageGenerationPack({
     pending,
     succeeded,
+    resultKey,
+    taskId,
+    resultUnavailable = false,
     disabled = false,
     label = "正在生成图片",
     pendingActions,
-    onComplete,
     className = "",
     style,
     children,
 }: {
     pending: boolean;
     succeeded: boolean;
+    resultKey?: string;
+    taskId?: string;
+    resultUnavailable?: boolean;
     disabled?: boolean;
     label?: ReactNode;
     pendingActions?: ReactNode;
-    onComplete?: () => void;
     className?: string;
     style?: CSSProperties;
-    children: ReactNode;
+    children: ReactNode | ((active: boolean) => ReactNode);
 }) {
-    const [observed, setObserved] = useState({ pending, succeeded });
-    const [armed, setArmed] = useState(pending && !disabled);
-    const [reveal, setReveal] = useState<{ images: PackImage[]; results: HTMLDivElement } | null>(null);
+    const { active, awaitingResult, currentResult, complete } = useImagePackCycle({ pending, succeeded, resultKey, taskId, disabled, resultUnavailable });
+    const [reveal, setReveal] = useState<{ images: PackImage[]; results: HTMLDivElement; key?: string } | null>(null);
+    const [fadeResult, setFadeResult] = useState(false);
     const [anchor, setAnchor] = useState<HTMLSpanElement | null>(null);
     const resultsRef = useRef<HTMLDivElement>(null);
     const stage = useRef<HTMLDivElement>(null);
     const waitingSize = useRef<{ width: number; height: number }>(undefined);
+    const pendingUI = useRef<{ label: ReactNode; actions: ReactNode } | null>(null);
     useLayoutEffect(() => {
-        if (pending) waitingSize.current = { width: stage.current!.offsetWidth, height: stage.current!.offsetHeight };
+        if (pending && active) {
+            waitingSize.current = { width: stage.current!.offsetWidth, height: stage.current!.offsetHeight };
+            pendingUI.current = { label, actions: pendingActions };
+        } else if (!active || awaitingResult) pendingUI.current = null;
     });
-    if (observed.pending !== pending || observed.succeeded !== succeeded) {
-        setObserved({ pending, succeeded });
-        if (pending) {
-            setArmed(!disabled);
-            setReveal(null);
-        }
-        if (!pending && !succeeded) setArmed(false);
-    }
-    const complete = useCallback(() => {
-        setArmed(false);
-        onComplete?.();
-    }, [onComplete]);
-    useEffect(() => {
-        if (disabled) complete();
-    }, [disabled, complete]);
-    const active = !disabled && (pending || (armed && succeeded));
+    const waitingLabel = pending ? label : pendingUI.current?.label;
+    const waitingActions = pending ? pendingActions : pendingUI.current?.actions;
+    if (pending && fadeResult) setFadeResult(false);
+    if (reveal && (!awaitingResult || !currentResult || reveal.key !== resultKey)) setReveal(null);
+    const revealWithoutScene = useCallback(() => {
+        setFadeResult(true);
+        complete();
+    }, [complete]);
     const prepare = useCallback(() => {
         const results = resultsRef.current;
-        if (!armed || pending || !succeeded || disabled || !results) return;
-        const elements = Array.from(results.querySelectorAll<HTMLImageElement>("[data-image-pack-result] img, img[data-image-pack-result]"));
+        if (!awaitingResult || !currentResult || !results) return;
+        const elements = Array.from(results.querySelectorAll<HTMLImageElement>(RESULT_IMAGES));
         if (elements.length > 8) return complete();
-        if (!elements.length || elements.some((image) => !image.complete || !image.naturalWidth)) return;
+        if (!elements.length || elements.some((image) => image.dataset.canvasImageReady === "false" || !image.complete || !image.naturalWidth)) return;
         const next = elements.map((image, index) => ({ url: image.currentSrc || image.src, label: image.alt || `作品 ${index + 1}` }));
-        setReveal((current) => (current?.results === results && current.images.length === next.length && current.images.every((image, index) => image.url === next[index].url) ? current : { images: next, results }));
-    }, [armed, pending, succeeded, disabled, complete]);
+        setReveal((current) => (current?.key === resultKey && current?.results === results && current.images.length === next.length && current.images.every((image, index) => image.url === next[index].url) ? current : { images: next, results, key: resultKey }));
+    }, [awaitingResult, complete, currentResult, resultKey]);
     useEffect(() => {
-        if (!active) return;
-        if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        if (!awaitingResult) return;
+        if (window.matchMedia("(prefers-reduced-motion: reduce)").matches || stage.current?.closest(".no-motion")) {
             complete();
             return;
         }
-        if (!pending) {
-            const bounds = stage.current!.getBoundingClientRect();
-            if (bounds.bottom < 0 || bounds.top > window.innerHeight || bounds.right < 0 || bounds.left > window.innerWidth) {
-                complete();
-                return;
-            }
-            prepare();
+        const bounds = stage.current!.getBoundingClientRect();
+        if (bounds.bottom < 0 || bounds.top > window.innerHeight || bounds.right < 0 || bounds.left > window.innerWidth) {
+            complete();
+            return;
         }
-    }, [active, pending, children, prepare, complete]);
+        prepare();
+    }, [awaitingResult, children, prepare, complete]);
     return (
-        <div ref={stage} className={`image-pack-slot ${className}`} style={style} data-active={active || undefined}>
-            <div ref={resultsRef} className="image-pack-slot-body" inert={active || undefined} onLoadCapture={active ? prepare : undefined} onErrorCapture={active ? complete : undefined}>
-                {children}
+        <div ref={stage} className={`image-pack-slot ${className}`} style={style} data-active={active || undefined} data-fade-result={fadeResult || undefined}>
+            <div
+                ref={resultsRef}
+                className="image-pack-slot-body"
+                inert={active || undefined}
+                onLoadCapture={awaitingResult ? prepare : undefined}
+                onErrorCapture={awaitingResult && currentResult ? (event) => {
+                    const image = event.target;
+                    if (image instanceof Element && image.matches(RESULT_IMAGES) && image.getAttribute("data-canvas-image-ready") !== "false" && event.currentTarget.contains(image)) complete();
+                } : undefined}
+            >
+                {typeof children === "function" ? children(active) : children}
             </div>
             {active ? (
                 <>
-                    <div className="image-pack-slot-waiting" style={!pending ? waitingSize.current : undefined}>
+                    <div className="image-pack-slot-waiting" style={awaitingResult ? waitingSize.current : undefined}>
                         <div className="image-pack-slot-waiting-content">
                             <span ref={setAnchor} className="image-generation-packet" aria-hidden />
-                            <div className="image-pack-slot-label" role={typeof label === "string" ? "status" : undefined}>
-                                {pending ? label : "图片已生成，正在准备…"}
+                            <div className="image-pack-slot-label" role={awaitingResult || typeof waitingLabel === "string" ? "status" : undefined}>
+                                {awaitingResult ? "图片已生成，正在准备…" : waitingLabel}
                             </div>
                         </div>
                     </div>
-                    {pending && pendingActions ? (
+                    {!awaitingResult && waitingActions ? (
                         <div className="image-pack-slot-actions" data-canvas-no-zoom>
-                            {pendingActions}
+                            {waitingActions}
                         </div>
                     ) : null}
-                    {!pending && reveal && anchor ? (
+                    {awaitingResult && reveal && anchor ? (
                         <Suspense fallback={null}>
-                            <ImagePackReveal images={reveal.images} anchor={anchor} results={reveal.results} onComplete={complete} />
+                            <ImagePackReveal images={reveal.images} anchor={anchor} results={reveal.results} onComplete={complete} onFallback={revealWithoutScene} />
                         </Suspense>
                     ) : null}
                 </>

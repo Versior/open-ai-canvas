@@ -7,3 +7,28 @@
     transform: scale(var(--canvas-node-state-scale, 1));
     transform-origin: top left;
 }
+
+.canvas-layer-pending-actions {
+    position: absolute;
+    inset-inline-start: 50%;
+    bottom: calc(var(--space-8) * var(--canvas-node-state-scale, 1));
+    z-index: var(--node-z-overlay);
+    width: calc(100% / var(--canvas-node-state-scale, 1));
+    padding-inline: var(--space-2);
+    display: flex;
+    justify-content: center;
+    transform: translateX(-50%) scale(var(--canvas-node-state-scale, 1));
+    transform-origin: bottom center;
+    pointer-events: none;
+}
+.canvas-layer-pending-actions .canvas-gen-actions {
+    padding: var(--space-1);
+    border-radius: var(--r-md);
+    background: var(--canvas-gen-surface);
+    box-shadow: var(--button-primary-shadow);
+    pointer-events: auto;
+}
+.canvas-gen-actions[aria-busy="true"] button:disabled {
+    opacity: 0.65;
+    cursor: progress;
+}

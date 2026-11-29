@@ -820,6 +820,7 @@ function GenerationSettingsMenu(props: ComposerProps) {
     const videoResolutionSupported = props.mode === "video" && resolutions.length > 0;
     const imageSummary = [
         ...(mergedProfile.size.parameter !== "none" ? [referenceImageSizeSelected ? referenceImageSizeLabel : usesImageResolutionPicker ? formatImageResolutionSize(props.ratio, imageResolutionOptions) : props.ratio] : []),
+        ...(props.imageProfile.resolution.supported && props.imageResolution && !imageResolutionOptions.some((option) => option.size === props.ratio && option.tier === props.imageResolution.toLowerCase()) ? [props.imageResolution === "auto" ? "自动分辨率" : props.imageResolution.toUpperCase()] : []),
         ...(props.imageProfile.quality.supported ? [qualityLabel] : []),
         ...(imageBatchLimit > 1 ? [props.count] : []),
     ].join(" · ");
@@ -849,6 +850,7 @@ function GenerationSettingsMenu(props: ComposerProps) {
             <div className="creation-parameter-menu">
                 {props.mode === "image" ? (
                     <ImageSizePicker
+                        declaredSizeOptions
                         profile={mergedProfile}
                         size={props.ratio}
                         quality={props.quality}

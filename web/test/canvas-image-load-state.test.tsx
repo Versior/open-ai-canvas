@@ -90,6 +90,28 @@ beforeEach(() => {
     nextAccessUrl = "https://cdn.example.com/fresh.png";
 });
 
+test("远景无图时保留任务详情；重生失败时旧图不能盖住错误或重试入口", async () => {
+    const { CanvasNodeContent } = await import("../src/components/canvas/canvas-node-content");
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    let opened = "";
+    const node: CanvasNodeData = { id: "again", type: CanvasNodeType.Image, title: "服装特写", position: { x: 0, y: 0 }, width: 320, height: 240 };
+    const render = (status: "loading" | "error", renderLOD: "shell" | "preview" | "full", content?: string) => root.render(
+        <CanvasNodeContent node={{ ...node, metadata: { status, content, taskId: "order-B", errorDetails: status === "error" ? "生成未完成" : undefined } }} renderLOD={renderLOD} theme={canvasThemes.light} isEditingContent={false} textareaRef={{ current: null }} isBatchRoot={false} batchCount={0} batchExpanded={false} batchOpening={false} batchRecovering={false} onContentChange={() => {}} onStopEditing={() => {}} mentionReferences={[]} onOpenTaskDetails={n => { opened = n.metadata!.taskId!; }} />
+    );
+    try {
+        await act(async () => render("loading", "shell"));
+        expect(host.textContent).toContain("查看详情");
+        for (const lod of ["preview", "full"] as const) {
+            await act(async () => render("error", lod, "blob:old-result"));
+            expect(host.querySelector(".is-failure")).not.toBeNull();
+            expect(host.querySelector('img[src="blob:old-result"]')).toBeNull();
+            host.querySelector<HTMLButtonElement>(".canvas-gen-detail")!.click();
+            expect(opened).toBe("order-B");
+        }
+    } finally { await act(async () => root.unmount()); }
+});
+
 test("图片初始化抛错只拒绝对应任务，不阻塞同批次的后续图片", async () => {
     const { prepareCanvasImage, canvasImagePreparationStats, isCanvasImageActive } = await import("@/services/canvas-image-loader");
     const original = Object.getOwnPropertyDescriptor(globalThis, "Image")!;

@@ -8,6 +8,7 @@ import { WorkspaceErrorState, WorkspaceNoResultsState, WorkspaceState } from "@/
 import { SegmentedControl } from "@/components/ui/base/segmented-control";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
+import { assertCurrentUserSession, captureUserSession } from "@/lib/user-scope";
 import { copyPoseLibraryItems, listPoseLibrary, poseLibraryFileUrl, POSE_LIBRARY_MAX_USE, type PoseLibraryFacet, type PoseLibraryItem, type PoseLibraryPose } from "@/services/api/pose-library";
 import { resourceFileUrl, resourceStorageKey } from "@/services/api/resources";
 import { useUserStore } from "@/stores/use-user-store";
@@ -24,7 +25,19 @@ type Picked = { item: PoseLibraryItem; pose: PoseLibraryPose };
  * 姿势库：浏览站点导入的姿势参考图，多选后复制成当前用户的资源并插入画布。
  * 图片来自本站数据目录，弹窗不访问任何第三方站点，也不展示素材来源。
  */
-export function CanvasPoseLibraryModal({ open, onClose, onInsert }: { open: boolean; onClose: () => void; onInsert: (payloads: InsertAssetPayload[]) => Promise<unknown> }) {
+export function CanvasPoseLibraryModal({
+    open,
+    onClose,
+    onInsert,
+    maxSelection = POSE_LIBRARY_MAX_USE,
+    connectToNode = false,
+}: {
+    open: boolean;
+    onClose: () => void;
+    onInsert: (payloads: InsertAssetPayload[]) => Promise<unknown>;
+    maxSelection?: number;
+    connectToNode?: boolean;
+}) {
     const { message } = App.useApp();
     const isAdmin = useUserStore((state) => state.user?.role === "admin");
     const userId = useUserStore((state) => state.user?.id);
@@ -97,8 +110,8 @@ export function CanvasPoseLibraryModal({ open, onClose, onInsert }: { open: bool
         setPicked((current) => {
             const next = new Map(current);
             if (next.has(item.id)) next.delete(item.id);
-            else if (next.size >= POSE_LIBRARY_MAX_USE) {
-                message.warning(`一次最多选择 ${POSE_LIBRARY_MAX_USE} 张姿势图`);
+            else if (next.size >= maxSelection) {
+                message.warning(`一次最多选择 ${maxSelection} 张姿势图`);
                 return current;
             } else next.set(item.id, { item, pose });
             return next;
@@ -107,22 +120,28 @@ export function CanvasPoseLibraryModal({ open, onClose, onInsert }: { open: bool
 
     const insert = async () => {
         const selection = Array.from(picked.values());
-        if (!selection.length) return;
+        if (inserting || !selection.length || selection.length > maxSelection) return;
         setInserting(true);
         let payloads: InsertAssetPayload[];
         try {
             // 先由后端把原图复制成当前用户的资源，画布节点和生成任务只引用自己的资源。
-            const copies = await copyPoseLibraryItems(selection.map(({ item }) => item.id));
-            payloads = copies.map((copy) => ({
-                kind: "image",
-                dataUrl: resourceFileUrl(copy.resource.id),
-                storageKey: resourceStorageKey(copy.resource.id),
-                width: copy.resource.width,
-                height: copy.resource.height,
-                bytes: copy.resource.size,
-                mimeType: copy.resource.mimeType,
-                title: `姿势参考·${copy.name}·${copy.angle}`,
-            }));
+            const session = captureUserSession();
+            const ids = selection.map(({ item }) => item.id);
+            const copies = new Map((await copyPoseLibraryItems(ids)).map((copy) => [copy.itemId, copy]));
+            assertCurrentUserSession(session);
+            if (copies.size !== ids.length || !ids.every((id) => copies.get(id)?.resource.id)) throw new Error("姿势原图复制不完整，请重新选择");
+            payloads = ids
+                .map((id) => copies.get(id)!)
+                .map((copy) => ({
+                    kind: "image",
+                    dataUrl: resourceFileUrl(copy.resource.id),
+                    storageKey: resourceStorageKey(copy.resource.id),
+                    width: copy.resource.width,
+                    height: copy.resource.height,
+                    bytes: copy.resource.size,
+                    mimeType: copy.resource.mimeType,
+                    title: `姿势参考·${copy.name}·${copy.angle}`,
+                }));
         } catch (error) {
             message.error(error instanceof Error ? error.message : "姿势图复制失败");
             setInserting(false);
@@ -198,7 +217,7 @@ export function CanvasPoseLibraryModal({ open, onClose, onInsert }: { open: bool
                         </span>
                         <div className="min-w-0">
                             <h2 className="pose-header-title">姿势库</h2>
-                            <p className="pose-header-subtitle">挑选动作参考图插入画布，连到生图节点后人物会照着这个姿势生成</p>
+                            <p className="pose-header-subtitle">{connectToNode ? "只参考动作。按选择顺序连入当前节点，不立即生成。" : "挑选动作参考图插入画布，连到生图节点后可作为姿势参考。"}</p>
                         </div>
                         {libraryEmpty ? null : (
                             <Input
@@ -264,19 +283,19 @@ export function CanvasPoseLibraryModal({ open, onClose, onInsert }: { open: bool
                                     </button>
                                 ))
                             ) : (
-                                <span className="pose-dock-hint">点击卡片选择姿势，可以切换视角多选，一次最多 {POSE_LIBRARY_MAX_USE} 张</span>
+                                <span className="pose-dock-hint">点击卡片选择姿势，可以切换视角多选，一次最多 {maxSelection} 张</span>
                             )}
                         </div>
                         <span className="pose-dock-count">
-                            已选 <strong>{selection.length}</strong> / {POSE_LIBRARY_MAX_USE}
+                            已选 <strong>{selection.length}</strong> / {maxSelection}
                         </span>
                         {selection.length ? (
                             <Button type="text" disabled={inserting} onClick={() => setPicked(new Map())}>
                                 清空
                             </Button>
                         ) : null}
-                        <Button type="primary" loading={inserting} disabled={!selection.length} onClick={() => void insert()}>
-                            插入画布
+                        <Button type="primary" loading={inserting} disabled={!selection.length || selection.length > maxSelection} onClick={() => void insert()}>
+                            {connectToNode ? "连接到当前节点" : "插入画布"}
                         </Button>
                     </footer>
                 </div>

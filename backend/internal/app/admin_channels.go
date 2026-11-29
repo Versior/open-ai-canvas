@@ -5,6 +5,7 @@
 package app
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -119,7 +120,7 @@ func (s *Service) CreateSystemChannel(actor *model.User, req ChannelRequest) (*P
 	if err := s.encryptSystemChannelSecrets(&channel); err != nil {
 		return nil, err
 	}
-	if err := s.saveChannelWithMediaTransport(&channel, actor.ID, req.MediaTransport, true); err != nil {
+	if err := s.saveChannelWithMediaTransport(&channel, actor.ID, req.MediaTransport, nil, false); err != nil {
 		return nil, err
 	}
 	if err := s.syncInitialChannelModels(&channel, req.Models); err != nil {
@@ -178,6 +179,20 @@ func (s *Service) DuplicateSystemChannel(actor *model.User, id string) (*PublicM
 			return nil, idErr
 		}
 		channelModel := sourceModel
+		if channelModel.Capability == "image" {
+			cfg, err := DecodeModelCapabilityConfig(channelModel.CapabilityConfigJSON)
+			if err != nil {
+				return nil, err
+			}
+			if cfg != nil && cfg.Image != nil && cfg.Image.References.StrictRegionVerified {
+				cfg.clearStrictRegionVerification()
+				raw, err := json.Marshal(cfg)
+				if err != nil {
+					return nil, err
+				}
+				channelModel.CapabilityConfigJSON = string(raw)
+			}
+		}
 		channelModel.ID = modelID
 		channelModel.ChannelID = channel.ID
 		channelModel.CreatedAt = time.Time{}
@@ -275,10 +290,12 @@ func (s *Service) UpdateSystemChannel(actor *model.User, id string, req ChannelR
 	if req.SecretKey == "" {
 		next.SecretKey = channel.SecretKey
 	}
+	// Compare plaintext before encryption: changing only a label must not revoke acceptance.
+	connectionChanged := !sameStrictRegionConnection(*channel, next)
 	if err := s.encryptSystemChannelSecrets(&next); err != nil {
 		return nil, err
 	}
-	if err := s.saveChannelWithMediaTransport(&next, actor.ID, req.MediaTransport, false, channel.UpdatedAt); err != nil {
+	if err := s.saveChannelWithMediaTransport(&next, actor.ID, req.MediaTransport, &channel.UpdatedAt, connectionChanged); err != nil {
 		if errors.Is(err, repository.ErrTaskStateConflict) {
 			return nil, BadAuthRequest("Key 分组已被修改，请刷新后重新编辑；本次未保存任何修改")
 		}

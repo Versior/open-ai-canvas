@@ -154,6 +154,7 @@ func (s *Service) SaveAdminChannelWebsite(actor *model.User, id string, req Chan
 			if fresh.WebsiteID != id {
 				continue
 			}
+			previousConnection := *fresh
 			headers, err := ParseOutboundHeadersJSON(fresh.HeadersJSON)
 			if err != nil {
 				return err
@@ -165,6 +166,11 @@ func (s *Service) SaveAdminChannelWebsite(actor *model.User, id string, req Chan
 			fresh.BaseURL, fresh.APIFormat, fresh.ProxyURL = site.BaseURL, site.APIFormat, site.ProxyURL
 			if err := repo.SaveSystemChannelVersion(fresh, fresh.UpdatedAt); err != nil {
 				return err
+			}
+			if !sameStrictRegionConnection(previousConnection, *fresh) {
+				if err := revokeChannelStrictRegion(repo, fresh.ID); err != nil {
+					return err
+				}
 			}
 			count++
 		}

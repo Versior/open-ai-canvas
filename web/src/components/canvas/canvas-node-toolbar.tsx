@@ -751,7 +751,8 @@ export function CanvasNodeInfoModal({
     const [assetTags, setAssetTags] = useState<string[]>([]);
     const [assetTagInput, setAssetTagInput] = useState("");
     const [assetCategory, setAssetCategory] = useState<CanvasAssetCategory>("other");
-    const imageBytes = node?.type === CanvasNodeType.Image && node.metadata?.content ? getDataUrlByteSize(node.metadata.content) : 0;
+    const imageBytes = node?.type === CanvasNodeType.Image ? node.metadata?.bytes || (node.metadata?.content?.startsWith("data:") ? getDataUrlByteSize(node.metadata.content) : 0) : 0;
+    const generationRows = node ? nodeGenerationRows(node, producedModelLabel(config, node.metadata?.model), producedModelLabel(config, node.metadata?.producedModel)) : [];
     const batchCount = node?.type === CanvasNodeType.Image ? node.metadata?.batchChildIds?.length || 0 : 0;
     const nodeTypeLabel =
         node?.type === CanvasNodeType.Text
@@ -825,7 +826,8 @@ export function CanvasNodeInfoModal({
                             </div>
                             <div className="canvas-node-inspector-facts">
                                 <InfoRow label="类型" value={nodeTypeLabel} />
-                                <InfoRow label="尺寸" value={`${Math.round(node.width)} x ${Math.round(node.height)}`} />
+                                <InfoRow label="节点尺寸" value={`${Math.round(node.width)} × ${Math.round(node.height)}`} />
+                                {node.type === CanvasNodeType.Image && node.metadata?.naturalWidth && node.metadata.naturalHeight ? <InfoRow label="原图像素" value={`${node.metadata.naturalWidth} × ${node.metadata.naturalHeight} px`} /> : null}
                                 <InfoRow label="位置" value={`${Math.round(node.position.x)}, ${Math.round(node.position.y)}`} />
                                 {batchCount > 1 ? <InfoRow label="图片组" value={`${batchCount} 张`} /> : null}
                                 {imageBytes ? <InfoRow label="图片大小" value={formatBytes(imageBytes)} /> : null}
@@ -860,13 +862,13 @@ export function CanvasNodeInfoModal({
                             </section>
                         ) : null}
 
-                        {nodeGenerationRows(node, producedModelLabel(config, node.metadata?.producedModel)).length ? (
+                        {generationRows.length ? (
                             <section className="canvas-node-inspector-section">
                                 <div className="canvas-node-inspector-section-heading">
                                     <span>生成信息</span>
                                 </div>
                                 <div className="canvas-node-inspector-facts">
-                                    {nodeGenerationRows(node, producedModelLabel(config, node.metadata?.producedModel)).map((item) => (
+                                    {generationRows.map((item) => (
                                         <InfoRow key={item.label} label={item.label} value={item.value} />
                                     ))}
                                 </div>
@@ -938,7 +940,7 @@ function InfoRow({ label, value }: { label: string; value: ReactNode }) {
     );
 }
 
-function nodeGenerationRows(node: CanvasNodeData, producedModelText: string) {
+function nodeGenerationRows(node: CanvasNodeData, selectedModelText: string, producedModelText: string) {
     const metadata = node.metadata;
     if (!metadata) return [] as Array<{ label: string; value: string }>;
     const rows: Array<{ label: string; value: string }> = [];
@@ -959,9 +961,12 @@ function nodeGenerationRows(node: CanvasNodeData, producedModelText: string) {
         add("耗时", minutes ? `${minutes}分 ${seconds}秒` : `${seconds}秒`);
     };
 
+    add("选用模型", selectedModelText);
     add("产出模型", producedModelText);
-    add("生成尺寸", metadata.size);
-    add("分辨率", metadata.vquality || metadata.quality);
+    add(metadata.size?.includes(":") ? "生成比例" : "请求尺寸", metadata.size);
+    const video = node.type === CanvasNodeType.Video || metadata.generationMode === "video";
+    add("分辨率", video ? metadata.vquality : metadata.imageResolution);
+    if (!video) add("画质", metadata.quality);
     add("秒数", metadata.seconds ? `${metadata.seconds} 秒` : undefined);
     add("生成声音", metadata.generateAudio === undefined ? undefined : metadata.generateAudio === "true" ? "开启" : "关闭");
     add("水印", metadata.watermark === undefined ? undefined : metadata.watermark === "true" ? "开启" : "关闭");

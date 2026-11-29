@@ -57,6 +57,17 @@ function deferred<T>() {
     return { promise, resolve };
 }
 
+test("换装素材准备期间发生变化时，任务创建前的最终检查不允许写入", async () => {
+    installUserScope("try-on-user");
+    let current = true, posts = 0;
+    const pending = runBackendGenerationTask({ mode: "text", config: textConfig(), prompt: "本地准入测试", beforeTaskCreate: () => { if (!current) throw new Error("原件已换版"); } }, {
+        createTask: async () => { posts++; return task("succeeded"); }, waitTask: async () => task("succeeded"), createId: () => "unused",
+    });
+    current = false;
+    await expect(pending).rejects.toThrow("原件已换版");
+    expect(posts).toBe(0);
+});
+
 test("personal submissions only opt in with an explicit operation and batch retries preserve each slot's identity", async () => {
     installUserScope("user-a");
     const base = { mode: "text" as const, prompt: "test", config: textConfig() };

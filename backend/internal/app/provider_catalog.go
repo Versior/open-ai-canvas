@@ -398,6 +398,7 @@ func catalogCapabilityConfig(entry providercatalog.Model, protocolID string) (*M
 		if err := json.Unmarshal(entry.CapabilityConfig, &config); err != nil {
 			return nil, BadAuthRequest("目录中的能力配置无效")
 		}
+		config.clearStrictRegionVerification()
 		return &config, nil
 	}
 	defaults := DefaultModelCapabilityConfigForModel(protocolID, entry.ProviderModelKey)

@@ -17,6 +17,18 @@ import (
 )
 
 func (s *Service) hydrateGenerationMedia(userID string, input *canvasGenerationInput, policy providerMediaHydrationPolicy) error {
+	if _, cropped := input.Metadata["regionCrop"]; cropped {
+		if policy.requireURL || input.Config.mediaTransport.Image == "url" {
+			return BadAuthRequest("局改裁片不能使用原件公网 URL，请使用支持文件蒙版的协议")
+		}
+		if err := s.prepareStrictRegionCrop(userID, input); err != nil {
+			return err
+		}
+	} else if composesRegion(input.Metadata) {
+		if _, err := s.loadStrictRegionForSubmission(userID, *input); err != nil {
+			return err
+		}
+	}
 	groups := [][]providerMedia{input.ReferenceImages, input.ReferenceVideos, input.ReferenceAudios}
 	for groupIndex, group := range groups {
 		mediaPolicy := policy

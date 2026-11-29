@@ -50,6 +50,8 @@ type BackendGenerationTaskOptions = {
     expectedUserScope?: string;
     metadata?: Record<string, unknown>;
     onTaskUpdate?: (task: GenerationTask) => void;
+    /** 资源准备可能跨越画布修改；在写入任务前复核调用方的冻结输入。 */
+    beforeTaskCreate?: () => void;
     onTextDelta?: (text: string) => void;
     streamText?: boolean;
     /** 思考档位或意图（auto/deep）；不传时由模型默认值决定。 */
@@ -95,6 +97,7 @@ export async function runBackendGenerationTask(
         expectedUserScope,
         metadata,
         onTaskUpdate,
+        beforeTaskCreate,
         onTextDelta,
         streamText,
         thinkingLevel,
@@ -121,6 +124,7 @@ export async function runBackendGenerationTask(
         expectedUserScope,
         metadata,
         onTaskUpdate,
+        beforeTaskCreate,
         onTextDelta,
         streamText,
         thinkingLevel,
@@ -355,6 +359,7 @@ async function createAndWaitGenerationTask(options: BackendGenerationTaskOptions
 
 async function createBackendGenerationTask(options: BackendGenerationTaskOptions, prepared: PreparedGenerationReferences, dependencies: GenerationTaskDependencies) {
     assertGenerationBoundary(options);
+    options.beforeTaskCreate?.();
     const task = await dependencies.createTask(backendGenerationTaskInput(options, prepared));
     assertGenerationBoundary(options);
     options.onTaskUpdate?.(task);
@@ -463,14 +468,16 @@ async function prepareBackendImageReference(image: ReferenceImage, preferArkAsse
     if (preferArkAssetUrl && image.arkAssetId) return backendImageReference(image, { url: `asset://${image.arkAssetId}`, sourceResourceId: resourceIdFromStorageKey(image.storageKey) || undefined });
     if (resourceIdFromStorageKey(image.storageKey)) return backendImageReference(image, { storageKey: image.storageKey });
     const sourceUrl = image.url || image.dataUrl;
-    if (/^https?:\/\//i.test(sourceUrl)) return backendImageReference(image, { url: sourceUrl });
     let blob: Blob | null = null;
     if (image.storageKey) {
+        // The display URL may point at a thumbnail; an explicit key binds the original.
         blob = await getImageBlob(image.storageKey);
         assertGenerationBoundary(boundary);
     } else if (sourceUrl) {
+        if (/^https?:\/\//i.test(sourceUrl)) return backendImageReference(image, { url: sourceUrl });
         const response = await fetch(sourceUrl, { signal: boundary.signal });
         assertGenerationBoundary(boundary);
+        if (!response.ok) throw new Error(`参考图片读取失败（HTTP ${response.status}）`);
         blob = await response.blob();
         assertGenerationBoundary(boundary);
     }
@@ -536,7 +543,7 @@ export function backendProviderConfig(config: AiConfig, mode: BackendGenerationM
         quality: omittedImageQuality(config.quality),
         transparentBackground: mode === "image" && !profile.image?.transparentBackground.supported ? undefined : config.transparentBackground,
         count: config.count,
-        videoSeconds: mode === "video" && profile.video?.durationSupported === false ? undefined : config.videoSeconds,
+        ...(mode !== "image" ? { videoSeconds: mode === "video" && profile.video?.durationSupported === false ? undefined : config.videoSeconds,
         vquality: mode === "video" && !profile.video?.resolutions.length ? undefined : config.vquality,
         videoGenerateAudio: mode === "video" && !profile.video?.generateAudio.supported ? undefined : config.videoGenerateAudio,
         videoWatermark: mode === "video" && !profile.video?.watermark.supported ? undefined : config.videoWatermark,
@@ -547,7 +554,7 @@ export function backendProviderConfig(config: AiConfig, mode: BackendGenerationM
         audioSpeed: config.audioSpeed,
         audioLanguage: config.audioLanguage,
         audioDialect: config.audioDialect,
-        audioInstructions: config.audioInstructions,
+        audioInstructions: config.audioInstructions } : {}),
         systemPrompt: config.systemPrompt,
     };
     if (logicalModelIDForConfig(config)) return generationOptions;

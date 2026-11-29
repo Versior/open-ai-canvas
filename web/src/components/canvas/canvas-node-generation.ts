@@ -13,7 +13,7 @@ import { audioFileExtension } from "@/lib/character-voice-formats";
 import { resolveCanvasDrawingReference } from "@/lib/canvas/canvas-drawing-reference";
 import { compileCharacterReferencePrompt, normalizeCharacterImageMentions } from "@/lib/canvas/canvas-character-reference";
 import { createCanvasReferenceLabeler } from "@/lib/canvas/canvas-reference-slots";
-import { nodeReferenceImage } from "@/lib/canvas/canvas-project-generation";
+import { findColorGradeInput, nodeReferenceImage } from "@/lib/canvas/canvas-project-generation";
 import { isCanvasWorkflowProvider } from "@/lib/canvas/canvas-workflow";
 import { canvasVideoFrameIssue, canvasVideoReferenceMode, videoMediaMentionIssue } from "@/lib/canvas/canvas-video-reference-mode";
 import { nodeGenerationPrompt } from "@/lib/canvas/generation-contract";
@@ -743,24 +743,20 @@ function readReferenceImage(node: CanvasNodeData, nodes: CanvasNodeData[], conne
     if (node.type === CanvasNodeType.ColorGrade) {
         // 调色节点自己不存图：源图在上游，参数在 metadata。没连线就跳过这条输入，
         // 而不是抛错——画布上放一个还没连线的调色节点是很正常的中间状态。
-        // 判据与节点渲染保持一致（都要求上游是带 content 的图片），
-        // 否则会出现「预览里看到了、生成时却没用上」这类不报错的偏差。
-        const source = getContextResourceNodes(node.id, nodes, connections).find((item) => getNodeResourceKind(item) === "image" && item.metadata?.content);
-        const url = source?.metadata?.content;
-        if (!source || !url) return null;
+        const input = findColorGradeInput(getContextResourceNodes(node.id, nodes, connections));
+        if (!input) return null;
 
         const grade = node.metadata?.colorGrade;
         // 未调色时直接透传源图，省掉一次渲染与上传（也就不占文件容量）。
         if (!grade || isNeutralColorGrade(grade)) {
-            const passthrough = nodeReferenceImage(source);
-            return passthrough ? { ...passthrough, id: node.id, name: node.title || `调色-${node.id}` } : null;
+            return { ...input.image, id: node.id, name: node.title || `调色-${node.id}` };
         }
         return {
             id: node.id,
             name: node.title || `调色-${node.id}`,
             type: "image/png",
             dataUrl: "",
-            source: { kind: "colorgrade", url, grade },
+            source: { kind: "colorgrade", url: input.image.dataUrl, storageKey: input.image.storageKey, grade },
         };
     }
     return nodeReferenceImage(node);

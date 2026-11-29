@@ -11,6 +11,7 @@ import { imageGenerationReferenceConnections } from "@/lib/canvas/canvas-resourc
 import { followsReferenceImageSize } from "@/lib/canvas/canvas-reference-image-size";
 import { canvasGenerationPromptMetadata } from "@/lib/canvas/canvas-generation-submission";
 import { batchOutputResultPending } from "@/lib/canvas/canvas-batch-references";
+import { studioOrderKind } from "@/lib/canvas/commerce-image-edits.mjs";
 import { mediaVersionFieldsBeforeReplace } from "@/lib/canvas/canvas-media-versions";
 import { commitProducedModel } from "@/lib/canvas/produced-model";
 import { CONTENT_MODERATION_ERROR_CODE, generationFailureMetadata, type GenerationFailureMetadata } from "@/lib/generation-error";
@@ -36,6 +37,7 @@ export async function executeImageGeneration(
         generationContext,
         controller,
         expectedUserScope,
+        beforeTaskCreate,
         projectId,
         setNodes,
         setConnections,
@@ -92,7 +94,8 @@ export async function executeImageGeneration(
               : imageSizeSource
                 ? fitImageNodeSize(imageSizeSource.metadata?.naturalWidth || imageSizeSource.width, imageSizeSource.metadata?.naturalHeight || imageSizeSource.height)
                 : imageConfig;
-    const outputNodeSize = canvasNodeCreationSize(CanvasNodeType.Image, suggestedNodeSize, reuseSourceNode ? (sourceNode ? [sourceNode] : []) : canvasNodes, { sourceNodeId: sourceNode?.id, preserveRatio: true });
+    const creationZoom = reuseSourceNode ? sourceNode?.metadata?.creationZoom : undefined;
+    const outputNodeSize = canvasNodeCreationSize(CanvasNodeType.Image, suggestedNodeSize, reuseSourceNode ? (sourceNode ? [sourceNode] : []) : canvasNodes, { sourceNodeId: sourceNode?.id, preserveRatio: true, zoom: creationZoom });
     const parentPosition = sourceNode?.position || { x: 0, y: 0 };
     const parentWidth = sourceNode?.width || parentConfig.width;
     const parentHeight = sourceNode?.height || parentConfig.height;
@@ -164,6 +167,7 @@ export async function executeImageGeneration(
             ...sizeSourceMetadata,
             batchRootId: rootId,
             manualSize: outputNodeSize.manualSize,
+            creationZoom,
             ...generationMetadata,
             ...styleMetadata,
             ...skillMetadata,
@@ -232,10 +236,12 @@ export async function executeImageGeneration(
                         referenceImages,
                         signal: controller.signal,
                         expectedUserScope,
+                        beforeTaskCreate,
                         metadata: {
                             assetTitle: childNodes.find((node) => node.id === targetId)?.title || rootNode.title,
                             sourceNodeId: nodeId,
                             ...taskContext,
+                            studioTool: studioOrderKind(sourceNode, undefined),
                             resolvedCharacterVersions: generationContext.resolvedCharacterVersions,
                             promptTemplateOperation: sourceNode?.metadata?.promptTemplateOperation,
                             promptTemplateVariables: sourceNode?.metadata?.promptTemplateVariables,

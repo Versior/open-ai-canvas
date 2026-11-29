@@ -81,6 +81,7 @@ test("opening and cancelling create nothing; confirming creates one connected re
         connectionsRef.current = connections;
         const tools = useCanvasMediaTools({
             projectId: "canvas-test",
+            saveCanvasToServer: async () => { throw new Error("unexpected canvas save"); },
             nodesRef,
             connectionsRef,
             selectedNodeIdsRef: useRef(new Set<string>()),
@@ -224,6 +225,9 @@ test("retry reuses the result node and depth parameters; a missing source cannot
         nodesSnapshot = nodes;
         removeSource = () => setNodes((current) => current.filter((node) => node.id !== source.id));
         retry = useCanvasGenerationRetry({
+            isLayerRequestBusy: () => false,
+            resyncGenerationTaskNode: async () => { throw new Error("视频重试不应走拆层恢复"); },
+            retryFailedBatchItems: () => { throw new Error("视频重试不应提交图片批次"); },
             projectId: "canvas-test",
             addedSkills: [],
             assets: [],

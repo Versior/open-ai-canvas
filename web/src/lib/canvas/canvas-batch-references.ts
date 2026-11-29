@@ -59,7 +59,7 @@ export function syncBatchColumnReferences(nodes: CanvasNodeData[], connections: 
     let changed = false;
     const next = nodes.map((node) => {
         const table = node.metadata?.batchTable;
-        if (!table || node.metadata?.locked || node.metadata?.ecommerceFlowId) return node;
+        if (node.type !== "batch-table" || !table || node.metadata?.locked || node.metadata?.ecommerceFlowId) return node;
         const columns = batchReferenceColumns(table);
         const inputs = batchInputColumns(node, incoming.get(node.id) || []).map((ids) =>
             ids.filter((id) => {
@@ -113,7 +113,7 @@ export function filterBatchCellConnections<T extends { connection: CanvasConnect
 /** Row references are the source of truth. Preserve existing edge IDs when the binding is unchanged. */
 export function reconcileBatchCellConnections(nodes: CanvasNodeData[], connections: CanvasConnection[]) {
     const byId = new Map(nodes.map((node) => [node.id, node]));
-    const managed = new Set(nodes.filter((node) => node.metadata?.batchTable?.referenceMode === "cells").map((node) => node.id));
+    const managed = new Set(nodes.filter((node) => node.type === "batch-table" && node.metadata?.batchTable?.referenceMode === "cells").map((node) => node.id));
     const existing = new Map(connections.filter((connection) => parseBatchCellHandle(connection.toHandleId)).map((connection) => [`${connection.toNodeId}|${connection.toHandleId}|${connection.fromNodeId}`, connection]));
     const next = connections.filter((connection) => !parseBatchCellHandle(connection.toHandleId) || !managed.has(connection.toNodeId));
     for (const id of managed) {

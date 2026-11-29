@@ -29,8 +29,9 @@ export type ReferenceImage = {
           }
         | {
               kind: "colorgrade";
-              /** 上游源图地址 */
+              /** 旧图可只有 URL；有原件键时不以展示地址代替原件。 */
               url: string;
+              storageKey?: string;
               grade: CanvasColorGrade;
           };
 };

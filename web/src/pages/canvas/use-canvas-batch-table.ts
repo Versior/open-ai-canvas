@@ -1,17 +1,18 @@
 import { translate } from "@/i18n";
-import { useCallback, useMemo, useState, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useState, type Dispatch, type SetStateAction } from "react";
 import { App } from "antd";
 import { nanoid } from "nanoid";
 
 import { MAX_BATCH_REFERENCE_COLUMNS, batchGenerationRows, batchInputColumns, batchReferenceColumns, batchReferenceHandleId, batchTextInputColumns, insertBatchRow, createBatchRowsFromColumns, moveBatchReferenceCell, removeLastBatchReferenceColumn, reorderBatchReferenceColumns } from "@/lib/canvas/canvas-batch-table";
 import { reconcileBatchCellConnections } from "@/lib/canvas/canvas-batch-references";
 import { patchCanvasBatchTableData, prepareCanvasBatchTableGeneration, type CanvasBatchGenerationTarget } from "@/lib/canvas/canvas-batch-table-state";
-import { navigateToSettings } from "@/lib/settings-navigation";
-import { useConfigStore, useEffectiveConfig } from "@/stores/use-config-store";
+import { currentEffectiveConfig, useEffectiveConfig } from "@/stores/use-config-store";
+import { batchImageNeeds } from "@/lib/canvas/commerce-image-edits.mjs";
 import { CanvasNodeType, type CanvasBatchRow, type CanvasBatchTableData, type CanvasConnection, type CanvasGenerationBatchMode, type CanvasNodeData } from "@/types/canvas";
 import type { BatchGenerationSettings } from "@/components/canvas/batch-generation-settings-dialog";
 import type { Asset } from "@/stores/use-asset-store";
 import { isRetiredEcommerceNode } from "@/lib/canvas/canvas-retired-nodes";
+import { boundBatchInputsCurrent } from "@/lib/canvas/canvas-batch-receipt";
 
 type Options = {
     nodesRef: { current: CanvasNodeData[] };
@@ -20,13 +21,14 @@ type Options = {
     setNodes: Dispatch<SetStateAction<CanvasNodeData[]>>;
     setConnections: Dispatch<SetStateAction<CanvasConnection[]>>;
     setSelectedNodeIds: Dispatch<SetStateAction<Set<string>>>;
-    enqueueGenerationBatch: (sourceNodeId: string, mode: CanvasGenerationBatchMode, targets: CanvasBatchGenerationTarget[], options?: { concurrency?: number }) => string | undefined;
+    enqueueGenerationBatch: (sourceNodeId: string, mode: CanvasGenerationBatchMode, targets: CanvasBatchGenerationTarget[], options?: { concurrency?: number; preparedNodes?: CanvasNodeData[] }) => string | undefined;
 };
 
 type PendingBatchGen = {
     nodeId: string;
     rows: CanvasBatchRow[];
     concurrency: number;
+    needs: ReturnType<typeof batchImageNeeds>;
     tableSnapshot: string;
     requestedRowIds?: string[];
 };
@@ -34,7 +36,6 @@ type PendingBatchGen = {
 export function useCanvasBatchTable({ nodesRef, connectionsRef, assets, setNodes, setConnections, setSelectedNodeIds, enqueueGenerationBatch }: Options) {
     const { message } = App.useApp();
     const effectiveConfig = useEffectiveConfig();
-    const isAiConfigReady = useConfigStore((state) => state.isAiConfigReady);
 
     const [batchGenDialog, setBatchGenDialog] = useState<{ open: boolean; pending: PendingBatchGen | null }>({ open: false, pending: null });
 
@@ -160,64 +161,51 @@ export function useCanvasBatchTable({ nodesRef, connectionsRef, assets, setNodes
         const { nodeId, rows, concurrency } = pending;
         const sourceNode = nodesRef.current.find((item) => item.id === nodeId);
         const table = sourceNode?.metadata?.batchTable;
-        if (!sourceNode || !table) return;
-
-        const selectableRowIds = new Set(batchGenerationRows(sourceNode, nodesRef.current, pending.requestedRowIds).map((row) => row.id));
-        if (JSON.stringify(table) !== pending.tableSnapshot || !rows.every((row) => selectableRowIds.has(row.id))) {
+        if (!sourceNode || !table) {
             message.warning(translate("canvasPage.batchTable.stateChanged"));
-            return;
+            return false;
         }
 
-        const mergedConfig = { ...effectiveConfig, ...settings };
-        if (!isAiConfigReady(mergedConfig, mergedConfig.imageModel || mergedConfig.model)) {
-            message.error(translate("canvasPage.batchTable.modelNotConfigured"));
+        const selectableRowIds = new Set(batchGenerationRows(sourceNode, nodesRef.current, pending.requestedRowIds).map((row) => row.id));
+        if (!boundBatchInputsCurrent(sourceNode, nodesRef.current, connectionsRef.current) || JSON.stringify(table) !== pending.tableSnapshot || !rows.every((row) => selectableRowIds.has(row.id))) {
+            message.warning(translate("canvasPage.batchTable.stateChanged"));
             return;
         }
 
         let prepared: ReturnType<typeof prepareCanvasBatchTableGeneration>;
         try {
-            prepared = prepareCanvasBatchTableGeneration({ nodes: nodesRef.current, connections: connectionsRef.current, sourceNodeId: nodeId, rows, config: effectiveConfig, settings, assets });
+            prepared = prepareCanvasBatchTableGeneration({ nodes: nodesRef.current, connections: connectionsRef.current, sourceNodeId: nodeId, rows, config: currentEffectiveConfig(), settings, assets });
         } catch (error) {
             message.error(error instanceof Error ? error.message : translate("canvasPage.batchTable.snapshotFailed"));
             return;
         }
         const { nodes: nextNodes, connections: nextConnections, targets } = prepared;
-        nodesRef.current = nextNodes;
-        connectionsRef.current = nextConnections;
-        setNodes(nextNodes);
+        if (!enqueueGenerationBatch(nodeId, "batch_image", targets, { concurrency, preparedNodes: nextNodes })) return false;
         setConnections(nextConnections);
         setSelectedNodeIds(new Set(targets.map((target) => target.nodeId)));
-        if (enqueueGenerationBatch(nodeId, "batch_image", targets, { concurrency })) message.success(translate("canvasPage.batchTable.queued", { count: targets.length }));
-    }, [assets, connectionsRef, effectiveConfig, enqueueGenerationBatch, isAiConfigReady, message, nodesRef, setConnections, setNodes, setSelectedNodeIds]);
+        message.success(translate("canvasPage.batchTable.queued", { count: targets.length }));
+        return true;
+    }, [assets, connectionsRef, enqueueGenerationBatch, message, nodesRef, setConnections, setSelectedNodeIds]);
 
     const generateRows = useCallback((nodeId: string, requestedRowIds?: string[]) => {
         const sourceNode = nodesRef.current.find((item) => item.id === nodeId);
         const table = sourceNode?.metadata?.batchTable;
         // 旧电商创作表已下线：它的行是电商套图方案，不能按普通批量表提交。
         if (!sourceNode || !table || isRetiredEcommerceNode(sourceNode)) return;
-        const imageModel = effectiveConfig.imageModel || effectiveConfig.model;
-        if (!isAiConfigReady(effectiveConfig, imageModel)) {
-            navigateToSettings({ continueCreation: true });
-            return;
-        }
+        if (!boundBatchInputsCurrent(sourceNode, nodesRef.current, connectionsRef.current)) return message.warning("原图或草稿已变化，请重新核对后提交");
         const rows = batchGenerationRows(sourceNode, nodesRef.current, requestedRowIds);
         if (!rows.length) return message.info(translate("canvasPage.batchTable.nothingToSubmit"));
 
-        setBatchGenDialog({ open: true, pending: { nodeId, rows, concurrency: table.concurrency, tableSnapshot: JSON.stringify(table), requestedRowIds } });
-    }, [effectiveConfig, isAiConfigReady, message, nodesRef]);
+        setBatchGenDialog({ open: true, pending: { nodeId, rows, needs: batchImageNeeds(sourceNode.type, rows), concurrency: table.concurrency, tableSnapshot: JSON.stringify(table), requestedRowIds } });
+    }, [message, nodesRef, connectionsRef]);
 
     const closeBatchGenDialog = useCallback(() => {
         setBatchGenDialog({ open: false, pending: null });
     }, []);
 
     const confirmBatchGenDialog = useCallback((settings: BatchGenerationSettings) => {
-        if (batchGenDialog.pending) {
-            executeBatchGeneration(batchGenDialog.pending, settings);
-        }
-        setBatchGenDialog({ open: false, pending: null });
-    }, [batchGenDialog.pending, executeBatchGeneration]);
-
-    const dialogConfig = useMemo(() => effectiveConfig, [effectiveConfig]);
+        if (batchGenDialog.pending && executeBatchGeneration(batchGenDialog.pending, settings)) closeBatchGenDialog();
+    }, [batchGenDialog.pending, closeBatchGenDialog, executeBatchGeneration]);
 
     return {
         addReferenceColumn,
@@ -235,7 +223,8 @@ export function useCanvasBatchTable({ nodesRef, connectionsRef, assets, setNodes
         batchGenDialogOpen: batchGenDialog.open,
         batchGenDialogRowCount: batchGenDialog.pending?.rows.length ?? 0,
         batchGenDialogConcurrency: batchGenDialog.pending?.concurrency ?? 1,
-        batchGenDialogConfig: dialogConfig,
+        batchGenDialogConfig: effectiveConfig,
+        batchGenDialogNeeds: batchGenDialog.pending?.needs,
         closeBatchGenDialog,
         confirmBatchGenDialog,
     };

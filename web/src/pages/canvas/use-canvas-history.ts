@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 
 import type { CanvasAppearance } from "@/lib/canvas/canvas-appearance";
-import type { CanvasBackgroundMode } from "@/lib/canvas-theme";
+import type { CanvasBackgroundMode, CanvasColorTheme } from "@/lib/canvas-theme";
 import type { CanvasAssistantSession, CanvasConnection, CanvasNodeData, ContextMenuState } from "@/types/canvas";
 
 export type CanvasHistorySnapshot = {
@@ -31,23 +31,28 @@ type ValuePatch<T> = {
     after: T;
 };
 
+// 一次画布内的明暗选择可以撤销，但不是项目同步字段。
+type EditorHistorySnapshot = CanvasHistorySnapshot & { themeOverride: CanvasColorTheme | null };
+
 type CanvasHistoryPatch = {
     nodes?: EntityPatch<CanvasNodeData>;
     connections?: EntityPatch<CanvasConnection>;
     chatSessions?: EntityPatch<CanvasAssistantSession>;
     activeChatId?: ValuePatch<string | null>;
     canvasAppearance?: ValuePatch<CanvasAppearance>;
+    themeOverride?: ValuePatch<CanvasColorTheme | null>;
     backgroundMode?: ValuePatch<CanvasBackgroundMode>;
     showImageInfo?: ValuePatch<boolean>;
 };
 
-type UseCanvasHistoryOptions = CanvasHistorySnapshot & {
+type UseCanvasHistoryOptions = EditorHistorySnapshot & {
     projectLoaded: boolean;
     restoreHistoryNodes: (nodes: CanvasNodeData[]) => CanvasNodeData[];
     setConnections: Dispatch<SetStateAction<CanvasConnection[]>>;
     setChatSessions: Dispatch<SetStateAction<CanvasAssistantSession[]>>;
     setActiveChatId: Dispatch<SetStateAction<string | null>>;
-    restoreHistoryAppearance: (appearance: CanvasAppearance) => CanvasAppearance;
+    setCanvasAppearance: (appearance: CanvasAppearance) => void;
+    setThemeOverride: (theme: CanvasColorTheme | null) => void;
     setBackgroundMode: Dispatch<SetStateAction<CanvasBackgroundMode>>;
     setShowImageInfo: Dispatch<SetStateAction<boolean>>;
     setSelectedNodeIds: Dispatch<SetStateAction<Set<string>>>;
@@ -62,13 +67,15 @@ export function useCanvasHistory({
     chatSessions,
     activeChatId,
     canvasAppearance,
+    themeOverride,
     backgroundMode,
     showImageInfo,
     restoreHistoryNodes,
     setConnections,
     setChatSessions,
     setActiveChatId,
-    restoreHistoryAppearance,
+    setCanvasAppearance,
+    setThemeOverride,
     setBackgroundMode,
     setShowImageInfo,
     setSelectedNodeIds,
@@ -76,14 +83,18 @@ export function useCanvasHistory({
     setContextMenu,
 }: UseCanvasHistoryOptions) {
     const historyRef = useRef<{ past: CanvasHistoryPatch[]; future: CanvasHistoryPatch[] }>({ past: [], future: [] });
-    const lastHistoryRef = useRef<CanvasHistorySnapshot | null>(null);
+    const lastHistoryRef = useRef<EditorHistorySnapshot | null>(null);
     const historyCommitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const historyPausedRef = useRef(false);
     const [historyState, setHistoryState] = useState({ canUndo: false, canRedo: false });
+    const themeOverrideRef = useRef(themeOverride);
+    useLayoutEffect(() => {
+        themeOverrideRef.current = themeOverride;
+    }, [themeOverride]);
 
     const createHistorySnapshot = useCallback(
-        (): CanvasHistorySnapshot => ({ nodes, connections, chatSessions, activeChatId, canvasAppearance, backgroundMode, showImageInfo }),
-        [activeChatId, backgroundMode, canvasAppearance, chatSessions, connections, nodes, showImageInfo],
+        (): EditorHistorySnapshot => ({ nodes, connections, chatSessions, activeChatId, canvasAppearance, themeOverride, backgroundMode, showImageInfo }),
+        [activeChatId, backgroundMode, canvasAppearance, chatSessions, connections, nodes, showImageInfo, themeOverride],
     );
 
     const clearCommitTimer = useCallback(() => {
@@ -96,7 +107,7 @@ export function useCanvasHistory({
         (snapshot: CanvasHistorySnapshot) => {
             clearCommitTimer();
             historyRef.current = { past: [], future: [] };
-            lastHistoryRef.current = snapshot;
+            lastHistoryRef.current = { ...snapshot, themeOverride: themeOverrideRef.current };
             historyPausedRef.current = false;
             setHistoryState({ canUndo: false, canRedo: false });
         },
@@ -104,11 +115,12 @@ export function useCanvasHistory({
     );
 
     const applyHistorySnapshot = useCallback(
-        (snapshot: CanvasHistorySnapshot) => {
+        (snapshot: EditorHistorySnapshot) => {
             clearCommitTimer();
             const nodes = restoreHistoryNodes(snapshot.nodes);
-            const canvasAppearance = restoreHistoryAppearance(snapshot.canvasAppearance);
-            lastHistoryRef.current = { ...snapshot, nodes, canvasAppearance };
+            lastHistoryRef.current = { ...snapshot, nodes };
+            setCanvasAppearance(snapshot.canvasAppearance);
+            setThemeOverride(snapshot.themeOverride);
             setConnections(snapshot.connections);
             setChatSessions(snapshot.chatSessions);
             setActiveChatId(snapshot.activeChatId);
@@ -119,7 +131,7 @@ export function useCanvasHistory({
             setContextMenu(null);
             setHistoryState({ canUndo: historyRef.current.past.length > 0, canRedo: historyRef.current.future.length > 0 });
         },
-        [clearCommitTimer, restoreHistoryNodes, restoreHistoryAppearance, setActiveChatId, setBackgroundMode, setChatSessions, setConnections, setContextMenu, setSelectedConnectionId, setSelectedNodeIds, setShowImageInfo],
+        [clearCommitTimer, restoreHistoryNodes, setCanvasAppearance, setThemeOverride, setActiveChatId, setBackgroundMode, setChatSessions, setConnections, setContextMenu, setSelectedConnectionId, setSelectedNodeIds, setShowImageInfo],
     );
 
     const undoCanvas = useCallback(() => {
@@ -147,18 +159,19 @@ export function useCanvasHistory({
         if (!previous || snapshotsShareReferences(previous, next)) return;
 
         clearCommitTimer();
-        historyCommitTimerRef.current = setTimeout(() => {
-            const current = createHistorySnapshot();
-            const last = lastHistoryRef.current;
-            if (!last) return;
-            const patch = createCanvasHistoryPatch(last, current);
+        const record = () => {
+            const patch = createCanvasHistoryPatch(previous, next);
             historyCommitTimerRef.current = null;
-            lastHistoryRef.current = current;
+            lastHistoryRef.current = next;
             if (!patch) return;
             historyRef.current.past = [...historyRef.current.past.slice(-49), patch];
             historyRef.current.future = [];
             setHistoryState({ canUndo: true, canRedo: false });
-        }, 180);
+        };
+        // Node insertions/removals are discrete commands. Never merge two rapid drops
+        // or leave a newly added node outside the immediately available undo stack.
+        if (previous.nodes.length !== next.nodes.length) record();
+        else historyCommitTimerRef.current = setTimeout(record, 180);
 
         return clearCommitTimer;
     }, [clearCommitTimer, createHistorySnapshot, projectLoaded]);
@@ -168,25 +181,27 @@ export function useCanvasHistory({
     return { getHistoryCleanupContext, historyPausedRef, historyState, redoCanvas, resetHistory, undoCanvas };
 }
 
-function snapshotsShareReferences(before: CanvasHistorySnapshot, after: CanvasHistorySnapshot) {
+function snapshotsShareReferences(before: EditorHistorySnapshot, after: EditorHistorySnapshot) {
     return (
         before.nodes === after.nodes &&
         before.connections === after.connections &&
         before.chatSessions === after.chatSessions &&
         before.activeChatId === after.activeChatId &&
         before.canvasAppearance === after.canvasAppearance &&
+        before.themeOverride === after.themeOverride &&
         before.backgroundMode === after.backgroundMode &&
         before.showImageInfo === after.showImageInfo
     );
 }
 
-function createCanvasHistoryPatch(before: CanvasHistorySnapshot, after: CanvasHistorySnapshot): CanvasHistoryPatch | null {
+function createCanvasHistoryPatch(before: EditorHistorySnapshot, after: EditorHistorySnapshot): CanvasHistoryPatch | null {
     const patch: CanvasHistoryPatch = {};
     patch.nodes = createEntityPatch(before.nodes, after.nodes);
     patch.connections = createEntityPatch(before.connections, after.connections);
     patch.chatSessions = createEntityPatch(before.chatSessions, after.chatSessions);
     if (before.activeChatId !== after.activeChatId) patch.activeChatId = { before: before.activeChatId, after: after.activeChatId };
     if (before.canvasAppearance !== after.canvasAppearance) patch.canvasAppearance = { before: before.canvasAppearance, after: after.canvasAppearance };
+    if (before.themeOverride !== after.themeOverride) patch.themeOverride = { before: before.themeOverride, after: after.themeOverride };
     if (before.backgroundMode !== after.backgroundMode) patch.backgroundMode = { before: before.backgroundMode, after: after.backgroundMode };
     if (before.showImageInfo !== after.showImageInfo) patch.showImageInfo = { before: before.showImageInfo, after: after.showImageInfo };
     return Object.values(patch).some(Boolean) ? patch : null;
@@ -214,13 +229,14 @@ function createEntityPatch<T extends { id: string }>(before: T[], after: T[]): E
     };
 }
 
-function applyCanvasHistoryPatch(snapshot: CanvasHistorySnapshot, patch: CanvasHistoryPatch, side: "before" | "after"): CanvasHistorySnapshot {
+function applyCanvasHistoryPatch(snapshot: EditorHistorySnapshot, patch: CanvasHistoryPatch, side: "before" | "after"): EditorHistorySnapshot {
     return {
         nodes: patch.nodes ? applyEntityPatch(snapshot.nodes, patch.nodes, side) : snapshot.nodes,
         connections: patch.connections ? applyEntityPatch(snapshot.connections, patch.connections, side) : snapshot.connections,
         chatSessions: patch.chatSessions ? applyEntityPatch(snapshot.chatSessions, patch.chatSessions, side) : snapshot.chatSessions,
         activeChatId: patch.activeChatId ? patch.activeChatId[side] : snapshot.activeChatId,
         canvasAppearance: patch.canvasAppearance ? patch.canvasAppearance[side] : snapshot.canvasAppearance,
+        themeOverride: patch.themeOverride ? patch.themeOverride[side] : snapshot.themeOverride,
         backgroundMode: patch.backgroundMode ? patch.backgroundMode[side] : snapshot.backgroundMode,
         showImageInfo: patch.showImageInfo ? patch.showImageInfo[side] : snapshot.showImageInfo,
     };

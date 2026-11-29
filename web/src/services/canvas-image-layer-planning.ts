@@ -1,7 +1,8 @@
 import { MAX_LAYER_PIXELS } from "@/lib/canvas/canvas-image-layers";
 import { latestImageLayerPlan } from "@/lib/canvas/canvas-image-layer-plan";
 import { listGenerationTasks, queryGenerationTask } from "@/services/api/task-center";
-import { getImageBlob } from "@/services/image-storage";
+import { readImageLayerBlob } from "@/lib/canvas/canvas-image-layer-run.mjs";
+import { readCanvasOriginalBlob } from "@/services/canvas-original-image";
 import type { ReferenceImage } from "@/types/image";
 
 /** 列表只有安全摘要，按源节点筛选后通过已有鉴权详情接口读取计划。 */
@@ -23,13 +24,7 @@ export async function readImageLayerPlanningHistory(projectId: string, sourceNod
 /** 只预处理识图输入，最终拆层仍使用完整源图；读取和上传沿用账号资源链路。 */
 export async function prepareImageLayerPlanningReference(source: ReferenceImage, input: "preview" | "original", signal: AbortSignal) {
     signal.throwIfAborted();
-    let blob = source.storageKey ? await getImageBlob(source.storageKey) : null;
-    signal.throwIfAborted();
-    if (!blob) {
-        const response = await fetch(source.url || source.dataUrl, { signal });
-        if (!response.ok) throw new Error("无法读取识图源图，请重新上传图片");
-        blob = await response.blob();
-    }
+    const blob = await readImageLayerBlob({ storageKey: source.storageKey, dataUrl: source.url || source.dataUrl }, readCanvasOriginalBlob, signal);
     signal.throwIfAborted();
     const bitmap = await createImageBitmap(blob);
     try {

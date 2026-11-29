@@ -254,19 +254,22 @@ func publicImageParameters(parameters []protocol.ImageParameter) []protocol.Imag
 	return result
 }
 
-// Disabled resolution keeps its presets for editing; execution uses one explicit
-// default group. Multiple groups without a default must not pick by array order.
+// Pixel-only enums select their group by exact dimensions, not by a hidden default.
+func imageUsesSingleSizeTier(image *ImageCapabilityConfig) bool {
+	return image.Parameters != nil && !image.Resolution.Supported && (image.Size.Parameter != "size" || slices.ContainsFunc(image.Parameters, func(p protocol.ImageParameter) bool { return p.Name == "imageResolution" }))
+}
+
 func singleImageSizeTier(image *ImageCapabilityConfig) (string, bool) {
 	if image.Size.DefaultTier != "" {
 		return image.Size.DefaultTier, true
 	}
 	for _, field := range image.Parameters {
-		if field.Name == "imageResolution" && field.Default != nil && field.Default != "auto" {
-			return fmt.Sprint(field.Default), true
+		if tier := stringValue(field.Default); field.Name == "imageResolution" && tier != "" && !strings.EqualFold(tier, "auto") && !strings.EqualFold(tier, "any") {
+			return tier, true
 		}
 	}
 	for _, preset := range image.Size.Presets {
-		if preset.Size == image.Size.Default {
+		if strings.EqualFold(preset.Size, image.Size.Default) {
 			return preset.Tier, true
 		}
 	}
@@ -275,7 +278,7 @@ func singleImageSizeTier(image *ImageCapabilityConfig) (string, bool) {
 	}
 	tier := image.Size.Presets[0].Tier
 	for _, preset := range image.Size.Presets {
-		if preset.Tier != tier {
+		if !strings.EqualFold(preset.Tier, tier) {
 			return "", false
 		}
 	}
@@ -283,17 +286,7 @@ func singleImageSizeTier(image *ImageCapabilityConfig) (string, bool) {
 }
 
 func activeImageSizePresets(image *ImageCapabilityConfig) []ImageSizePreset {
-	if image.Parameters == nil || image.Resolution.Supported {
-		return image.Size.Presets
-	}
-	declaresResolution := false
-	for _, field := range image.Parameters {
-		declaresResolution = declaresResolution || field.Name == "imageResolution"
-	}
-	// A model with only exact pixel sizes has no independent resolution switch.
-	// Preserve every configured pixel group; only an explicitly disabled field
-	// selects one default group.
-	if !declaresResolution && image.Size.Parameter == "size" {
+	if !imageUsesSingleSizeTier(image) {
 		return image.Size.Presets
 	}
 	tier, ok := singleImageSizeTier(image)
@@ -302,7 +295,7 @@ func activeImageSizePresets(image *ImageCapabilityConfig) []ImageSizePreset {
 	}
 	result := make([]ImageSizePreset, 0, len(image.Size.Presets))
 	for _, preset := range image.Size.Presets {
-		if preset.Tier == tier {
+		if strings.EqualFold(preset.Tier, tier) {
 			result = append(result, preset)
 		}
 	}
@@ -500,8 +493,15 @@ func applyImageParameterValues(config *providerConfig, profile *ImageCapabilityC
 		"count": config.Count, "transparentBackground": config.TransparentBackground, "imageParameters": config.ImageParameters,
 	}, profile.Parameters)
 	for _, field := range profile.Parameters {
-		if field.Name == "size" && !field.Accepts(values["size"]) {
-			size, resolution := fmt.Sprint(values["size"]), config.ImageResolution
+		if field.Name != "size" || !field.IsEnabled() {
+			continue
+		}
+		size, resolution := stringValue(values["size"]), stringValue(values["imageResolution"])
+		// Check the submitted pixels before either encoding can turn them into a ratio.
+		if err := validateImagePresetSelection(profile, resolution, size); err != nil {
+			return err
+		}
+		if !field.Accepts(values["size"]) {
 			if pixels := resolveImageTaskSize(profile, config.InterfaceType, size, resolution); field.Encoding == "pixels" && field.Accepts(pixels) {
 				values["size"] = pixels
 			} else if ratio := imageSizeRatioForDeclaredPreset(profile, size, resolution); ratio != "" && field.Accepts(ratio) {
@@ -530,7 +530,7 @@ func applyImageParameterValues(config *providerConfig, profile *ImageCapabilityC
 		// Free pixel parameters must carry the encoded value to the adapter;
 		// ratio enums retain their declared value for plugin validation.
 		for _, field := range profile.Parameters {
-			if field.Name == "size" && field.Accepts(config.Size) {
+			if field.Name == "size" && config.Size != "" && field.Accepts(config.Size) {
 				config.ImageParameters["size"] = config.Size
 			}
 		}

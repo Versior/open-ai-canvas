@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import axios from "axios";
-import { requestGeneration } from "../src/services/api/image";
+import { requestEdit, requestGeneration } from "../src/services/api/image";
 import { defaultModelCapabilityConfig, modelCapabilityConfigFor } from "../src/lib/model-capabilities";
 import { preserveVideoSettings, preserveImageSettings, videoSettingIssues, imageSettingIssues, mediaSettingIssues, resolvedMediaConfig } from "../src/lib/media-settings";
 import { projectImageParameters } from "../src/lib/image-parameters";
@@ -105,11 +105,41 @@ describe("媒体模型切换兼容设置", () => {
         try {
             const quote = modelQuoteRequest(config, config.model, "image")!;
             await requestGeneration(config, "图片");
+            expect(bodies[0]).not.toHaveProperty("size");
             expect(bodies).toEqual([expect.objectContaining({ resolution: quote.intent.options?.imageResolution, aspect_ratio: "16:9" })]);
             expect(quote.intent.options?.imageResolution).toBe("1k");
             await requestGeneration({ ...config, imageResolution: "8k" }, "图片");
             expect(bodies).toHaveLength(2);
             expect(bodies[1]).toMatchObject({ resolution: capabilityConfig.image!.resolution.default });
+            await requestEdit(config, "替换场景", [{ id: "product", name: "product.png", type: "image/png", dataUrl: "", url: "https://example.test/product.png" }]);
+            expect(bodies[2]).toMatchObject({ aspect_ratio: "16:9", resolution: "1k", image: { url: "https://example.test/product.png" } });
+            expect(bodies[2]).not.toHaveProperty("size");
+        } finally {
+            axios.request = original;
+        }
+    });
+    test("比例枚举的任务和报价保留原值，直连图片模型用同档的像素发单", async () => {
+        const image = projectImageParameters(defaultModelCapabilityConfig().image!, [
+            { name: "size", label: "画幅", type: "string", values: ["3:4"], default: "3:4", encoding: "pixels" },
+            { name: "imageResolution", label: "分辨率", type: "string", values: ["4K"], default: "4K" },
+            { name: "quality", label: "画质", type: "string", values: ["low"], default: "low" },
+        ]);
+        image.size.presets = [{ tier: "4k", ratio: "3:4", size: "2448x3264", width: 2448, height: 3264 }];
+        const channel = createModelChannel({ id: "direct", scope: "system", interfaceType: "openai-image", models: ["B"], modelCosts: [{ model: "B", capability: "image", billingMode: "fixed_request", unitPriceMicrocredits: 0, capabilityConfig: { version: 1, image } }] });
+        const config = { ...defaultConfig, channels: [channel], model: "direct::B", size: "3:4", imageResolution: "4K", quality: "low", count: "1", imageParameters: "{}" };
+        const original = axios.request;
+        const bodies: unknown[] = [];
+        axios.request = (async (input: { data: unknown }) => {
+            bodies.push(input.data);
+            return { data: { data: [{ b64_json: "abc" }] } };
+        }) as typeof original;
+        try {
+            const tuple = { size: "3:4", imageResolution: "4K", quality: "low" };
+            expect(modelQuoteRequest(config, config.model, "image")?.intent.options).toMatchObject(tuple);
+            expect(backendProviderConfig(config, "image")).toMatchObject({ ...tuple, imageParameters: tuple });
+            await requestGeneration(config, "图片");
+            expect(bodies).toEqual([expect.objectContaining({ size: "2448x3264", quality: "low" })]);
+            expect(bodies[0]).not.toHaveProperty("aspect_ratio");
         } finally {
             axios.request = original;
         }

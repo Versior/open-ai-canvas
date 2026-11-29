@@ -1,4 +1,7 @@
 import { resourceFileUrl, resourceStorageKey, uploadResourceFile } from "@/services/api/resources";
+import { resolveProcessableImageSource } from "@/services/canvas-original-image";
+import { loadRasterImage } from "@/lib/image-raster";
+import { assertCurrentUserSession, captureUserSession } from "@/lib/user-scope";
 import type { ReferenceImage } from "@/types/image";
 
 /** 调色参数，单位与 CSS filter 一致（百分比 / 度） */
@@ -26,20 +29,13 @@ export function colorGradeCssFilter(grade: CanvasColorGrade) {
 // 同一张图 + 同一组参数在一次会话内只上传一次。
 // 不做跨会话缓存：那需要往节点 metadata 回写，而构建参考图的路径拿不到写入通道。
 const publishedCache = new Map<string, { url: string; storageKey: string; type: string }>();
+let cacheSession: AbortSignal | undefined;
 
 function cacheKey(url: string, grade: CanvasColorGrade) {
     return `${url}|${grade.brightness}|${grade.contrast}|${grade.saturate}|${grade.hueRotate}`;
 }
 
-async function renderGradedBlob(url: string, grade: CanvasColorGrade) {
-    const image = new Image();
-    image.crossOrigin = "anonymous";
-    await new Promise<void>((resolve, reject) => {
-        image.onload = () => resolve();
-        image.onerror = () => reject(new Error("源图无法读取（可能不允许跨域）"));
-        image.src = url;
-    });
-
+async function renderGradedBlob(image: HTMLImageElement, grade: CanvasColorGrade) {
     const canvas = document.createElement("canvas");
     canvas.width = image.naturalWidth;
     canvas.height = image.naturalHeight;
@@ -66,20 +62,32 @@ export async function resolveCanvasColorGradeReference(image: ReferenceImage): P
     const source = image.source;
     if (!source || source.kind !== "colorgrade") return image;
 
-    const cached = publishedCache.get(cacheKey(source.url, source.grade));
+    const session = captureUserSession();
+    if (cacheSession !== session.signal) {
+        publishedCache.clear();
+        cacheSession = session.signal;
+    }
+    const key = cacheKey(source.storageKey || source.url, source.grade);
+    const cached = publishedCache.get(key);
     if (cached) return { ...image, dataUrl: "", url: cached.url, storageKey: cached.storageKey, type: cached.type };
 
     try {
-        const render = await renderGradedBlob(source.url, source.grade);
+        const raster = await resolveProcessableImageSource({metadata:{content: source.url, storageKey: source.storageKey}});
+        let render;
+        try {
+            render = await renderGradedBlob(await loadRasterImage(raster.url, session.signal), source.grade);
+        } finally { raster.release(); }
+        assertCurrentUserSession(session);
         const resource = await uploadResourceFile(render.blob, "image", {
             width: render.width,
             height: render.height,
             fileName: `colorgrade-${image.id}.png`,
-        });
+        }, undefined, {signal:session.signal, expectedScope:session.scope});
+        assertCurrentUserSession(session);
         const storageKey = resourceStorageKey(resource.id);
         const url = resource.publicUrl || resourceFileUrl(resource.id);
         const type = resource.mimeType || "image/png";
-        publishedCache.set(cacheKey(source.url, source.grade), { url, storageKey, type });
+        publishedCache.set(key, { url, storageKey, type });
         return { ...image, dataUrl: "", url, storageKey, type };
     } catch (error) {
         throw new Error(error instanceof Error ? `调色参考图生成失败：${error.message}` : "调色参考图生成失败");

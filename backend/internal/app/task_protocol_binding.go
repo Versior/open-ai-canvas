@@ -26,6 +26,7 @@ type taskProtocolBinding struct {
 	PriceVersion      int64  `json:"priceVersion"`
 	CapabilityConfig  string `json:"capabilityConfig"`
 	ConnectionRef     string `json:"connectionRef"`
+	StrictRegion      bool   `json:"strictRegion,omitempty"`
 }
 
 func (s *Service) protocolConnectionRef(channel *model.ModelChannel) (string, error) {
@@ -47,7 +48,8 @@ func (s *Service) captureTaskProtocolBinding(input map[string]any, selected *mod
 		return "", nil
 	}
 	var err error
-	if selected == nil {
+	strict := wantsStrictRegion(input)
+	if selected == nil || strict {
 		selected, err = s.repo.ChannelModelByKey(channelID, stringValue(config["channelModelKey"]))
 		if err != nil {
 			return "", err
@@ -58,6 +60,9 @@ func (s *Service) captureTaskProtocolBinding(input map[string]any, selected *mod
 	profileRevision, hasProfile := config["profileRevision"].(int64)
 	if id != stringValue(config["interfaceType"]) || selected.ChannelID != channelID || selected.ProtocolRelease != stringValue(config["protocolRelease"]) || !hasPrice || !hasProfile || selected.PriceVersion != priceRevision || selected.CapabilityVersion != profileRevision {
 		return "", InvalidModelSelection("模型配置已更新，请重新选择")
+	}
+	if strict && (selected.ProtocolRelease == "" || firstNonEmpty(selected.ProviderModelKey, selected.ModelKey) != stringValue(config["providerModelKey"])) {
+		return "", InvalidModelSelection("此规格的上游型号未验收严格局改")
 	}
 	release, err := selectModelRelease(s.protocolRegistry(), id, selected.ProtocolRelease, false)
 	if err != nil || release.SHA256 == "" {
@@ -73,7 +78,7 @@ func (s *Service) captureTaskProtocolBinding(input map[string]any, selected *mod
 	}
 	binding := taskProtocolBinding{
 		PluginID: release.PluginID, Version: release.Version, Digest: release.SHA256, ProviderID: id,
-		ChannelID: channelID, ChannelModelID: selected.ID, ConnectionRef: connection,
+		ChannelID: channelID, ChannelModelID: selected.ID, ConnectionRef: connection, StrictRegion: strict,
 		UpstreamModel: stringValue(config["providerModelKey"]), ProfileModel: firstNonEmpty(selected.ProviderModelKey, selected.ModelKey),
 		Capability: selected.Capability, CapabilityConfig: selected.CapabilityConfigJSON,
 		CapabilityVersion: selected.CapabilityVersion, PriceVersion: selected.PriceVersion,
@@ -103,6 +108,16 @@ func (s *Service) boundChannelModel(binding taskProtocolBinding, channel *model.
 	}
 	if connection != binding.ConnectionRef {
 		return nil, errors.New("原任务的渠道地址或凭据已更换，请核对原账号")
+	}
+	if binding.StrictRegion {
+		profile, err := normalizedChannelModelCapability(item, s.protocolRegistry())
+		if err != nil {
+			return nil, err
+		}
+		if item.CapabilityVersion != binding.CapabilityVersion || string(item.Protocol) != binding.ProviderID || item.ProtocolRelease != binding.Digest || firstNonEmpty(item.ProviderModelKey, item.ModelKey) != binding.UpstreamModel || profile == nil || profile.Image == nil || !profile.Image.References.StrictRegionVerified {
+			return nil, InvalidModelSelection("严格局改的渠道或型号验收已变化，请重新选择")
+		}
+		config.strictRegionBound = true
 	}
 	release, err := s.protocolRegistry().BoundRelease(binding.ProviderID, binding.Digest)
 	if err != nil {

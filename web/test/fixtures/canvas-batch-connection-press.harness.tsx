@@ -78,7 +78,7 @@ const { CanvasNodeType } = await import("../../src/types/canvas");
 const { planBatchConnections } = await import("../../src/lib/canvas/canvas-batch-connection");
 const { batchCellConnectionError, batchCellHandle } = await import("../../src/lib/canvas/canvas-batch-references");
 const { batchReferenceHandleId, createBatchRow } = await import("../../src/lib/canvas/canvas-batch-table");
-const { storyboardNodeHeight } = await import("../../src/lib/canvas/canvas-storyboard-layout");
+const { storyboardNodeHeight } = await import("../../src/lib/canvas/canvas-panel-layout.mjs");
 
 type Controller = ReturnType<typeof useCanvasConnectionController>;
 type Selection = ReturnType<typeof useCanvasSelectionController>;

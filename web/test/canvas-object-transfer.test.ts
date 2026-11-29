@@ -1,0 +1,146 @@
+import { expect, test } from "bun:test";
+import { canvasConnectionError } from "@/lib/canvas/canvas-connection-policy";
+import { createCanvasNode } from "@/lib/canvas/canvas-project-domain";
+import { buildRegionEditPrompt, regionEditIssue } from "@/lib/canvas/image-region-edit";
+import { getNodeDefinition } from "@/lib/canvas/node-registry";
+import { defaultConfig } from "@/stores/use-config-store";
+import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
+import { assertTransparentTransferSource, compositeTransparentTransfer } from "@/lib/canvas/object-transfer";
+import { decode, encode } from "fast-png";
+
+const kind = CanvasNodeType.ObjectTransfer;
+const image = (id: string) => ({ ...createCanvasNode(CanvasNodeType.Image, { x: 0, y: 0 }, { storageKey: `resource:${id}` }), id });
+const target = image("target"), source = image("source");
+const tool: CanvasNodeData = { ...target, id: "tool", type: "object-transfer", metadata: { transferTargetId: target.id, transferSubject: "红色手提包" } };
+const edges = [source, target].map((n) => ({ id: n.id, fromNodeId: n.id, toNodeId: tool.id }));
+const size = { width: 640, height: 360 };
+
+test("万物迁移是独立的双原图节点，不接同一原件、预览或第三张图", () => {
+    expect(getNodeDefinition(tool.type)).toMatchObject({ label: "万物迁移", paletteGroup: "电商", maxInputCount: 2, showInCreateMenu: true });
+    const error = (n: CanvasNodeData, connections = edges.slice(1)) => canvasConnectionError(defaultConfig, [...[tool, target, source].filter(existing => existing.id !== n.id), n], connections, { fromNodeId: n.id, toNodeId: tool.id });
+    expect(error(source)).toBe("");
+    expect(error({ ...target, id: "same" })).not.toBe("");
+    expect(error({ ...source, metadata: { content: "preview-only" } })).not.toBe("");
+    expect(error(image("third"), edges)).not.toBe("");
+});
+
+test("冻结时依据明确角色而非连线顺序，提交前重验版本、对象、授权和两条连线", async () => {
+    const { freezePairedEditInputs, currentPairedEditInputs, pairedSourceReference } = await import("@/lib/canvas/paired-region-edit");
+    expect(() => freezePairedEditInputs(kind, tool, [source, target], false)).toThrow(/使用权/);
+    expect(() => freezePairedEditInputs(kind, { ...tool, metadata: { ...tool.metadata, transferSubject: "  " } }, [source, target], true)).toThrow(/迁移对象/);
+    expect(() => freezePairedEditInputs(kind, tool, [source, { ...target, metadata: source.metadata }], true)).toThrow();
+    const session = freezePairedEditInputs(kind, tool, [source, target], true);
+    const nodes = [source, tool, target];
+    expect(session).toMatchObject({ kind, target: { id: "target" }, source: { id: "source" }, subject: "红色手提包" });
+    expect(currentPairedEditInputs(session, nodes, edges)).toEqual({ target, source });
+    expect(pairedSourceReference(session)).toEqual({ id: source.id, storageKey: "resource:source", name: "transfer-source", type: "image/png", dataUrl: "" });
+    for (const changed of [source, target]) expect(() => currentPairedEditInputs(session, nodes.map((n) => n.id === changed.id ? { ...n, metadata: { storageKey: "resource:revision" } } : n), edges)).toThrow();
+    for (const change of [{ transferTargetId: source.id }, { transferSubject: "蓝包" }, { locked: true }]) expect(() => currentPairedEditInputs(session, [source, target, { ...tool, metadata: { ...tool.metadata, ...change } }], edges)).toThrow();
+    expect(() => currentPairedEditInputs(session, nodes, edges.slice(1))).toThrow();
+});
+
+test("只允许实测蒙版和双图，迁移提示区分来源与目标，不套用试穿或标注参考", () => {
+    const refs = { strictRegionVerified: true, maskSupported: true, maxImages: 2 };
+    for (const bad of [{ ...refs, maxImages: 1 }, { ...refs, strictRegionVerified: false }, { ...refs, maskSupported: false }]) expect(regionEditIssue("strict", bad, size, { pairedKind: kind })).not.toBe("");
+    expect(regionEditIssue("reference", refs, size, { pairedKind: kind })).toMatch(/迁移/);
+    expect(regionEditIssue("strict", refs, size, { pairedKind: kind })).toBe("");
+    const prompt = buildRegionEditPrompt({ prompt: "@区域1 放在桌上", size, regions: [{ index: 1, x: 2, y: 2, width: 80, height: 90 }], mask: true, annotatedReference: false, pairedEdit: { kind, subject: "红色手提包" } });
+    for (const text of ["第一张参考图是目标底图", "第二张参考图是来源图", "红色手提包", "【区域1】"]) expect(prompt).toContain(text);
+    expect(prompt).not.toMatch(/试穿|指定服装|编号矩形框/);
+});
+
+test("透明贴入处理整张已抠素材，不必描述对象；AI 迁移仍需对象，两种模式都需确认原图", async () => {
+    const { freezePairedEditInputs, currentPairedEditInputs } = await import("@/lib/canvas/paired-region-edit");
+    const unnamed = { ...tool, metadata: { transferTargetId: target.id } };
+    expect(() => freezePairedEditInputs(kind, unnamed, [source, target], true, "ai")).toThrow(/迁移对象/);
+    expect(() => freezePairedEditInputs(kind, unnamed, [source, target], false, "transparent")).toThrow(/使用权/);
+    const paste = freezePairedEditInputs(kind, unnamed, [source, target], true, "transparent");
+    expect(currentPairedEditInputs(paste, [source, target, unnamed], edges)).toEqual({ target, source });
+});
+
+test("透明素材贴入只合成到目标框，保护区和框外 RGBA 原样保留", () => {
+    const target = new Uint8ClampedArray(8 * 8 * 4);
+    for (let i = 0; i < target.length; i += 4) {
+        target[i] = 11;
+        target[i + 1] = 22;
+        target[i + 2] = 33;
+        target[i + 3] = 255;
+    }
+    const source = new Uint8ClampedArray(3 * 3 * 4);
+    for (let i = 0; i < source.length; i += 4) {
+        source[i] = 240;
+        source[i + 1] = 80;
+        source[i + 2] = 40;
+        source[i + 3] = 255;
+    }
+    for (let i = 0; i < source.length; i += 4) source[i + 3] = 0;
+    source[4 * 4 + 3] = 255;
+    assertTransparentTransferSource(source, { width: 3, height: 3 });
+
+    const result = compositeTransparentTransfer(
+        target,
+        { width: 8, height: 8 },
+        source,
+        { width: 3, height: 3 },
+        [
+            { index: 1, x: 2, y: 2, width: 4, height: 4 },
+            { index: 2, x: 3, y: 3, width: 1, height: 1, protect: true },
+        ],
+    );
+
+    for (let y = 0; y < 8; y++)
+        for (let x = 0; x < 8; x++) {
+            const offset = (y * 8 + x) * 4;
+            const protectedPixel = x === 3 && y === 3;
+            const insideDestination = x >= 2 && x < 6 && y >= 2 && y < 6;
+            if (protectedPixel || !insideDestination) expect(Array.from(result.slice(offset, offset + 4))).toEqual(Array.from(target.slice(offset, offset + 4)));
+        }
+    expect(Array.from(result.slice((4 * 8 + 4) * 4, (4 * 8 + 4) * 4 + 4))).toEqual([240, 80, 40, 255]);
+});
+
+test("透明素材贴入拒绝无透明外缘、全透明和完全被保护的输入", () => {
+    const opaque = new Uint8ClampedArray(4 * 4 * 4).fill(255);
+    expect(() => assertTransparentTransferSource(opaque, { width: 4, height: 4 })).toThrow(/透明外缘/);
+    const empty = new Uint8ClampedArray(4 * 4 * 4);
+    expect(() => assertTransparentTransferSource(empty, { width: 4, height: 4 })).toThrow(/完全透明/);
+    const target = new Uint8ClampedArray(4 * 4 * 4).fill(255);
+    const source = new Uint8ClampedArray(2 * 2 * 4).fill(255);
+    source[3] = source[7] = source[11] = 0;
+    expect(() => compositeTransparentTransfer(target, { width: 4, height: 4 }, source, { width: 2, height: 2 }, [{ index: 1, x: 0, y: 0, width: 2, height: 2 }, { index: 2, x: 0, y: 0, width: 2, height: 2, protect: true }])).toThrow(/可贴入的像素/);
+});
+
+const pngBlob = (data: Uint8Array, width: number, height: number, channels = 4) => new Blob([Uint8Array.from(encode({ data, width, height, channels }))], { type: "image/png" });
+
+test("交付 PNG 解码后，透明底色和低 alpha 不取整，保护优先，半透明材质按 source-over 合成", async () => {
+    const { renderTransferPNG } = await import("@/lib/canvas/object-transfer-raster");
+    const size = { width: 5, height: 3 };
+    const base = new Uint8Array(60);
+    for (let i = 0; i < base.length; i += 4) base.set([13, 57, 91, i % 8 ? 9 : 0], i);
+    const stamp = new Uint8Array(3 * 2 * 4);
+    stamp.set([189, 71, 5, 128], 4);
+    stamp.set([196, 23, 51, 255], 16);
+    const regions = [{ index: 1, x: 1, y: 0, width: 3, height: 2 }, { index: 2, x: 2, y: 1, width: 1, height: 1, protect: true }];
+    const blob = await renderTransferPNG(pngBlob(base, 5, 3), pngBlob(stamp, 3, 2), size, regions);
+    expect(blob.type).toBe("image/png");
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    expect(Array.from(bytes.slice(0, 8))).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
+    const decoded = decode(bytes, { checkCrc: true });
+    expect([decoded.width, decoded.height, decoded.depth, decoded.channels]).toEqual([5, 3, 8, 4]);
+    const expected = base.slice();
+    expected.set([189, 71, 5, 128], 8);
+    expect([...decoded.data]).toEqual([...expected]);
+});
+
+test("只处理实际 PNG 素材及选区对应的原图尺寸，拒绝截断字节、不受支持的精度和不透明照片", async () => {
+    const { renderTransferPNG } = await import("@/lib/canvas/object-transfer-raster");
+    const base = pngBlob(new Uint8Array(12), 2, 2, 3), stamp = new Uint8Array(16);
+    stamp.set([250, 128, 67, 255], 4);
+    const valid = pngBlob(stamp, 2, 2);
+    const size = { width: 2, height: 2 }, regions = [{ index: 1, x: 0, y: 0, ...size }];
+    const sixteen = new Blob([Uint8Array.from(encode({ data: new Uint16Array(16), depth: 16, width: 2, height: 2, channels: 4 }))]);
+    await expect(renderTransferPNG(base, valid, { ...size, height: 3 }, regions)).rejects.toThrow(/尺寸/);
+    await expect(renderTransferPNG(base, new Blob(["not PNG"], { type: "image/png" }), size, regions)).rejects.toThrow(/PNG/);
+    await expect(renderTransferPNG(base, valid.slice(0, valid.size - 5), size, regions)).rejects.toThrow();
+    await expect(renderTransferPNG(sixteen, valid, size, regions)).rejects.toThrow(/8 位/);
+    await expect(renderTransferPNG(base, base, size, regions)).rejects.toThrow(/透明外缘/);
+});

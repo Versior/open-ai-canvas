@@ -334,7 +334,7 @@ export function useCanvasConnectionController({
             // 从图片拖出的新图片节点按来源比例占位；显示大小沿用手动尺寸。
             const referenceSize = nodeType === CanvasNodeType.Image && !batchSourceNodeIds.length ? canvasImageNodeDimensions(sourceNode) : undefined;
             const referenceNodeSize = referenceSize ? imageNodeSizeFromRatio(`${referenceSize.width}:${referenceSize.height}`) : null;
-            const newNode = inheritCanvasNodeSize({ ...initialNode, ...referenceNodeSize }, nodesRef.current, { sourceNodeId: pending.connection.nodeId, preserveRatio: Boolean(referenceNodeSize) });
+            const newNode = inheritCanvasNodeSize({ ...initialNode, ...referenceNodeSize }, nodesRef.current, { sourceNodeId: pending.connection.nodeId, preserveRatio: Boolean(referenceNodeSize), zoom: viewportRef.current.k });
             const anchorY = sourceNodeForQuickCreate ? sourceNodeForQuickCreate.position.y + sourceNodeForQuickCreate.height * (pending.connection.anchorRatio ?? 0.5) : pending.position.y;
             const position = sourceNodeForQuickCreate
                 ? {
@@ -382,7 +382,7 @@ export function useCanvasConnectionController({
                 setSelectedNodeIds(new Set([newNode.id]));
                 setSelectedConnectionId(null);
                 if (nodeType === CanvasNodeType.Script) setDialogNodeId(null);
-                else if (nodeType !== CanvasNodeType.Text && nodeType !== CanvasNodeType.BatchTable && nodeType !== CanvasNodeType.Audio && nodeType !== CanvasNodeType.MediaConversion) setDialogNodeId(newNode.id);
+                else if (nodeType !== CanvasNodeType.Text && nodeType !== CanvasNodeType.BatchTable && nodeType !== CanvasNodeType.Audio) setDialogNodeId(newNode.id);
                 const skippedCount = batchPlan.skipped.length;
                 const duplicateCount = batchPlan.duplicates.length;
                 const suffix = skippedCount || duplicateCount ? translate("canvasPage.connection.skippedSuffix", { count: skippedCount + duplicateCount }) : "";
@@ -449,7 +449,7 @@ export function useCanvasConnectionController({
             setSelectedConnectionId(null);
             if (nodeType === CanvasNodeType.Drawing) setDrawingNodeId(newNode.id);
             else if (nodeType === CanvasNodeType.Script) setDialogNodeId(null);
-            else if (nodeType !== CanvasNodeType.Text && nodeType !== CanvasNodeType.BatchTable && nodeType !== CanvasNodeType.Audio && nodeType !== CanvasNodeType.MediaConversion) setDialogNodeId(newNode.id);
+            else if (nodeType !== CanvasNodeType.Text && nodeType !== CanvasNodeType.BatchTable && nodeType !== CanvasNodeType.Audio) setDialogNodeId(newNode.id);
             closeConnectionCreateMenu();
             setConnecting(null);
         },
@@ -470,6 +470,7 @@ export function useCanvasConnectionController({
             setSelectedConnectionId,
             setSelectedNodeIds,
             tldrawLicenseKey,
+            viewportRef,
         ],
     );
 
@@ -992,6 +993,7 @@ export function useCanvasConnectionController({
     return {
         cancelPendingConnectionCreate,
         closeConnectionCreateMenu,
+        connectNodes,
         connectionTargetNodeId,
         connectionApproach,
         connectionReplaceHover,

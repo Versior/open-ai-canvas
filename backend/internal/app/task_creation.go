@@ -55,6 +55,18 @@ func (s *Service) createGenerationTask(userID string, req CreateTaskRequest, sub
 		return nil, err
 	}
 	if metadata, ok := normalizedInput["metadata"].(map[string]any); ok {
+		if composesRegion(metadata) && (taskType != "canvas_image" || isTextReplayTaskRequest(normalizedInput)) {
+			return nil, BadAuthRequest("严格局改或裁片重绘只接受服务端画布图片任务，不能使用文本回放")
+		}
+		if _, cropped := metadata["regionCrop"]; cropped && !composesRegion(metadata) {
+			return nil, BadAuthRequest("选区裁片不允许降级为整图重绘")
+		}
+		if err := validateObjectTransferIntent(metadata); err != nil {
+			return nil, err
+		}
+		if marked, present := metadata["modelTryOn"]; present && (marked != true || !wantsStrictRegion(normalizedInput)) {
+			return nil, BadAuthRequest("模特换装不允许降级为整图重绘")
+		}
 		if err := validateStudioDetailSubmission(taskType, prompt, normalizedInput, metadata); err != nil {
 			return nil, err
 		}
@@ -188,32 +200,8 @@ func (s *Service) createGenerationTask(userID string, req CreateTaskRequest, sub
 	if err := s.requireCustomChannelsForTaskInput(normalizedInput); err != nil {
 		return nil, err
 	}
-	if err := s.ValidateTaskCapability(normalizedInput); err != nil {
+	if err := s.validateTaskCapability(normalizedInput, userID); err != nil {
 		return nil, err
-	}
-	if wantsStrictRegion(normalizedInput) {
-		if taskType != "canvas_image" {
-			return nil, BadAuthRequest("严格局改只接受画布图片任务")
-		}
-		encoded, err := json.Marshal(normalizedInput)
-		if err != nil {
-			return nil, err
-		}
-		var edit canvasGenerationInput
-		if err := json.Unmarshal(encoded, &edit); err != nil {
-			return nil, BadAuthRequest("严格局改输入无效")
-		}
-		// Bound admission decodes as well as worker decodes for large uploads.
-		select {
-		case strictRegionAdmission <- struct{}{}:
-		default:
-			return nil, BadAuthRequest("局改素材校验繁忙，请稍后重试")
-		}
-		_, err = s.loadStrictRegionInputs(userID, edit)
-		<-strictRegionAdmission
-		if err != nil {
-			return nil, BadAuthRequest(err.Error())
-		}
 	}
 	if containsInlineMediaDataURL(normalizedInput) {
 		return nil, BadAuthRequest("任务输入不能包含内嵌媒体，请先上传到资源存储")

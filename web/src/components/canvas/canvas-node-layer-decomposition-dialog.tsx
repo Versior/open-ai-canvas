@@ -1,13 +1,17 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { Button, Input, Tag } from "antd";
-import { Layers3, Plus, RotateCcw, X } from "lucide-react";
+import { useEffect, useId, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { Button, Checkbox, Input, Tag } from "antd";
+import { Layers3, RotateCcw } from "lucide-react";
 
 import { ModelPicker } from "@/components/model-picker";
+import { SegmentedControl } from "@/components/ui/base/segmented-control";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { selectableModelsByCapability, type AiConfig } from "@/stores/use-config-store";
 import { defaultImageParamsForModel } from "@/lib/model-selection";
-import { imageLayerOutputSize, imageLayerPlannerError, type ImageLayerPlan } from "@/lib/canvas/canvas-image-layer-plan";
-import { supportsExperimentalLayerExtraction, supportsLayerDecomposition } from "@/lib/canvas/canvas-image-layers";
+import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
+import { imageQualityLabel } from "@/lib/image-quality";
+import { imageLayerOutput, imageLayerPlannerError, imageLayerTierSelection, type ImageLayerPlan } from "@/lib/canvas/canvas-image-layer-plan";
+import { assertImageLayerPixelBudget, initialLayerModel } from "@/lib/canvas/canvas-image-layer-run.mjs";
+import { layerDecompositionConfig, supportsExperimentalLayerExtraction, supportsLayerDecomposition } from "@/lib/canvas/canvas-image-layers";
 import type { ImageLayerExtraction } from "@/lib/canvas/canvas-image-layer-strategy";
 import { navigateToSettings } from "@/lib/settings-navigation";
 
@@ -21,16 +25,19 @@ export type CanvasImageLayerDecompositionPayload = {
     backgroundRemovalModel?: string;
     planning?: Pick<ImageLayerPlan, "model" | "taskId">;
     independentMaterials?: boolean;
-    generationConfig?: Partial<Pick<AiConfig, "model" | "imageModel" | "size" | "quality">>;
+    confirmedWire?: ReturnType<typeof imageLayerOutput>["wire"] | null;
+    generationConfig?: Partial<Pick<AiConfig, "model" | "imageModel" | "size" | "quality" | "imageResolution" | "imageParameters">>;
 };
 
 const DEFAULT_PROMPT = "拆出完整不透明背景和必要的独立前景。背景移除已拆内容并修补，保留其他环境与设计结构；框内完整照片或场景保留内部内容，不拆碎。前景保持原始比例、位置和细节，使用真实透明背景；不扩展原图画幅。";
+const SOURCE_INPUT = { input: { textCount: 0, imageCount: 1, videoCount: 0, audioCount: 0, characterCount: 0 } };
 
 export function CanvasNodeLayerDecompositionDialog({
     dataUrl,
     open,
     config,
     sourceSize,
+    forPsd = false,
     onClose,
     onConfirm,
 }: {
@@ -38,39 +45,58 @@ export function CanvasNodeLayerDecompositionDialog({
     open: boolean;
     config: AiConfig;
     sourceSize?: { width: number; height: number };
+    forPsd?: boolean;
     onClose: () => void;
     onConfirm: (payload: CanvasImageLayerDecompositionPayload) => void;
 }) {
     const [prompt, setPrompt] = useState(DEFAULT_PROMPT);
-    const [measuredSize, setMeasuredSize] = useState<{ width: number; height: number }>();
-    const [generationConfig, setGenerationConfig] = useState<AiConfig>(config);
+    const [measured, setMeasured] = useState<{ url: string; size?: { width: number; height: number } }>();
+    const [selection, setSelection] = useState(() => ({ model: "", ...defaultImageParamsForModel(config, "") }));
+    const [requestedTier, setRequestedTier] = useState<string>();
     const [plannerModel, setPlannerModel] = useState("");
+    const [allowRemoval, setAllowRemoval] = useState(false);
     const [regions, setRegions] = useState<Array<[number, number, number, number]>>([]);
     const [drawing, setDrawing] = useState<{ x: number; y: number } | null>(null);
     const [draft, setDraft] = useState<[number, number, number, number] | null>(null);
     const imageFrameRef = useRef<HTMLDivElement>(null);
+    const outputId = useId();
     const configRef = useRef(config);
     configRef.current = config;
 
     useEffect(() => {
         if (!open) return;
         const current = configRef.current;
-        const models = [current.imageModel, current.model, ...selectableModelsByCapability(current, "image")];
-        const model = models.find((value) => supportsLayerDecomposition(current, value || "")) || models.find((value) => supportsExperimentalLayerExtraction(current, value || "")) || "";
-        setGenerationConfig({ ...current, model, imageModel: model, ...defaultImageParamsForModel(current, model) });
-        setPlannerModel([current.textModel, ...selectableModelsByCapability(current, "text")].find((value) => value && !imageLayerPlannerError(current, value)) || "");
+        const models = selectableModelsByCapability(current, "image");
+        const preferred = [current.imageModel || "", current.model];
+        const model = initialLayerModel(models, preferred, value => supportsLayerDecomposition(current, value)) || initialLayerModel(models, preferred, value => supportsExperimentalLayerExtraction(current, value));
+        setSelection({ model, ...defaultImageParamsForModel(current, model) });
+        setRequestedTier(undefined);
+        setPlannerModel(initialLayerModel(selectableModelsByCapability(current, "text"), [current.textModel || ""], value => !imageLayerPlannerError(current, value)));
+        setAllowRemoval(false);
         setPrompt(DEFAULT_PROMPT);
-        setMeasuredSize(undefined);
         setRegions([]);
         setDrawing(null);
         setDraft(null);
     }, [dataUrl, open]);
 
-    const selectedModel = generationConfig.imageModel || generationConfig.model;
+    const selectedModel = selection.model;
+    const baseConfig = useMemo(() => layerDecompositionConfig(config, selectedModel, selection), [config, selectedModel, selection]);
     const supported = supportsLayerDecomposition(config, selectedModel) || supportsExperimentalLayerExtraction(config, selectedModel);
     const plannerError = imageLayerPlannerError(config, plannerModel);
-    const outputSize = imageLayerOutputSize(config, selectedModel, sourceSize || measuredSize);
-    const outputSizeError = supported && !outputSize ? "所选模型没有支持原图比例的尺寸，或源图尺寸尚未读取；请更换模型或重新打开图片" : "";
+    const profile = supported ? modelCapabilityConfigFor(config, selectedModel).image : undefined;
+    const dimensions = sourceSize ?? (measured?.url === dataUrl ? measured.size : undefined);
+    const tier = useMemo(() => imageLayerTierSelection(baseConfig, supported ? dimensions : undefined, requestedTier), [baseConfig, supported, dimensions, requestedTier]);
+    const generationConfig = tier.value !== undefined ? { ...baseConfig, [tier.field]: tier.value } : baseConfig;
+    let output: ReturnType<typeof imageLayerOutput> | undefined;
+    let outputError = measured?.url === dataUrl && !measured.size ? "原图无法解码，请重新选择图片" : "";
+    if (supported && dimensions && !outputError) {
+        try {
+            assertImageLayerPixelBudget(dimensions, 2, forPsd);
+            output = imageLayerOutput(generationConfig, selectedModel, dimensions);
+        } catch (error) {
+            outputError = error instanceof Error ? error.message : "无法确定此型号的请求尺寸";
+        }
+    }
 
     const point = (event: ReactPointerEvent<HTMLDivElement>) => {
         const rect = imageFrameRef.current?.getBoundingClientRect();
@@ -119,11 +145,13 @@ export function CanvasNodeLayerDecompositionDialog({
                         }}
                     >
                         <img
+                            key={dataUrl}
                             src={dataUrl}
                             alt="待拆分图片"
                             className="block max-h-[60vh] max-w-full object-contain"
                             draggable={false}
-                            onLoad={(event) => setMeasuredSize({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })}
+                            onLoad={(event) => setMeasured({ url: dataUrl, size: { width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight } })}
+                            onError={() => setMeasured({ url: dataUrl })}
                         />
                         <div className="pointer-events-none absolute inset-0">
                             {regions.map((region, index) => (
@@ -134,24 +162,12 @@ export function CanvasNodeLayerDecompositionDialog({
                     </div>
                 </div>
                 <div className="flex min-w-0 flex-col gap-4">
-                    <div>
-                        <h3 className="text-lg font-semibold">拆分图片图层</h3>
-                        <p className="mt-2 text-sm opacity-60">可在图片上拖拽框选重点区域，AI 将规划并拆出完整背景与独立图层，在画布中收纳为一组。</p>
+                    <label className="grid gap-2 text-sm font-medium">拆层要求
+                        <Input.TextArea rows={3} value={prompt} placeholder="描述需要拆分的内容" onChange={(event) => setPrompt(event.target.value)} />
+                    </label>
+                    <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+                        {regions.length ? <><Tag>已框选 {regions.length} 处</Tag><Button size="small" icon={<RotateCcw className="size-3.5" />} onClick={() => setRegions([])}>清除选区</Button></> : "可在原图上框选重点区域；不框选则按描述拆分。"}
                     </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                        {regions.length ? <Tag color="blue">已框选 {regions.length} 个区域</Tag> : <span className="rounded-md bg-black/5 px-2 py-1 text-xs dark:bg-white/5">未框选，按描述拆分</span>}
-                        {regions.length ? (
-                            <Button size="small" icon={<RotateCcw className="size-3.5" />} onClick={() => setRegions([])}>
-                                清除选区
-                            </Button>
-                        ) : (
-                            <span className="text-xs opacity-55">
-                                <Plus className="mr-1 inline size-3" />
-                                在图片上拖动添加选区
-                            </span>
-                        )}
-                    </div>
-                    <Input.TextArea aria-label="拆层要求" rows={5} value={prompt} placeholder="描述需要拆分的内容" onChange={(event) => setPrompt(event.target.value)} />
                     <div className="space-y-2">
                         <div className="text-sm font-medium opacity-75">视觉规划模型</div>
                         <ModelPicker
@@ -160,6 +176,8 @@ export function CanvasNodeLayerDecompositionDialog({
                             capability="text"
                             fullWidth
                             showSelectedPrice
+                            showConfiguredModelName
+                            requirements={SOURCE_INPUT}
                             placeholder="选择视觉规划模型"
                             modelFilter={(model) => !imageLayerPlannerError(config, model)}
                             onMissingConfig={() => navigateToSettings({ continueCreation: true })}
@@ -174,48 +192,65 @@ export function CanvasNodeLayerDecompositionDialog({
                     <div className="space-y-2">
                         <div className="text-sm font-medium opacity-75">图层拆分模型</div>
                         <ModelPicker
-                            config={{ ...config, model: selectedModel, imageModel: selectedModel }}
+                            config={output ? { ...generationConfig, size: output.size } : generationConfig}
                             value={selectedModel}
                             capability="image"
                             fullWidth
-                            showSelectedPrice
+                            showSelectedPrice={Boolean(output)}
+                            exactModel
+                            requirements={SOURCE_INPUT}
                             placeholder="选择图层拆分模型"
                             modelFilter={(model) => supportsLayerDecomposition(config, model) || supportsExperimentalLayerExtraction(config, model)}
                             onMissingConfig={() => navigateToSettings({ continueCreation: true })}
-                            onChange={(model) => setGenerationConfig((current) => ({ ...current, model, imageModel: model, ...defaultImageParamsForModel(current, model) }))}
+                            onChange={(model) => { setAllowRemoval(false); setRequestedTier(undefined); setSelection({ model, ...defaultImageParamsForModel(config, model) }); }}
                         />
                         {!supported ? (
                             <p role="alert" className="text-xs text-red-500">
                                 请选择可编辑参考图的图片模型或专用拆层模型
                             </p>
                         ) : null}
-                        {outputSizeError ? (
-                            <p role="alert" className="text-xs text-red-500">
-                                {outputSizeError}
-                            </p>
-                        ) : null}
                     </div>
+                    {profile ? <div className="grid gap-3 rounded-xl border border-border bg-muted/30 p-3 text-sm" aria-describedby={outputId}>
+                        {tier.options.length > 0 && <div className="grid gap-1.5"><span className="font-medium">分辨率</span>
+                            <SegmentedControl ariaLabel="分辨率" value={tier.value} options={tier.options} onChange={setRequestedTier} />
+                        </div>}
+                        {profile.quality.supported && tier.field !== "quality" && profile.quality.values.length > 0 && <div className="grid gap-1.5"><span className="font-medium">画质</span>
+                            <SegmentedControl ariaLabel="画质" value={selection.quality} options={profile.quality.values.map((value) => ({ value, label: imageQualityLabel(value) }))} onChange={(quality) => setSelection((current) => ({ ...current, quality }))} />
+                        </div>}
+                        {outputError ? <p id={outputId} role="alert" className="m-0 text-destructive">{outputError}</p> :
+                            <output id={outputId} aria-live="polite" className="flex flex-wrap items-baseline justify-between gap-2 tabular-nums">
+                                <span className="text-muted-foreground">{output?.wire?.parameter === "aspect_ratio" ? "请求画幅" : "请求尺寸"}</span>
+                                <strong>{!dimensions ? "正在读取原图…" : output?.wire?.parameter === "size" ? `${output.wire.value.replace("x", " × ")} px` : output?.wire?.value || "由模型决定"}</strong>
+                            </output>}
+                    </div> : null}
+                    {supported && !supportsLayerDecomposition(config, selectedModel) && (
+                        <Checkbox checked={allowRemoval} onChange={event => setAllowRemoval(event.target.checked)}>
+                            前景不透明时，用所选型号和规格去背景（每个不透明前景另计 1 次生成）
+                        </Checkbox>
+                    )}
                     <div className="mt-auto flex justify-end gap-2 pt-2">
-                        <Button icon={<X className="size-4" />} onClick={onClose}>
+                        <Button onClick={onClose}>
                             取消
                         </Button>
                         <Button
                             type="primary"
                             icon={<Layers3 className="size-4" />}
-                            disabled={!prompt.trim() || !supported || !dataUrl || Boolean(drawing) || Boolean(plannerError) || Boolean(outputSizeError)}
+                            disabled={!prompt.trim() || !output || !dataUrl || Boolean(drawing) || Boolean(plannerError)}
+                            aria-describedby={outputError && profile ? outputId : undefined}
                             onClick={() => {
+                                if (!output) return;
                                 const scopePrompt = `${prompt.trim()}\n自动拆分：根据实际图像结构选择必要图层，不固定题材或层数；保留完整底图，避免过度拆碎。`;
                                 const selectedPrompt = regions.length
                                     ? `${scopePrompt}\n\n重点处理用户框选的区域。选区坐标（图像 0-1000 坐标系）：${regions.map((region, index) => `区域${index + 1} <bbox>${region.join(" ")}</bbox>`).join("；")}`
                                     : scopePrompt;
-                                const models = [config.imageModel, config.model, ...selectableModelsByCapability(config, "image")];
                                 onConfirm({
                                     prompt: selectedPrompt,
                                     plannerModel,
+                                    backgroundRemovalModel: allowRemoval && !supportsLayerDecomposition(config, selectedModel) ? selectedModel : undefined,
                                     regions,
                                     independentMaterials: false,
-                                    backgroundRemovalModel: models.find((value) => supportsExperimentalLayerExtraction(config, value || "") && !supportsLayerDecomposition(config, value || "")),
-                                    generationConfig: { model: selectedModel, imageModel: selectedModel, size: outputSize, quality: generationConfig.quality },
+                                    confirmedWire: output.wire ?? null,
+                                    generationConfig: { model: selectedModel, imageModel: selectedModel, size: output.size, quality: generationConfig.quality, imageResolution: generationConfig.imageResolution, imageParameters: generationConfig.imageParameters },
                                 });
                             }}
                         >

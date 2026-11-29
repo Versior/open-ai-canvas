@@ -7,6 +7,7 @@ import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
 import { canvasConnectionPath, CanvasConnectionBeam, ConnectionPath } from "@/components/canvas/canvas-connections";
 import { CanvasFrameNode } from "@/components/canvas/canvas-frame-node";
 import { CanvasNode } from "@/components/canvas/canvas-node";
+import type { CanvasNodeContentProps } from "@/components/canvas/canvas-node-content";
 import { useCanvasVisualNode } from "@/components/canvas/canvas-node-resize-motion";
 import type { CanvasConnectionApproach } from "@/lib/canvas/canvas-connection-tilt";
 import type { CanvasBatchConnectionPreview } from "@/lib/canvas/canvas-batch-connection";
@@ -16,6 +17,7 @@ import type { CanvasResourceReference } from "@/lib/canvas/canvas-resource-refer
 import { isFrameNode } from "@/lib/canvas/canvas-frame";
 import { prepareCanvasNodeLayer } from "@/lib/canvas/canvas-live-viewport";
 import type { CanvasNodeRenderLOD } from "@/lib/canvas/canvas-node-lod";
+import { getNodeDefinition } from "@/lib/canvas/node-registry";
 import type { CanvasSpatialBounds } from "@/lib/canvas/canvas-spatial-index";
 import { useCanvasProgressiveNodeMount } from "./use-canvas-progressive-node-mount";
 import type { CanvasDisplayConnection, CanvasFolderStyle, CanvasFolderTheme, CanvasNodeData, Position, SelectionBox } from "@/types/canvas";
@@ -80,7 +82,9 @@ type CanvasProjectWorldLayersProps = {
     onNodeContentChange: (nodeId: string, content: string) => void;
     onToggleBatch: (nodeId: string) => void;
     onSetBatchPrimary: (node: CanvasNodeData) => void;
-    onRetry: (node: CanvasNodeData) => void;
+    onRetry: NonNullable<CanvasNodeContentProps["onRetry"]>;
+    activeLayerGroupIds: ReadonlySet<string>;
+    runningNodeId: string | null;
     onReloadResource: (node: CanvasNodeData) => void;
     onOpenTaskDetails: (node: CanvasNodeData) => void;
     onViewImage: (node: CanvasNodeData) => void;
@@ -195,7 +199,7 @@ export const CanvasProjectWorldLayers = memo(function CanvasProjectWorldLayers(p
                         <CanvasNode
                             key={node.id}
                             data={node}
-                            renderLOD={gestureIds.has(node.id) ? "preview" : props.nodeRenderLODById.get(node.id) || "full"}
+                            renderLOD={gestureIds.has(node.id) && !getNodeDefinition(node.type)?.paletteGroup ? "preview" : props.nodeRenderLODById.get(node.id) || "full"}
                             scale={viewportScale}
                             isSelected={props.selectedNodeIds.has(node.id)}
                             mediaActive={activeMediaNodeId === node.id}
@@ -231,6 +235,7 @@ export const CanvasProjectWorldLayers = memo(function CanvasProjectWorldLayers(p
                             onToggleBatch={props.onToggleBatch}
                             onSetBatchPrimary={props.onSetBatchPrimary}
                             onRetry={props.onRetry}
+                            layerRecoveryBusy={Boolean((node.metadata?.layerExtraction || node.metadata?.layerDecomposition) && (props.activeLayerGroupIds.has(node.metadata.layerExtraction?.groupId ?? node.id) || props.runningNodeId === node.id))}
                             onReloadResource={props.onReloadResource}
                             onOpenTaskDetails={props.onOpenTaskDetails}
                             onViewImage={props.onViewImage}

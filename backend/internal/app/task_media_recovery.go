@@ -206,7 +206,7 @@ func (s *Service) materializeTaskMedia(ctx context.Context, task *model.Task, co
 		if err != nil {
 			return nil, &mediaRecoveryError{stage: "checkpoint", cause: err}
 		}
-		strict = metadataString(regionInput.Metadata, "edit") == strictRegionEdit
+		strict = composesRegion(regionInput.Metadata)
 		if strict && (checkpoint.Mode != "image" || len(checkpoint.Items) != 1) {
 			return nil, &mediaRecoveryError{stage: "region_edit", cause: errors.New("每个局改任务只接受一张候选图片")}
 		}

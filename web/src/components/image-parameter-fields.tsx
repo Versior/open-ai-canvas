@@ -1,27 +1,39 @@
 import { Input, InputNumber, Switch } from "antd";
 import { useEffect, useRef, useState } from "react";
-import { ImageSizePresetsEditor } from "./image-size-presets-editor";
+import { ImageDefaultOutput, ImageSizePresetsEditor } from "./image-size-presets-editor";
 import { ImageSizePicker } from "./image-size-picker";
 import { protocolImageSizePresets } from "@/lib/protocol-image-presets";
-import { imageSingleSizeTier, imageSizeConfigWithPresets, imageSizePresets } from "@/lib/image-size-presets";
+import { parseImageDimensions } from "@/services/api/image-validation";
+import { imageDeclaredSizePresets, imageSingleSizeTier, imageSizeConfigWithPresets, imageSizePresets } from "@/lib/image-size-presets";
 import { Select } from "@/components/ui/base/select";
-import { commonImageParameter, imageHostControls, imageParameterAccepts, parseImageParameters, updateImageParameterSchema, updateImageParameterSize, type ImageParameter, type ImageParameterValue } from "@/lib/image-parameters";
+import { commonImageParameter, imageHostControls, imageParameterAccepts, initialImageResolution, parseImageParameters, updateImageParameterSchema, updateImageParameterSize, type ImageParameter, type ImageParameterValue } from "@/lib/image-parameters";
 import type { ImageCapabilityConfig } from "@/lib/model-capabilities";
 import { cn } from "@/lib/utils";
 import { Check, ChevronDown, ChevronUp, Plus, Star } from "lucide-react";
 import { preserveImageSettings, type ImageSettings } from "@/lib/media-settings";
+import { imageQualityLabel } from "@/lib/image-quality";
+import type { ModelProtocol } from "@/lib/model-protocols";
+
+function imageParameterOptionLabel(field: ImageParameter, option: ImageParameterValue) {
+    if (typeof option === "boolean") return option ? "开启" : "关闭";
+    if (field.name === "quality") return imageQualityLabel(String(option));
+    if (option === "auto") return field.name === "size" ? "自动尺寸" : "自动";
+    return field.name === "imageResolution" ? String(option).toUpperCase() : String(option);
+}
 
 export function ImageParameterInput({
     field,
     value,
     disabled,
     inlineChoices = false,
+    optionDisabled,
     onChange,
 }: {
     field: ImageParameter;
     value?: ImageParameterValue;
     disabled?: boolean;
     inlineChoices?: boolean;
+    optionDisabled?: (value: string) => boolean;
     onChange: (value: ImageParameterValue | undefined) => void;
 }) {
     const [draft, setDraft] = useState(value);
@@ -44,29 +56,15 @@ export function ImageParameterInput({
                             const dimensions = ratios && typeof option === "string" ? option.split(":").map(Number) : [];
                             const [width, height] = dimensions;
                             return (
-                                <button type="button" key={`${typeof option}:${option}`} disabled={disabled} aria-pressed={value === option} onClick={() => onChange(option)}>
+                                <button type="button" key={`${typeof option}:${option}`} disabled={disabled || optionDisabled?.(String(option))} aria-pressed={value === option} onClick={() => onChange(option)}>
                                     {width > 0 && height > 0 ? <span aria-hidden="true" className="image-size-ratio-icon" style={{ width: 24 * Math.min(1, width / height), height: 24 * Math.min(1, height / width) }} /> : null}
-                                    <span>
-                                        {option === "auto"
-                                            ? field.name === "size"
-                                                ? "自动尺寸"
-                                                : field.name === "quality"
-                                                  ? "自动质量"
-                                                  : "自动"
-                                            : typeof option === "boolean"
-                                              ? option
-                                                  ? "开启"
-                                                  : "关闭"
-                                              : field.name === "imageResolution"
-                                                ? String(option).toUpperCase()
-                                                : String(option)}
-                                    </span>
+                                    <span>{imageParameterOptionLabel(field, option)}</span>
                                 </button>
                             );
                         })}
                     </div>
                     {!field.required && field.default === undefined ? (
-                        <button type="button" className="image-size-auto" disabled={disabled} aria-pressed={value === undefined} onClick={() => onChange(undefined)}>
+                        <button type="button" className="image-size-auto" disabled={disabled || optionDisabled?.("")} aria-pressed={value === undefined} onClick={() => onChange(undefined)}>
                             跟随模型默认
                         </button>
                     ) : null}
@@ -81,12 +79,12 @@ export function ImageParameterInput({
                 allowClear={!field.required}
                 value={value === undefined ? undefined : String(value)}
                 placeholder="跟随模型默认"
-                options={field.values.map((v) => ({ value: String(v), label: typeof v === "boolean" ? (v ? "开启" : "关闭") : String(v) }))}
+                options={field.values.map((option) => ({ value: String(option), label: imageParameterOptionLabel(field, option) }))}
                 onChange={(next) => onChange(field.values!.find((v) => String(v) === next))}
             />
         );
     }
-    if (field.type === "boolean") return <Switch aria-label={field.label} disabled={disabled} checked={value === true} onChange={onChange} />;
+    if (field.type === "boolean") return <Switch className="justify-self-start" aria-label={field.label} disabled={disabled} checked={value === true} onChange={onChange} />;
     if (field.type === "integer" || field.type === "number")
         return (
             <InputNumber
@@ -132,24 +130,30 @@ export function ImageParameterInput({
 export function ImageParameterFields({
     profile,
     config,
+    protocol,
     onChange,
     showCount = true,
     showSize = true,
+    showSizePreview,
     showQuality = true,
     showTransparent = true,
     countLimit,
+    qualityDisabled,
 }: {
     profile: ImageCapabilityConfig;
     config: ImageSettings;
+    protocol?: ModelProtocol;
     onChange: (key: "size" | "quality" | "imageResolution" | "transparentBackground" | "count" | "imageParameters", value: string) => void;
     showCount?: boolean;
     showSize?: boolean;
+    showSizePreview?: boolean;
     showQuality?: boolean;
     showTransparent?: boolean;
     /** 画布与创作页的张数是拆单数，传值时按账号同时任务数取上限，不再受单模型 maxOutputs 限制。 */
     countLimit?: number;
+    qualityDisabled?: (value: string) => boolean;
 }) {
-    const preserved = preserveImageSettings(profile, config);
+    const preserved = preserveImageSettings(profile, config, protocol);
     const values = {
         ...parseImageParameters(preserved.imageParameters),
         ...Object.fromEntries(
@@ -163,13 +167,14 @@ export function ImageParameterFields({
     };
     const sizeField = profile.parameters?.find((p) => p.name === "size");
     const usesSizePresets = profile.resolution.supported || profile.size.parameter === "size" || sizeField?.encoding === "pixels" || profile.parameters?.some((p) => p.name === "imageResolution");
-    const groupedSize = showSize && profile.size.parameter !== "none" && usesSizePresets && imageSizePresets(profile).length > 0;
+    const groupedSize = showSize && profile.size.parameter !== "none" && usesSizePresets && (imageSizePresets(profile).length > 0 || imageDeclaredSizePresets(profile).length > 0);
     const fields = (profile.parameters || []).filter(
         (p) =>
             p.enabled !== false &&
             (!groupedSize || (p.name !== "size" && p.name !== "imageResolution")) &&
             (p.name !== "count" || (showCount && (countLimit === undefined ? (p.max ?? 1) > 1 : countLimit > 1))) &&
             (p.name !== "size" || showSize) &&
+            (p.name !== "imageResolution" || showSize) &&
             (p.name !== "quality" || showQuality) &&
             (p.name !== "transparentBackground" || showTransparent),
     );
@@ -177,6 +182,8 @@ export function ImageParameterFields({
         <div className="space-y-3" data-canvas-no-zoom onPointerDown={(event) => event.stopPropagation()}>
             {groupedSize ? (
                 <ImageSizePicker
+                    declaredSizeOptions
+                    showSizePreview={showSizePreview}
                     profile={profile}
                     size={String(values.size ?? profile.size.default)}
                     imageResolution={String(values.imageResolution ?? profile.resolution.default)}
@@ -223,6 +230,7 @@ export function ImageParameterFields({
                         <ImageParameterInput
                             field={field}
                             inlineChoices
+                            optionDisabled={field.name === "quality" ? qualityDisabled : undefined}
                             value={values[field.name]}
                             onChange={(next) => {
                                 if (imageHostControls.has(field.name)) {
@@ -343,35 +351,34 @@ export function ImageParameterSchemaEditor({ definitions, parameters, disabled, 
                 const common = commonImageParameter(field.name);
                 const definition = common ? { ...common, required: declared.required } : declared;
                 const offersChoices = field.type === "string" || Boolean(definition.values?.length || field.values?.length);
-                const suggestions = declared.values?.length ? declared.values : field.name === "imageResolution" ? ["1k", "1.5k", "2k", "4k"] : [];
+                const numericRange = (field.type === "number" || field.type === "integer") && !definition.values?.length;
+                const resolution = field.name === "imageResolution";
+                const suggestions = declared.values?.length ? declared.values : resolution ? initialImageResolution(declared).values : [];
                 return (
-                    <section key={field.name} aria-label={field.label} className="min-w-0 space-y-2 border-b border-border pb-4">
+                    <section key={field.name} aria-label={field.label} className="@container min-w-0 space-y-2 border-b border-border pb-4">
                         <div className="flex items-center justify-between gap-3">
                             <div>
                                 <span className="text-sm font-medium">{field.label}</span>
                                 <code className="ml-2 text-xs text-muted-foreground">{field.name}</code>
                                 {definition.pricing ? <span className="ml-2 text-xs text-foreground/50">可计价</span> : null}
                             </div>
-                            <Switch aria-label={`启用${field.label}`} checked={field.enabled !== false} disabled={disabled || definition.required} onChange={(enabled) => update(field.name, { enabled })} />
+                            <Switch aria-label={`启用${field.label}`} checked={field.enabled !== false} disabled={disabled || definition.required} onChange={(enabled) => update(field.name, { enabled, ...(enabled && resolution && !field.values?.length ? initialImageResolution(declared) : {}) })} />
                         </div>
                         {field.description ? <p className="text-xs text-foreground/55">{field.description}</p> : null}
-                        {field.enabled !== false ? (
-                            <div className="grid min-w-0 gap-3">
-                                {offersChoices && <ImageParameterChoices field={field} definition={definition} suggestions={suggestions} disabled={disabled} update={(patch) => update(field.name, patch)} />}
-                                {(field.type === "number" || field.type === "integer") && !definition.values?.length ? (
-                                    <div className="grid grid-cols-2 gap-2">
-                                        <label className="space-y-2 text-xs">
+                        {field.enabled !== false || resolution ? (
+                            <div className={cn("grid min-w-0 gap-3", numericRange && "grid-cols-2 @min-[28rem]:grid-cols-4 [&>label]:grid [&>label]:min-w-0 [&>label]:gap-1.5 [&_.ant-input-number]:w-full!")}>
+                                {offersChoices && <div className="col-span-full"><ImageParameterChoices field={field} definition={definition} suggestions={suggestions} disabled={disabled || field.enabled === false} update={(patch) => update(field.name, patch)} /></div>}
+                                {numericRange ? (
+                                    <>
+                                        <label className="text-xs">
                                             <span>最小值</span>
                                             <InputNumber className="w-full" aria-label={`${field.label}最小值`} disabled={disabled} max={field.max} value={field.min} onChange={(min) => update(field.name, { min: min ?? definition.min })} />
                                         </label>
-                                        <label className="space-y-2 text-xs">
+                                        <label className="text-xs">
                                             <span>最大值</span>
                                             <InputNumber className="w-full" aria-label={`${field.label}最大值`} disabled={disabled} min={field.min} value={field.max} onChange={(max) => update(field.name, { max: max ?? definition.max })} />
                                         </label>
-                                    </div>
-                                ) : null}
-                                {(field.type === "number" || field.type === "integer") && !definition.values?.length ? (
-                                    <label className="space-y-1.5 text-xs">
+                                    <label className="text-xs">
                                         <span>步长</span>
                                         <InputNumber
                                             className="w-full"
@@ -382,9 +389,10 @@ export function ImageParameterSchemaEditor({ definitions, parameters, disabled, 
                                             onChange={(step) => update(field.name, { step: step ?? undefined })}
                                         />
                                     </label>
+                                    </>
                                 ) : null}
-                                {!field.values?.length && (
-                                    <div className="space-y-2 text-xs">
+                                {!field.values?.length && field.enabled !== false && (
+                                    <div className="grid min-w-0 gap-1.5 text-xs">
                                         <span>默认值</span>
                                         <ImageParameterInput field={definition.values?.length ? { ...field, values: definition.values } : field} value={field.default} disabled={disabled} onChange={(value) => update(field.name, { default: value })} />
                                     </div>
@@ -418,7 +426,6 @@ export function ImageParameterSizeEditor({
     const pixelSize = field.encoding === "pixels";
     const grouped = profile.resolution.supported;
     const singleTier = imageSingleSizeTier(profile);
-    const tiers = grouped ? profile.resolution.values.filter((tier) => tier !== "auto") : [singleTier ?? ""];
     const updateField = (patch: Partial<ImageParameter>) =>
         onChange(
             updateImageParameterSchema(
@@ -429,16 +436,16 @@ export function ImageParameterSizeEditor({
             ),
         );
     const updateSize = (size: ImageCapabilityConfig["size"]) => {
-        if (!grouped) {
+        if (!grouped && size.presets !== profile.size.presets) {
             const retained = (profile.size.presets || []).filter((p) => p.tier !== (singleTier ?? ""));
-            const merged = imageSizeConfigWithPresets(profile, [...retained, ...(size.presets || [])]);
+            const merged = imageSizeConfigWithPresets(profile, [...retained, ...(size.presets || []).filter((p) => p.tier === (singleTier ?? ""))]);
             onChange(updateImageParameterSize(profile, { ...merged, default: size.default, defaultTier: singleTier }));
         } else onChange(updateImageParameterSize(profile, size));
     };
-    const ratios = [...new Set([...(declared.values || []), ...profile.size.values].map(String))];
+    const ratios = [...new Set([...(declared.values || []), ...profile.size.values].map(String))].filter((value) => !parseImageDimensions(value));
     const toggle = (ratio: string) => {
         const values = profile.size.values.includes(ratio) ? profile.size.values.filter((v) => v !== ratio) : [...profile.size.values, ratio];
-        updateField({ values, default: values.includes(profile.size.default) ? profile.size.default : values[0] });
+        updateField({ values, default: field.default === undefined || values.includes(String(field.default)) ? field.default : values[0] });
     };
     const addRatio = () => {
         const value = draft.trim().replace(/\s/g, "").replace("：", ":");
@@ -451,8 +458,7 @@ export function ImageParameterSizeEditor({
         setDraft("");
         setError("");
     };
-    const activePresets = imageSizePresets(profile);
-    const editorProfile = !grouped && pixelSize && activePresets.length ? { ...profile, size: imageSizeConfigWithPresets(profile, activePresets) } : profile;
+    const clearDefault = !definition.required ? () => updateField({ default: undefined }) : undefined;
     return (
         <section className="min-w-0 space-y-3 border-b border-border pb-4">
             <div className="flex items-center justify-between gap-3">
@@ -467,14 +473,10 @@ export function ImageParameterSizeEditor({
                 </p>
             ) : null}
             {field.enabled !== false ? (
-                grouped && !tiers.length ? (
-                    <p role="status" className="image-size-hint">
-                        请先在上方分辨率中选择支持的档位，再配置各档位的比例和尺寸。
-                    </p>
-                ) : grouped || pixelSize ? (
+                grouped || pixelSize ? (
                     <ImageSizePresetsEditor
-                        profile={editorProfile}
-                        tiers={tiers}
+                        profile={profile}
+                        tiers={grouped ? undefined : [singleTier ?? ""]}
                         grouped={grouped}
                         ratios={
                             definition.values?.length
@@ -491,7 +493,7 @@ export function ImageParameterSizeEditor({
                         defaultPresets={protocolImageSizePresets(protocol)}
                         allowCustomRatio
                         disabled={disabled}
-                        onClearDefault={!definition.required ? () => updateField({ default: undefined }) : undefined}
+                        onClearDefault={clearDefault}
                         onChange={updateSize}
                     />
                 ) : (
@@ -506,27 +508,13 @@ export function ImageParameterSizeEditor({
                             </div>
                         </div>
                         <div className="image-size-preset-add">
-                            <Input aria-label="自定义比例" placeholder="其他比例，如 17:11" value={draft} disabled={disabled} onChange={(e) => setDraft(e.target.value)} onPressEnter={addRatio} />
+                            <Input aria-label="自定义比例" placeholder="其他比例，如 17:11" value={draft} disabled={disabled} onChange={(e) => setDraft(e.target.value)} onPressEnter={(event) => { event.preventDefault(); if (!event.nativeEvent.isComposing) addRatio(); }} />
                             <button type="button" disabled={disabled || !draft.trim()} onClick={addRatio}>
                                 添加
                             </button>
                         </div>
                         {error ? <p role="alert">{error}</p> : null}
-                        <div className="image-size-defaults">
-                            <strong>默认输出</strong>
-                            <div className="image-size-default-options" role="group" aria-label="默认输出">
-                                {!definition.required && (
-                                    <button type="button" disabled={disabled} aria-pressed={field.default === undefined} onClick={() => updateField({ default: undefined })}>
-                                        跟随模型默认
-                                    </button>
-                                )}
-                                {profile.size.values.map((value) => (
-                                    <button type="button" key={value} disabled={disabled} aria-pressed={value === field.default} onClick={() => updateField({ default: value })}>
-                                        {value}
-                                    </button>
-                                ))}
-                            </div>
-                        </div>
+                        <ImageDefaultOutput profile={profile} disabled={disabled} onClearDefault={clearDefault} onChange={updateSize} />
                     </>
                 )
             ) : null}

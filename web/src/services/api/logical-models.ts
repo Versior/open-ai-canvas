@@ -185,6 +185,7 @@ export type PublicChannelCatalog = {
 };
 
 export type PublicChannelModel = {
+    cropRedraw?: boolean;
     id: string;
     modelKey: string;
     displayName: string;

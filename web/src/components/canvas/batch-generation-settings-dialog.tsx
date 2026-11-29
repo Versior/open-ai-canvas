@@ -1,51 +1,71 @@
-import { useEffect, useState } from "react";
+import { useId, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Button } from "antd";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { X, Play } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { ImageSettingsPanel } from "@/components/image-settings-panel";
+import { ImageProfileControls } from "@/components/image-settings-panel";
 import { ModelPicker } from "@/components/model-picker";
 import { canvasThemes } from "@/lib/canvas-theme";
-import { defaultImageParamsForModel } from "@/lib/model-selection";
+import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
+import { batchImageDefaults, batchImageModelIssue, reviewBatchImageSettings, type BatchImageNeeds, type ImageRequestSpec } from "@/lib/canvas/canvas-batch-image-model";
+import { batchImageQuotePlan, batchImageQuoteTotal, batchImageSettings } from "@/lib/canvas/commerce-image-edits.mjs";
+import { systemModelQuoteRequest } from "@/lib/model-pricing";
+import { quoteModel } from "@/services/api/logical-models";
+import { formatCompactCredits } from "@/constant/credits";
+import { useUserStore } from "@/stores/use-user-store";
 import { CanvasCameraControlPopover } from "./canvas-camera-control-popover";
+import { ImageRequestSizeSummary } from "./image-request-size-summary";
 import type { CameraControlOptions } from "@/lib/canvas/camera-prompt-library";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
-import type { AiConfig } from "@/stores/use-config-store";
+import { normalizeModelOptionValue, resolveModelRequestConfig, type AiConfig } from "@/stores/use-config-store";
 
-export type BatchGenerationSettings = Pick<AiConfig, "model" | "imageModel" | "imageResolution" | "imageParameters" | "quality" | "size" | "transparentBackground" | "count"> & { cameraControl?: CameraControlOptions };
+type BatchSettingsDraft = Pick<AiConfig, "model" | "imageModel" | "imageResolution" | "imageParameters" | "quality" | "size" | "transparentBackground" | "count">;
+export type BatchGenerationSettings = BatchSettingsDraft & { spec: ImageRequestSpec; cameraControl?: CameraControlOptions };
 
 type BatchGenerationSettingsDialogProps = {
     open: boolean;
     config: AiConfig;
     rowCount: number;
+    needs: BatchImageNeeds;
     concurrency: number;
     onClose: () => void;
     onConfirm: (settings: BatchGenerationSettings) => void;
 };
 
-export function BatchGenerationSettingsDialog({ open, config, rowCount, concurrency, onClose, onConfirm }: BatchGenerationSettingsDialogProps) {
+export function BatchGenerationSettingsDialog({ open, config, rowCount, needs, concurrency, onClose, onConfirm }: BatchGenerationSettingsDialogProps) {
     const { t } = useTranslation();
     const theme = canvasThemes[useActiveTheme()];
-    const [generationConfig, setGenerationConfig] = useState<AiConfig>(config);
+    const issueId = useId();
+    const [settings, setSettings] = useState<BatchSettingsDraft>(() => {
+        const model = normalizeModelOptionValue(config.imageModel || config.model, config.channels);
+        return batchImageDefaults(config, model, needs.transparent);
+    });
+    const generationConfig = { ...config, ...settings, taskWorkflowProvider: "model" as const };
+    const imageModel = settings.imageModel;
+    const modelIssue = (model: string) => batchImageModelIssue(generationConfig, model, needs);
+    const unavailable = modelIssue(imageModel);
+    const { issue, spec } = unavailable ? { issue: unavailable, spec: undefined } : reviewBatchImageSettings(generationConfig, needs.referenceCounts);
+    const userId = useUserStore(state => state.user?.id);
+    const creditsEnabled = useUserStore(state => state.features.creditsEnabled);
+    const plan = open && creditsEnabled && userId && !issue ? batchImageQuotePlan(needs.referenceCounts, input => systemModelQuoteRequest(generationConfig, imageModel, "image", { input })) : undefined;
+    const quote = useQuery({
+        queryKey: ["canvas-batch-image-quote", userId, imageModel, plan],
+        enabled: Boolean(plan),
+        retry: false,
+        placeholderData: undefined,
+        queryFn: ({ signal }) => batchImageQuoteTotal(plan!, quoteModel, signal),
+    });
     const [cameraControl, setCameraControl] = useState<CameraControlOptions | undefined>(undefined);
 
-    useEffect(() => {
-        if (open) {
-            setGenerationConfig(config);
-            setCameraControl(undefined);
-        }
-    }, [config, open]);
-
     const handleConfigChange = (key: "quality" | "imageResolution" | "imageParameters" | "size" | "transparentBackground" | "count", value: string) => {
-        setGenerationConfig((current) => ({ ...current, [key]: value }));
+        setSettings((current) => batchImageSettings({ ...current, [key]: value }, current.imageModel, needs.transparent));
     };
 
     const handleModelChange = (model: string) => {
-        setGenerationConfig((current) => ({ ...current, model, imageModel: model, ...defaultImageParamsForModel(current, model) }));
+        if (model !== imageModel) setSettings(batchImageDefaults(config, model, needs.transparent));
     };
-
-    const imageModel = generationConfig.imageModel || generationConfig.model;
 
     return (
         <AppModal
@@ -60,7 +80,7 @@ export function BatchGenerationSettingsDialog({ open, config, rowCount, concurre
             <div className="flex flex-col gap-4 py-2">
                 <div className="rounded-lg bg-black/5 px-3 py-2 text-sm dark:bg-white/[0.04]">
                     {t("canvasA.batchSettings.summary", { count: rowCount, concurrency })}
-                    <div className="mt-1 text-xs opacity-75">{t("canvasA.batchSettings.costNote")}</div>
+                    <div className="mt-1 text-xs opacity-75" role="status">{creditsEnabled ? !plan || quote.isError ? "暂无法估算积分" : quote.data === undefined ? "正在估算积分…" : `本批次预计 ${formatCompactCredits(quote.data)} 积分` : t("canvasA.batchSettings.costNote")}</div>
                 </div>
 
                 <div className="space-y-2">
@@ -69,24 +89,34 @@ export function BatchGenerationSettingsDialog({ open, config, rowCount, concurre
                         config={generationConfig}
                         value={imageModel}
                         capability="image"
+                        modelDisabledReason={modelIssue}
                         fullWidth
+                        exactModel
                         showSelectedPrice={false}
                         onChange={handleModelChange}
                     />
+                    {issue && <p id={issueId} role="alert" className="text-sm text-destructive">{issue}</p>}
                 </div>
 
-                <div className="border-t pt-3" style={{ borderColor: theme.node.stroke }}>
-                    <ImageSettingsPanel
+                {!unavailable && <div className="border-t pt-3" style={{ borderColor: theme.node.stroke }}>
+                    <ImageProfileControls
+                        key={imageModel}
+                        profile={modelCapabilityConfigFor(generationConfig, imageModel).image!}
+                        protocol={resolveModelRequestConfig(generationConfig, imageModel).interfaceType}
+                        showSizePreview={false}
                         config={generationConfig}
+                        referenceCounts={needs.referenceCounts}
                         onConfigChange={handleConfigChange}
                         theme={theme}
                         showTitle={false}
                         showCount={false}
+                        showTransparent={!needs.transparent}
                         quickCount={4}
                         maxCount={10}
                         className="w-full space-y-3"
                     />
-                </div>
+                    {spec && <div className="mt-3"><ImageRequestSizeSummary wire={spec.wire} transparent={settings.transparentBackground === "true"} /></div>}
+                </div>}
 
                 <div className="flex items-center justify-between border-t pt-3" style={{ borderColor: theme.node.stroke }}>
                     <div>
@@ -101,17 +131,9 @@ export function BatchGenerationSettingsDialog({ open, config, rowCount, concurre
                     <Button
                         type="primary"
                         icon={<Play className="size-4" />}
-                        onClick={() => onConfirm({
-                            model: generationConfig.model,
-                            imageModel: generationConfig.imageModel,
-                            imageResolution: generationConfig.imageResolution,
-                            imageParameters: generationConfig.imageParameters,
-                            quality: generationConfig.quality,
-                            size: generationConfig.size,
-                            transparentBackground: generationConfig.transparentBackground,
-                            count: "1",
-                            cameraControl,
-                        })}
+                        disabled={!spec}
+                        aria-describedby={issue ? issueId : undefined}
+                        onClick={() => spec && onConfirm({ ...settings, spec, cameraControl })}
                     >
                         {t("canvasA.batchSettings.start", { count: rowCount })}
                     </Button>

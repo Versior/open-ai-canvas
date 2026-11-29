@@ -166,6 +166,7 @@ func (s *Service) applyChannelModelsProtocol(actor *model.User, items []model.Ch
 			if normalizeErr != nil {
 				return 0, BadAuthRequest("模型 " + name + " 的能力配置不适用于新协议：" + normalizeErr.Error() + "；请单独编辑该模型")
 			}
+			normalized.checkStrictRegionBinding(&item, providerModelKey, protocol, release.SHA256)
 			encoded, encodeErr := json.Marshal(normalized)
 			if encodeErr != nil {
 				return 0, encodeErr

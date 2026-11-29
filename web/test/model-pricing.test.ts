@@ -224,6 +224,33 @@ describe("model request pricing", () => {
         expect(requestCreditCost({ channelMode: "remote", modelCosts: resolveModelChannel(config, config.model).modelCosts, model: "image-model", capability: "image", config, requirements, count: 1 })).toBe(3);
         expect(priceTiersForCurrentSelection(resolveModelChannel(config, config.model).modelCosts![0]!.logicalPriceTiers!, "image", config, requirements)[0]?.unitPriceMicrocredits).toBe(3_000_000);
     });
+
+    test("按编辑操作、3:4 画幅和独立 2K 档位报价，不把 high 画质当成 4K", () => {
+        const config = systemConfig({
+            capability: "image",
+            tiers: [
+                { selector: { operation: "text_to_image", quality: "high", resolution: "2k", size: "3:4" }, billingMode: "fixed_request", unitPriceMicrocredits: 1_000_000 },
+                { selector: { operation: "image_to_image", quality: "high", resolution: "2k", size: "3:4" }, billingMode: "fixed_request", unitPriceMicrocredits: 2_000_000 },
+                { selector: { operation: "image_to_image", quality: "high", resolution: "4k", size: "3:4" }, billingMode: "fixed_request", unitPriceMicrocredits: 4_000_000 },
+            ],
+        });
+        const channel = resolveModelChannel(config, config.model);
+        const capabilities = defaultModelCapabilityConfig();
+        const image = capabilities.image!;
+        image.size = { ...image.size, parameter: "aspect_ratio", values: ["3:4"], default: "3:4", allowCustom: false, presets: undefined };
+        image.quality = { supported: true, values: ["high"], default: "high" };
+        image.resolution = { supported: true, values: ["2K", "4K"], default: "4K" };
+        channel.modelCosts![0].capabilityConfig = capabilities;
+        const requirements: ModelRequirements = {
+            capability: "image",
+            input: { textCount: 1, imageCount: 1, characterCount: 0, videoCount: 0, audioCount: 0 },
+            options: { size: "3:4", quality: "high", imageResolution: "2K" },
+        };
+        const quote = systemModelQuoteRequest(config, config.model, "image", requirements);
+        expect(quote?.intent).toMatchObject({ options: { size: "3:4", quality: "high" }, inputs: { image: 1 } });
+        expect(String(quote?.intent.options.imageResolution).toLowerCase()).toBe("2k");
+        expect(priceTiersForCurrentSelection(channel.modelCosts![0]!.logicalPriceTiers!, "image", config, requirements).map((tier) => tier.unitPriceMicrocredits)).toEqual([2_000_000]);
+    });
     test("preserves provider-specific resolution enums when matching price tiers", () => {
         expect(normalizeTierResolution("768P竖")).toBe("768p竖");
         expect(normalizeTierResolution("HD_Portrait")).toBe("hd_portrait");

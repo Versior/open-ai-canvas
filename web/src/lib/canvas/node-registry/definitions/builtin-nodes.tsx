@@ -2,14 +2,21 @@ import {
     Aperture,
     ArrowRightLeft,
     BadgeCheck,
+    Blend,
     Blocks,
     ChartColumn,
+    Contrast,
     Clapperboard,
     Code,
     Columns2,
+    Crop,
     Copy,
     FileText,
+    Film,
+    FlipHorizontal2,
     Globe,
+    Grid2X2,
+    Layers2,
     History,
     Image as ImageIcon,
     Layers,
@@ -17,16 +24,25 @@ import {
     Music2,
     Package,
     PackageCheck,
+    PaintBucket,
     PanelTop,
+    Ruler,
+    Rows3,
+    ScanLine,
     Palette,
     Pencil,
     PenLine,
+    PersonStanding,
     Search,
     Settings2,
+    Shirt,
     Shapes,
+    Square,
+    SquareDashed,
     SwatchBook,
     Table2,
     Type,
+    UsersRound,
     Video,
 } from "lucide-react";
 
@@ -35,6 +51,8 @@ import { NODE_SPECS } from "@/constant/canvas";
 import { RETIRED_ECOMMERCE_NODE_NAMES, type RetiredEcommerceNodeType } from "@/lib/canvas/canvas-retired-nodes";
 import { MEDIA_NODE_MIN_SIZE } from "@/lib/canvas/canvas-node-size";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
+import { studioMap } from "@/lib/canvas/commerce-studio";
+import { studioIcons } from "@/components/canvas/studio-icons";
 
 import type { CanvasNodeDefinition } from "../node-definition";
 import { registerNodeDefinitions } from "../node-registry";
@@ -69,6 +87,7 @@ function retiredEcommerceNodeTraits(type: RetiredEcommerceNodeType, icon: ReactN
  * 内置节点保持集中定义；第三方节点通过同一 registry 以命名空间 ID 动态注册。
  */
 const BUILTIN_NODE_TRAITS = {
+    ...studioMap((type,tool)=>{ const Icon=studioIcons[type]; return {label:tool.title,icon:<Icon/>,paletteGroup:tool.group,minSize:{width:330,height:310},showInCreateMenu:true,acceptsInputKind:"image" as const,maxInputCount:tool.max,showOutputConnection:false}; }),
     [CanvasNodeType.Image]: {
         label: "图片",
         icon: <ImageIcon />,
@@ -163,11 +182,34 @@ const BUILTIN_NODE_TRAITS = {
         inputKind: "image",
     },
     [CanvasNodeType.BatchTable]: { label: "批量创作表", icon: <Table2 />, minSize: { width: 1080, height: 420 }, showInCreateMenu: true, acceptsInputKind: "image", inputKind: "text", resourceKind: () => null },
+    [CanvasNodeType.PrintExtraction]: { label: "印花提取", paletteGroup: "图片精修", icon: <Shirt />, minSize: { width: 320, height: 306 }, showInCreateMenu: true, acceptsInputKind: "image", maxInputCount: 1, showOutputConnection: false },
+    [CanvasNodeType.PrintVector]: { label: "印花矢量描摹", paletteGroup: "交付", icon: <Shapes />, minSize: { width: 300, height: 266 }, showInCreateMenu: false, acceptsInputKind: "image", maxInputCount: 1, showOutputConnection: false },
+    [CanvasNodeType.TrimTransparent]: { label: "透明边裁切", paletteGroup: "图片精修", icon: <Crop />, minSize: { width: 280, height: 215 }, showInCreateMenu: false, acceptsInputKind: "image", maxInputCount: 1, showOutputConnection: false },
+    [CanvasNodeType.ProductPalette]: { label: "商品主色卡", paletteGroup: "电商", icon: <SwatchBook />, minSize: { width: 280, height: 215 }, showInCreateMenu: false, acceptsInputKind: "image", maxInputCount: 1, showOutputConnection: false },
+    [CanvasNodeType.ProductWhiteCheck]: { label: "商品白底检查", paletteGroup: "电商", icon: <ScanLine />, minSize: { width: 280, height: 244 }, showInCreateMenu: false, acceptsInputKind: "image", maxInputCount: 1, showOutputConnection: false },
+    [CanvasNodeType.ProductWhiteMatte]: { label: "商品铺白底", paletteGroup: "电商", icon: <PaintBucket />, minSize: { width: 280, height: 215 }, showInCreateMenu: false, acceptsInputKind: "image", maxInputCount: 1, showOutputConnection: false },
+    [CanvasNodeType.ProductSquare]: { label: "商品主图方版", paletteGroup: "电商", icon: <Square />, minSize: { width: 280, height: 215 }, showInCreateMenu: false, acceptsInputKind: "image", maxInputCount: 1, showOutputConnection: false },
+    [CanvasNodeType.DetailSlices]: { label: "详情长图切片", paletteGroup: "交付", icon: <Rows3 />, minSize: { width: 280, height: 250 }, showInCreateMenu: false, acceptsInputKind: "image", maxInputCount: 1, showOutputConnection: false },
+    [CanvasNodeType.PrintTileProof]: { label: "印花平铺打样", paletteGroup: "交付", icon: <Grid2X2 />, minSize: { width: 280, height: 215 }, showInCreateMenu: false, acceptsInputKind: "image", maxInputCount: 1, showOutputConnection: false },
+    [CanvasNodeType.PrintMirror]: { label: "热转印镜像", paletteGroup: "交付", icon: <FlipHorizontal2 />, minSize: { width: 280, height: 215 }, showInCreateMenu: false, acceptsInputKind: "image", maxInputCount: 1, showOutputConnection: false },
+    [CanvasNodeType.PrintAlphaPlate]: { label: "印花透明度版", paletteGroup: "交付", icon: <Contrast />, minSize: { width: 280, height: 215 }, showInCreateMenu: false, acceptsInputKind: "image", maxInputCount: 1, showOutputConnection: false },
+    [CanvasNodeType.PrintColorPlates]: { label: "印花实色分版", paletteGroup: "交付", icon: <Layers2 />, minSize: { width: 280, height: 215 }, showInCreateMenu: false, acceptsInputKind: "image", maxInputCount: 1, showOutputConnection: false },
+    [CanvasNodeType.PrintDensity300]: { label: "印花印刷尺寸", paletteGroup: "交付", icon: <Ruler />, minSize: { width: 280, height: 215 }, showInCreateMenu: false, acceptsInputKind: "image", maxInputCount: 1, showOutputConnection: false },
+    [CanvasNodeType.LocalEdit]: { label: "局部修改", paletteGroup: "图片精修", icon: <SquareDashed />, minSize: { width: 300, height: 264 }, showInCreateMenu: true, acceptsInputKind: "image", maxInputCount: 1, showOutputConnection: false },
+    [CanvasNodeType.ProductVariation]: { label: "商品裂变", paletteGroup: "电商", icon: <Blend />, minSize: { width: 310, height: 312 }, showInCreateMenu: true, acceptsInputKind: "image", maxInputCount: 1, showOutputConnection: false },
+    [CanvasNodeType.ProductDetailPage]: { label: "一键详情页", paletteGroup: "电商", icon: <LayoutTemplate />, minSize: { width: 350, height: 360 }, showInCreateMenu: true, acceptsInputKind: "image", maxInputCount: 1, showOutputConnection: false },
+    [CanvasNodeType.PoseVariation]: { label: "姿势裂变", paletteGroup: "模特", icon: <PersonStanding />, minSize: { width: 320, height: 310 }, showInCreateMenu: true, acceptsInputKind: "image", maxInputCount: 7, showOutputConnection: false },
+    [CanvasNodeType.ActionVariation]: { label: "动作裂变", paletteGroup: "模特", icon: <Film />, minSize: { width: 320, height: 330 }, showInCreateMenu: true, acceptsInputKind: "image", maxInputCount: 7, showOutputConnection: false },
+    [CanvasNodeType.MultiModel]: { label: "一图多模", paletteGroup: "模特", icon: <UsersRound />, minSize: { width: 320, height: 330 }, showInCreateMenu: true, acceptsInputKind: "image", maxInputCount: 7, showOutputConnection: false },
+    [CanvasNodeType.ModelTryOn]: { label: "模特换装", paletteGroup: "模特", icon: <Shirt />, minSize: { width: 320, height: 330 }, showInCreateMenu: true, acceptsInputKind: "image", maxInputCount: 2, showOutputConnection: false },
+    [CanvasNodeType.ObjectTransfer]: { label: "万物迁移", paletteGroup: "电商", icon: <ArrowRightLeft />, minSize: { width: 320, height: 360 }, showInCreateMenu: true, acceptsInputKind: "image", maxInputCount: 2, showOutputConnection: false },
+    [CanvasNodeType.SkuDelivery]: { label: "SKU 多规格交付", paletteGroup: "交付", icon: <PackageCheck />, minSize: { width: 310, height: 302 }, showInCreateMenu: true, acceptsInputKind: "image", maxInputCount: 1, showOutputConnection: false },
     [CanvasNodeType.MediaConversion]: {
         label: "转换",
+        paletteGroup: "交付",
         icon: <ArrowRightLeft />,
         minSize: { width: 400, height: 360 },
-        showInCreateMenu: true,
+        showInCreateMenu: false,
         resourceKind: (node: CanvasNodeData) => {
             const c = node.metadata?.mediaConversion;
             return c?.status === "completed" && c.resultStorageKey ? (c.outputKind === "video" ? "video" : "image") : null;
@@ -178,9 +220,10 @@ const BUILTIN_NODE_TRAITS = {
     },
     [CanvasNodeType.ColorGrade]: {
         label: "调色",
+        paletteGroup: "图片精修",
         icon: <Palette />,
         minSize: MEDIA_NODE_MIN_SIZE,
-        showInCreateMenu: true,
+        showInCreateMenu: false,
         // 无条件返回 image：它的图来自上游而不是自身 metadata，用「有没有 content」判断
         // 会让它永远不被当成素材、从而进不了生成输入。没有上游时由
         // readReferenceImage 返回 null 跳过，不需要在这里提前判空。

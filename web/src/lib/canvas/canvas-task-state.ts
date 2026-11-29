@@ -1,13 +1,32 @@
-import type { CanvasNodeData, CanvasNodeMetadata } from "@/types/canvas";
+import type { CanvasGenerationMode, CanvasNodeData, CanvasNodeMetadata } from "@/types/canvas";
 import type { GenerationTask } from "@/services/api/task-center";
 import { batchOutputResultPending } from "@/lib/canvas/canvas-batch-references";
+import { requiresTransparentPng, studioOrderKind } from "./commerce-image-edits.mjs";
+import { isPngTaskStack, pngDeliveryMatches, submittedPngTool } from "./canvas-transparent-png.mjs";
+import { imageLayerOrder, imageLayerRecoveryActions } from "./canvas-image-layer-run.mjs";
+
+export function generationTaskInput(task: Pick<GenerationTask, "inputJson">) {
+    if (!task.inputJson) return null;
+    try {
+        return JSON.parse(task.inputJson) as { mode?: CanvasGenerationMode; metadata?: { nodeId?: string; sourceNodeId?: string; domainProjectId?: string; layerDecomposition?: boolean; edit?: string; studioTool?: string }; prompt?: string };
+    } catch {
+        return null;
+    }
+}
+
+export function canvasResultTool(node: CanvasNodeData, task?: Pick<GenerationTask, "inputJson">) {
+    const submitted = task && submittedPngTool(generationTaskInput(task)?.metadata);
+    return requiresTransparentPng(submitted) ? submitted : studioOrderKind(node, undefined);
+}
 
 /** 上游成功不能把旧提取图或尚未验收的去背景结果标成完成。 */
-export function canvasTaskBindingStatus(node: CanvasNodeData, task: Pick<GenerationTask, "id" | "status">): CanvasNodeMetadata["status"] {
+export function canvasTaskBindingStatus(node: CanvasNodeData, task: Pick<GenerationTask, "id" | "status" | "inputJson">, nodes = [node]): CanvasNodeMetadata["status"] {
     const extraction = node.metadata?.layerExtraction;
-    if (task.status === "failed" || task.status === "cancelled" || extraction?.rejectedTaskId === task.id) return "error";
+    if (task.status === "failed" || task.status === "cancelled" || imageLayerOrder(node.metadata)?.rejectedTaskId === task.id) return "error";
     if (batchOutputResultPending(node.metadata)) return "loading";
     if (task.status === "succeeded" && Boolean(node.metadata?.content || node.metadata?.storageKey)) {
+        if (requiresTransparentPng(canvasResultTool(node, task)) && !pngDeliveryMatches(node, nodes, task.id)) return "loading";
+        if (node.metadata?.layerDecomposition) return node.metadata.taskId === task.id && node.metadata.imageLayerGroup && node.metadata.generationOutputCount ? "success" : "loading";
         if (!extraction || (extraction.phase === "complete" && node.metadata?.taskId === task.id)) return "success";
         if (extraction.phase === "background-removal-required" && extraction.extractionTaskId === task.id) return "idle";
     }
@@ -18,9 +37,10 @@ export function canvasTaskBindingStatus(node: CanvasNodeData, task: Pick<Generat
  * 节点显示失败，但后端任务并没有被确认失败：页面轮询中断时最后一次看到的任务仍在排队或生成，
  * 或任务已成功、只是结果回写失败。这类节点只需重新获取原任务结果，不能引导用户重新付费生成。
  */
-export function canvasNodeCanResyncTask(metadata: CanvasNodeMetadata | undefined) {
-    if (metadata?.status !== "error" || !metadata.taskId || metadata.isBatchRoot) return false;
-    if (metadata.taskStage === "submission_unknown" || metadata.layerExtraction?.rejectedTaskId === metadata.taskId) return false;
+export function canvasNodeCanResyncTask(metadata: CanvasNodeMetadata | undefined, nodeId?: string) {
+    if (imageLayerOrder(metadata)) return imageLayerRecoveryActions(metadata).includes("restore");
+    if (metadata?.status !== "error" || !metadata.taskId || (metadata.isBatchRoot && !metadata.layerDecomposition && !isPngTaskStack({ id: nodeId, type: "image", metadata }))) return false;
+    if (metadata.taskStage === "submission_unknown" || imageLayerOrder(metadata)?.rejectedTaskId === metadata.taskId) return false;
     if (metadata.resourceReloadAvailable) return true;
     return metadata.taskStatus === "queued" || metadata.taskStatus === "running";
 }
@@ -60,5 +80,6 @@ export function resetGenerationTaskMetadata(metadata: CanvasNodeMetadata | undef
     delete next.taskCreatedAt;
     delete next.taskUpdatedAt;
     delete next.generationOutputCount;
+    delete next.verifiedPng;
     return next;
 }

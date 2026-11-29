@@ -71,7 +71,8 @@ func ModelRequestIntentFromTaskInput(input map[string]any, taskType string, oper
 			intent.Inputs[inputType] = len(values)
 		}
 	}
-	if mask, exists := input["mask"]; exists && mask != nil {
+	metadata, _ := input["metadata"].(map[string]any)
+	if mask, exists := input["mask"]; exists && mask != nil && metadataString(metadata, "edit") != cropRegionEdit {
 		intent.Inputs["mask"] = 1
 	}
 	if wantsStrictRegion(input) {

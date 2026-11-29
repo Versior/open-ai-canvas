@@ -54,6 +54,7 @@ async function mountMediaTools(source: CanvasNodeData) {
     function Harness() {
         controller = useCanvasMediaTools({
             projectId: "reverse-prompt-test",
+            saveCanvasToServer: async () => { throw new Error("unexpected canvas save"); },
             nodesRef,
             connectionsRef,
             selectedNodeIdsRef: { current: new Set() },

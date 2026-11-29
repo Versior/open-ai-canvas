@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { defaultModelCapabilityConfig } from "@/lib/model-capabilities";
 import { resolveImageRequestSize, validateImageSize } from "@/services/api/image-validation";
-import { applyImageLayerPlanningPurpose, imageLayerOutputSize, imageLayerPlannerError, imageLayerPlanningPrompt, imageLayerPlanTargets, imageLayerTargetName, latestImageLayerPlan, parseImageLayerPlan } from "@/lib/canvas/canvas-image-layer-plan";
+import { applyImageLayerPlanningPurpose, imageLayerOutput, imageLayerRetryConfig, imageLayerPlannerError, imageLayerPlanningPrompt, imageLayerPlanTargets, imageLayerTargetName, latestImageLayerPlan, parseImageLayerPlan } from "@/lib/canvas/canvas-image-layer-plan";
 import type { GenerationTask } from "@/services/api/task-center";
 import { supportsExperimentalLayerExtraction } from "@/lib/canvas/canvas-image-layers";
 import { defaultConfig, createModelChannel, selectableModelsByCapability } from "@/stores/use-config-store";
@@ -180,7 +180,7 @@ describe("通用图层规划", () => {
             { width: 731, height: 412 },
             { width: 600, height: 900 },
         ]) {
-            const request = resolveImageRequestSize(profile, undefined, `${source.width}:${source.height}`)!;
+            const request = resolveImageRequestSize(profile, { size: `${source.width}:${source.height}` })!;
             expect(request.parameter).toBe("size");
             expect(request.value).toMatch(/^\d+x\d+$/);
             const [width, height] = request.value.split("x").map(Number);
@@ -309,24 +309,34 @@ describe("通用图层规划", () => {
         expect(prompt).toContain("1000×1000");
     });
     test("输出比例优先匹配源图配置合同，不把任意原像素尺寸发送给模型", () => {
-        const profile = { ...image, image: { ...image.image!, size: { parameter: "size" as const, values: ["1:1", "16:9", "auto"], default: "1:1", allowCustom: false } } };
-        const outputConfig = { ...config, channels: [{ ...channel, modelCosts: channel.modelCosts!.map((cost) => (cost.model === "editor" ? { ...cost, capabilityConfig: profile } : cost)) }] };
-        expect(imageLayerOutputSize(outputConfig, "models::editor", { width: 731, height: 412 })).toBe("16:9");
-        expect(imageLayerOutputSize(outputConfig, "models::editor", { width: 997, height: 700 })).toBe("auto");
+        const profile = defaultModelCapabilityConfig("openai-image");
+        profile.image!.size = { parameter: "size", values: ["1:1", "16:9", "auto"], default: "1:1", allowCustom: false };
+        profile.image!.resolution = { supported: true, values: ["1K", "4K"], default: "1K" };
+        const outputConfig = { ...config, quality: "high", imageResolution: "1K", imageParameters: "{}", channels: [{ ...channel, modelCosts: channel.modelCosts!.map((cost) => (cost.model === "editor" ? { ...cost, protocol: "openai-image" as const, capabilityConfig: profile } : cost)) }] };
+        const model = "models::editor";
+        const landscape = { width: 731, height: 412 };
+        expect(imageLayerOutput(outputConfig, model, landscape, "16:9")).toEqual({ size: "16:9", wire: { parameter: "size", value: "1824x1024" } });
+        expect(() => imageLayerOutput(outputConfig, model, landscape, "1:1")).toThrow("重新确认");
+        expect(imageLayerOutput(outputConfig, model, { width: 997, height: 700 })).toEqual({ size: "auto", wire: undefined });
+        const order = { model, size: "16:9", quality: "low", imageResolution: "4K", imageParameters: "{}" };
+        expect(imageLayerRetryConfig(outputConfig, model, order, landscape)).toMatchObject(order);
+        expect(() => imageLayerRetryConfig(outputConfig, model, order, undefined)).toThrow();
+        expect(() => imageLayerRetryConfig(outputConfig, "removed::editor", order, landscape)).toThrow();
         const fixed = {
             ...outputConfig,
             channels: [
-                { ...outputConfig.channels[0], modelCosts: outputConfig.channels[0].modelCosts!.map((cost) => ({ ...cost, capabilityConfig: { ...profile, image: { ...profile.image, size: { ...profile.image.size, values: ["1:1", "16:9"] } } } })) },
+                { ...outputConfig.channels[0], modelCosts: outputConfig.channels[0].modelCosts!.map((cost) => ({ ...cost, capabilityConfig: { ...profile, image: { ...profile.image!, resolution: { ...profile.image!.resolution, values: ["1K"] }, size: { ...profile.image!.size, values: ["1:1", "16:9"] } } } })) },
             ],
         };
-        expect(imageLayerOutputSize(fixed, "models::editor", { width: 997, height: 700 })).toBe("");
-        expect(imageLayerOutputSize(outputConfig, "models::editor")).toBe("");
+        expect(() => imageLayerOutput(fixed, model, { width: 997, height: 700 })).toThrow();
+        expect(() => imageLayerRetryConfig(fixed, model, order, landscape)).toThrow(/分辨率|档位/);
         const custom = {
             ...outputConfig,
-            channels: [{ ...outputConfig.channels[0], modelCosts: outputConfig.channels[0].modelCosts!.map((cost) => ({ ...cost, capabilityConfig: { ...profile, image: { ...profile.image, size: { ...profile.image.size, allowCustom: true } } } })) }],
+            channels: [{ ...outputConfig.channels[0], modelCosts: outputConfig.channels[0].modelCosts!.map((cost) => ({ ...cost, capabilityConfig: { ...profile, image: { ...profile.image!, size: { ...profile.image!.size, allowCustom: true } } } })) }],
         };
-        expect(imageLayerOutputSize(custom, "models::editor", { width: 731, height: 412 })).toBe("731:412");
-        expect(imageLayerOutputSize(custom, "models::editor", { width: 600, height: 900 })).toBe("600:900");
-        expect(imageLayerOutputSize(custom, "models::editor", { width: 0, height: 900 })).toBe("");
+        const customOutput = imageLayerOutput(custom, model, { width: 600, height: 900 });
+        expect(customOutput.size).toBe("1024x1536");
+        expect(customOutput.wire?.value).toBe(customOutput.size);
+        expect(() => imageLayerOutput(custom, model, { width: 0, height: 900 })).toThrow();
     });
 });

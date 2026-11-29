@@ -93,12 +93,17 @@
             }
         </style>
         <script>
-            try {
-                var s = JSON.parse(localStorage.getItem("yingce:theme_store") || "{}");
-                var t = s.state && s.state.theme === "dark" ? "dark" : "light";
-                document.documentElement.classList.toggle("dark", t === "dark");
-                document.documentElement.style.colorScheme = t;
-            } catch (e) {}
+            (() => {
+                let theme = "dark";
+                try {
+                    const saved = JSON.parse(localStorage.getItem("yingce:theme_store"));
+                    if (saved?.state?.theme === "light" && (typeof saved.version !== "number" || saved.version === 0)) theme = "light";
+                } catch {
+                    // 首次访问、存储不可读或损坏时，与工作台一样使用深色。
+                }
+                document.documentElement.classList.toggle("dark", theme === "dark");
+                document.documentElement.style.colorScheme = theme;
+            })();
         </script>
     </head>
     <body class="bg-background text-foreground antialiased">

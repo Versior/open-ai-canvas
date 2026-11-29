@@ -121,6 +121,17 @@ func TestSKUSelectorSeparatesImageQualityAndResolution(t *testing.T) {
 		t.Fatalf("matched tier = %#v, want new-medium-2k", matched)
 	}
 }
+func TestSKUSelectorUsesExplicitImageResolutionForAspectRatioOrder(t *testing.T) {
+	channelModel := model.ChannelModel{PriceTiers: []model.ChannelModelPriceTier{
+		{ID: "edit-2k", SelectorJSON: `{"operation":"image_to_image","quality":"high","resolution":"2k","size":"3:4"}`, Enabled: true, PriceConfigured: true},
+		{ID: "edit-4k", SelectorJSON: `{"operation":"image_to_image","quality":"high","resolution":"4k","size":"3:4"}`, Enabled: true, PriceConfigured: true},
+	}}
+	intent := ModelRequestIntent{Capability: "image", Inputs: map[string]int{"image": 1}, Options: map[string]any{"size": "3:4", "quality": "high", "imageResolution": "2K"}}
+	if tier := channelModelPriceTierForIntent(channelModel, intent); tier == nil || tier.ID != "edit-2k" {
+		t.Fatalf("tier = %#v, want edit-2k", tier)
+	}
+}
+
 func TestSKUSelectorHandlesMissingImageOptions(t *testing.T) {
 	for _, quality := range []any{nil, "", "auto", "any"} {
 		options := map[string]any{"size": "2048x2048"}

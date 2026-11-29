@@ -34,7 +34,7 @@ import {
 } from "@/lib/model-capabilities";
 import type { ModelProtocol, ModelProtocolDefinition, ModelProtocolWorkflow } from "@/lib/model-protocols";
 import { ImageParameterChoices, ImageParameterSchemaEditor, ImageParameterSizeEditor } from "@/components/image-parameter-fields";
-import { updateImageParameterSchema, resolveImageParameters, type ImageParameter } from "@/lib/image-parameters";
+import { imageParameterAppliesTo, updateImageParameterSchema, resolveImageParameters, type ImageParameter } from "@/lib/image-parameters";
 import { cleanVideoScreenSpecValues, findProtocolWorkflow, resolveWorkflowVideoScreenSpec, updateWorkflowVideoScreenSpec } from "@/lib/video-screen-specs";
 import { VideoCapabilityOptions, VideoCapabilityPreview, VideoDurationOptions, VideoOperationOptions } from "./video-capability-options";
 import { ModelCapabilityPreview } from "./model-capability-preview";
@@ -56,15 +56,28 @@ type Props = {
     imageParameters?: ImageParameter[];
     disabled?: boolean;
     templateEditing?: boolean;
+    allowStrictRegionVerification?: boolean;
     section?: "all" | "protocol" | "references";
 };
 
-export function ModelCapabilityEditor({ value, onChange, protocol, definition, capability = "video", model = "", workflows = [], imageParameters, disabled = false, templateEditing = false, section = "all" }: Props) {
+export function ModelCapabilityEditor({ value, onChange, protocol, definition, capability = "video", model = "", workflows = [], imageParameters, disabled = false, templateEditing = false, allowStrictRegionVerification = false, section = "all" }: Props) {
     if (capability === "text") {
         return <TextCapabilityEditor value={value} onChange={onChange} protocol={protocol} disabled={disabled} section={section} />;
     }
     if (capability === "image") {
-        return <ImageCapabilityEditor value={value} onChange={onChange} protocol={protocol} model={model} imageParameters={imageParameters} disabled={disabled} templateEditing={templateEditing} section={section} />;
+        return (
+            <ImageCapabilityEditor
+                value={value}
+                onChange={onChange}
+                protocol={protocol}
+                model={model}
+                imageParameters={imageParameters}
+                disabled={disabled}
+                templateEditing={templateEditing}
+                allowStrictRegionVerification={allowStrictRegionVerification}
+                section={section}
+            />
+        );
     }
     const workflow = findProtocolWorkflow(workflows, protocol, model);
     const storedProfile = normalizeModelCapabilityConfig(value || defaultModelCapabilityConfig(protocol, model)).video!;
@@ -477,12 +490,22 @@ function ImageCapabilityEditor({
     imageParameters,
     disabled,
     templateEditing,
+    allowStrictRegionVerification,
     section,
-}: Required<Pick<Props, "model" | "disabled">> & Pick<Props, "value" | "onChange" | "protocol" | "section" | "imageParameters" | "templateEditing">) {
+}: Required<Pick<Props, "model" | "disabled">> & Pick<Props, "value" | "onChange" | "protocol" | "section" | "imageParameters" | "templateEditing" | "allowStrictRegionVerification">) {
     const stored = normalizeModelCapabilityConfig(value || { version: 1, image: defaultImageCapabilityConfig(protocol, model) }).image!;
     const profile = imageParameters ? resolveImageParameters(stored, imageParameters, model, protocol) : stored;
     const update = (patch: Partial<ImageCapabilityConfig>) => onChange?.({ version: 1, image: { ...profile, ...patch } });
-    const updateReferences = (patch: Partial<ImageCapabilityConfig["references"]>) => update({ references: { ...profile.references, ...patch } });
+    const updateReferences = (patch: Partial<ImageCapabilityConfig["references"]>) => update({ references: { ...profile.references, ...patch, ...(patch.maskSupported === false ? { strictRegionVerified: false } : {}) } });
+    const strictRegionField = !templateEditing && (
+        <ParameterField
+            label="严格局改已实测"
+            description={allowStrictRegionVerification ? "仅在此渠道实测蒙版方向、原尺寸 PNG 和保护像素后启用" : "请先保存固定渠道型号与协议版本；所有已启用且定价的规格须使用同一上游型号。"}
+            supported={Boolean(allowStrictRegionVerification && profile.references.maskSupported && profile.references.strictRegionVerified)}
+            disabled={disabled || !allowStrictRegionVerification || !profile.references.maskSupported}
+            onChange={(strictRegionVerified) => updateReferences({ strictRegionVerified })}
+        />
+    );
     const updateSize = (patch: Partial<ImageCapabilityConfig["size"]>) => update({ size: { ...profile.size, ...patch } });
     const updateQuality = (patch: Partial<ImageCapabilityConfig["quality"]>) => update({ quality: { ...profile.quality, ...patch } });
     const qualityDefinition: ImageParameter = { name: "quality", label: "图片质量", type: "string", required: true };
@@ -511,7 +534,10 @@ function ImageCapabilityEditor({
     if (section !== "references" && profile.parameters) {
         // 模板声明的是可编辑范围，不能反过来成为编辑器的固定上限。
         // 只使用参数身份和类型；实际协议的约束留到目标模型应用/保存时检查。
-        const definitions = templateEditing ? profile.parameters.map(({ name, label, type, binding, encoding, pricing, description }) => ({ name, label, type, binding, encoding, pricing, description })) : profile.parameters;
+        const definitions = profile.parameters.map(({ name, label, type, binding, encoding, pricing, description }) => {
+            const declared = !templateEditing && imageParameters?.find((p) => p.name === name && imageParameterAppliesTo(p, model));
+            return declared || { name, label, type, binding, encoding, pricing, description };
+        });
         const size = profile.parameters.find((p) => p.name === "size");
         const specs = profile.parameters.filter((field) => field.name === "imageResolution" || field.name === "quality");
         const outputs = profile.parameters.filter((field) => field !== size && !specs.includes(field));
@@ -524,7 +550,6 @@ function ImageCapabilityEditor({
                 {(specs.length > 0 || size) && (
                     <section aria-label="画面规格" className="min-w-0 space-y-3">
                         <h3 className="text-sm font-semibold">画面规格</h3>
-                        <p className="text-xs text-muted-foreground">点选支持值，星标设为默认。</p>
                         <ImageParameterSchemaEditor definitions={definitions} parameters={specs} disabled={disabled} onChange={changeParameters} />
                         {size && <ImageParameterSizeEditor profile={profile} protocol={protocol} definition={definitions.find((field) => field.name === "size") || size} disabled={disabled} onChange={(image) => onChange?.({ version: 1, image })} />}
                     </section>
@@ -548,13 +573,7 @@ function ImageCapabilityEditor({
                         <NumberField label="最大参考图" value={profile.references.maxImages} min={0} disabled={disabled} onChange={(maxImages) => updateReferences({ maxImages: maxImages || 0 })} />
                         <NumberField label="单图上限 MB" value={bytesToMB(profile.references.maxImageBytes)} min={0} disabled={disabled} onChange={(maxImageBytes) => updateReferences({ maxImageBytes: mbToBytes(maxImageBytes) })} />
                         <ParameterField label="蒙版编辑" description="允许图片编辑接口提交 mask" supported={profile.references.maskSupported} disabled={disabled} onChange={(maskSupported) => updateReferences({ maskSupported })} />
-                        <ParameterField
-                            label="严格局改已实测"
-                            description="仅在此声明式渠道实测蒙版方向、原尺寸 PNG 和保护像素后启用"
-                            supported={Boolean(profile.references.maskSupported && profile.references.strictRegionVerified)}
-                            disabled={disabled || !profile.references.maskSupported}
-                            onChange={(strictRegionVerified) => updateReferences({ strictRegionVerified })}
-                        />
+                        {strictRegionField}
                     </ReferenceCard>
                     <ReferenceCard title="通用限制" description="所有图片请求共用的基础约束">
                         <NumberField label="提示词最大字符数" value={profile.references.promptMaxChars} min={1} disabled={disabled} onChange={(promptMaxChars) => updateReferences({ promptMaxChars: promptMaxChars || 1 })} />
@@ -628,13 +647,7 @@ function ImageCapabilityEditor({
                     <NumberField label="单图上限 MB" value={bytesToMB(profile.references.maxImageBytes)} min={0} disabled={disabled} onChange={(maxImageBytes) => updateReferences({ maxImageBytes: mbToBytes(maxImageBytes) })} />
                 </div>
                 <ParameterField label="蒙版编辑" description="允许调用图片编辑接口并提交 mask" supported={profile.references.maskSupported} disabled={disabled} onChange={(maskSupported) => updateReferences({ maskSupported })} />
-                <ParameterField
-                    label="严格局改已实测"
-                    description="仅在此声明式渠道实测蒙版方向、原尺寸 PNG 和保护像素后启用"
-                    supported={Boolean(profile.references.maskSupported && profile.references.strictRegionVerified)}
-                    disabled={disabled || !profile.references.maskSupported}
-                    onChange={(strictRegionVerified) => updateReferences({ strictRegionVerified })}
-                />
+                {strictRegionField}
             </CapabilityGroup>
 
             <CapabilityGroup title="输出规格" description="单次生成数量、尺寸参数与默认值">

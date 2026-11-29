@@ -28,7 +28,8 @@ describe("统一图片分辨率与宽高比", () => {
         expect(wide).toContain("2816 × 1584 px");
         const reopened = normalizeModelCapabilityConfig({ version: 1, image: profile });
         expect(reopened.image?.size.presets?.filter((p) => p.tier === "1.5k")).toHaveLength(8);
-        expect(resolveImageRequestSize(profile, "auto", "1536x1536")?.value).toBe("1536x1536");
+        expect(resolveImageRequestSize(profile, { size: "1536x1536", imageResolution: "1.5k", quality: "auto" })?.value).toBe("1536x1536");
+        expect(() => resolveImageRequestSize(profile, { size: "1536x1536", imageResolution: "2k" })).toThrow("分辨率");
     });
     test("管理员档位开关按已有比例启用，部分比例不显示为关闭", () => {
         for (const model of ["midjourney-1k", "midjourney-2k"]) {
@@ -71,7 +72,7 @@ describe("统一图片分辨率与宽高比", () => {
         expect(picker).not.toMatch(/<button[^>]*>[12]K/);
         expect(picker).toContain("3840 × 2160 px");
         expect(normalizeImageValue(profile, { size: "16:9", quality: "auto" }).quality).toBe("4k");
-        expect(resolveImageRequestSize(profile, undefined, "16:9")).toEqual({ parameter: "aspect_ratio", value: "16:9" });
+        expect(resolveImageRequestSize(profile, { size: "16:9", quality: "4k" })).toEqual({ parameter: "aspect_ratio", value: "16:9" });
         profile.size.allowCustom = true;
         const custom = renderToStaticMarkup(<ImageSizePicker profile={profile} size="17:11" onChange={() => {}} />);
         expect(custom).toMatch(/aria-pressed="true"[^>]*>4K/);
@@ -126,7 +127,7 @@ describe("统一图片分辨率与宽高比", () => {
         profile.size = { parameter: "size", values: ["16:9"], default: "16:9", allowCustom: true };
         const value = imagePresetValue(profile, imagePresetForRatio("4k", "16:9"));
         expect(value).toBe("3840x2160");
-        expect(resolveImageRequestSize(profile, "auto", value)).toEqual({ parameter: "size", value: "3840x2160" });
+        expect(resolveImageRequestSize(profile, { size: value, quality: "auto" })).toEqual({ parameter: "size", value: "3840x2160" });
         const legacy = renderToStaticMarkup(<ImageSizePicker profile={profile} size="16:9" onChange={() => {}} />);
         expect(legacy).toContain("1824 × 1024 px");
         const reopened = renderToStaticMarkup(<ImageSizePicker profile={profile} size="3840x1920" onChange={() => {}} />);
@@ -172,7 +173,7 @@ describe("统一图片分辨率与宽高比", () => {
         profile.size = imageSizeConfigWithPresets(profile, [...existing, added]);
         expect(profile.size.values).toEqual(["1920x1080", added.size]);
         expect(profile.size.default).toBe("1920x1080");
-        expect(resolveImageRequestSize(profile, undefined, "1920x1080")?.value).toBe("1920x1080");
+        expect(resolveImageRequestSize(profile, { size: "1920x1080" })?.value).toBe("1920x1080");
         expect(normalizeModelCapabilityConfig({ version: 1, image: profile }).image?.size.presets).toEqual(profile.size.presets);
         expect(imageSizeConfigWithPresets(profile, [added]).default).toBe(added.size);
     });
@@ -199,10 +200,10 @@ describe("统一图片分辨率与宽高比", () => {
     test("比例与档位的组合必须在该档位配置中，允许自定义则放开比例", () => {
         const profile = defaultImageCapabilityConfig("gemini-image", "test");
         profile.size = imageSizeConfigWithPresets(profile, [imagePresetForRatio("1k", "1:1"), imagePresetForRatio("2k", "16:9")]);
-        expect(() => resolveImageRequestSize(profile, "medium", "1:1")).toThrow("当前分辨率");
-        expect(resolveImageRequestSize(profile, "medium", "16:9")).toEqual({ parameter: "aspect_ratio", value: "16:9" });
+        expect(() => resolveImageRequestSize(profile, { size: "1:1", quality: "medium" })).toThrow("当前分辨率");
+        expect(resolveImageRequestSize(profile, { size: "16:9", quality: "medium" })).toEqual({ parameter: "aspect_ratio", value: "16:9" });
         profile.size.allowCustom = true;
-        expect(resolveImageRequestSize(profile, "medium", "1:1")?.value).toBe("1:1");
+        expect(resolveImageRequestSize(profile, { size: "1:1", quality: "medium" })?.value).toBe("1:1");
     });
 
     test("管理员固定显示三档，用户端隐藏未支持档位，不发送尺寸时隐藏", () => {

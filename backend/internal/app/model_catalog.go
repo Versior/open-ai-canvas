@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	"yingce/backend/internal/imagebilling"
@@ -77,6 +78,7 @@ type PublicChannelModel struct {
 	Capability       string                        `json:"capability"`
 	Protocol         model.ChannelInterfaceType    `json:"protocol"`
 	TextWire         string                        `json:"textWire,omitempty"`
+	CropRedraw       bool                          `json:"cropRedraw,omitempty"`
 	CapabilityConfig map[string]any                `json:"capabilityConfig,omitempty"`
 	DefaultOptions   map[string]any                `json:"defaultOptions,omitempty"`
 	PriceTiers       []PublicChannelModelPriceTier `json:"priceTiers"`
@@ -158,6 +160,7 @@ func (s *Service) publicSystemChannelCatalog(access *userGroupAccess, intent *Mo
 		}
 
 		publicModels := make([]PublicChannelModel, 0, len(channelModels))
+		transport := sync.OnceValues(func() (*ReferenceMediaTransport, error) { return s.channelMediaTransport(channel.ID) })
 		for _, cm := range channelModels {
 			if !cm.Enabled {
 				continue
@@ -178,7 +181,7 @@ func (s *Service) publicSystemChannelCatalog(access *userGroupAccess, intent *Mo
 				}
 			}
 
-			publicModel, sanitizeErr := s.sanitizeChannelModel(&cm)
+			publicModel, sanitizeErr := s.sanitizeChannelModel(&cm, transport)
 			if sanitizeErr == nil {
 				sanitizeErr = s.applyGroupCatalogPricing(policy, access, &cm, &publicModel)
 			}
@@ -209,7 +212,7 @@ func (s *Service) publicSystemChannelCatalog(access *userGroupAccess, intent *Mo
 
 // sanitizeChannelModel 脱敏渠道模型，只保留用户可见且可执行的信息。
 // 能力 JSON 无效时返回错误，由目录聚合层执行“隔离 + 告警”，禁止发布缺失能力合同的模型。
-func (s *Service) sanitizeChannelModel(cm *model.ChannelModel) (PublicChannelModel, error) {
+func (s *Service) sanitizeChannelModel(cm *model.ChannelModel, channelTransport ...func() (*ReferenceMediaTransport, error)) (PublicChannelModel, error) {
 	if cm == nil {
 		return PublicChannelModel{}, fmt.Errorf("渠道模型为空")
 	}
@@ -254,6 +257,18 @@ func (s *Service) sanitizeChannelModel(cm *model.ChannelModel) (PublicChannelMod
 	// 展示价格和 Available 必须从同一批有效档位派生，不能回退旧标量价格制造“可用”假象。
 	pricingMode, displayPrice, priceLabel := computeChannelModelPriceDisplay(cm, publicTiers)
 
+	lookup := func() (*ReferenceMediaTransport, error) { return s.channelMediaTransport(cm.ChannelID) }
+	if len(channelTransport) > 0 {
+		lookup = channelTransport[0]
+	}
+	strict, crop, regionErr := s.regionEditModes(cm, normalized, lookup)
+	if regionErr != nil && logging.Every("catalog-region:"+cm.ChannelID, 10*time.Minute) {
+		slog.Warn("region editing unavailable for channel model", "modelId", cm.ID, "error", regionErr)
+	}
+	if !strict {
+		normalized.clearStrictRegionVerification()
+	}
+
 	var capabilityConfig map[string]any
 	if normalized != nil {
 		capabilityConfig, err = modelCapabilityConfigToMap(normalized)
@@ -279,11 +294,12 @@ func (s *Service) sanitizeChannelModel(cm *model.ChannelModel) (PublicChannelMod
 		ChannelLabel:     firstNonEmpty(cm.ChannelLabel, cm.ProviderModelKey, cm.ModelKey),
 		Tags:             cm.Tags,
 		Description:      cm.Description,
-		DisplayName:      cm.DisplayName,
+		DisplayName:      channelModelGroup(cm.DisplayName, cm.ModelKey),
 		SortOrder:        cm.SortOrder,
 		Icon:             cm.Icon,
 		Capability:       cm.Capability,
 		Protocol:         cm.Protocol,
+		CropRedraw:       crop,
 		TextWire:         s.textModelWire(cm.Capability, cm.Protocol),
 		CapabilityConfig: capabilityConfig,
 		DefaultOptions:   defaultOptions,

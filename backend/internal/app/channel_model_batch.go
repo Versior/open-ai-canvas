@@ -184,10 +184,7 @@ func (s *Service) prepareBatchModelUpdate(repo *repository.Repository, channel *
 	columns := map[string]any{}
 	replaceTiers := changes.PricingTemplate != nil
 	if changes.DisplayName != nil {
-		after.DisplayName = strings.TrimSpace(*changes.DisplayName)
-		if after.DisplayName == "" {
-			after.DisplayName = "未分类"
-		}
+		after.DisplayName = channelModelGroup(*changes.DisplayName, before.ModelKey)
 		if len([]rune(after.DisplayName)) > 160 {
 			return batchModelUpdate{}, BadAuthRequest("模型展示名不能超过 160 字")
 		}
@@ -352,6 +349,11 @@ func (s *Service) prepareBatchModelContract(channel *model.ModelChannel, before 
 	}
 	after.Capability, after.Protocol = capability, protocol
 	if changes.Capability != nil || changes.Protocol != nil || changes.ProtocolRelease != nil || changes.CapabilityTemplate != nil {
+		if changes.CapabilityTemplate != nil {
+			config.clearStrictRegionVerification()
+		} else {
+			config.checkStrictRegionBinding(&before, upstream, protocol, release.SHA256)
+		}
 		encoded, err := json.Marshal(config)
 		if err != nil {
 			return nil, "", err

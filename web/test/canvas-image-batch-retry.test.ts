@@ -23,6 +23,15 @@ describe("canvas image batch retry", () => {
         expect(applyBatchPrimaryImage(root, primary).metadata).toMatchObject({ primaryImageId: "second", assetId: "second-asset", storageKey: "resource:second" });
         expect(applyBatchPrimaryImage(root, { ...primary, metadata: { ...primary.metadata, assetId: undefined } }).metadata?.assetId).toBeUndefined();
     });
+    test("恢复画布时，一单多图不因其中一张可预览而覆盖原单错误；多订单才按子图汇总", () => {
+        const ids = [0, 1].map((index) => `stack:task:paid:image:${index}`);
+        const root = imageNode("stack", "error", { isBatchRoot: true, taskId: "paid", taskStatus: "failed", generationOutputCount: 2, errorDetails: "保存未完成", batchChildIds: ids, primaryImageId: ids[1] });
+        const primary = imageNode(ids[1], "success", { batchRootId: root.id, taskId: "paid", storageKey: "resource:second", previewContent: "/second-thumb", producedModel: "editor" });
+        const selected = applyBatchPrimaryImage(root, primary);
+        expect(reconcileImageBatchRoot(selected, [selected, primary]).metadata).toMatchObject({ taskId: "paid", taskStatus: "failed", status: "error", errorDetails: "保存未完成", previewContent: "/second-thumb", producedModel: "editor" });
+        const separate = imageNode("group", "error", { isBatchRoot: true, batchChildIds: [primary.id], previewContent: "/wrong" });
+        expect(reconcileImageBatchRoot(separate, [{ ...primary, metadata: { ...primary.metadata, batchRootId: separate.id } }]).metadata).toMatchObject({ status: "success", previewContent: "/second-thumb" });
+    });
     test("旧批次索引不能删除属于其他批次的节点", () => {
         const root = imageNode("root", "loading", { isBatchRoot: true, batchChildIds: ["foreign"] });
         const foreign = imageNode("foreign", "loading", { batchRootId: "other-root" });

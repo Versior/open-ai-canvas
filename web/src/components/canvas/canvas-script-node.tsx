@@ -18,7 +18,8 @@ import { navigateToSettings } from "@/lib/settings-navigation";
 import { canvasThemes } from "@/lib/canvas-theme";
 import { useEffectiveConfig } from "@/stores/use-config-store";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
-import { STORYBOARD_COMPOSER_MIN_HEIGHT, STORYBOARD_HEADER_HEIGHT, STORYBOARD_ROW_HEIGHT, storyboardTableHeight } from "@/lib/canvas/canvas-storyboard-layout";
+import { STORYBOARD_HEADER_HEIGHT, STORYBOARD_ROW_HEIGHT, storyboardLayout, storyboardRowTop } from "@/lib/canvas/canvas-panel-layout.mjs";
+import { useCanvasVisualNode } from "./canvas-node-resize-motion";
 import type { CanvasGenerationBatch, CanvasNodeData, CanvasWorkspaceMode, StoryboardRow, StoryboardShotCount, StoryboardShotDuration, StoryboardVideoInputMode } from "@/types/canvas";
 import type { TaskStatus } from "@/services/api/task-center";
 import { Select } from "@/components/ui/base/select";
@@ -58,6 +59,7 @@ export function CanvasScriptNodeContent({
     onComposerHeightChange,
     onConnectStart,
     onScrollTopChange,
+    initialScrollTop = 0,
     workspaceMode = "professional",
 }: {
     node: CanvasNodeData;
@@ -88,6 +90,7 @@ export function CanvasScriptNodeContent({
     onComposerHeightChange: (height: number) => void;
     onConnectStart: (event: ReactPointerEvent, rowId: string, handleType: "source" | "target") => void;
     onScrollTopChange: (scrollTop: number) => void;
+    initialScrollTop?: number;
     workspaceMode?: CanvasWorkspaceMode;
 }) {
     const theme = canvasThemes[useActiveTheme()];
@@ -96,11 +99,20 @@ export function CanvasScriptNodeContent({
     const simpleMode = workspaceMode === "simple";
     const rows = node.metadata?.storyboard?.rows || [];
     const prompt = node.metadata?.composerContent || "";
-    const [scrollTop, setScrollTop] = useState(0);
+    const listRef = useRef<HTMLDivElement>(null);
+    const [scrollTop, setScrollTop] = useState(initialScrollTop);
+    useLayoutEffect(() => {
+        if (listRef.current) {
+            listRef.current.scrollTop = initialScrollTop;
+            setScrollTop(listRef.current.scrollTop);
+            if (listRef.current.scrollTop !== initialScrollTop) onScrollTopChange(listRef.current.scrollTop);
+        }
+        // 虚拟化重挂载时恢复位置；后续滚动由原生列表驱动。
+    }, [node.id]);
     const composerHeightChangeRef = useRef(onComposerHeightChange);
     const reportedComposerHeightRef = useRef<number | null>(null);
-    const composerHeight = node.metadata?.storyboardComposerHeight || STORYBOARD_COMPOSER_MIN_HEIGHT;
-    const tableHeight = storyboardTableHeight(node.height, composerHeight);
+    const { scale: contentScale, composerHeight, tableHeight } = storyboardLayout(useCanvasVisualNode(node));
+    const handleScale = scale * contentScale;
     const totalDuration = rows.reduce((sum, row) => sum + (Number(row.durationSeconds) || 0), 0);
     const shotDuration = node.metadata?.storyboardShotDuration || "auto";
     const shotCount = node.metadata?.storyboardShotCount || "auto";
@@ -250,6 +262,7 @@ export function CanvasScriptNodeContent({
                 <span className="px-3">关联资产</span>
             </div>
             <div
+                ref={listRef}
                 data-canvas-wheel-scroll
                 data-canvas-wheel-intent
                 tabIndex={0}
@@ -415,15 +428,15 @@ export function CanvasScriptNodeContent({
                         onClick={submitPrompt}
                     />
                 </div>
-                <RowHandle side="left" top={composerHeight / 2} scale={scale} tone="idle" theme={theme} title="连接文本节点作为项目设定" onPointerDown={(event) => onConnectStart(event, "context", "target")} />
+                <RowHandle side="left" top={composerHeight / 2} scale={handleScale} tone="idle" theme={theme} title="连接文本节点作为项目设定" onPointerDown={(event) => onConnectStart(event, "context", "target")} />
             </div>
             {rows.map((row, index) => {
-                const top = STORYBOARD_HEADER_HEIGHT + index * STORYBOARD_ROW_HEIGHT + STORYBOARD_ROW_HEIGHT / 2 - scrollTop;
+                const top = storyboardRowTop(index, scrollTop);
                 if (top < STORYBOARD_HEADER_HEIGHT + 4 || top > STORYBOARD_HEADER_HEIGHT + tableHeight - 4) return null;
                 return (
                     <div key={`ports-${row.id}`}>
-                        <RowHandle side="left" top={top} scale={scale} tone={batchItemTone(batchItemByRowId.get(row.id)) || row.status} theme={theme} onPointerDown={(event) => onConnectStart(event, row.id, "target")} />
-                        <RowHandle side="right" top={top} scale={scale} tone={batchItemTone(batchItemByRowId.get(row.id)) || row.status} theme={theme} onPointerDown={(event) => onConnectStart(event, row.id, "source")} />
+                        <RowHandle side="left" top={top} scale={handleScale} tone={batchItemTone(batchItemByRowId.get(row.id)) || row.status} theme={theme} title={`镜头 ${row.shotNumber} 输入连接点`} onPointerDown={(event) => onConnectStart(event, row.id, "target")} />
+                        <RowHandle side="right" top={top} scale={handleScale} tone={batchItemTone(batchItemByRowId.get(row.id)) || row.status} theme={theme} title={`镜头 ${row.shotNumber} 输出连接点`} onPointerDown={(event) => onConnectStart(event, row.id, "source")} />
                     </div>
                 );
             })}

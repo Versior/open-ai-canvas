@@ -71,7 +71,7 @@ test("workspace starts collapsed and keeps separated navigation and bottom toggl
     expect(page).toContain("const [workspaceOpen, setWorkspaceOpen] = useState(false)");
     const panel = component("canvas-workspace-panel.tsx");
     expect(panel).toContain('className="canvas-workspace-rail-items"');
-    expect(panel.indexOf("canvas-workspace-rail-toggle")).toBeGreaterThan(panel.indexOf("entries.map"));
+    expect(panel.indexOf("canvas-workspace-rail-toggle")).toBeGreaterThan(panel.indexOf("entries.slice(1).map(entryButton)"));
     const css = component("canvas-workspace-panel.css");
     expect(css).toContain("gap: var(--space-1)");
     expect(css).toContain("margin-top: auto");
@@ -105,11 +105,13 @@ test("project heading, rail and inline panel stay in one corner without intercep
     expect(styles).toContain(".canvas-main-with-workspace .canvas-editor-shell {\n    z-index: 0;");
     expect(page).toContain("heading={projectHeading}");
     expect(page).toContain("projectHeading={dramaCanvas ? projectHeading : undefined}");
-    expect(panel).toMatch(/\{heading\}\s*<div\s+className="canvas-workspace-shell"/);
+    expect(panel).toMatch(/\{heading\}\s*<section\s+className="canvas-function-library"[\s\S]*?<\/section>\s*<div\s+className="canvas-workspace-shell"/);
+    expect(panel).toContain('aria-label="常用创作工具"');
+    expect(panel).toContain('aria-label="画布管理"');
     expect(panel).not.toContain("screens.lg");
     expect(styles).toMatch(/\.canvas-workspace-corner \{[^}]*pointer-events: none;/);
-    expect(styles).toMatch(/\.canvas-workspace-corner:not\(\.is-expanded\) \{[^}]*row-gap: var\(--space-2\);/);
-    expect(styles).toMatch(/\.canvas-workspace-corner > .canvas-topbar-project-cluster,\s*\.canvas-workspace-shell \{[^}]*pointer-events: auto;/);
+    expect(styles).toMatch(/\.canvas-workspace-corner \{[^}]*row-gap: var\(--space-2\);/);
+    expect(styles).toMatch(/\.canvas-workspace-corner > .canvas-topbar-project-cluster,\s*\.canvas-library-trigger,\s*\.canvas-library-popout,\s*\.canvas-workspace-shell \{[^}]*pointer-events: auto;/);
     expect(styles).toContain("width: min(100%, var(--canvas-workspace-open-width))");
     expect(styles).toContain("left: var(--canvas-workspace-inset)");
     expect(styles).toContain(".canvas-workspace-zoom-controls");

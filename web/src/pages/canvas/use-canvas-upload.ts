@@ -7,6 +7,7 @@ import { CANVAS_IMAGE_ASSET_DND_TYPE } from "@/components/canvas/canvas-asset-tr
 import type { InsertAssetPayload } from "@/components/canvas/asset-picker-modal";
 import { CANVAS_PROJECT_CHAPTER_DND_TYPE, type CanvasProjectChapterPayload } from "@/lib/canvas/canvas-project-chapter-dnd";
 import { NODE_DEFAULT_SIZE } from "@/constant/canvas";
+import { CHARACTER_CARD_SIZE } from "@/lib/canvas/canvas-panel-layout.mjs";
 import { getActiveUserScope } from "@/lib/user-scope";
 import { audioUploadTitleFromFileName } from "@/lib/audio-upload-title";
 import { getDataUrlByteSize, readImageMeta } from "@/lib/image-utils";
@@ -34,6 +35,7 @@ type UseCanvasUploadOptions = {
     canvasId: string;
     domainProjectId?: string;
     nodesRef: { current: CanvasNodeData[] };
+    viewportRef: { current: { k: number } };
     selectedNodeIdsRef: { current: Set<string> };
     getCanvasCenter: () => Position;
     screenToCanvas: (clientX: number, clientY: number) => Position;
@@ -55,7 +57,7 @@ type CanvasUploadProgress = {
 type FileNodeUploadOptions = {
     preserveSelection?: boolean;
     // 批量上传由批量入口统一展示进度、选中结果和汇总提示，并在全部完成后只刷新一次项目。
-    batch?: { onLocalOnly: () => void };
+    batch?: { zoom: number; onLocalOnly: () => void };
     // Agent 输入框添加的附件：用调用方给的节点 ID（输入框立即就能引用它），不弹全局进度、不改选区；
     // 进度、失败原因和「仅本机」都写在节点上，由输入框的附件卡片展示。占位节点还没建出来就失败时
     // （例如图片读不出尺寸），节点上没处写原因，由 onError 交给输入框。
@@ -112,7 +114,8 @@ async function warmUploadedImage(storageKey?: string) {
     }
 }
 
-export function useCanvasUpload({ canvasId, domainProjectId, nodesRef, selectedNodeIdsRef, getCanvasCenter, screenToCanvas, setNodes, setSelectedNodeIds, setSelectedConnectionId, setContextMenu, setDialogNodeId }: UseCanvasUploadOptions) {
+export function useCanvasUpload({ canvasId, domainProjectId, nodesRef, viewportRef, selectedNodeIdsRef, getCanvasCenter, screenToCanvas, setNodes, setSelectedNodeIds, setSelectedConnectionId, setContextMenu, setDialogNodeId }: UseCanvasUploadOptions) {
+    const sizeForInsert = useCallback((node: CanvasNodeData, current: CanvasNodeData[], zoom = viewportRef.current.k) => inheritCanvasNodeSize(node, current, { zoom, preserveRatio: node.type === CanvasNodeType.Image || node.type === CanvasNodeType.Video }), [viewportRef]);
     const { message } = App.useApp();
     const queryClient = useQueryClient();
     const imageInputRef = useRef<HTMLInputElement>(null);
@@ -204,6 +207,7 @@ export function useCanvasUpload({ canvasId, domainProjectId, nodesRef, selectedN
     const createFileNode = useCallback(
         async (file: File, position: Position, replaceId?: string, options: FileNodeUploadOptions = {}) => {
             const expectedScope = getActiveUserScope();
+            const zoom = options.batch?.zoom ?? viewportRef.current.k;
             const session = uploadSessionRef.current;
             const scope = getActiveUserScope();
             const isCurrent = () => session.active && scope === getActiveUserScope();
@@ -238,7 +242,7 @@ export function useCanvasUpload({ canvasId, domainProjectId, nodesRef, selectedN
                                     })
                                   : item,
                           )
-                        : [...current, ownUploadNode(inheritCanvasNodeSize(placeholder, current, { preserveRatio: fileType === CanvasNodeType.Image || fileType === CanvasNodeType.Video }))],
+                        : [...current, ownUploadNode(sizeForInsert(placeholder, current, zoom))],
                 );
                 if (!silent && !options.preserveSelection) selectInsertedNode(id, "close");
                 let lastPercent: number | undefined;
@@ -383,7 +387,7 @@ export function useCanvasUpload({ canvasId, domainProjectId, nodesRef, selectedN
                 releaseUploadPreview(id);
             }
         },
-        [domainProjectId, message, nodesRef, persistMediaNode, selectInsertedNode, setNodes, startUploadStatus],
+        [domainProjectId, message, nodesRef, persistMediaNode, selectInsertedNode, setNodes, sizeForInsert, startUploadStatus, viewportRef],
     );
 
     // quiet：Agent 输入框拖入素材时不改选区；返回新节点 ID，失败返回 null。
@@ -422,7 +426,7 @@ export function useCanvasUpload({ canvasId, domainProjectId, nodesRef, selectedN
                         originalFileName: typeof asset.metadata?.originalFileName === "string" ? asset.metadata.originalFileName : undefined,
                     },
                 };
-                setNodes((current) => [...current, inheritCanvasNodeSize(node, current, { preserveRatio: true })]);
+                setNodes((current) => [...current, sizeForInsert(node, current)]);
                 if (!options.quiet) selectInsertedNode(id, "close");
                 return id;
             } catch (error) {
@@ -430,7 +434,7 @@ export function useCanvasUpload({ canvasId, domainProjectId, nodesRef, selectedN
                 return null;
             }
         },
-        [getCanvasCenter, message, selectInsertedNode, setNodes],
+        [getCanvasCenter, message, selectInsertedNode, setNodes, sizeForInsert],
     );
 
     const createTextNodeFromClipboard = useCallback(
@@ -441,12 +445,12 @@ export function useCanvasUpload({ canvasId, domainProjectId, nodesRef, selectedN
                 ...createCanvasNode(CanvasNodeType.Text, position || getCanvasCenter(), { content: trimmed, status: NODE_STATUS_SUCCESS }),
                 title: trimmed.slice(0, 32) || translate("canvasPage.upload.clipboardText"),
             };
-            setNodes((current) => [...current, inheritCanvasNodeSize(node, current)]);
+            setNodes((current) => [...current, sizeForInsert(node, current)]);
             selectInsertedNode(node.id, "open");
             setContextMenu(null);
             return true;
         },
-        [getCanvasCenter, selectInsertedNode, setContextMenu, setNodes],
+        [getCanvasCenter, selectInsertedNode, setContextMenu, setNodes, sizeForInsert],
     );
 
     const handleProjectChapterInsert = useCallback(
@@ -475,12 +479,12 @@ export function useCanvasUpload({ canvasId, domainProjectId, nodesRef, selectedN
             node.title = translate("canvasPage.upload.chapterTitle", { title: chapter.title });
             node.width = 460;
             node.height = 280;
-            setNodes((current) => [...current, node]);
+            setNodes((current) => [...current, sizeForInsert(node, current)]);
             selectInsertedNode(node.id, "preserve");
             setContextMenu(null);
             message.success(translate("canvasPage.upload.chapterAdded", { title: chapter.title }));
         },
-        [getCanvasCenter, message, selectInsertedNode, setContextMenu, setNodes],
+        [getCanvasCenter, message, selectInsertedNode, setContextMenu, setNodes, sizeForInsert],
     );
 
     const handleUploadRequest = useCallback(
@@ -532,10 +536,10 @@ export function useCanvasUpload({ canvasId, domainProjectId, nodesRef, selectedN
             const center = (target && "position" in target ? target.position : undefined) || getCanvasCenter();
             const total = supportedFiles.length;
             const columns = Math.min(BATCH_UPLOAD_COLUMNS, total);
-            const originX = center.x - ((columns - 1) * BATCH_UPLOAD_COLUMN_GAP) / 2;
+            const zoom = viewportRef.current.k;
             const positionAt = (index: number) => ({
-                x: originX + (index % columns) * BATCH_UPLOAD_COLUMN_GAP,
-                y: center.y + Math.floor(index / columns) * BATCH_UPLOAD_ROW_GAP,
+                x: center.x + (((index % columns) - (columns - 1) / 2) * BATCH_UPLOAD_COLUMN_GAP) / zoom,
+                y: center.y + (Math.floor(index / columns) * BATCH_UPLOAD_ROW_GAP) / zoom,
             });
             // 单个文件沿用逐步进度；多个文件改为有限并发，整体进度按已完成数量展示。
             const progress = total > 1 ? startUploadStatus(translate("canvasPage.upload.uploadingFiles", { count: total }), translate("canvasPage.upload.completedCount", { done: 0, total }), total, 0) : null;
@@ -545,6 +549,7 @@ export function useCanvasUpload({ canvasId, domainProjectId, nodesRef, selectedN
             let localOnlyCount = 0;
             const batch = progress
                 ? {
+                      zoom,
                       onLocalOnly: () => {
                           localOnlyCount += 1;
                       },
@@ -576,7 +581,7 @@ export function useCanvasUpload({ canvasId, domainProjectId, nodesRef, selectedN
             else message.success(translate("canvasPage.upload.addedFilesToCanvas", { count: createdIds.length }));
             return true;
         },
-        [createFileNode, domainProjectId, getCanvasCenter, message, queryClient, setDialogNodeId, setSelectedConnectionId, setSelectedNodeIds, startUploadStatus],
+        [createFileNode, domainProjectId, getCanvasCenter, message, queryClient, setDialogNodeId, setSelectedConnectionId, setSelectedNodeIds, startUploadStatus, viewportRef],
     );
 
     const replaceNodeMedia = useCallback(
@@ -665,7 +670,7 @@ export function useCanvasUpload({ canvasId, domainProjectId, nodesRef, selectedN
                     const persisted = await persistMediaNode(node, { signal: controller.signal });
                     assertCurrent();
                     if (persisted.assetId) node = { ...node, metadata: { ...node.metadata, assetId: persisted.assetId } };
-                    setNodes((current) => [...current, node]);
+                    setNodes((current) => [...current, sizeForInsert(node, current)]);
                     selectInsertedNode(node.id, "preserve");
                     setContextMenu(null);
                     progress.done(persisted.syncPending ? "视频已导入，项目资产正在自动同步" : "视频已导入画布");
@@ -688,7 +693,7 @@ export function useCanvasUpload({ canvasId, domainProjectId, nodesRef, selectedN
                 if (socialVideoOperationsRef.current.get(operationKey) === operation) socialVideoOperationsRef.current.delete(operationKey);
             }
         },
-        [canvasId, domainProjectId, getCanvasCenter, message, persistMediaNode, selectInsertedNode, setContextMenu, setNodes, startUploadStatus],
+        [canvasId, domainProjectId, getCanvasCenter, message, persistMediaNode, selectInsertedNode, setContextMenu, setNodes, sizeForInsert, startUploadStatus],
     );
     const pasteSystemClipboard = useCallback(
         async (position?: Position, clipboardEvent?: ClipboardEvent | null) => {
@@ -913,8 +918,7 @@ export function useCanvasUpload({ canvasId, domainProjectId, nodesRef, selectedN
     const createAssetPayloadNode = useCallback(async (payload: InsertAssetPayload, center: Position) => {
         if (payload.kind === "character") {
             // 角色卡是竖版海报式主视觉，默认用 3:4 竖幅。
-            const width = 264;
-            const height = 352;
+            const { width, height } = CHARACTER_CARD_SIZE;
             return {
                 id: `character-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
                 type: CanvasNodeType.Text,
@@ -1029,13 +1033,14 @@ export function useCanvasUpload({ canvasId, domainProjectId, nodesRef, selectedN
         async (payloads: InsertAssetPayload[], origin: Position, successMessage: string, failureMessage: string): Promise<CanvasNodeData[]> => {
             const session = uploadSessionRef.current;
             const scope = getActiveUserScope();
+            const zoom = viewportRef.current.k;
             try {
                 const created = await Promise.all(
                     payloads.map((payload, index) =>
                         createAssetPayloadNode(payload, {
-                            x: origin.x + (index % BATCH_UPLOAD_COLUMNS) * BATCH_UPLOAD_COLUMN_GAP,
-                            y: origin.y + Math.floor(index / BATCH_UPLOAD_COLUMNS) * BATCH_UPLOAD_ROW_GAP,
-                        }).then((node) => inheritCanvasNodeSize(node, nodesRef.current, { preserveRatio: node.type === CanvasNodeType.Image || node.type === CanvasNodeType.Video })),
+                            x: origin.x + ((index % BATCH_UPLOAD_COLUMNS) * BATCH_UPLOAD_COLUMN_GAP) / zoom,
+                            y: origin.y + (Math.floor(index / BATCH_UPLOAD_COLUMNS) * BATCH_UPLOAD_ROW_GAP) / zoom,
+                        }).then((node) => sizeForInsert(node, nodesRef.current, zoom)),
                     ),
                 );
                 if (!session.active || scope !== getActiveUserScope()) return [];
@@ -1050,7 +1055,7 @@ export function useCanvasUpload({ canvasId, domainProjectId, nodesRef, selectedN
                 throw error;
             }
         },
-        [createAssetPayloadNode, message, nodesRef, setDialogNodeId, setNodes, setSelectedConnectionId, setSelectedNodeIds],
+        [createAssetPayloadNode, message, nodesRef, setDialogNodeId, setNodes, setSelectedConnectionId, setSelectedNodeIds, sizeForInsert, viewportRef],
     );
 
     const handleAssetsInsert = useCallback(

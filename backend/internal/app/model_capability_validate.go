@@ -78,7 +78,7 @@ func validateImageCapabilityConfig(value *ImageCapabilityConfig) error {
 	}
 	seenPresets := make(map[string]bool)
 	for _, preset := range value.Size.Presets {
-		if value.Parameters == nil && preset.Tier != "1k" && preset.Tier != "1.5k" && preset.Tier != "2k" && preset.Tier != "4k" {
+		if value.Parameters == nil && declaredImageResolutionTier(preset.Tier) == "" && !(value.Resolution.Supported && containsCapabilityString(value.Resolution.Values, preset.Tier)) {
 			return BadAuthRequest("图片分辨率档位仅支持 1K、1.5K、2K、4K")
 		}
 		if value.Parameters != nil && value.Resolution.Supported && !containsCapabilityString(value.Resolution.Values, preset.Tier) {
@@ -111,7 +111,7 @@ func validateImageCapabilityConfig(value *ImageCapabilityConfig) error {
 		for b != 0 {
 			a, b = b, a%b
 		}
-		key := fmt.Sprintf("%s:%d:%d", preset.Tier, w/a, h/a)
+		key := fmt.Sprintf("%s:%d:%d", strings.ToLower(strings.TrimSpace(preset.Tier)), w/a, h/a)
 		if seenPresets[key] {
 			return BadAuthRequest("图片尺寸预设重复")
 		}
@@ -291,7 +291,19 @@ func validateVideoDuration(value VideoDurationConfig) error {
 }
 
 func (s *Service) ValidateTaskCapability(input map[string]any) error {
-	switch input["mode"] {
+	return s.validateTaskCapability(input, "")
+}
+
+// A route preview has no owner or files. Task admission and retries additionally validate
+// the immutable owned inputs against the selected route before reserving credits.
+func (s *Service) validateTaskCapability(input map[string]any, strictMediaOwner string) error {
+	metadata, _ := input["metadata"].(map[string]any)
+	composed := composesRegion(metadata)
+	mode, _ := input["mode"].(string)
+	if composed && mode != "image" {
+		return BadAuthRequest("严格局改仅支持经验证的图片模型")
+	}
+	switch mode {
 	case "text", "image", "video", "audio":
 	default:
 		return nil
@@ -304,7 +316,7 @@ func (s *Service) ValidateTaskCapability(input map[string]any) error {
 	if err := json.Unmarshal(encoded, &taskInput); err != nil {
 		return BadAuthRequest("任务输入格式无效")
 	}
-	if wantsStrictRegion(input) && (taskInput.Mode != "image" || isWorkflowProviderInterface(taskInput.Config.InterfaceType)) {
+	if composed && isWorkflowProviderInterface(taskInput.Config.InterfaceType) {
 		return BadAuthRequest("严格局改仅支持经验证的图片模型")
 	}
 	if taskInput.Mode == "text" {
@@ -329,6 +341,9 @@ func (s *Service) ValidateTaskCapability(input map[string]any) error {
 	}
 	var profile *ModelCapabilityConfig
 	if channelID == "" {
+		if composed {
+			return BadAuthRequest("严格局改需要通过实测的系统渠道，不支持自定义渠道")
+		}
 		profile, err = customMediaCapability(taskInput.Mode, taskInput.Config, s.protocolRegistry())
 		if err != nil || profile == nil {
 			return err
@@ -347,14 +362,19 @@ func (s *Service) ValidateTaskCapability(input map[string]any) error {
 		}
 		taskInput.Config.InterfaceType = string(item.Protocol)
 		taskInput.Config.ChannelID = channelID
-		if wantsStrictRegion(input) {
-			release, err := selectModelRelease(s.protocolRegistry(), string(item.Protocol), item.ProtocolRelease, false)
+		if composed {
+			if profile == nil || profile.Image == nil {
+				return BadAuthRequest("严格局改缺少已验证的图片模型能力")
+			}
+			strict, crop, err := s.regionEditModes(item, profile, func() (*ReferenceMediaTransport, error) { return s.channelMediaTransport(channelID) })
 			if err != nil {
 				return err
 			}
-			adapter, ok := release.Registry.Resolve(string(item.Protocol))
-			if !ok || adapter.Metadata().Execution != "declarative" {
-				return BadAuthRequest("严格局改需要支持成品检查点的声明式图片协议")
+			if metadataString(metadata, "edit") == cropRegionEdit && !crop {
+				return BadAuthRequest("裁片重绘需要固定发行版的 OpenAI Images、参考图及固定画幅；图片素材发送方式须为协议默认")
+			}
+			if metadataString(metadata, "edit") == strictRegionEdit && !strict {
+				return BadAuthRequest("严格局改需要通过实测的固定发行版、支持成品检查点的声明式图片协议及可传送蒙版的素材方式；不会降级成整图重绘")
 			}
 		}
 	}
@@ -362,7 +382,13 @@ func (s *Service) ValidateTaskCapability(input map[string]any) error {
 		if presetErr := imageSizePresetReadyError(profile.Image, taskInput.Config.InterfaceType); presetErr != nil {
 			return presetErr
 		}
-		return validateImageTaskWithResolvedSize(input, &taskInput, profile.Image)
+		if err := validateImageTaskWithResolvedSize(input, &taskInput, profile.Image); err != nil {
+			return err
+		}
+		if composed && strictMediaOwner != "" {
+			return s.validateStrictRegionAdmission(strictMediaOwner, taskInput, profile.Image)
+		}
+		return nil
 	}
 	applyAutoDLVideoScreenSpec(&taskInput, profile.Video)
 	if channelID != "" {
@@ -528,8 +554,13 @@ func addReferenceDuration(totalMs *int64, durationMs int64, limitSeconds *int) b
 const grokImageQualityPromptMaxBytes = 8000
 
 func validateImageTask(profile *ImageCapabilityConfig, input canvasGenerationInput) error {
-	if metadataString(input.Metadata, "edit") == strictRegionEdit {
-		if profile == nil || !profile.References.MaskSupported || !profile.References.StrictRegionVerified || input.Config.ChannelID == "" || input.Mask == nil || len(input.ReferenceImages) == 0 {
+	edit := metadataString(input.Metadata, "edit")
+	_, crop := input.Metadata["regionCrop"]
+	if composesRegion(input.Metadata) {
+		if edit == cropRegionEdit && (!crop || input.Mask == nil || len(input.ReferenceImages) != 1 || input.Config.ChannelID == "" || profile == nil || len(input.ReferenceVideos)+len(input.ReferenceAudios) != 0) {
+			return BadAuthRequest("裁片重绘需要系统图片型号、单张原件、选区裁片和本地合成蒙版")
+		}
+		if edit == strictRegionEdit && (profile == nil || !profile.References.MaskSupported || !profile.References.StrictRegionVerified || input.Config.ChannelID == "" || input.Mask == nil || len(input.ReferenceImages) == 0) {
 			return BadAuthRequest("严格局改需要通过实测的系统渠道、原图和蒙版；不会降级成整图重绘")
 		}
 		if count := strings.TrimSpace(input.Config.Count); count != "" && count != "1" {
@@ -554,12 +585,16 @@ func validateImageTask(profile *ImageCapabilityConfig, input canvasGenerationInp
 	if len(input.ReferenceImages) > profile.References.MaxImages {
 		return newModelCapabilityArgumentError("referenceNodeIds", "item_count", BadAuthRequest(fmt.Sprintf("当前图片模型最多支持 %d 张参考图", profile.References.MaxImages)))
 	}
+	// Only the single-image crop contract replaces its recovery original before dispatch.
+	if crop && (!composesRegion(input.Metadata) || input.Metadata["objectTransfer"] != nil || input.Metadata["modelTryOn"] != nil || len(input.ReferenceImages) != 1) {
+		return BadAuthRequest("选区裁片只支持单图局改")
+	}
 	for _, media := range input.ReferenceImages {
-		if profile.References.MaxImageBytes > 0 && media.Bytes > profile.References.MaxImageBytes {
+		if !crop && profile.References.MaxImageBytes > 0 && media.Bytes > profile.References.MaxImageBytes {
 			return newModelCapabilityArgumentError("referenceNodeIds", "unsupported_value", BadAuthRequest("参考图片文件超过当前模型大小限制"))
 		}
 	}
-	if input.Mask != nil && !profile.References.MaskSupported {
+	if edit != cropRegionEdit && input.Mask != nil && !profile.References.MaskSupported {
 		return newModelCapabilityArgumentError("logicalModelId", "unsupported_value", BadAuthRequest("当前图片模型不支持蒙版编辑"))
 	}
 	quality := strings.TrimSpace(input.Config.Quality)
@@ -586,7 +621,7 @@ func validateImageTask(profile *ImageCapabilityConfig, input canvasGenerationInp
 	if profile.Quality.Supported && len(profile.Quality.Values) > 0 && quality != "" && !strings.EqualFold(quality, "auto") && !strings.EqualFold(quality, "any") && !containsCapabilityString(profile.Quality.Values, quality) {
 		return newModelCapabilityArgumentError("quality", "unsupported_value", BadAuthRequest("图片质量不在当前模型支持范围内"))
 	}
-	if err := validateImagePresetSelection(profile, qualityForImageValidation(selectionTier, firstNonEmpty(profile.Resolution.Default, profile.Quality.Default)), firstNonEmpty(resolvedRatio, input.Config.Size, profile.Size.Default)); err != nil {
+	if err := validateImagePresetSelection(profile, selectionTier, firstNonEmpty(input.Config.Size, profile.Size.Default)); err != nil {
 		return err
 	}
 	count, err := strconv.Atoi(strings.TrimSpace(input.Config.Count))
@@ -626,18 +661,38 @@ func qualityForImageValidation(quality string, fallback string) string {
 	return firstNonEmpty(quality, fallback)
 }
 
-func validateImagePresetSelection(profile *ImageCapabilityConfig, quality, ratio string) error {
-	if profile.Size.Parameter != "aspect_ratio" || profile.Size.AllowCustom || len(profile.Size.Presets) == 0 || ratio == "auto" {
+func isExactImagePixelSize(size string) bool {
+	w, h, _ := strings.Cut(strings.ToLower(size), "x")
+	width, widthErr := strconv.ParseUint(w, 10, 32)
+	height, heightErr := strconv.ParseUint(h, 10, 32)
+	return widthErr == nil && heightErr == nil && width > 0 && height > 0
+}
+
+func validateImagePresetSelection(profile *ImageCapabilityConfig, selection, size string) error {
+	size = strings.TrimSpace(size)
+	if profile.Size.Parameter == "none" || len(profile.Size.Presets) == 0 || size == "" || strings.EqualFold(size, "auto") {
 		return nil
 	}
-	tier := imagePresetSelectionTier(profile, quality)
-	if tier == "" {
+	defaultTier := imagePresetDefaultTier(profile)
+	tier := imagePresetSelectionTier(profile, qualityForImageValidation(selection, defaultTier))
+	pixels := strings.ContainsAny(size, "xX")
+	if pixels && !isExactImagePixelSize(size) {
+		return newModelCapabilityArgumentError("size", "unsupported_value", BadAuthRequest("像素尺寸请使用正整数宽x高"))
+	}
+	if _, ok := declaredImageSizePreset(activeImageSizePresets(profile), size, tier, ""); ok {
 		return nil
 	}
-	for _, preset := range profile.Size.Presets {
-		if preset.Tier == tier && preset.Ratio == ratio {
+	if pixels {
+		_, mapped := declaredImageSizePreset(profile.Size.Presets, size, "", "")
+		isDefault := strings.EqualFold(size, profile.Size.Default)
+		// 自定义可增加新尺寸，不能把已归档的像素或独立默认尺寸挪到另一档。
+		if !mapped && ((isDefault && strings.EqualFold(tier, defaultTier)) || (!isDefault && (profile.Size.AllowCustom || tier == ""))) {
 			return nil
 		}
+		return newModelCapabilityArgumentError("size", "unsupported_value", BadAuthRequest("当前分辨率不支持所选像素尺寸"))
+	}
+	if profile.Size.AllowCustom || tier == "" {
+		return nil
 	}
 	return newModelCapabilityArgumentError("size", "unsupported_value", BadAuthRequest("当前分辨率不支持所选图片宽高比"))
 }
@@ -646,7 +701,7 @@ func imageSizeValueForDeclaredPreset(profile *ImageCapabilityConfig, size string
 	if profile == nil {
 		return ""
 	}
-	preset, ok := declaredImageSizePreset(profile.Size.Presets, size, quality, imagePresetDefaultTier(profile))
+	preset, ok := declaredImageSizePreset(activeImageSizePresets(profile), size, imagePresetSelectionTier(profile, quality), imagePresetDefaultTier(profile))
 	if !ok {
 		return ""
 	}
@@ -667,7 +722,7 @@ func imageSizeRatioForDeclaredPreset(profile *ImageCapabilityConfig, size string
 	if value == "" || !strings.ContainsAny(value, "xX") {
 		return ""
 	}
-	if preset, ok := declaredImageSizePreset(profile.Size.Presets, value, imagePresetSelectionTier(profile, quality), imagePresetDefaultTier(profile)); ok {
+	if preset, ok := declaredImageSizePreset(activeImageSizePresets(profile), value, imagePresetSelectionTier(profile, quality), imagePresetDefaultTier(profile)); ok {
 		return strings.TrimSpace(preset.Ratio)
 	}
 	return ""
@@ -739,11 +794,15 @@ func declaredImageResolutionTier(value string) string {
 // Legacy aliases are meaningful only when the model explicitly declares resolution tiers.
 // Ordinary image quality never selects a pixel preset.
 func imagePresetSelectionTier(profile *ImageCapabilityConfig, value string) string {
-	if profile.Parameters != nil {
-		if profile.Resolution.Supported && containsCapabilityString(profile.Resolution.Values, value) {
-			return value
+	if profile.Resolution.Supported {
+		value = strings.TrimSpace(value)
+		if strings.EqualFold(value, "auto") || strings.EqualFold(value, "any") {
+			return ""
 		}
-		if !profile.Resolution.Supported {
+		return value
+	}
+	if profile.Parameters != nil {
+		if imageUsesSingleSizeTier(profile) {
 			if tier, ok := singleImageSizeTier(profile); ok {
 				return tier
 			}
@@ -753,7 +812,7 @@ func imagePresetSelectionTier(profile *ImageCapabilityConfig, value string) stri
 	if tier := declaredImageResolutionTier(value); tier != "" {
 		return tier
 	}
-	if profile.Resolution.Supported || (profile.Quality.Supported && profile.ResolutionUsesQuality) {
+	if profile.Quality.Supported && profile.ResolutionUsesQuality {
 		return imageResolutionTier(value)
 	}
 	for _, quality := range profile.Quality.Values {
@@ -820,7 +879,8 @@ func imageSizePixelOutbound(profile *ImageCapabilityConfig, protocol string) boo
 // imageSizeClientSubmitsRatio 表示画布会按比例提交尺寸。size 字段里出现比例值属于历史
 // 遗留形态：字段名说“发送像素”，值却是比例，同样需要换算表。
 func imageSizeClientSubmitsRatio(profile *ImageCapabilityConfig) bool {
-	if profile.Size.Parameter == "aspect_ratio" || profile.Size.AllowCustom {
+	// 声明式自由像素参数允许直接传宽高；不因允许自定义就要求它配置比例映射。
+	if profile.Size.Parameter == "aspect_ratio" || (profile.Parameters == nil && profile.Size.AllowCustom) {
 		return true
 	}
 	if strings.Contains(profile.Size.Default, ":") {
@@ -981,7 +1041,7 @@ func validateImageSizePresetRequirement(capability string, protocol string, prof
 		return nil
 	}
 	if image := profile.Image; image != nil && image.Parameters != nil && imageSizePixelOutbound(image, protocol) {
-		if !image.Resolution.Supported && len(image.Size.Presets) > 0 {
+		if imageUsesSingleSizeTier(image) && len(image.Size.Presets) > 0 {
 			if _, ok := singleImageSizeTier(image); !ok || len(activeImageSizePresets(image)) == 0 {
 				return BadAuthRequest("关闭分辨率前请设置默认尺寸档位")
 			}
@@ -999,15 +1059,22 @@ func validateImageSizePresetRequirement(capability string, protocol string, prof
 		// Each tier owns its available ratios; the cartesian product is not required.
 		if hasRatios && image.Resolution.Supported {
 			for _, tier := range image.Resolution.Values {
+				if strings.EqualFold(tier, "auto") || strings.EqualFold(tier, "any") {
+					continue
+				}
+				// 默认档可只有一个独立像素值；它不是该档的比例映射。
+				if strings.EqualFold(tier, image.Resolution.Default) && isExactImagePixelSize(image.Size.Default) && validateImagePresetSelection(image, tier, image.Size.Default) == nil {
+					continue
+				}
 				found := false
 				for _, preset := range image.Size.Presets {
-					if preset.Tier == tier {
+					if strings.EqualFold(preset.Tier, tier) {
 						found = true
 						break
 					}
 				}
 				if !found {
-					return BadAuthRequest(fmt.Sprintf("请为分辨率 %s 至少配置一个比例", tier))
+					return BadAuthRequest(fmt.Sprintf("分辨率 %s 缺少可用尺寸，请配置比例对应的像素尺寸", tier))
 				}
 			}
 		}

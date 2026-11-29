@@ -7,10 +7,12 @@ import { applyGenerationTaskResultToNodes, generationTaskCanReloadResource, gene
 import { commitCanvasGenerationResult } from "@/lib/canvas/canvas-generation-result";
 import { reconcileImageBatchRoot } from "@/lib/canvas/canvas-image-batch-retry";
 import { canvasTaskBindingStatus, markCanvasTaskRecoveryUnconfirmed } from "@/lib/canvas/canvas-task-state";
+import { canConsumeImageLayerTask, imageLayerOrder, imageLayerRequestBusy, markImageLayerFailure, observeImageLayerTask, restorePendingImageLayer } from "@/lib/canvas/canvas-image-layer-run.mjs";
+import { isPngTaskChild, isPngTaskStack } from "@/lib/canvas/canvas-transparent-png.mjs";
 import { isRetiredEcommerceNode } from "@/lib/canvas/canvas-retired-nodes";
 import { applyCanvasGenerationTaskNodeEffect, CanvasGenerationDurableAckError, isCanvasGenerationDurableAckError } from "@/services/canvas-generation-consumer";
 import { consumeGenerationTaskNode, ensureCanvasNodeAsset, isGenerationOutputAssetDeletedError, retryCanvasAssetSyncAfterRateLimit, subscribeCanvasProjectAssetLinkFailures } from "@/services/project-asset-sync";
-import { listGenerationTasks, listTaskLogs, queryGenerationTask, subscribeGenerationTasks, type GenerationTask, type TaskLog } from "@/services/api/task-center";
+import { listGenerationTasks, listTaskLogs, queryGenerationTask, subscribeGenerationTasks, waitForGenerationTask, type GenerationTask, type TaskLog } from "@/services/api/task-center";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
 import { useCanvasStore } from "@/stores/canvas/use-canvas-store";
 import { cinematicStoryboardColumns, storyboardRowsFromTask } from "@/lib/canvas/canvas-project-domain";
@@ -105,7 +107,8 @@ export async function recoverCanvasGenerationTaskNode(input: {
     consumeContinuation?: typeof consumeCanvasGenerationContinuation;
 }) {
     const isCurrentProject = () => !input.signal.aborted && (input.isCurrentProject?.() ?? true);
-    if (!isCurrentProject()) return;
+    const ownsResult = (item: CanvasNodeData) => item.id === input.node.id && (input.continuationOnly ? item.metadata?.agentGenerationContinuation?.taskId : item.metadata?.taskId) === input.completed.id;
+    if (!isCurrentProject() || !input.nodesRef.current.some(ownsResult)) return;
     const consumeContinuation = input.consumeContinuation ?? consumeCanvasGenerationContinuation;
     const recoveryBaseNodes = useCanvasStore.getState().projects.find((project) => project.id === input.projectId)?.nodes ?? input.nodesRef.current;
     try {
@@ -118,7 +121,7 @@ export async function recoverCanvasGenerationTaskNode(input: {
             if (input.node.type === CanvasNodeType.Script && input.completed.type === "canvas_text" && input.completed.operation === "storyboard") {
                 const result = storyboardRowsFromTask(input.completed);
                 const recoveredNodes = input.nodesRef.current.map((item) =>
-                    item.id === input.node.id
+                    ownsResult(item)
                         ? {
                               ...item,
                               title: result.title || item.title,
@@ -144,7 +147,7 @@ export async function recoverCanvasGenerationTaskNode(input: {
             }
         }
         if (!isCurrentProject()) return;
-        const continuation = input.nodesRef.current.find((item) => item.id === input.node.id)?.metadata?.agentGenerationContinuation ?? input.node.metadata?.agentGenerationContinuation;
+        const continuation = input.nodesRef.current.find(ownsResult)?.metadata?.agentGenerationContinuation;
         if (continuation?.status === "pending" && continuation.taskId === input.completed.id) {
             await consumeContinuation(
                 input.completed,
@@ -153,7 +156,7 @@ export async function recoverCanvasGenerationTaskNode(input: {
                     if (!isCurrentProject()) return;
                     input.setNodes((current) =>
                         current.map((item) =>
-                            item.id === input.node.id
+                            ownsResult(item) && item.metadata?.agentGenerationContinuation?.taskId === input.completed.id
                                 ? {
                                       ...item,
                                       metadata: {
@@ -176,30 +179,16 @@ export async function recoverCanvasGenerationTaskNode(input: {
         }
     } catch (error) {
         if (!isCurrentProject() || (error instanceof Error && error.name === "AbortError")) return;
-        if (isCanvasGenerationDurableAckError(error)) return;
+        if (isCanvasGenerationDurableAckError(error) && !imageLayerOrder(input.node.metadata)) return;
         const failure = generationFailureMetadata(error, nodeGenerationPrompt(input.node));
-        input.setNodes((current) =>
-            current.map((item) =>
-                item.id === input.node.id
-                    ? {
-                          ...item,
-                          metadata: {
-                              ...item.metadata,
-                              status: input.continuationOnly ? item.metadata?.status : NODE_STATUS_ERROR,
-                              ...(input.continuationOnly ? {} : failure),
-                              ...(item.metadata?.layerExtraction && item.metadata.taskId === input.completed.id && input.completed.status === "succeeded"
-                                  ? { layerExtraction: { ...item.metadata.layerExtraction, rejectedTaskId: input.completed.id } }
-                                  : {}),
-                              ...(item.metadata?.agentGenerationContinuation?.status === "pending"
-                                  ? {
-                                        agentGenerationContinuation: { ...item.metadata.agentGenerationContinuation, status: "failed" as const },
-                                    }
-                                  : {}),
-                          },
-                      }
-                    : item,
-            ),
-        );
+        input.setNodes(current => current.map(item => {
+            if (!ownsResult(item)) return item;
+            const next = input.continuationOnly ? item : imageLayerOrder(item.metadata) ? markImageLayerFailure(item, input.completed.id, error)
+                : { ...item, metadata: { ...item.metadata, status: NODE_STATUS_ERROR, ...failure } };
+            const continuation = item.metadata?.agentGenerationContinuation;
+            return continuation?.taskId === input.completed.id && continuation.status === "pending"
+                ? { ...next, metadata: { ...next.metadata, agentGenerationContinuation: { ...continuation, status: "failed" } } } : next;
+        }));
     }
 }
 
@@ -228,6 +217,8 @@ export function useCanvasGeneration({ projectId, domainProjectId, projectLoaded,
         const request = generationRequestsRef.current.get(targetNodeId);
         if (request?.controller === controller) generationRequestsRef.current.delete(targetNodeId);
     }, []);
+
+    const isLayerRequestBusy = useCallback((node: CanvasNodeData) => imageLayerRequestBusy(node, generationRequestsRef.current, recoveringTaskIdsRef.current), []);
 
     const openNodeTaskDetails = useCallback(
         async (node: CanvasNodeData) => {
@@ -265,8 +256,7 @@ export function useCanvasGeneration({ projectId, domainProjectId, projectLoaded,
                 current.map((node) => {
                     if (node.id !== targetNodeId) return node;
                     const failed = task.status === "failed" || task.status === "cancelled";
-                    const extraction = node.metadata?.layerExtraction;
-                    const rejectedLayer = extraction?.rejectedTaskId === task.id;
+                    const rejectedLayer = imageLayerOrder(node.metadata)?.rejectedTaskId === task.id;
                     const failure = failed
                         ? generationFailureMetadata(task.error || (task.status === "cancelled" ? translate("canvasPage.taskStatus.canceled") : translate("canvasPage.taskStatus.failed")), nodeGenerationPrompt(node) || task.prompt || "")
                         : undefined;
@@ -275,7 +265,7 @@ export function useCanvasGeneration({ projectId, domainProjectId, projectLoaded,
                         metadata: {
                             ...node.metadata,
                             ...generationTaskMetadata(task),
-                            status: canvasTaskBindingStatus(node, task),
+                            status: canvasTaskBindingStatus(node, task, current),
                             ...(failure || (rejectedLayer ? {} : { errorDetails: undefined, generationErrorCode: undefined, resourceReloadAvailable: undefined, failedPromptFingerprint: undefined })),
                         },
                     };
@@ -369,6 +359,9 @@ export function useCanvasGeneration({ projectId, domainProjectId, projectLoaded,
                         applyingResult = false;
                     }
                 });
+                if (!signal.aborted && nodesRef.current.some(item => item.id === nodeId && restorePendingImageLayer(item, task.id) !== item)) {
+                    setNodes(current => signal.aborted ? current : current.map(item => item.id === nodeId ? restorePendingImageLayer(item, task.id) : item));
+                }
             } catch (error) {
                 if (signal.aborted || (error instanceof Error && error.name === "AbortError")) throw error;
                 // 物化/确认失败与图片内容校验失败分开，保存失败不能触发付费重生成。
@@ -380,6 +373,11 @@ export function useCanvasGeneration({ projectId, domainProjectId, projectLoaded,
                         current.map((node) => {
                             if (node.id !== nodeId || node.metadata?.taskId !== task.id) return node;
                             const applied = generationTaskOutputsApplied(node, task, current);
+                            if (imageLayerOrder(node.metadata)) {
+                                const next = markImageLayerFailure(node, task.id, failure);
+                                if (applied || next === node || !canConsumeImageLayerTask(next.metadata, task.id)) return next;
+                                return { ...next, metadata: { ...next.metadata, resourceReloadAvailable: assetDeleted ? undefined : true } };
+                            }
                             return {
                                 ...node,
                                 metadata: {
@@ -437,21 +435,22 @@ export function useCanvasGeneration({ projectId, domainProjectId, projectLoaded,
             const recoveryNodes = nodesRef.current.filter((node) => {
                 // 已下线的电商节点不再恢复生成状态；旧数据只显示占位。
                 if (isRetiredEcommerceNode(node)) return false;
-                if (node.metadata?.experimentalLayerPlan) return false;
+                if (node.metadata?.experimentalLayerPlan || node.metadata?.imageLayerWorkflow?.stage === "planning" || isPngTaskChild(node)) return false;
+                if (node.metadata?.taskId && !canConsumeImageLayerTask(node.metadata, node.metadata.taskId)) return false;
                 const pendingAgentContinuation = node.metadata?.agentGenerationContinuation?.status === "pending";
                 const aggregateBatchRoot = node.metadata?.isBatchRoot && node.metadata.batchChildIds?.length;
-                if (aggregateBatchRoot && !pendingAgentContinuation) return false;
+                if (aggregateBatchRoot && !node.metadata?.layerDecomposition && !isPngTaskStack(node) && !pendingAgentContinuation) return false;
+                if (shouldRecoverCanvasImageOutputs(node, nodesRef.current)) return true;
                 return (
-                    shouldRecoverCanvasImageOutputs(node) ||
                     pendingAgentContinuation ||
                     node.metadata?.status === NODE_STATUS_LOADING ||
                     node.metadata?.errorDetails === "页面刷新后生成已中断，请重新生成。" ||
                     Boolean(node.metadata?.taskId && node.metadata.status !== NODE_STATUS_SUCCESS)
                 );
             });
-            const needsDiscovery = recoveryNodes.some((node) => !node.metadata?.taskId && !node.metadata?.agentGenerationContinuation?.taskId);
+            const needsDiscovery = (node: CanvasNodeData) => !imageLayerOrder(node.metadata) && !node.metadata?.taskId && !node.metadata?.agentGenerationContinuation?.taskId;
             let projectTasks: GenerationTask[] = [];
-            if (needsDiscovery) {
+            if (recoveryNodes.some(needsDiscovery)) {
                 try {
                     projectTasks = (await listGenerationTasks(100, { projectId: startedProjectId }, undefined, signal)).filter((task) => task.projectId === startedProjectId && task.type.startsWith("canvas_"));
                 } catch (error) {
@@ -459,28 +458,37 @@ export function useCanvasGeneration({ projectId, domainProjectId, projectLoaded,
                     // 发现接口失败不影响已有 taskId 的精确恢复，也不是“查无任务”的证据。
                     message.warning({ key: `canvas-task-recovery:${startedProjectId}`, content: translate("canvasPage.taskRecovery.listUnavailable"), duration: 6 });
                 }
-                if (isCurrentProject() && recoveryNodes.some((node) => !node.metadata?.taskId && !node.metadata?.agentGenerationContinuation?.taskId && !projectTasks.some((task) => generationTaskNodeId(task) === node.id))) {
+                if (isCurrentProject() && recoveryNodes.some((node) => needsDiscovery(node) && !projectTasks.some((task) => generationTaskNodeId(task) === node.id))) {
                     message.warning({ key: `canvas-task-recovery:${startedProjectId}`, content: translate("canvasPage.taskRecovery.someNotFound"), duration: 6 });
                 }
             }
             if (!isCurrentProject()) return;
             await Promise.all(
                 recoveryNodes.map(async (node) => {
-                    const discoveredTask = projectTasks.find((task) => generationTaskNodeId(task) === node.id);
-                    const taskId = node.metadata?.taskId || node.metadata?.agentGenerationContinuation?.taskId || discoveredTask?.id;
+                    const layer = imageLayerOrder(node.metadata);
+                    if (layer && isLayerRequestBusy(node)) return;
+                    const discoveredTask = needsDiscovery(node) ? projectTasks.find((task) => generationTaskNodeId(task) === node.id) : undefined;
+                    const taskId = node.metadata?.taskId || (!layer && node.metadata?.agentGenerationContinuation?.taskId) || discoveredTask?.id;
                     if (!taskId) {
                         if (!isCurrentProject()) return;
-                        setNodes((current) => (isCurrentProject() ? current.map((item) => (item.id === node.id ? markCanvasTaskRecoveryUnconfirmed(item, undefined, translate("canvasPage.taskRecovery.recordNotFound")) : item)) : current));
+                        setNodes(current => !isCurrentProject() ? current : current.map(item => {
+                            if (item.id !== node.id || item.metadata?.taskId) return item;
+                            if (!layer) return markCanvasTaskRecoveryUnconfirmed(item, undefined, translate("canvasPage.taskRecovery.recordNotFound"));
+                            if (item.metadata?.status !== "loading" || generationRequestsRef.current.has(item.metadata.layerExtraction?.groupId ?? item.id)) return item;
+                            return markImageLayerFailure(item, undefined, new Error("拆层没有可核对的回执，刷新没有补发订单"));
+                        }));
                         return;
                     }
                     if (recoveringTaskIdsRef.current.has(taskId)) return;
                     recoveringTaskIdsRef.current.add(taskId);
                     const continuationOnly = !node.metadata?.taskId && node.metadata?.agentGenerationContinuation?.taskId === taskId && !discoveredTask;
                     try {
-                        const completed = await observeSubscribedGenerationTask(taskId, signal, (task) => {
+                        const update = (task: GenerationTask) => {
                             const live = nodesRef.current.find((item) => item.id === node.id);
-                            if (isCurrentProject() && !continuationOnly && live && (!live.metadata?.taskId || live.metadata.taskId === taskId)) bindGenerationTask(node.id, task);
-                        });
+                            if (isCurrentProject() && task.id === taskId && !continuationOnly && live && (live.metadata?.taskId === taskId || (discoveredTask && !live.metadata?.taskId)) && canConsumeImageLayerTask(live.metadata, taskId)) bindGenerationTask(node.id, task);
+                        };
+                        const completed = layer ? await observeImageLayerTask(taskId, startedProjectId, node.id, signal, { read: queryGenerationTask, wait: waitForGenerationTask, nodeId: generationTaskNodeId, update })
+                            : await observeSubscribedGenerationTask(taskId, signal, update);
                         if (!isCurrentProject()) return;
                         await recoverCanvasGenerationTaskNode({
                             projectId: startedProjectId,
@@ -495,17 +503,21 @@ export function useCanvasGeneration({ projectId, domainProjectId, projectLoaded,
                         });
                     } catch (error) {
                         if (!isCurrentProject() || (error instanceof Error && error.name === "AbortError")) return;
+                        if (layer) {
+                            setNodes(current => !isCurrentProject() ? current : current.map(item => item.id === node.id ? markImageLayerFailure(item, taskId, error) : item));
+                            return;
+                        }
                         const failure = generationFailureMetadata(error, nodeGenerationPrompt(node));
                         setNodes((current) =>
                             isCurrentProject()
                                 ? current.map((item) =>
-                                      item.id === node.id && (!item.metadata?.taskId || item.metadata.taskId === taskId)
+                                      item.id === node.id && (item.metadata?.taskId === taskId || (!item.metadata?.taskId && (discoveredTask || item.metadata?.agentGenerationContinuation?.taskId === taskId)))
                                           ? {
                                                 ...item,
                                                 metadata: {
                                                     ...item.metadata,
                                                     ...(continuationOnly ? {} : markCanvasTaskRecoveryUnconfirmed(item, item.metadata?.taskId, failure.errorDetails || translate("canvasPage.taskRecovery.recoveryUnavailable")).metadata),
-                                                    ...(item.metadata?.agentGenerationContinuation?.status === "pending"
+                                                    ...(item.metadata?.agentGenerationContinuation?.taskId === taskId && item.metadata.agentGenerationContinuation.status === "pending"
                                                         ? {
                                                               agentGenerationContinuation: { ...item.metadata.agentGenerationContinuation, status: "failed" as const },
                                                           }
@@ -530,7 +542,7 @@ export function useCanvasGeneration({ projectId, domainProjectId, projectLoaded,
                     : current,
             );
         },
-        [applyGenerationTaskResult, bindGenerationTask, message, nodesRef, observeSubscribedGenerationTask, setNodes],
+        [applyGenerationTaskResult, bindGenerationTask, isLayerRequestBusy, message, nodesRef, observeSubscribedGenerationTask, setNodes],
     );
 
     /**
@@ -541,17 +553,24 @@ export function useCanvasGeneration({ projectId, domainProjectId, projectLoaded,
         async (node: CanvasNodeData) => {
             const taskId = node.metadata?.taskId;
             if (!taskId || recoveringTaskIdsRef.current.has(taskId)) return;
+            const layer = imageLayerOrder(node.metadata);
+            if (layer && isLayerRequestBusy(node)) return;
             recoveringTaskIdsRef.current.add(taskId);
             const signal = consumerControllerRef.current.signal;
-            const ownsTask = (item: CanvasNodeData) => item.id === node.id && item.metadata?.taskId === taskId;
+            const ownsTask = (item: CanvasNodeData) => item.id === node.id && item.metadata?.taskId === taskId && (!layer || canConsumeImageLayerTask(item.metadata, taskId));
             setNodes((current) => current.map((item) => (ownsTask(item) ? { ...item, metadata: { ...item.metadata, status: NODE_STATUS_LOADING, errorDetails: undefined, resourceReloadAvailable: undefined } } : item)));
             try {
-                const completed = await observeSubscribedGenerationTask(taskId, signal, (task) => {
+                const update = (task: GenerationTask) => {
                     // 成功结果交给 applyGenerationTaskResult 一次性写入，避免先把旧内容标成完成。
                     if (task.status !== "succeeded" && nodesRef.current.some(ownsTask)) bindGenerationTask(node.id, task);
-                });
+                };
+                const completed = layer ? await observeImageLayerTask(taskId, projectId, node.id, signal, { read: queryGenerationTask, wait: waitForGenerationTask, nodeId: generationTaskNodeId, update })
+                    : await observeSubscribedGenerationTask(taskId, signal, update);
                 if (signal.aborted || !nodesRef.current.some(ownsTask)) return;
-                if (completed.status === "succeeded") await applyGenerationTaskResult(node.id, completed);
+                if (completed.status === "succeeded") {
+                    if (layer) bindGenerationTask(node.id, completed);
+                    await applyGenerationTaskResult(node.id, completed);
+                }
             } catch (error) {
                 if (signal.aborted || (error instanceof Error && error.name === "AbortError")) return;
                 // applyGenerationTaskResult 已写入“可重新获取”的失败态时不覆盖，其余情况保留重新获取入口。
@@ -567,7 +586,7 @@ export function useCanvasGeneration({ projectId, domainProjectId, projectLoaded,
                 recoveringTaskIdsRef.current.delete(taskId);
             }
         },
-        [applyGenerationTaskResult, bindGenerationTask, message, nodesRef, observeSubscribedGenerationTask, setNodes],
+        [applyGenerationTaskResult, bindGenerationTask, isLayerRequestBusy, message, nodesRef, observeSubscribedGenerationTask, projectId, setNodes],
     );
 
     useEffect(() => {
@@ -631,6 +650,7 @@ export function useCanvasGeneration({ projectId, domainProjectId, projectLoaded,
         applyGenerationTaskResult,
         bindGenerationTask,
         finishGenerationRequest,
+        isLayerRequestBusy,
         openNodeTaskDetails,
         resyncGenerationTaskNode,
         runningNodeId,

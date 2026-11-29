@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { colorGradeCssFilter, DEFAULT_COLOR_GRADE, isNeutralColorGrade } from "../src/lib/canvas/canvas-color-grade";
+import { buildNodeGenerationInputs } from "../src/components/canvas/canvas-node-generation";
 import { NODE_DEFAULT_SIZE, NODE_SPECS } from "../src/constant/canvas";
 import { getNodeDefinition, getNodeGenerationMode, getNodeInputKind, getNodeResourceKind } from "../src/lib/canvas/node-registry";
 import { migrateCanvasNodeModel } from "../src/lib/canvas/migrate-canvas-node-model";
@@ -55,4 +56,15 @@ test("基础调色保留中性值和统一滤镜", () => {
     expect(isNeutralColorGrade(DEFAULT_COLOR_GRADE)).toBe(true);
     expect(isNeutralColorGrade({ ...DEFAULT_COLOR_GRADE, brightness: 120 })).toBe(false);
     expect(colorGradeCssFilter({ brightness: 110, contrast: 90, saturate: 120, hueRotate: -15 })).toBe("brightness(110%) contrast(90%) saturate(120%) hue-rotate(-15deg)");
+});
+
+test("调色参考图按原件绑定：只有存储键时仍可生成，调色后不把展示 URL 当作原件", () => {
+    const source = node("image", "source"), grade = node("colorgrade", "grade"), target = node("image", "target");
+    source.metadata = { storageKey: "resource:original" };
+    const inputs = () => buildNodeGenerationInputs(target.id, [source, grade, target], [{id:"a", fromNodeId:source.id, toNodeId:grade.id}, {id:"b", fromNodeId:grade.id, toNodeId:target.id}]);
+    expect(inputs()[0]?.image).toMatchObject({id:grade.id, storageKey:"resource:original"});
+    grade.metadata = {colorGrade:{...DEFAULT_COLOR_GRADE, brightness:110}};
+    expect(inputs()[0]?.image?.source).toMatchObject({kind:"colorgrade", storageKey:"resource:original"});
+    source.metadata.content = "/api/resources/expired/file";
+    expect(inputs()[0]?.image?.source).toMatchObject({kind:"colorgrade", storageKey:"resource:original"});
 });

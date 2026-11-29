@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ImageSizePicker } from "../src/components/image-size-picker";
 import { ImageParameterFields } from "../src/components/image-parameter-fields";
-import { imageDeclaredSizePresets, imagePresetValue, imageSizePresets, imageTierAvailable } from "../src/lib/image-size-presets";
+import { imageDeclaredSizePresets, imagePresetForRatio, imagePresetValue, imageSizePresets, imageTierAvailable } from "../src/lib/image-size-presets";
+import { imagePriceSelector } from "../src/lib/image-pricing";
 import { imageParameterRequest, projectImageParameters, type ImageParameter } from "../src/lib/image-parameters";
 import { defaultImageCapabilityConfig, normalizeImageValue } from "../src/lib/model-capabilities";
 import type { AiConfig } from "../src/stores/use-config-store";
@@ -26,18 +27,19 @@ function ratioButtonCount(html: string) {
 }
 
 describe("图片工作台的参数声明尺寸兜底", () => {
-    test("画布和创作页数据源不变：imageSizePresets 仍为空，ImageParameterFields 仍逐字段渲染", () => {
+    test("画布、功能节点和创作页从同一声明展示比例及分辨率，不写回假预设", () => {
         const profile = declaredProfile();
         expect(profile.size.presets).toBeUndefined();
         expect(imageSizePresets(profile)).toEqual([]);
         expect(imageDeclaredSizePresets(profile)).toHaveLength(30);
 
         const fields = renderToStaticMarkup(<ImageParameterFields profile={profile} config={{} as AiConfig} onChange={() => {}} />);
-        expect(fields).toContain('role="group" aria-label="画面比例"');
+        expect(fields).toContain('aria-label="宽高比"');
+        expect(fields).toContain('aria-label="分辨率"');
+        expect(ratioButtonCount(fields)).toBe(10);
         expect(fields).not.toContain("未配置预设尺寸");
-        // 逐字段渲染不带工作台 picker 的 title/输出行。
-        expect(fields).not.toContain("image-size-label");
-        expect(fields).not.toContain('title="1:1 ·');
+        expect(fields).toContain('title="1:1 ·');
+        expect(fields.match(/>1K<\/button>/g)).toHaveLength(1);
     });
 
     test("工作台选项为 10 个比例 × 1K/2K/4K，档位使用声明原值", () => {
@@ -63,6 +65,29 @@ describe("图片工作台的参数声明尺寸兜底", () => {
         expect(plain).toContain("未配置预设尺寸");
     });
 
+    test("有实际像素表时，大小写混合的 2K / 4K 重开仍勾选对应比例，空档不冒出", () => {
+        const profile = declaredProfile();
+        profile.size.presets = [imagePresetForRatio("2k", "16:9"), { ...imagePresetForRatio("4k", "16:9"), tier: "4K" }];
+        for (const [tier, width] of [["2K", 2752], ["4K", 3840]] as const) {
+            const picker = renderToStaticMarkup(<ImageSizePicker profile={profile} size="16:9" imageResolution={tier} declaredSizeOptions onChange={() => {}} />);
+            expect(picker).toMatch(new RegExp(`aria-pressed="true"[^>]*>${tier}</button>`));
+            expect(picker).toMatch(new RegExp(`title="16:9 · ${width} × \\d+" aria-pressed="true"`));
+            expect(picker).not.toContain(">1K</button>");
+        }
+    });
+
+    test("只有能力没有参数表的型号按声明展示比例；自定义比例重开按已选 4K 换算", () => {
+        const profile = defaultImageCapabilityConfig("grok-image");
+        profile.resolution = { supported: true, values: ["2K", "4K"], default: "2K" };
+        profile.size.allowCustom = true;
+        expect(profile.parameters).toBeUndefined();
+        const picker = renderToStaticMarkup(<ImageSizePicker profile={profile} size="17:11" imageResolution="4K" declaredSizeOptions onChange={() => {}} />);
+        const { width, height } = imagePresetForRatio("4k", "17:11");
+        expect(picker).toContain(`17:11 · ${width} × ${height} px`);
+        expect(picker).toContain('<span>16:9</span>');
+        expect(picker).not.toContain(">1K</button>");
+    });
+
     test("选 16:9 + 2K 后的请求值是声明原值，可直接用于提交与报价", () => {
         const profile = declaredProfile();
         const preset = imageDeclaredSizePresets(profile).find((item) => item.tier === "2k" && item.ratio === "16:9")!;
@@ -80,6 +105,7 @@ describe("图片工作台的参数声明尺寸兜底", () => {
         const normalized = normalizeImageValue(profile, { size: pickedSize, imageResolution: pickedResolution, quality: "auto", count: "1" });
         expect(normalized.size).toBe("16:9");
         expect(normalized.imageResolution).toBe("2K");
+        expect(imagePriceSelector("auto", pickedSize, profile, pickedResolution)).toMatchObject({ imageResolution: "2K" });
     });
 
     test("点击比例和档位回传声明原值", async () => {
@@ -107,7 +133,8 @@ describe("图片工作台的参数声明尺寸兜底", () => {
             document.body.append(host);
             const changes: Array<[string, string | undefined, string | undefined]> = [];
             const root = createRoot(host);
-            await act(async () => root.render(<ImageSizePicker profile={declaredProfile()} size="16:9" imageResolution="2K" declaredSizeOptions onChange={(size, quality, resolution) => changes.push([size, quality, resolution])} />));
+            await act(async () => root.render(<ImageSizePicker profile={declaredProfile()} size="16:9" imageResolution="2K" declaredSizeOptions canSelectResolution={(value) => ["1K", "2K"].includes(value)} onChange={(size, quality, resolution) => changes.push([size, quality, resolution])} />));
+            expect(host.querySelector('[role="group"][aria-label="分辨率"] button:last-child')?.hasAttribute("disabled")).toBe(true);
             const ratio = [...host.querySelectorAll("button")].find((button) => button.textContent === "16:9")!;
             await act(async () => ratio.dispatchEvent(new dom.MouseEvent("click", { bubbles: true })));
             const oneK = [...host.querySelectorAll("button")].find((button) => button.textContent === "1K")!;

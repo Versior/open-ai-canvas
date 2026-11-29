@@ -2,8 +2,11 @@ import { audioModelForConnection, audioReferenceCapacity, doubaoAudioInputError,
 import { getNodeAcceptedInputKinds, getNodeGenerationMode, getNodeInputKind, getNodeMaxInputCount } from "@/lib/canvas/node-registry";
 import { readNodeGenerationSpec, resolveGenerationSelection } from "@/lib/canvas/generation-contract";
 import { isRetiredEcommerceNode } from "@/lib/canvas/canvas-retired-nodes";
+import { isFashionBatchType, isFashionOriginal } from "./fashion-batch";
+import { isPairedEditKind } from "./paired-region-edit";
+import { isStudioType } from "./commerce-studio";
 import type { AiConfig } from "@/stores/use-config-store";
-import { CanvasNodeType, type CanvasConnection, type CanvasNodeData } from "@/types/canvas";
+import { CanvasNodeType, isPngUtilityNode, type CanvasConnection, type CanvasNodeData } from "@/types/canvas";
 
 type ConnectionCandidate = Pick<CanvasConnection, "fromNodeId" | "toNodeId">;
 type CanvasConnectionPolicyOptions = {
@@ -20,6 +23,16 @@ export function canvasConnectionError(config: AiConfig, nodes: CanvasNodeData[],
     const acceptedInputKinds = getNodeAcceptedInputKinds(target.type);
     if (acceptedInputKinds.length) {
         const source = nodes.find((node) => node.id === candidate.fromNodeId);
+        if ((target.type === CanvasNodeType.ProductVariation || target.type === CanvasNodeType.PrintVector || isPngUtilityNode(target.type) || target.type === CanvasNodeType.LocalEdit) && (target.metadata?.locked || !isFashionOriginal(source)))
+            return "请连接一张已保存的普通图片，且节点须未锁定";
+        if (target.type === CanvasNodeType.SkuDelivery && (target.metadata?.locked || source?.type !== CanvasNodeType.Image || !source.metadata?.storageKey)) return "请将一张已保存的商品原图连入未锁定的交付节点";
+        if (isFashionBatchType(target.type) || isPairedEditKind(target.type) || isStudioType(target.type)) {
+            if (target.metadata?.locked || !isFashionOriginal(source)) return "请连接已保存的普通图片原件；不接受角色卡或预览图";
+            const linked = new Set(connections.filter((e) => e.toNodeId === target.id && e.fromNodeId !== source!.id).map((e) => e.fromNodeId));
+            if (nodes.some((n) => linked.has(n.id) && n.metadata?.storageKey === source!.metadata?.storageKey)) return "该原件已连接，请勿重复添加";
+        }
+        if (target.type === CanvasNodeType.PrintExtraction && source?.type !== CanvasNodeType.Image) return "印花提取只接受原始图片节点";
+        if (target.type === CanvasNodeType.ProductDetailPage && (target.metadata?.locked || source?.type !== CanvasNodeType.Image)) return "请将一张商品原图连入未锁定的详情页节点";
         const sourceKind = source ? getNodeInputKind(source.type) : undefined;
         const isMediaConversion = target.type === CanvasNodeType.MediaConversion;
         const hasAcceptedSource = isMediaConversion ? source?.type === CanvasNodeType.Image || source?.type === CanvasNodeType.Video : Boolean(sourceKind && acceptedInputKinds.includes(sourceKind));

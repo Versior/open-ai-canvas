@@ -12,19 +12,23 @@ import { CanvasNode } from "@/components/canvas/canvas-node";
 import { CanvasCharacterReferenceNodeContent } from "@/components/canvas/canvas-character-reference-node";
 import { CanvasCharacterReferenceModal } from "@/components/canvas/canvas-character-reference-modal";
 import { CanvasBatchTableNodeContent } from "@/components/canvas/canvas-batch-table-node";
+import { SharedProductDetailPage } from "@/components/canvas/nodes/product-detail-page-node";
 import { CanvasZoomControls } from "@/components/canvas/canvas-zoom-controls";
 import { CanvasViewport } from "@/components/canvas/canvas-viewport";
 import { FullScreenLoader } from "@/components/ui/aceternity/full-screen-loader";
 import { WorkspaceState } from "@/components/layout/workspace-state";
 import { NODE_DEFAULT_SIZE } from "@/constant/canvas";
-import { canvasAppearanceBaseTheme, canvasAppearanceForTheme, DEFAULT_CANVAS_BACKGROUND_MODE, normalizeCanvasAppearance, resolveCanvasAppearance, type CanvasAppearance } from "@/lib/canvas/canvas-appearance";
+import { canvasAppearanceBaseTheme, DEFAULT_CANVAS_BACKGROUND_MODE, normalizeCanvasAppearance, resolveCanvasAppearance, type CanvasAppearance } from "@/lib/canvas/canvas-appearance";
 import { canvasThemes } from "@/lib/canvas-theme";
 import { FOLDER_COLLAPSED_HEIGHT, FOLDER_COLLAPSED_WIDTH, isCanvasFolderNode, isFrameNode, isNodeHiddenByCollapsedFrame, resolveFrameConnection } from "@/lib/canvas/canvas-frame";
 import { ensureMediaNodeMinimumSize } from "@/lib/canvas/canvas-node-size";
 import { getContextResourceNodes } from "@/lib/canvas/canvas-resource-references";
 import { getPublicCanvasShare } from "@/services/api/canvas-share";
-import { useCanvasThemeStore, useCanvasThemeScope } from "@/stores/canvas/use-canvas-theme-store";
+import { useActiveTheme, useCanvasThemeScope } from "@/stores/canvas/use-canvas-theme-store";
+import { useThemeStore } from "@/stores/use-theme-store";
 import { CanvasNodeType, type CanvasNodeData, type Position, type ViewportTransform } from "@/types/canvas";
+import { isFashionBatchType } from "@/lib/canvas/fashion-batch";
+import { isStudioType, studioTools } from "@/lib/canvas/commerce-studio";
 import { nodeGenerationPrompt } from "@/lib/canvas/generation-contract";
 import { useThemePack } from "@/themes/use-theme-pack";
 import { useAppearanceStore } from "@/stores/use-appearance-store";
@@ -32,10 +36,12 @@ type ContextMenu = { x: number; y: number; world: Position; nodeId?: string };
 type DragState = { primaryId: string; nodeIds: string[]; startX: number; startY: number; origins: Map<string, Position>; moved: boolean };
 
 export default function SharedCanvasPage() {
-    useCanvasThemeScope();
     const { token = "" } = useParams();
     const { message } = App.useApp();
-    const colorTheme = useCanvasThemeStore((state) => state.theme);
+    const workspaceTheme = useThemeStore((state) => state.theme);
+    const [appearance, setAppearance] = useState<CanvasAppearance>();
+    const colorTheme = canvasAppearanceBaseTheme(appearance, workspaceTheme);
+    useCanvasThemeScope(appearance ? colorTheme : null);
     const theme = canvasThemes[colorTheme];
     const containerRef = useRef<HTMLDivElement>(null);
     const viewportRef = useRef<ViewportTransform>({ x: 0, y: 0, k: 1 });
@@ -44,7 +50,6 @@ export default function SharedCanvasPage() {
     const [title, setTitle] = useState("共享画布");
     const [nodes, setNodes] = useState<CanvasNodeData[]>([]);
     const [connections, setConnections] = useState<Awaited<ReturnType<typeof getPublicCanvasShare>>["project"]["connections"]>([]);
-    const [appearance, setAppearance] = useState<CanvasAppearance>(() => canvasAppearanceForTheme(colorTheme));
     const [backgroundMode, setBackgroundMode] = useState<"lines" | "dots" | "blank">("dots");
     const [viewport, setViewport] = useState<ViewportTransform>({ x: 0, y: 0, k: 1 });
     const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
@@ -91,12 +96,8 @@ export default function SharedCanvasPage() {
 
     useEffect(() => {
         let active = true;
-        const themeBeforeShare = useCanvasThemeStore.getState().theme;
-        let appliedShareTheme: typeof themeBeforeShare | null = null;
-        let themeChangedAfterApply = false;
-        const unsubscribeTheme = useCanvasThemeStore.subscribe((state, previous) => {
-            if (appliedShareTheme && state.theme !== previous.theme && state.theme !== appliedShareTheme) themeChangedAfterApply = true;
-        });
+        setAppearance(undefined);
+        setLoadError("");
         setLoading(true);
         getPublicCanvasShare(token)
             .then(({ project }) => {
@@ -104,10 +105,7 @@ export default function SharedCanvasPage() {
                 setTitle(project.title || "共享画布");
                 setNodes((project.nodes || []).map(ensureMediaNodeMinimumSize));
                 setConnections(project.connections || []);
-                const nextAppearance = project.appearance ? normalizeCanvasAppearance(project.appearance, themeBeforeShare) : canvasAppearanceForTheme(themeBeforeShare);
-                setAppearance(nextAppearance);
-                appliedShareTheme = canvasAppearanceBaseTheme(nextAppearance, themeBeforeShare);
-                useCanvasThemeStore.getState().setTheme(appliedShareTheme);
+                setAppearance(project.appearance ? normalizeCanvasAppearance(project.appearance, useThemeStore.getState().theme) : undefined);
                 setBackgroundMode(project.backgroundMode || DEFAULT_CANVAS_BACKGROUND_MODE);
                 const initial = project.viewport || { x: 0, y: 0, k: 1 };
                 viewportRef.current = initial;
@@ -121,10 +119,6 @@ export default function SharedCanvasPage() {
             });
         return () => {
             active = false;
-            unsubscribeTheme();
-            if (appliedShareTheme && !themeChangedAfterApply && useCanvasThemeStore.getState().theme === appliedShareTheme) {
-                useCanvasThemeStore.getState().setTheme(themeBeforeShare);
-            }
         };
     }, [token]);
 
@@ -274,6 +268,15 @@ export default function SharedCanvasPage() {
                     </div>
                 );
             if (node.type === CanvasNodeType.Script) return <SharedScriptNode node={node} onUnauthorized={unauthorized} />;
+            if (node.type === CanvasNodeType.ProductDetailPage) return <SharedProductDetailPage node={node} />;
+            if (node.type === CanvasNodeType.ObjectTransfer) return <section aria-label="万物迁移只读预览" className="space-y-2 p-4 text-xs text-foreground"><strong>万物迁移 · 只读预览</strong><p className="text-muted-foreground">成品见结果图片节点。这里不公开迁移对象、选区或绑定设置。</p></section>;
+            if (node.type === CanvasNodeType.ModelTryOn) return <section aria-label="模特换装只读预览" className="space-y-2 p-4 text-xs text-foreground"><strong>模特换装 · 只读预览</strong><p className="text-muted-foreground">这里只展示节点，不提供试穿操作或原件绑定信息。</p></section>;
+            if (node.type === CanvasNodeType.LocalEdit) return <section aria-label="局部修改只读预览" className="space-y-2 p-4 text-xs text-foreground"><strong>局部修改 · 只读预览</strong><p className="text-muted-foreground">不公开原图绑定、选区和修改要求。</p></section>;
+            if (isStudioType(node.type)) { const title=studioTools[node.type].title; return <section className="p-4" aria-label={`${title}只读预览`}><strong>{title} · 只读预览</strong></section>; }
+            if (isFashionBatchType(node.type)) {
+                const title = node.type === CanvasNodeType.PoseVariation ? "姿势裂变" : node.type === CanvasNodeType.ActionVariation ? "动作裂变" : "一图多模";
+                return <section aria-label={`${title}只读预览`} className="space-y-2 p-4 text-xs text-foreground"><strong>{title} · 只读预览</strong><p className="text-muted-foreground">公开的结果可在相连的图片节点查看。这里不显示模特绑定、草稿或任务设置。</p></section>;
+            }
             if (node.type === CanvasNodeType.BatchTable)
                 return (
                     <CanvasBatchTableNodeContent
@@ -515,7 +518,7 @@ export default function SharedCanvasPage() {
 }
 
 function SharedContextMenu({ menu, onAdd, onInfo, onUnauthorized }: { menu: ContextMenu; onAdd: (type: CanvasNodeType) => void; onInfo: () => void; onUnauthorized: () => void }) {
-    const theme = canvasThemes[useCanvasThemeStore((state) => state.theme)];
+    const theme = canvasThemes[useActiveTheme()];
     return (
         <div
             data-canvas-no-zoom
@@ -553,7 +556,7 @@ function MenuButton({ icon, label, onClick }: { icon: ReactNode; label: string; 
 }
 
 function SharedConfigNode({ node, onUnauthorized }: { node: CanvasNodeData; onUnauthorized: () => void }) {
-    const theme = canvasThemes[useCanvasThemeStore((state) => state.theme)];
+    const theme = canvasThemes[useActiveTheme()];
     return (
         <div className="flex h-full w-full flex-col overflow-hidden rounded-[var(--panel-radius)]">
             <div className="flex h-10 shrink-0 items-center gap-2 border-b px-4" style={{ background: theme.node.panel, borderColor: theme.node.stroke }}>
@@ -581,7 +584,7 @@ function SharedConfigNode({ node, onUnauthorized }: { node: CanvasNodeData; onUn
 }
 
 function SharedScriptNode({ node, onUnauthorized }: { node: CanvasNodeData; onUnauthorized: () => void }) {
-    const theme = canvasThemes[useCanvasThemeStore((state) => state.theme)];
+    const theme = canvasThemes[useActiveTheme()];
     const rows = node.metadata?.storyboard?.rows || [];
     return (
         <div className="flex h-full w-full flex-col overflow-hidden rounded-[var(--panel-radius)]">

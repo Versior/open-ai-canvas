@@ -38,6 +38,7 @@ export async function runBackendCanvasGenerationTask(
         signal,
         expectedUserScope,
         metadata,
+        beforeTaskCreate,
         onTaskCreated,
         clientOperationId,
         retryOf,
@@ -55,6 +56,7 @@ export async function runBackendCanvasGenerationTask(
         signal?: AbortSignal;
         expectedUserScope?: string;
         metadata?: Record<string, unknown>;
+        beforeTaskCreate?: () => void;
         onTaskCreated?: (task: GenerationTask) => void;
         clientOperationId?: string;
         retryOf?: string;
@@ -76,6 +78,7 @@ export async function runBackendCanvasGenerationTask(
             signal,
             expectedUserScope,
             metadata: { nodeId, ...metadata },
+            beforeTaskCreate,
             onTaskUpdate: onTaskCreated,
             clientOperationId,
             retryOf,
@@ -209,6 +212,8 @@ export function buildImageGenerationMetadata(type: CanvasImageGenerationType, co
         model: config.model,
         producedModelCandidate: producedModelCandidateForGeneration(config),
         size: config.size,
+        imageResolution: config.imageResolution,
+        imageParameters: config.imageParameters,
         quality: config.quality,
         transparentBackground: config.transparentBackground,
         count,
@@ -239,6 +244,15 @@ export function nodeReferenceImage(node: CanvasNodeData): ReferenceImage | null 
         dataUrl: node.metadata.content || "",
         storageKey: node.metadata.storageKey,
     };
+}
+
+/** 预览与下游生成都选同一张已物化的图片；视频转换结果不是调色原件。 */
+export function findColorGradeInput(nodes: CanvasNodeData[]) {
+    for (const node of nodes) {
+        if (node.type === CanvasNodeType.MediaConversion && node.metadata?.mediaConversion?.outputKind === "video") continue;
+        const image = nodeReferenceImage(node);
+        if (image) return { node, image };
+    }
 }
 
 export function buildAudioGenerationMetadata(config: AiConfig): CanvasNodeMetadata {

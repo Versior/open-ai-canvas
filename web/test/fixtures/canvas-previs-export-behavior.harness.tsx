@@ -79,6 +79,7 @@ function Harness({ id }: { id: string }) {
         previsScenes: [scene],
         nodesRef,
         connectionsRef,
+        viewportRef: { current: { k: 1 } },
         getCanvasCenter: () => ({ x: 0, y: 0 }),
         setNodes,
         setConnections,

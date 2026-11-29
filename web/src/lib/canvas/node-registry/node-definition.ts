@@ -31,6 +31,8 @@ export type CanvasNodeDefinition = {
     keepAspectRatio?: (node: CanvasNodeData) => boolean;
     /** 是否出现在添加节点菜单（技能、生成配置由其他入口创建） */
     showInCreateMenu: boolean;
+    /** 左栏按用途筛选；普通创作节点默认归入基础，插件另列。 */
+    paletteGroup?: "主体与图层" | "图片精修" | "电商" | "模特" | "交付";
     /**
      * 作为 @ 引用素材时归入的类型；不设或返回 null 表示该节点不是可引用素材。
      * 判定依赖内容——空节点不构成素材。
