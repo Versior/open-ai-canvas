@@ -263,9 +263,19 @@ func publicCanvasProject(project *model.CanvasProject, token string) (map[string
 		"previsScenes":   []any{},
 	}
 	rawNodes, _ := source["nodes"].([]any)
+	batchSources := make(map[string]string)
+	for _, raw := range rawNodes {
+		node, _ := raw.(map[string]any)
+		kind, _ := node["type"].(string)
+		if kind == "product-detail-page" || kind == "pose-variation" || kind == "multi-model" || kind == "action-variation" || strings.HasPrefix(kind, "studio-") {
+			if id, ok := node["id"].(string); ok && id != "" {
+				batchSources[id] = kind
+			}
+		}
+	}
 	nodes := make([]any, 0, len(rawNodes))
 	for _, rawNode := range rawNodes {
-		if node, ok := publicCanvasNode(rawNode, token, allowedResources); ok {
+		if node, ok := publicCanvasNode(rawNode, token, allowedResources, batchSources); ok {
 			nodes = append(nodes, node)
 		}
 	}
@@ -289,7 +299,29 @@ func publicCanvasConnections(value any) []any {
 	return result
 }
 
-func publicCanvasNode(value any, token string, allowedResources map[string]bool) (map[string]any, bool) {
+func isDetailScreen(id string) bool { return id == "detail-1" || id == "detail-5" || id == "detail-6" }
+
+// 分享只投影实际屏次与上图标题。商品事实、画面说明、快照和资源键不属于公开卡片。
+func publicDetailScreens(metadata map[string]any) []map[string]string {
+	table, _ := metadata["batchTable"].(map[string]any)
+	rows, _ := table["rows"].([]any)
+	screens := make([]map[string]string, 0, 3)
+	seen := make(map[string]bool, 3)
+	for _, raw := range rows {
+		row, _ := raw.(map[string]any)
+		id, _ := row["id"].(string)
+		if seen[id] || !isDetailScreen(id) {
+			continue
+		}
+		seen[id] = true
+		cells, _ := row["cells"].(map[string]any)
+		headline, _ := cells["headline"].(string)
+		screens = append(screens, map[string]string{"id": id, "headline": kernel.TruncateRunes(headline, 60)})
+	}
+	return screens
+}
+
+func publicCanvasNode(value any, token string, allowedResources map[string]bool, batchSources map[string]string) (map[string]any, bool) {
 	node, _ := value.(map[string]any)
 	if node == nil || kernel.StringValue(node["id"]) == "" || kernel.StringValue(node["type"]) == "" {
 		return nil, false
@@ -299,14 +331,60 @@ func publicCanvasNode(value any, token string, allowedResources map[string]bool)
 		"width": node["width"], "height": node["height"], "parentId": node["parentId"],
 	}
 	metadata, _ := node["metadata"].(map[string]any)
+	if node["type"] == "product-detail-page" {
+		result["metadata"] = map[string]any{"sharedDetailScreens": publicDetailScreens(metadata)}
+		return result, true
+	}
+	if strings.HasPrefix(kernel.StringValue(node["type"]), "studio-") {
+		result["metadata"] = map[string]any{}
+		return result, true
+	}
+	switch node["type"] {
+	case "pose-variation", "multi-model", "action-variation", "product-variation", "model-try-on", "object-transfer", "print-vector", "local-edit", "trim-transparent", "product-palette", "product-white-check", "product-white-matte", "product-square", "detail-slices", "print-tile-proof", "print-mirror", "print-alpha-plate", "print-color-plates", "print-density-300":
+		result["metadata"] = map[string]any{}
+		return result, true
+	}
+	sourceID, _ := metadata["batchSourceNodeId"].(string)
+	rowID, _ := metadata["batchRowId"].(string)
+	// 即使原组图节点已删除，分享结果也不回传私有提示词、参考或自动标题。
+	detailOutput := batchSources[sourceID] == "product-detail-page" || (metadata["batchOperation"] == "product" && isDetailScreen(rowID))
+	poseOutput := batchSources[sourceID] == "pose-variation" || (metadata["batchOperation"] == "creative" && strings.HasPrefix(rowID, "pose-variation:"))
+	actionOutput := batchSources[sourceID] == "action-variation" || (metadata["batchOperation"] == "creative" && strings.HasPrefix(rowID, "action-variation:"))
+	multiModelOutput := batchSources[sourceID] == "multi-model" || (metadata["batchOperation"] == "try_on" && strings.HasPrefix(rowID, "multi-model:"))
+	tryOnOutput := kernel.StringValue(metadata["tryOnNodeId"]) != ""
+	transferOutput := kernel.StringValue(metadata["transferNodeId"]) != ""
+	localEditOutput := kernel.StringValue(metadata["strictRegionSourceId"]) != ""
+	studioOutput := strings.HasPrefix(batchSources[sourceID], "studio-") || strings.HasPrefix(rowID, "studio-")
+	batchOutput := node["type"] == "image" && (detailOutput || poseOutput || actionOutput || multiModelOutput || tryOnOutput || transferOutput || localEditOutput || studioOutput)
+	if batchOutput && metadata["manualTitle"] != true {
+		result["title"] = "详情页分屏"
+		if poseOutput {
+			result["title"] = "姿势结果"
+		} else if actionOutput {
+			result["title"] = "动作关键帧"
+		} else if multiModelOutput {
+			result["title"] = "同款模特图"
+		} else if tryOnOutput {
+			result["title"] = "模特换装结果"
+		} else if transferOutput {
+			result["title"] = "万物迁移结果"
+		} else if localEditOutput {
+			result["title"] = "局部修改结果"
+		} else if studioOutput {
+			result["title"] = "商品成品图"
+		}
+	}
 	publicMetadata := map[string]any{}
 	for key, value := range metadata {
+		if batchOutput && key != "naturalWidth" && key != "naturalHeight" && key != "mimeType" {
+			continue
+		}
 		if !publicCanvasMetadataKeys[key] {
 			continue
 		}
 		publicMetadata[key] = scrubPublicCanvasValue(value)
 	}
-	if kernel.StringValue(metadata["workflowKind"]) == "character" && (kernel.StringValue(metadata["characterAssetId"]) != "" || kernel.StringValue(metadata["officialAssetId"]) != "") {
+	if !batchOutput && kernel.StringValue(metadata["workflowKind"]) == "character" && (kernel.StringValue(metadata["characterAssetId"]) != "" || kernel.StringValue(metadata["officialAssetId"]) != "") {
 		publicMetadata["sharedCharacter"] = true
 		for _, key := range []string{"characterVisualStatus", "characterVoiceStatus", "characterVoiceName", "characterVoiceInstructions"} {
 			if value, ok := metadata[key].(string); ok {

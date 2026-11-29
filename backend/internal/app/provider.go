@@ -68,6 +68,7 @@ type providerTextMessage struct {
 type providerConfig struct {
 	registry              *protocol.Registry
 	pinned                bool
+	strictRegionBound     bool // Set only after checking the saved task binding against the current channel model.
 	releaseWithdrawn      bool
 	mediaTransport        ReferenceMediaTransport // resolved from administrator settings; never deserialized from task input
 	ChannelID             string                  `json:"channelId"`
@@ -174,6 +175,12 @@ func (s *Service) processCanvasGenerationTask(ctx context.Context, userID string
 	config, err := s.resolveProviderConfig(input.Config, &task)
 	if err != nil {
 		return nil, err
+	}
+	if metadataString(input.Metadata, "edit") == strictRegionEdit && !config.strictRegionBound {
+		return nil, InvalidModelSelection("原任务缺少严格局改验收绑定，请重新选择已验收的型号")
+	}
+	if metadataString(input.Metadata, "edit") == cropRegionEdit && (!config.pinned || config.InterfaceType != string(model.ChannelInterfaceOpenAIImage) || config.mediaTransport.Image != "") {
+		return nil, InvalidModelSelection("裁片重绘缺少固定的文件编辑协议或发送方式已变化，请重新选择型号")
 	}
 	input.Config = config
 	if config.releaseWithdrawn && resumedProviderRequestID(ctx) == "" {

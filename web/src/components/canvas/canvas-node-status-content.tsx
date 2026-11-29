@@ -18,6 +18,7 @@ import { AlertCircle, AlertTriangle, AudioLines, CircleStop, CloudOff, FileText,
 import { type CSSProperties, type MouseEvent } from "react";
 import { useTaskElapsed } from "@/hooks/use-task-elapsed";
 import { canvasNodeCanResyncTask } from "@/lib/canvas/canvas-task-state";
+import { imageLayerOrder, imageLayerRecoveryActions, type ImageLayerRecoveryAction } from "@/lib/canvas/canvas-image-layer-run.mjs";
 import { CONTENT_MODERATION_ERROR_CODE, generationErrorMessage, isContentModerationError } from "@/lib/generation-error";
 import { GenerationPhaseSteps } from "@/components/ai/generation-phase-steps";
 import type { CanvasTheme } from "@/lib/canvas-theme";
@@ -48,6 +49,38 @@ function canvasGenerationStateStyle(theme: CanvasTheme): CSSProperties {
 
 function stopCanvasPointer(event: MouseEvent) {
     event.stopPropagation();
+}
+
+const layerActionLabels: Record<ImageLayerRecoveryAction, string> = {
+    restore: "重新获取原结果",
+    "recover-media": "重新保存",
+    "remove-background": "继续去背景（另计费）",
+    retry: "重试拆层（可能计费）",
+};
+
+export function ImageLayerRecoveryButtons({ node, onRetry, layerRecoveryBusy }: Pick<CanvasNodeContentProps, "node" | "onRetry" | "layerRecoveryBusy">) {
+    const actions = imageLayerRecoveryActions(node.metadata);
+    if (!onRetry || node.metadata?.locked || !actions.length) return null;
+    const strategy = node.metadata?.layerExtraction?.strategy;
+    return (
+        <span className="canvas-gen-actions" role="group" aria-label="拆层操作" aria-busy={layerRecoveryBusy || undefined} onMouseDown={stopCanvasPointer} onPointerDown={stopCanvasPointer} onDoubleClick={stopCanvasPointer}>
+            {actions.map((action, index) => (
+                <button
+                    key={action}
+                    type="button"
+                    className={`canvas-gen-action${index === 0 ? " is-primary" : ""}`}
+                    disabled={layerRecoveryBusy}
+                    title={layerRecoveryBusy ? "拆层正在处理中" : undefined}
+                    onClick={(event) => {
+                        event.stopPropagation();
+                        onRetry(node, action);
+                    }}
+                >
+                    {action === "retry" && strategy && strategy.method !== "generate" ? "重新裁取" : layerActionLabels[action]}
+                </button>
+            ))}
+        </span>
+    );
 }
 
 function TaskDetailButton({ node, onOpenTaskDetails }: Pick<CanvasNodeContentProps, "node" | "onOpenTaskDetails">) {
@@ -147,15 +180,18 @@ type CanvasFailureView = { kind: CanvasFailureKind; tone: "error" | "warning" | 
 function canvasFailureView(node: CanvasNodeData): CanvasFailureView {
     const metadata = node.metadata;
     const reason = generationErrorMessage(metadata?.errorDetails);
-    if (metadata?.taskStatus === "cancelled") return { kind: "failed", tone: "neutral", icon: CircleStop, title: "已停止生成", description: "可以调整后重新生成", detail: metadata.errorDetails ? reason : undefined };
+    const layer = imageLayerOrder(metadata);
+    if (metadata?.taskStatus === "cancelled") return { kind: "failed", tone: "neutral", icon: CircleStop, title: "已停止生成", description: layer ? "原单已取消，未另发拆层订单" : "可以调整后重新生成", detail: metadata.errorDetails ? reason : undefined };
     if (isGenerationTaskSubmissionUncertain({ status: (metadata?.taskStatus || "failed") as GenerationTask["status"], stage: metadata?.taskStage })) {
         return { kind: "uncertain", tone: "warning", icon: AlertTriangle, title: "提交结果待确认", description: "为避免重复扣费，未自动重试，可在详情里核对", detail: reason };
     }
     if (metadata?.generationErrorCode === CONTENT_MODERATION_ERROR_CODE || isContentModerationError(metadata?.errorDetails)) {
         return { kind: "moderation", tone: "error", icon: ShieldAlert, title: "未通过内容审核", description: reason };
     }
-    if (metadata?.taskCanRecoverMedia) return { kind: "recover-media", tone: "warning", icon: AlertTriangle, title: "作品保存未完成", description: "作品已生成，重新保存不会重新生成", detail: reason };
-    if (canvasNodeCanResyncTask(metadata)) {
+    if (layer && metadata?.layerExtraction?.phase === "background-removal-required") return { kind: "failed", tone: "warning", icon: AlertTriangle, title: "去背景未完成", description: metadata.errorDetails ? reason : "已保留提取原单" };
+    if (metadata?.taskCanRecoverMedia || (layer && imageLayerRecoveryActions(metadata).includes("recover-media")))
+        return { kind: "recover-media", tone: "warning", icon: AlertTriangle, title: "作品保存未完成", description: "作品已生成，重新保存不会重新生成", detail: reason };
+    if (canvasNodeCanResyncTask(metadata, node.id)) {
         return metadata?.resourceReloadAvailable
             ? { kind: "resync", tone: "warning", icon: CloudOff, title: "作品载入失败", description: "作品已生成，重新获取不会重新生成", detail: reason }
             : { kind: "resync", tone: "warning", icon: CloudOff, title: "状态同步中断", description: "任务仍在后台进行，重新获取不会重新生成", detail: reason };
@@ -163,7 +199,7 @@ function canvasFailureView(node: CanvasNodeData): CanvasFailureView {
     return { kind: "failed", tone: "error", icon: AlertCircle, title: metadata?.isBatchRoot ? "部分图片未生成" : "生成失败", description: reason };
 }
 
-export function ErrorContent({ node, theme, onRetry, onReloadResource, onOpenTaskDetails }: Pick<CanvasNodeContentProps, "node" | "theme" | "onRetry" | "onReloadResource" | "onOpenTaskDetails">) {
+export function ErrorContent({ node, theme, onRetry, onReloadResource, onOpenTaskDetails, layerRecoveryBusy }: Pick<CanvasNodeContentProps, "node" | "theme" | "onRetry" | "onReloadResource" | "onOpenTaskDetails" | "layerRecoveryBusy">) {
     const view = canvasFailureView(node);
     const Icon = view.icon;
     const runAction = (action?: (node: CanvasNodeData) => void) => (event: MouseEvent) => {
@@ -180,7 +216,9 @@ export function ErrorContent({ node, theme, onRetry, onReloadResource, onOpenTas
                     {view.description}
                 </span>
             </span>
-            {view.kind === "uncertain" || view.kind === "moderation" ? null : (
+            {view.kind === "uncertain" || view.kind === "moderation" ? null : imageLayerOrder(node.metadata) ? (
+                <ImageLayerRecoveryButtons node={node} onRetry={onRetry} layerRecoveryBusy={layerRecoveryBusy} />
+            ) : (
                 <span className="canvas-gen-actions">
                     {view.kind === "recover-media" ? (
                         <button {...actionProps} className="canvas-gen-action is-primary" onClick={runAction(onRetry)}>

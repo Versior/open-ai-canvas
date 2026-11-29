@@ -227,6 +227,11 @@ func (s *Service) SaveAdminChannelModel(actor *model.User, channelID string, id 
 		if validateErr != nil {
 			return nil, validateErr
 		}
+		if req.ConfigurationOnly {
+			validated.clearStrictRegionVerification()
+		} else {
+			validated.checkStrictRegionBinding(item, providerModelKey, protocol, storedRelease)
+		}
 		req.CapabilityConfig = validated
 	}
 	tiers, err := s.normalizeChannelModelPriceTiers(req, capability, protocol, providerModelKey)

@@ -4,8 +4,11 @@ import { nanoid } from "nanoid";
 
 import type { CanvasImageCropRect } from "@/components/canvas/canvas-node-crop-dialog";
 import type { CanvasImageRegionEditPayload } from "@/components/canvas/canvas-node-region-edit-dialog";
-import { buildRegionEditPrompt } from "@/lib/canvas/image-region-edit";
+import { buildRegionEditPrompt, localEditCrop, regionsInCrop, regionEditIssue } from "@/lib/canvas/image-region-edit";
+import { currentPairedEditInputs, isPairedEditKind, pairedSourceReference } from "@/lib/canvas/paired-region-edit";
+import { currentLocalEditInput } from "@/lib/canvas/local-edit";
 import type { CanvasImageEditPayload } from "@/components/canvas/canvas-node-image-edit-dialog";
+import { confirmedImageEditConfig } from "@/lib/canvas/canvas-image-edit-order";
 import type { CanvasImageLayerDecompositionPayload } from "@/components/canvas/canvas-node-layer-decomposition-dialog";
 import { buildCanvasTextEditPrompt, type CanvasImageTextEditPayload, type CanvasImageTextLine } from "@/components/canvas/canvas-node-text-edit-dialog";
 import { canvasTextDetectionModel, canvasTextDetectionSupportError } from "@/components/canvas/canvas-node-text-detection";
@@ -20,7 +23,16 @@ import type { PanoramaGenerateConfig } from "@/components/canvas/canvas-panorama
 import type { CanvasVideoFrameParams } from "@/components/canvas/canvas-video-frame-dialog";
 import { NODE_DEFAULT_SIZE } from "@/constant/canvas";
 import { cropDataUrl, splitDataUrl, upscaleDataUrl } from "@/lib/canvas/canvas-image-data";
-import { prepareRasterSource } from "@/lib/image-raster";
+import { resolveProcessableImageSource } from "@/services/canvas-original-image";
+import { uploadLocalPngResult } from "@/services/canvas-local-png-result";
+import { renderStudioFile } from "@/services/canvas-commerce-studio";
+import { isStudioType, studioFileMode, studioTools } from "@/lib/canvas/commerce-studio";
+import { assertImageLayerPixelBudget, assertImageLayerRun, markImageLayerBatchFailure } from "@/lib/canvas/canvas-image-layer-run.mjs";
+import { runCanvasImageLayerOrder } from "./retry-canvas-image-layer";
+import type { PsdInputBinding } from "@/types/canvas";
+import { studioInputIssue } from "@/lib/canvas/commerce-studio-generation";
+import { uploadResourceFile as uploadStudioResource, resourceFileUrl as studioResourceUrl, resourceStorageKey as studioResourceKey } from "@/services/api/resources";
+import { captureUserSession, assertCurrentUserSession } from "@/lib/user-scope";
 import { isValidGridSplit, layoutGridSplitCells } from "@/lib/canvas/canvas-grid-split";
 import { audioMetadata, buildSourceImageLayerNodeResult, imageMetadata, videoMetadata } from "@/lib/canvas/canvas-generation-task-sync";
 import { commitProducedModel } from "@/lib/canvas/produced-model";
@@ -28,10 +40,11 @@ import { findAvailableGenerationGroupPosition, imageGenerationChildPosition, ima
 import { canvasGenerationPromptMetadata } from "@/lib/canvas/canvas-generation-submission";
 import { cancelIncompleteImageBatch, reconcileImageBatchRoot } from "@/lib/canvas/canvas-image-batch-retry";
 import { commitCanvasGenerationResult } from "@/lib/canvas/canvas-generation-result";
-import { experimentalLayerPrompt, imageLayerGenerationConfig, imageLayerProviderMetadata, parseExperimentalLayerTargets, layerDecompositionConfig, supportsExperimentalLayerExtraction, supportsLayerDecomposition } from "@/lib/canvas/canvas-image-layers";
+import { experimentalLayerPrompt, imageLayerGenerationConfig, imageLayerOrderSettings, parseExperimentalLayerTargets, layerDecompositionConfig, supportsExperimentalLayerExtraction, supportsLayerDecomposition } from "@/lib/canvas/canvas-image-layers";
 import {
     applyImageLayerPlanningPurpose,
-    imageLayerOutputSize,
+    assertImageLayerPlanningModels,
+    imageLayerOutput,
     imageLayerPlannerError,
     imageLayerPlanningPrompt,
     imageLayerPlanTargets,
@@ -59,43 +72,30 @@ import { mergeVideos, type MergeVideoProgress } from "@/lib/canvas/canvas-video-
 import { extractVideoAudio, trimVideoSegment } from "@/lib/canvas/canvas-video-segment";
 import { generationErrorMessage } from "@/lib/generation-error";
 import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
-import { defaultImageParamsForModel, modelCompatibilityError } from "@/lib/model-selection";
+import { defaultImageParamsForModel } from "@/lib/model-selection";
 import { navigateToSettings } from "@/lib/settings-navigation";
 import { storeGeneratedVideo } from "@/services/api/video";
 import { getTool } from "@/services/api/tools";
 import { getMediaBlob, uploadMediaFile } from "@/services/file-storage";
-import { getImageBlob, uploadImage } from "@/services/image-storage";
+import { uploadImage } from "@/services/image-storage";
 import { ensureCanvasNodeAsset } from "@/services/project-asset-sync";
 import { isCanvasGenerationDurableAckError, prepareCanvasMediaNodeAsset } from "@/services/canvas-generation-consumer";
 import { runGenerationConsumer } from "@/services/generation-consumer-lifecycle";
-import { runImageLayerExtraction } from "@/services/canvas-image-layer-extraction";
+import { persistImageLayerOrderSource, runImageLayerExtraction } from "@/services/canvas-image-layer-extraction";
 import { inspectImageLayer } from "@/services/canvas-image-layer-compositor";
 import { calibrateImageLayerPlan } from "@/services/canvas-image-layer-source";
 import { prepareImageLayerPlanningReference, readImageLayerPlanningHistory } from "@/services/canvas-image-layer-planning";
-import { resolveImageRequestSize } from "@/services/api/image-validation";
 import { resetGenerationTaskMetadata } from "@/lib/canvas/canvas-task-state";
 import type { GenerationTask } from "@/services/api/task-center";
 
-function normalizeRegionEditQuality(quality: string | undefined, size: string | undefined) {
-    const value = String(quality || "")
-        .trim()
-        .toLowerCase();
-    if (value && value !== "auto" && value !== "any") return value;
-    const match = String(size || "")
-        .trim()
-        .toLowerCase()
-        .match(/^(\d+)x(\d+)$/);
-    if (!match) return quality || "auto";
-    const pixels = Number(match[1]) * Number(match[2]);
-    return pixels <= 2_000_000 ? "1k" : pixels <= 4_300_000 ? "2k" : pixels <= 8_294_400 ? "4k" : quality || "auto";
-}
-import { defaultConfig, useConfigStore, useEffectiveConfig, type AiConfig } from "@/stores/use-config-store";
+import { currentEffectiveConfig, defaultConfig, useConfigStore, useEffectiveConfig, type AiConfig } from "@/stores/use-config-store";
 import { CanvasNodeType, type CanvasConnection, type CanvasNodeData, type ContextMenuState } from "@/types/canvas";
 import type { StartCanvasUploadStatus } from "./use-canvas-upload";
 import { translate } from "@/i18n";
 
 type UseCanvasMediaToolsOptions = {
     projectId: string;
+    saveCanvasToServer: () => Promise<void>;
     domainProjectId?: string;
     nodesRef: { current: CanvasNodeData[] };
     connectionsRef: { current: CanvasConnection[] };
@@ -123,6 +123,7 @@ const NODE_STATUS_IDLE = "idle" as const;
 
 export function useCanvasMediaTools({
     projectId,
+    saveCanvasToServer,
     domainProjectId,
     nodesRef,
     connectionsRef,
@@ -154,7 +155,8 @@ export function useCanvasMediaTools({
     const [regionEditNodeId, setRegionEditNodeId] = useState<string | null>(null);
     const [imageEditNodeId, setImageEditNodeId] = useState<string | null>(null);
     const [imageEditPreset, setImageEditPreset] = useState<"remove-background" | null>(null);
-    const [layerDecompositionNodeId, setLayerDecompositionNodeId] = useState<string | null>(null);
+    const [layerDialog, setLayerDialog] = useState<{ sourceId: string; binding?: PsdInputBinding } | null>(null);
+    const setLayerDecompositionNodeId = useCallback((id: string | null) => setLayerDialog(id ? { sourceId: id } : null), []);
     const [textEditNodeId, setTextEditNodeId] = useState<string | null>(null);
     const [upscaleNodeId, setUpscaleNodeId] = useState<string | null>(null);
     const [angleNodeId, setAngleNodeId] = useState<string | null>(null);
@@ -807,34 +809,161 @@ export function useCanvasMediaTools({
         [message, persistMediaNodes, setConnections, setDialogNodeId, setNodes, setSelectedConnectionId, setSelectedNodeIds],
     );
 
+    const placeStudioResult = useCallback(
+        async (nodeId: string, requestSignal: AbortSignal) => {
+            const session = captureUserSession(),
+                signal = AbortSignal.any([session.signal, requestSignal]);
+            const read = () => {
+                signal.throwIfAborted();
+                assertCurrentUserSession(session);
+                const node = nodesRef.current.find((n) => n.id === nodeId);
+                const options = node?.metadata?.batchTable?.studioOptions ?? {};
+                const kind = isStudioType(node?.type) ? studioFileMode(node.type, options) : undefined;
+                if (!node || node.metadata?.locked || !kind || kind === "studio-mesh") throw Error("功能节点已变化");
+                const sources = connectionsRef.current.filter((e) => e.toNodeId === nodeId).map((e) => nodesRef.current.find((n) => n.id === e.fromNodeId));
+                if (sources.some((n) => !n)) throw Error("原图已断开");
+                const inputs = sources as CanvasNodeData[],
+                    issue = studioInputIssue(kind, inputs, options);
+                if (issue) throw Error(issue);
+                const first = inputs.find((n) => n.id === options.leadId) || inputs[0];
+                const keys = [first, ...inputs.filter((n) => n !== first)].map((n) => n.metadata!.storageKey!);
+                return { node, kind, options, keys, signature: JSON.stringify([kind, options, keys]) };
+            };
+            const { node, kind, options, keys, signature } = read();
+            const check = () => {
+                if (read().signature !== signature) throw Error("原图或参数已变化，未添加过期结果");
+            };
+            const { blob, width, height } = await renderStudioFile(kind, keys, options, signal);
+            check();
+            if (!width || !height) throw Error("缺少成品尺寸");
+            const id = nanoid(),
+                title = studioTools[kind].title;
+            const resource = await uploadStudioResource(blob, "image", { fileName: `${title}.png`, width, height, idempotencyKey: `studio:${id}` }, undefined, { expectedScope: session.scope, signal });
+            check();
+            if (!resource.id || resource.status !== "ready" || resource.kind !== "image" || resource.width !== width || resource.height !== height || resource.size !== blob.size || resource.mimeType !== "image/png")
+                throw Error("没有就绪的 PNG 回执，未添加结果");
+            const size = fitImageNodeSize(width, height),
+                child: CanvasNodeData = {
+                    id,
+                    type: CanvasNodeType.Image,
+                    title: `${title} · 成品`,
+                    position: findAvailableGenerationGroupPosition(nodesRef.current, { x: node.position.x + node.width + 96, y: node.position.y }, size),
+                    ...size,
+                    metadata: { ...imageMetadata({ url: studioResourceUrl(resource.id), storageKey: studioResourceKey(resource.id), width, height, bytes: blob.size, mimeType: "image/png" }), manualTitle: true },
+                };
+            const asset = await ensureCanvasNodeAsset({ canvasId: projectId, domainProjectId, node: child, source: "canvas-manual", signal });
+            check();
+            setNodes((items) => [...items, { ...child, metadata: { ...child.metadata, assetId: asset.assetId } }]);
+            setConnections((es) => [...es, { id: nanoid(), fromNodeId: nodeId, toNodeId: id }]);
+            setSelectedNodeIds(new Set([id]));
+            if (asset.syncPending) message.warning("PNG 已上传，素材库仍在同步");
+            try {
+                await saveCanvasToServer();
+            } catch {
+                throw Error("成品已添加，画布尚未同步，请重新保存画布");
+            }
+        },
+        [nodesRef, connectionsRef, projectId, domainProjectId, message, setNodes, setConnections, setSelectedNodeIds, saveCanvasToServer],
+    );
+
     const regionEditImageNode = useCallback(
         async (node: CanvasNodeData, payload: CanvasImageRegionEditPayload) => {
-            if (!node.metadata?.content) return;
-            const baseGenerationConfig = buildGenerationConfig(effectiveConfig, node, "image");
+            if (payload.operation === "paste" || payload.operation === "recolor") {
+                const session = captureUserSession();
+                const check = () => {
+                    payload.signal.throwIfAborted();
+                    assertCurrentUserSession(session);
+                    if (payload.operation === "paste") {
+                        const binding = payload.pairedEdit;
+                        if (node.type !== CanvasNodeType.ObjectTransfer || binding.kind !== node.type || node.id !== binding.toolId || binding.objectTransferMode !== "transparent") throw new Error("请重新确认本次贴入的两张原图");
+                        currentPairedEditInputs(binding, nodesRef.current, connectionsRef.current);
+                        return `贴入 · ${binding.subject || binding.source.title}`;
+                    }
+                    if (node.id !== payload.localEdit.toolId) throw new Error("当前局改会话已变化");
+                    return `换色 · ${currentLocalEditInput(payload.localEdit, nodesRef.current, connectionsRef.current).title}`;
+                };
+                const title = check();
+                const id = payload.submissionId;
+                if (!nodesRef.current.some((item) => item.id === id)) {
+                    const image = await uploadLocalPngResult(payload, check);
+                    const size = fitImageNodeSize(image.width, image.height);
+                    const child: CanvasNodeData = {
+                        id,
+                        type: CanvasNodeType.Image,
+                        title,
+                        position: findAvailableGenerationGroupPosition(nodesRef.current, { x: node.position.x + node.width + 96, y: node.position.y }, size),
+                        ...size,
+                        metadata: { ...imageMetadata(image), ...(payload.operation === "paste" && { transferNodeId: node.id }) },
+                    };
+                    check();
+                    const asset = await ensureCanvasNodeAsset({ canvasId: projectId, domainProjectId, node: child, source: "canvas-manual", signal: AbortSignal.any([session.signal, payload.signal]) });
+                    check();
+                    setNodes((items) => [...items, { ...child, metadata: { ...child.metadata, assetId: asset.assetId } }]);
+                    setConnections((edges) => [...edges, { id: nanoid(), fromNodeId: node.id, toNodeId: id }]);
+                    if (asset.syncPending) message.warning("成品 PNG 已上传，素材库仍在同步");
+                }
+                try {
+                    await saveCanvasToServer();
+                } catch (error) {
+                    throw new Error(`成品已生成，画布尚未同步：${error instanceof Error ? error.message : "请重试"}`);
+                }
+                check();
+                setSelectedNodeIds(new Set([id]));
+                setSelectedConnectionId(null);
+                setRegionEditNodeId(null);
+                return;
+            }
+            const paired = payload.pairedEdit;
+            const transfer = paired?.kind === CanvasNodeType.ObjectTransfer;
+            if (paired?.objectTransferMode === "transparent") return message.error("透明素材贴入不能提交模型任务");
+            const localEdit = payload.localEdit;
+            const owner = node;
+            if (localEdit || owner.type === CanvasNodeType.LocalEdit) {
+                if (paired || !localEdit || owner.id !== localEdit.toolId || owner.type !== CanvasNodeType.LocalEdit) return message.error("缺少局部修改原件绑定");
+                try {
+                    node = currentLocalEditInput(localEdit, nodesRef.current, connectionsRef.current);
+                } catch (e) {
+                    message.error(e instanceof Error ? e.message : "局改原件已变化");
+                    return;
+                }
+            } else if (paired || isPairedEditKind(owner.type)) {
+                if (!paired || owner.type !== paired.kind || owner.id !== paired.toolId) return message.error("请重新确认本次使用的两张原图");
+                try {
+                    node = currentPairedEditInputs(paired, nodesRef.current, connectionsRef.current).target;
+                } catch (e) {
+                    message.error(e instanceof Error ? e.message : "原件已变化");
+                    return;
+                }
+            } else if (!node.metadata?.content && !node.metadata?.storageKey) return;
+            const baseGenerationConfig = buildGenerationConfig(effectiveConfig, owner, "image");
             const selectedModel = payload.generationConfig?.imageModel || payload.generationConfig?.model || baseGenerationConfig.model;
             const modelDefaults = defaultImageParamsForModel(baseGenerationConfig, selectedModel);
             const selectedImageProfile = modelCapabilityConfigFor(baseGenerationConfig, selectedModel).image;
             const maxReferenceImages = selectedImageProfile?.references.maxImages ?? 0;
-            if (!payload.regions.length) {
+            const editRegionCount = payload.regions.filter((r) => !r.protect).length;
+            if (!editRegionCount) {
                 message.warning(translate("canvasPage.mediaTools.selectRegionFirst"));
                 return;
             }
-            if (maxReferenceImages < 1) {
-                message.error(translate("canvasPage.mediaTools.modelNoReferenceEdit"));
+            const composed = payload.editMode !== "reference";
+            const crop = !paired && composed ? localEditCrop(payload.size, payload.regions) : undefined;
+            const issue = regionEditIssue(payload.editMode, selectedImageProfile?.references, payload.size, { pairedKind: paired?.kind, hasProtection: payload.regions.length !== editRegionCount, localEdit: !!localEdit, crop });
+            if (issue) {
+                message.error(issue);
                 return;
             }
-            // 能收两张参考图时附带编号标注图；支持蒙版时再用蒙版锁住框外像素。坐标始终写进提示词，单图模型也能定位。
-            const useAnnotatedReference = maxReferenceImages >= 2;
-            const useMask = Boolean(selectedImageProfile?.references.maskSupported);
+            if (composed && (!payload.sourcePNG || !payload.maskDataUrl)) {
+                message.error("缺少冻结原图或蒙版，请重新框选");
+                return;
+            }
+            const useAnnotatedReference = !composed && !paired && maxReferenceImages >= 2;
             const generationConfig = {
                 ...baseGenerationConfig,
                 ...payload.generationConfig,
                 model: selectedModel,
                 imageModel: selectedModel,
-                quality: normalizeRegionEditQuality(
-                    payload.generationConfig?.quality || node.metadata?.quality || baseGenerationConfig.quality || modelDefaults.quality,
-                    payload.generationConfig?.size || node.metadata?.size || baseGenerationConfig.size || modelDefaults.size,
-                ),
+                quality: payload.generationConfig?.quality ?? (selectedModel === baseGenerationConfig.model ? baseGenerationConfig.quality : modelDefaults.quality),
+                imageResolution: payload.generationConfig?.imageResolution ?? (selectedModel === baseGenerationConfig.model ? baseGenerationConfig.imageResolution : modelDefaults.imageResolution),
                 count: String(payload.generationConfig?.count || 1),
                 // 原图像素尺寸不是模型的输出尺寸合同；非高级设置时使用模型默认尺寸，避免把节点尺寸误发给上游。
                 size: payload.generationConfig?.size || node.metadata?.size || modelDefaults.size,
@@ -844,23 +973,36 @@ export function useCanvasMediaTools({
                 return;
             }
             const userPrompt = payload.prompt.trim();
-            const prompt = buildRegionEditPrompt({ prompt: userPrompt, regions: payload.regions, size: payload.size, annotatedReference: useAnnotatedReference, mask: useMask });
-            const source = nodeReferenceImage(node);
+            const prompt = buildRegionEditPrompt({
+                prompt: userPrompt,
+                regions: crop ? regionsInCrop(crop, payload.regions) : payload.regions,
+                size: crop ?? payload.size,
+                cropped: !!crop,
+                annotatedReference: useAnnotatedReference,
+                mask: payload.editMode === "strict",
+                pairedEdit: paired,
+            });
+            const source = composed ? { id: node.id, name: "original.png", type: "image/png", dataUrl: payload.sourcePNG! } : nodeReferenceImage(node);
             if (!source) return;
             const annotatedReference = { id: `${node.id}-regions`, name: "regions.jpg", type: "image/jpeg", dataUrl: payload.annotatedDataUrl };
-            const referenceImages = useAnnotatedReference ? [source, annotatedReference] : [source];
-            const mask = useMask ? { id: `${node.id}-mask`, name: "mask.png", type: "image/png", dataUrl: payload.maskDataUrl } : undefined;
-            const styleExecution = resolveImageEditStyle(node, prompt, generationConfig);
+            const referenceImages = paired ? [source, pairedSourceReference(paired)] : useAnnotatedReference ? [source, annotatedReference] : [source];
+            const mask = composed ? { id: `${node.id}-mask`, name: "mask.png", type: "image/png", dataUrl: payload.maskDataUrl } : undefined;
+            const styleExecution = resolveImageEditStyle(owner, prompt, generationConfig);
             if (!styleExecution) return;
             const { prompt: effectivePrompt, metadata: styleMetadata } = styleExecution;
             const requestedCount = Math.max(1, Number(generationConfig.count) || 1);
-            const generationMetadata = buildImageGenerationMetadata("edit", generationConfig, requestedCount, referenceImages);
+            // Keep binary snapshots in task resources, never serialized into canvas metadata.
+            const generationMetadata = {
+                ...buildImageGenerationMetadata("edit", generationConfig, requestedCount, composed ? [] : referenceImages),
+                strictRegionSourceId: composed ? node.id : undefined,
+                ...(paired ? (transfer ? { transferNodeId: paired.toolId } : { tryOnNodeId: paired.toolId }) : {}),
+            };
             setRegionEditNodeId(null);
             const rootId = nanoid();
             const childIds = requestedCount > 1 ? Array.from({ length: requestedCount }, () => nanoid()) : [];
             const targetIds = requestedCount > 1 ? childIds : [rootId];
             const imageSize = { width: node.width, height: node.height };
-            const preferredPosition = { x: node.position.x + node.width + 96, y: node.position.y };
+            const preferredPosition = { x: owner.position.x + owner.width + 96, y: owner.position.y };
             const rootPosition = findAvailableGenerationGroupPosition(nodesRef.current, preferredPosition, imageGenerationGroupSize(imageSize, imageSize, childIds.length));
             const rootNode: CanvasNodeData = {
                 id: rootId,
@@ -897,7 +1039,7 @@ export function useCanvasMediaTools({
             }));
             setRunningNodeId(rootId);
             setNodes((current) => [...current, rootNode, ...childNodes]);
-            setConnections((current) => [...current, { id: nanoid(), fromNodeId: node.id, toNodeId: rootId }, ...childIds.map((childId) => ({ id: nanoid(), fromNodeId: rootId, toNodeId: childId }))]);
+            setConnections((current) => [...current, { id: nanoid(), fromNodeId: owner.id, toNodeId: rootId }, ...childIds.map((childId) => ({ id: nanoid(), fromNodeId: rootId, toNodeId: childId }))]);
             setSelectedNodeIds(new Set([rootId, ...childIds]));
             setSelectedConnectionId(null);
             setDialogNodeId(rootId);
@@ -919,7 +1061,19 @@ export function useCanvasMediaTools({
                                     referenceImages,
                                     mask,
                                     signal: controller.signal,
-                                    metadata: { sourceNodeId: node.id, edit: "region", regionCount: payload.regions.length, annotationReference: useAnnotatedReference || undefined, ...styleMetadata },
+                                    beforeTaskCreate: () => {
+                                        if (paired) currentPairedEditInputs(paired, nodesRef.current, connectionsRef.current);
+                                        if (localEdit) currentLocalEditInput(localEdit, nodesRef.current, connectionsRef.current);
+                                    },
+                                    metadata: {
+                                        ...styleMetadata,
+                                        sourceNodeId: node.id,
+                                        edit: `region-${payload.editMode}`,
+                                        ...(crop ? { regionCrop: crop } : {}),
+                                        regionCount: editRegionCount,
+                                        annotationReference: useAnnotatedReference || undefined,
+                                        ...(paired ? (transfer ? { objectTransfer: true, transferRightsConfirmed: true } : { modelTryOn: true, tryOnRightsConfirmed: true }) : {}),
+                                    },
                                 },
                                 {
                                     bindTask: (task) => {
@@ -978,6 +1132,8 @@ export function useCanvasMediaTools({
         [
             applyGenerationTaskResult,
             bindGenerationTask,
+            connectionsRef,
+            domainProjectId,
             effectiveConfig,
             finishGenerationRequest,
             isAiConfigReady,
@@ -985,6 +1141,7 @@ export function useCanvasMediaTools({
             nodesRef,
             projectId,
             resolveImageEditStyle,
+            saveCanvasToServer,
             setConnections,
             setDialogNodeId,
             setNodes,
@@ -997,16 +1154,27 @@ export function useCanvasMediaTools({
 
     const editImageNode = useCallback(
         async (node: CanvasNodeData, payload: CanvasImageEditPayload) => {
-            if (!node.metadata?.content || !payload.prompt.trim()) return;
-            const baseGenerationConfig = { ...buildGenerationConfig(effectiveConfig, node, "image", undefined, false, canvasImageNodeDimensions(node)), count: "1" };
-            const selectedModel = payload.generationConfig?.model || payload.generationConfig?.imageModel || baseGenerationConfig.model;
-            const generationConfig = { ...baseGenerationConfig, ...payload.generationConfig, model: selectedModel, imageModel: payload.generationConfig?.imageModel || selectedModel, count: "1" };
+            const source = nodeReferenceImage(node);
+            if (!source || !payload.prompt.trim()) return;
+            const { order } = payload;
+            const checkOrder = () => {
+                const liveNode = nodesRef.current.find((item) => item.id === node.id);
+                const liveSource = liveNode && nodeReferenceImage(liveNode);
+                if (!liveSource || (liveSource.storageKey || liveSource.dataUrl) !== (source.storageKey || source.dataUrl)) throw new Error("原图已被替换或移除，请重新打开编辑");
+                return order ? confirmedImageEditConfig(currentEffectiveConfig(), order) : undefined;
+            };
+            let generationConfig: AiConfig;
+            try {
+                // 文字替换没有规格表单，沿用该入口原来的节点参数和工作流。
+                generationConfig = checkOrder() ?? { ...buildGenerationConfig(effectiveConfig, node, "image", undefined, false, canvasImageNodeDimensions(node)), count: "1" };
+            } catch (error) {
+                message.error(generationErrorMessage(error));
+                return;
+            }
             if (!isAiConfigReady(generationConfig, generationConfig.model)) {
                 navigateToSettings({ continueCreation: true });
                 return;
             }
-            const source = nodeReferenceImage(node);
-            if (!source) return;
             const styleExecution = resolveImageEditStyle(node, payload.prompt.trim(), generationConfig);
             if (!styleExecution) return;
             const { prompt, metadata: styleMetadata } = styleExecution;
@@ -1035,7 +1203,17 @@ export function useCanvasMediaTools({
             let taskId: string | undefined;
             try {
                 await runCanvasGenerationTaskToConsumer(
-                    { projectId, nodeId: childId, mode: "image", prompt, config: generationConfig, referenceImages: [source], signal: controller.signal, metadata: { sourceNodeId: node.id, edit: "text", ...styleMetadata } },
+                    {
+                        projectId,
+                        nodeId: childId,
+                        mode: "image",
+                        prompt,
+                        config: generationConfig,
+                        referenceImages: [source],
+                        signal: controller.signal,
+                        beforeTaskCreate: checkOrder,
+                        metadata: { ...styleMetadata, sourceNodeId: node.id, ...(order?.removeBackground ? { edit: "remove-background", studioTool: "studio-cutout" } : { edit: order ? "image-edit" : "text" }) },
+                    },
                     {
                         bindTask: (task) => {
                             taskId = task.id;
@@ -1063,6 +1241,7 @@ export function useCanvasMediaTools({
             finishGenerationRequest,
             isAiConfigReady,
             message,
+            nodesRef,
             projectId,
             resolveImageEditStyle,
             setConnections,
@@ -1242,7 +1421,7 @@ export function useCanvasMediaTools({
     }, []);
 
     const planImageLayers = useCallback(
-        async (node: CanvasNodeData, model: string, prompt: string, signal: AbortSignal, options?: ImageLayerPlanningOptions) => {
+        async (node: CanvasNodeData, model: string, prompt: string, signal: AbortSignal, options?: ImageLayerPlanningOptions, beforeTaskCreate?: () => void) => {
             const source = nodeReferenceImage(node);
             if (!source) throw new Error(translate("canvasPage.mediaTools.emptySourcePlanLayers"));
             if (options?.history) {
@@ -1264,6 +1443,7 @@ export function useCanvasMediaTools({
                 config,
                 referenceImages: [reference],
                 signal,
+                beforeTaskCreate,
                 metadata: { sourceNodeId: node.id, sourceStorageKey: source.storageKey, sourceSize, planningReferenceSize: referenceSize, edit: "layer-planning" },
                 onTaskCreated: (task) => {
                     taskId = task.id;
@@ -1277,9 +1457,23 @@ export function useCanvasMediaTools({
     );
 
     const decomposeImageLayers = useCallback(
-        async (node: CanvasNodeData, payload: CanvasImageLayerDecompositionPayload) => {
-            if (layerSubmissionIds.current.has(node.id)) return;
-            if (!node.metadata?.content || !payload.prompt.trim()) return;
+        async (node: CanvasNodeData, payload: CanvasImageLayerDecompositionPayload, binding?: PsdInputBinding) => {
+            if (layerSubmissionIds.current.has(node.id)) {
+                message.info("这张图片已有拆分任务正在执行");
+                return;
+            }
+            const reference = nodeReferenceImage(node);
+            if (!node.metadata || !reference || !payload.prompt.trim()) {
+                message.error("没有可拆分的原图或要求");
+                return;
+            }
+            const run = { sourceId: node.id, storageKey: reference.storageKey, dataUrl: reference.dataUrl, binding };
+            try {
+                assertImageLayerRun(run, nodesRef.current, connectionsRef.current);
+            } catch (error) {
+                message.error(generationErrorMessage(error));
+                return;
+            }
             const baseGenerationConfig = {
                 ...buildGenerationConfig(effectiveConfig, node, "image"),
                 count: "1",
@@ -1317,13 +1511,17 @@ export function useCanvasMediaTools({
             const imageSize = { width: node.width, height: node.height };
             const position = findAvailableGenerationGroupPosition(nodesRef.current, { x: node.position.x + node.width + 96, y: node.position.y }, imageSize);
             const controller = startGenerationRequest(taskNodeId, node.id, taskNodeId);
-            let pendingRequests: NonNullable<NonNullable<CanvasNodeData["metadata"]>["experimentalLayerPlan"]>["requests"] | undefined;
+            const checkBinding = (childId?: string) => {
+                controller.signal.throwIfAborted();
+                assertImageLayerRun({ ...run, groupId: taskNodeId }, nodesRef.current, connectionsRef.current, childId);
+            };
+            const runOrder = (target: CanvasNodeData, intent?: "remove-background") => runCanvasImageLayerOrder(target, { projectId, intent, signal: controller.signal, nodesRef, connectionsRef, setNodes, bindGenerationTask, applyGenerationTaskResult });
             layerSubmissionIds.current.add(node.id);
             setLayerDecompositionNodeId(null);
             setActiveLayerGroupIds((current) => new Set([...current, taskNodeId]));
             setRunningNodeId(taskNodeId);
             setNodes((current) => [
-                ...current,
+                ...current.map((item) => (binding && item.id === binding.toolId ? { ...item, metadata: { ...item.metadata, psdRun: { ...binding, groupId: taskNodeId } } } : item)),
                 {
                     id: taskNodeId,
                     type: CanvasNodeType.Image,
@@ -1332,10 +1530,11 @@ export function useCanvasMediaTools({
                     ...imageSize,
                     metadata: {
                         ...canvasGenerationPromptMetadata(payload.prompt, payload.prompt),
-                        ...buildImageGenerationMetadata("edit", generationConfig, 1, [nodeReferenceImage(node)!]),
+                        ...buildImageGenerationMetadata("edit", generationConfig, 1, [reference]),
                         status: NODE_STATUS_LOADING,
                         imageLayerWorkflow: {
                             sourceNodeId: node.id,
+                            psdInput: binding,
                             startedAt,
                             stage: "planning",
                             plannerModel: payload.plannerModel,
@@ -1343,18 +1542,31 @@ export function useCanvasMediaTools({
                     },
                 },
             ]);
-            setConnections((current) => [...current, { id: nanoid(), fromNodeId: node.id, toNodeId: taskNodeId }]);
+            setConnections((current) => [...current, { id: nanoid(), fromNodeId: binding?.toolId || node.id, toNodeId: taskNodeId }]);
             setSelectedNodeIds(new Set([taskNodeId]));
             setSelectedConnectionId(null);
             setDialogNodeId(null);
             try {
-                const plan = await planImageLayers(node, payload.plannerModel, payload.prompt, controller.signal, { input: "preview", purpose: "recompose" });
-                if (controller.signal.aborted) throw new DOMException("Aborted", "AbortError");
-                if (!nodesRef.current.some((item) => item.id === taskNodeId)) throw new Error(translate("canvasPage.mediaTools.layerNodeDeletedNotSubmitted"));
+                const source = reference;
+                const sourceInfo = await inspectImageLayer(source);
+                checkBinding();
+                if (!sourceInfo.nonempty) throw new Error(translate("canvasPage.mediaTools.sourceFullyTransparent"));
+                const sourceCanvas = { width: sourceInfo.width, height: sourceInfo.height };
+                assertImageLayerPixelBudget(sourceCanvas, 2, Boolean(binding));
+                generationConfig.size = imageLayerOutput(generationConfig, selectedModel, sourceCanvas, payload.generationConfig?.size, payload.confirmedWire).size;
+                const imageOrder = imageLayerOrderSettings(generationConfig);
+                const dedicated = supportsLayerDecomposition(generationConfig, selectedModel);
+                const beforePlan = () => {
+                    checkBinding();
+                    assertImageLayerPlanningModels(effectiveConfig, payload.plannerModel, imageOrder, sourceCanvas, dedicated);
+                };
+                const plan = await planImageLayers(node, payload.plannerModel, payload.prompt, controller.signal, { input: "preview", purpose: "recompose" }, beforePlan);
+                checkBinding();
+                assertImageLayerPixelBudget(sourceCanvas, plan.layers.length, Boolean(binding));
                 payload = {
                     ...payload,
                     planning: plan,
-                    ...(supportsLayerDecomposition(generationConfig, selectedModel)
+                    ...(dedicated
                         ? {
                               prompt: `按以下独立图层规划拆分参考图片，各层只执行自己的 generation；第一层为完整不透明底图，其余层为独立透明素材。保持原图画布尺寸和位置。\n${JSON.stringify(plan.layers)}`,
                               backgroundRemovalModel: undefined,
@@ -1392,57 +1604,16 @@ export function useCanvasMediaTools({
                 if (needsModel && !isAiConfigReady(generationConfig, generationConfig.model)) {
                     throw new Error(translate("canvasPage.mediaTools.layerModelNoChannel"));
                 }
-                const source = nodeReferenceImage(node);
-                if (!source) throw new Error(translate("canvasPage.mediaTools.emptySourceNotSubmitted"));
-                let sourceCanvas: { width: number; height: number };
-                try {
-                    const info = await inspectImageLayer(source);
-                    if (!info.nonempty) throw new Error(translate("canvasPage.mediaTools.sourceFullyTransparent"));
-                    sourceCanvas = { width: info.width, height: info.height };
-                    generationConfig.size = needsModel ? imageLayerOutputSize(generationConfig, selectedModel, sourceCanvas) : `${info.width}x${info.height}`;
-                    if (needsModel && !generationConfig.size) throw new Error(translate("canvasPage.mediaTools.layerModelNoRatio"));
-                    if (extractions?.[0].method === "source" && !info.opaque) throw new Error(translate("canvasPage.mediaTools.sourceHasTransparency"));
-                    const profile = needsModel && modelCapabilityConfigFor(generationConfig, selectedModel).image;
-                    // 持久化任务先经过服务端配置校验，必须提交已解析的协议尺寸，不能只校验后仍发送比例字符串。
-                    if (profile) generationConfig.size = resolveImageRequestSize(profile, generationConfig.quality, generationConfig.size)?.value || "auto";
-                } catch (error) {
-                    throw new Error(generationErrorMessage(error));
-                }
-                if (controller.signal.aborted || !nodesRef.current.some((item) => item.id === taskNodeId)) throw new DOMException("Aborted", "AbortError");
-                const liveSource = nodesRef.current.find((item) => item.id === node.id);
-                if (!liveSource || liveSource.metadata?.content !== node.metadata.content || liveSource.metadata?.storageKey !== node.metadata.storageKey) throw new Error(translate("canvasPage.mediaTools.sourceChanged"));
-                const removalConfig =
-                    hasGeneratedObjects && payload.backgroundRemovalModel
-                        ? layerDecompositionConfig(
-                              {
-                                  ...baseGenerationConfig,
-                                  ...defaultImageParamsForModel(baseGenerationConfig, payload.backgroundRemovalModel),
-                              },
-                              payload.backgroundRemovalModel,
-                              {
-                                  size: imageLayerOutputSize(baseGenerationConfig, payload.backgroundRemovalModel, sourceCanvas),
-                              },
-                          )
-                        : undefined;
-                if (removalConfig && (!supportsExperimentalLayerExtraction(removalConfig, removalConfig.model) || !isAiConfigReady(removalConfig, removalConfig.model))) {
-                    throw new Error(translate("canvasPage.mediaTools.defaultRemovalModelUnavailable"));
-                }
-                const removalSizeError =
-                    removalConfig &&
-                    (!removalConfig.size
-                        ? translate("canvasPage.mediaTools.removalModelNoRatio")
-                        : modelCompatibilityError(removalConfig, removalConfig.model, {
-                              capability: "image",
-                              imageSize: removalConfig.size,
-                          }));
-                if (removalSizeError) throw new Error(removalSizeError);
-                try {
-                    const profile = removalConfig && modelCapabilityConfigFor(removalConfig, removalConfig.model).image;
-                    if (profile && removalConfig) removalConfig.size = resolveImageRequestSize(profile, removalConfig.quality, removalConfig.size)?.value || "auto";
-                } catch (error) {
-                    throw new Error(generationErrorMessage(error));
+                if (extractions?.[0].method === "source" && !sourceInfo.opaque) throw new Error(translate("canvasPage.mediaTools.sourceHasTransparency"));
+                const removalModel = hasGeneratedObjects && payload.backgroundRemovalModel;
+                const removalConfig = removalModel ? (removalModel === selectedModel ? generationConfig : layerDecompositionConfig(baseGenerationConfig, removalModel, defaultImageParamsForModel(baseGenerationConfig, removalModel))) : undefined;
+                if (removalConfig) {
+                    if (!supportsExperimentalLayerExtraction(removalConfig, removalConfig.model) || !isAiConfigReady(removalConfig, removalConfig.model)) throw new Error(translate("canvasPage.mediaTools.defaultRemovalModelUnavailable"));
+                    removalConfig.size = imageLayerOutput(removalConfig, removalConfig.model, sourceCanvas).size;
                 }
                 const prompt = payload.prompt.trim();
+                const order = needsModel ? { reference: await persistImageLayerOrderSource(source, controller.signal), settings: imageOrder, prompt } : undefined;
+                checkBinding();
                 const generationMetadata = buildImageGenerationMetadata("edit", generationConfig, 1, [source]);
                 const requests = targets?.map((target, index) => ({
                     nodeId: nanoid(),
@@ -1451,7 +1622,6 @@ export function useCanvasMediaTools({
                     extraction: extractions![index],
                     generation: { ...plan.layers[index].generation, prompt: experimentalLayerPrompt(plan.layers[index].generation, plan.layers[index].bbox) },
                 }));
-                pendingRequests = requests;
                 const backgroundPatch =
                     extractions &&
                     imageLayerBackgroundPatch(
@@ -1477,8 +1647,11 @@ export function useCanvasMediaTools({
                         imageLayerMaterials: payload.independentMaterials ? { auto: true } : undefined,
                         imageLayerWorkflow: {
                             sourceNodeId: node.id,
+                            psdInput: binding,
                             startedAt,
                             stage: "extract",
+                            stageOrders: order ? true : undefined,
+                            order,
                             total: plan.layers.length,
                             plannerModel: payload.plannerModel,
                             planningTaskId: plan.taskId,
@@ -1500,6 +1673,7 @@ export function useCanvasMediaTools({
                                   layerDecomposition: {
                                       sourceNodeId: node.id,
                                       canvas: sourceCanvas,
+                                      source: { storageKey: source.storageKey, dataUrl: source.storageKey ? "" : source.dataUrl, mimeType: source.type },
                                   },
                               }),
                         ...generationMetadata,
@@ -1532,13 +1706,14 @@ export function useCanvasMediaTools({
                                 canvas: sourceCanvas,
                                 strategy: request.extraction,
                                 source: {
-                                    dataUrl: source.dataUrl,
+                                    dataUrl: source.storageKey ? "" : source.dataUrl,
                                     storageKey: source.storageKey,
                                     mimeType: source.type,
                                 },
                                 ...(index === 0 && backgroundPatch ? { backgroundPatch } : {}),
-                                allowBackgroundRemoval: Boolean(removalConfig) && request.extraction.method === "generate",
+                                allowBackgroundRemoval: index > 0 && Boolean(removalConfig) && request.extraction.method === "generate",
                                 backgroundRemovalModel: removalConfig?.model,
+                                removalSettings: removalConfig ? imageLayerOrderSettings(removalConfig) : undefined,
                             },
                         },
                     };
@@ -1556,22 +1731,15 @@ export function useCanvasMediaTools({
                 setSelectedConnectionId(null);
                 setDialogNodeId(null);
                 if (requests && targets) {
-                    let observedGroup = false;
                     const phases = requests.map(() => "extract");
                     await runImageLayerExtraction({
                         source,
+                        sourceInfo,
                         targets,
                         extractions,
                         removeFromBackground,
-                        generations: requests.map((request) => request.generation),
-                        config: generationConfig,
-                        removalConfig,
                         signal: controller.signal,
-                        assertActive: (index) => {
-                            const present = nodesRef.current.some((item) => item.id === taskNodeId);
-                            if (present) observedGroup = true;
-                            if (observedGroup && (!present || !nodesRef.current.some((item) => item.id === requests[index].nodeId))) throw new Error(translate("canvasPage.mediaTools.layerNodeDeletedStopped"));
-                        },
+                        assertActive: (index) => checkBinding(requests[index].nodeId),
                         onProgress: (index, phase) => {
                             phases[index] = phase;
                             const count = (value: string) => phases.filter((item) => item === value).length;
@@ -1602,98 +1770,32 @@ export function useCanvasMediaTools({
                         onLocalResult: (index, image) =>
                             runGenerationConsumer(controller.signal, async (signal) => {
                                 const targetId = requests[index].nodeId;
-                                const current = nodesRef.current.find((item) => item.id === targetId) || extractionNodes[index];
+                                checkBinding(targetId);
+                                const current = nodesRef.current.find((item) => item.id === targetId)!;
                                 const result = await buildSourceImageLayerNodeResult(current, image, signal);
+                                checkBinding(targetId);
                                 const completed = await prepareCanvasMediaNodeAsset(projectId, result, signal);
-                                if (signal.aborted) throw new DOMException("Aborted", "AbortError");
-                                if (!nodesRef.current.some((item) => item.id === targetId)) throw new Error(translate("canvasPage.mediaTools.layerNodeDeletedDiscarded"));
+                                signal.throwIfAborted();
+                                checkBinding(targetId);
                                 setNodes((items) => commitCanvasGenerationResult(items, current, completed, current.metadata?.taskId || ""));
                             }),
                         onLayerError: (index, error) => {
-                            if (controller.signal.aborted || isGenerationCanceled(error)) return;
-                            setNodes((current) =>
-                                current.map((item) =>
-                                    item.id === requests[index].nodeId && !(isCanvasGenerationDurableAckError(error) && item.metadata?.status === NODE_STATUS_SUCCESS && item.metadata.assetId)
-                                        ? {
-                                              ...item,
-                                              metadata: {
-                                                  ...item.metadata,
-                                                  status: NODE_STATUS_ERROR,
-                                                  errorDetails: generationErrorMessage(error),
-                                              },
-                                          }
-                                        : item,
-                                ),
-                            );
+                            // 有回执的错误由阶段执行器按单号记录；未发单的原图层也不能留在加载状态。
+                            setNodes((items) => items.map((item) => (item.id === requests[index].nodeId ? markImageLayerBatchFailure(item, taskNodeId, error) : item)));
                         },
-                        runStage: async ({ index, stage, prompt: stagePrompt, config: stageConfig, reference, canvas }) => {
+                        runStage: async (index, stage) => {
                             const targetId = requests[index].nodeId;
-                            setNodes((current) =>
-                                current.map((item) => {
-                                    if (item.id !== targetId) return item;
-                                    return {
-                                        ...item,
-                                        metadata: {
-                                            ...resetGenerationTaskMetadata(item.metadata, "loading"),
-                                            ...buildImageGenerationMetadata("edit", stageConfig, 1, [reference]),
-                                            ...canvasGenerationPromptMetadata(stagePrompt, stagePrompt),
-                                            layerExtraction: {
-                                                ...item.metadata!.layerExtraction!,
-                                                phase: stage,
-                                                canvas,
-                                                rejectedTaskId: undefined,
-                                            },
-                                        },
-                                    };
-                                }),
-                            );
+                            checkBinding(targetId);
+                            const target = nodesRef.current.find((item) => item.id === targetId)!;
+                            if (target.metadata?.layerExtraction?.phase !== (stage === "extract" ? "extract" : "background-removal-required")) throw new Error("本层已进入其他阶段，未追加订单");
                             startGenerationRequest(targetId, node.id, taskNodeId, controller);
-                            let stageTaskId: string | undefined;
                             try {
-                                return await runCanvasGenerationTaskToConsumer(
-                                    {
-                                        projectId,
-                                        nodeId: targetId,
-                                        mode: "image",
-                                        prompt: stagePrompt,
-                                        config: stageConfig,
-                                        referenceImages: [reference],
-                                        signal: controller.signal,
-                                        metadata: {
-                                            sourceNodeId: node.id,
-                                            edit: stage === "extract" ? "layer-extraction" : "layer-background-removal",
-                                            ...imageLayerProviderMetadata(stageConfig, index),
-                                        },
-                                    },
-                                    {
-                                        bindTask: (task) => {
-                                            stageTaskId = task.id;
-                                            bindGenerationTask(targetId, task);
-                                        },
-                                        consumeTask: (task) => applyGenerationTaskResult(targetId, task),
-                                    },
-                                );
-                            } catch (error) {
-                                if (controller.signal.aborted || isGenerationCanceled(error) || isCanvasGenerationDurableAckError(error)) throw error;
-                                setNodes((current) =>
-                                    current.map((item) =>
-                                        item.id === targetId && item.metadata?.taskId === stageTaskId
-                                            ? {
-                                                  ...item,
-                                                  metadata: {
-                                                      ...item.metadata,
-                                                      status: NODE_STATUS_ERROR,
-                                                      errorDetails: generationErrorMessage(error),
-                                                      layerExtraction: {
-                                                          ...item.metadata!.layerExtraction!,
-                                                          rejectedTaskId: item.metadata?.taskId,
-                                                      },
-                                                  },
-                                              }
-                                            : item,
-                                    ),
-                                );
-                                throw error;
+                                const id = await runOrder(target, stage === "remove-background" ? stage : undefined);
+                                checkBinding(targetId);
+                                const live = nodesRef.current.find((item) => item.id === targetId)?.metadata;
+                                const phase = live?.layerExtraction?.phase;
+                                if (!id || live?.taskId !== id || (phase !== "complete" && phase !== "background-removal-required")) throw new Error("图层结果尚未确认，未提交下一阶段");
+                                return phase;
                             } finally {
                                 finishGenerationRequest(targetId, controller);
                             }
@@ -1701,46 +1803,12 @@ export function useCanvasMediaTools({
                     });
                     return;
                 }
-                await runCanvasGenerationTaskToConsumer(
-                    {
-                        projectId,
-                        nodeId: taskNodeId,
-                        mode: "image",
-                        prompt,
-                        config: generationConfig,
-                        referenceImages: [source],
-                        signal: controller.signal,
-                        metadata: {
-                            sourceNodeId: node.id,
-                            edit: "layer-decomposition",
-                            layerDecomposition: true,
-                        },
-                    },
-                    {
-                        bindTask: (task) => bindGenerationTask(taskNodeId, task),
-                        consumeTask: (task) => applyGenerationTaskResult(taskNodeId, task),
-                    },
-                );
+                await runOrder(taskNode);
                 message.success(translate("canvasPage.mediaTools.layersSplit"));
             } catch (error) {
-                {
-                    const details = isGenerationCanceled(error) ? translate("canvasPage.mediaTools.layerStopped") : generationErrorMessage(error);
-                    message.error(details);
-                    setNodes((current) =>
-                        current.map((item) =>
-                            item.id === taskNodeId || (pendingRequests?.some((request) => request.nodeId === item.id) && (item.metadata?.status === NODE_STATUS_IDLE || item.metadata?.status === NODE_STATUS_LOADING))
-                                ? {
-                                      ...item,
-                                      metadata: {
-                                          ...item.metadata,
-                                          status: NODE_STATUS_ERROR,
-                                          errorDetails: item.id === taskNodeId ? details : translate("canvasPage.mediaTools.layerIncomplete"),
-                                      },
-                                  }
-                                : item,
-                        ),
-                    );
-                }
+                const details = isGenerationCanceled(error) ? translate("canvasPage.mediaTools.layerStopped") : generationErrorMessage(error);
+                message.error(details);
+                setNodes((items) => items.map((item) => markImageLayerBatchFailure(item, taskNodeId, new Error(details))));
             } finally {
                 finishGenerationRequest(taskNodeId, controller);
                 layerSubmissionIds.current.delete(node.id);
@@ -1759,6 +1827,8 @@ export function useCanvasMediaTools({
             projectId,
             persistMediaNodes,
             planImageLayers,
+            connectionsRef,
+            setLayerDecompositionNodeId,
             setConnections,
             setDialogNodeId,
             setNodes,
@@ -1769,8 +1839,8 @@ export function useCanvasMediaTools({
         ],
     );
 
-    const openLayerDecomposition = useCallback((node: CanvasNodeData) => {
-        setLayerDecompositionNodeId(node.id);
+    const openLayerDecomposition = useCallback((node: CanvasNodeData, binding?: PsdInputBinding) => {
+        setLayerDialog({ sourceId: node.id, binding });
     }, []);
 
     const upscaleImageNode = useCallback(
@@ -2188,10 +2258,12 @@ export function useCanvasMediaTools({
         panoramaConfigNodeId,
         setPanoramaConfigNodeId,
         regionEditImageNode,
+        placeStudioResult,
         regionEditNodeId,
         imageEditNodeId,
         imageEditPreset,
-        layerDecompositionNodeId,
+        layerDecompositionNodeId: layerDialog?.sourceId,
+        layerDecompositionBinding: layerDialog?.binding,
         textEditNodeId,
         saveAnnotatedImageNode,
         segmentDialogMode,
@@ -2228,13 +2300,4 @@ export function useCanvasMediaTools({
         upscaleImageNode,
         upscaleNodeId,
     };
-}
-
-// 资源 Blob 读取使用 browser-process 授权，复用缓存；读取失败时保留错误，不退回展示地址。
-async function resolveProcessableImageSource(node: CanvasNodeData): Promise<{ url: string; release: () => void }> {
-    const content = node.metadata?.content ?? "";
-    const storageKey = node.metadata?.storageKey;
-    if (!storageKey) return prepareRasterSource(content);
-    const readBlob = storageKey.startsWith("image:") || storageKey.startsWith("generation-image:") ? getImageBlob : getMediaBlob;
-    return prepareRasterSource(content, () => readBlob(storageKey));
 }

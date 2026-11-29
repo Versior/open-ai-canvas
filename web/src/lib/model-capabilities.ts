@@ -80,6 +80,7 @@ export type ImageCapabilityConfig = {
         maxImages: number;
         maxImageBytes: number;
         maskSupported: boolean;
+        strictRegionVerified?: boolean;
     };
     size: {
         parameter: ImageSizeParameter;
@@ -389,8 +390,8 @@ export function defaultImageCapabilityConfig(protocol?: ModelProtocol, model = "
         }
     }
     if (protocol === "openai-image") {
-        // OpenAI Images 只收 WIDTHxHEIGHT：默认配置声明了 1K/2K/4K，就必须自带档位换算表，
-        // 否则运行时换算会被静默跳过，实际出图档位与所选档位不一致。取值来自本地唯一那张比例表。
+        // 默认不单独开放分辨率选择；比例换算使用 1K，不受画质影响。
+        image.size.defaultTier = "1k";
         image.size.presets = IMAGE_RESOLUTIONS.flatMap((tier) => IMAGE_RATIOS.map((ratio) => imagePresetForRatio(tier, ratio)));
     }
     if (protocol === "volcengine-jimeng-image") {

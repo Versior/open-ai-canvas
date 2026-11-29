@@ -88,6 +88,7 @@ const { buildVideoRemakeDraft } = await import("@/lib/canvas/canvas-video-remake
 const { defaultConfig } = await import("@/stores/use-config-store");
 let api: ReturnType<typeof useCanvasUpload>;
 const nodesRef = { current: [] as CanvasNodeData[] };
+const viewportRef = { current: { k: 1 } };
 const selectedNodeIdsRef = { current: new Set<string>() };
 let dialogNodeId: string | null = null;
 const setNodes = (action: React.SetStateAction<CanvasNodeData[]>) => {
@@ -95,6 +96,7 @@ const setNodes = (action: React.SetStateAction<CanvasNodeData[]>) => {
 };
 function Harness() {
     api = useCanvasUpload({
+        viewportRef,
         canvasId: "canvas",
         nodesRef,
         selectedNodeIdsRef,
@@ -117,6 +119,7 @@ let root: ReturnType<typeof createRoot> | undefined;
 beforeEach(async () => {
     setActiveUserScope("upload-behavior-test");
     nodesRef.current = [];
+    viewportRef.current.k = 1;
     selectedNodeIdsRef.current = new Set();
     dialogNodeId = null;
     persisted.length = 0;
@@ -348,6 +351,40 @@ test("uploads and library inserts inherit the working size without stretching me
     expect(nodesRef.current[1].metadata?.manualSize).toBe(true);
     expect(nodesRef.current[2].width / nodesRef.current[2].height).toBeCloseTo(3 / 4);
     expect(nodesRef.current[2].height).toBe(1200);
+});
+
+test("批量上传用落下时的倍率排版，后续并发批次不受中途缩放影响", async () => {
+    const k = (viewportRef.current.k = 0.54);
+    deferUploads = true;
+    const files = Array.from({ length: 4 }, (_, i) => new File([String(i)], `${i}.png`, { type: "image/png" }));
+    let done!: Promise<boolean>;
+    await act(async () => {
+        done = api.handleUploadFiles(files);
+    });
+    expect([...pending.keys()].sort()).toEqual(["0.png", "1.png", "2.png"]);
+    viewportRef.current.k = 1.6;
+    await act(async () => {
+        pending.get("0.png")!.resolve(uploaded("0.png"));
+    });
+    expect(pending.has("3.png")).toBe(true);
+    await act(async () => {
+        for (const file of files.slice(1)) pending.get(file.name)!.resolve(uploaded(file.name));
+        expect(await done).toBe(true);
+    });
+    const expectedCenters = [
+        [-380, 0],
+        [0, 0],
+        [380, 0],
+        [-380, 300],
+    ];
+    for (const [i, file] of files.entries()) {
+        const n = nodesRef.current.find((n) => n.title === file.name)!;
+        expect(n.metadata).toMatchObject({ naturalWidth: 800, naturalHeight: 600, creationZoom: k });
+        expect(n.height * k).toBeCloseTo(520);
+        expect(n.width / n.height).toBeCloseTo(4 / 3);
+        expect((n.position.x + n.width / 2) * k).toBeCloseTo(expectedCenters[i][0]);
+        expect((n.position.y + n.height / 2) * k).toBeCloseTo(expectedCenters[i][1]);
+    }
 });
 
 test("video play control keeps a media foreground in either theme and native keyboard semantics", async () => {

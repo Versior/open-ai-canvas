@@ -15,6 +15,7 @@ import { executeAudioGeneration, executeVideoGeneration } from "@/pages/canvas/c
 import { defaultConfig } from "@/stores/use-config-store";
 import { useAssetStore, withAssetStorePersistenceSuppressed, type ImageAsset } from "@/stores/use-asset-store";
 import { CanvasNodeType, type CanvasGenerationBatch, type CanvasNodeData } from "@/types/canvas";
+import { batchImageTestConfig, confirmBatchImage } from "./helpers/confirmed-batch-image";
 
 const noop = () => {};
 const initialAssets = useAssetStore.getState().assets;
@@ -52,7 +53,7 @@ function fixture() {
 
 function prepare(state: ReturnType<typeof fixture>, nodes = state.nodes) {
     const table = nodes.find((node) => node.id === state.table.id)!;
-    return prepareCanvasBatchTableGeneration({ nodes, connections: [], sourceNodeId: table.id, rows: table.metadata!.batchTable!.rows, assets: [], config: defaultConfig, settings: defaultConfig });
+    return prepareCanvasBatchTableGeneration({ nodes, connections: [], sourceNodeId: table.id, rows: table.metadata!.batchTable!.rows, assets: [], config: batchImageTestConfig, settings: confirmBatchImage(batchImageTestConfig) });
 }
 
 function dirty(nodes: CanvasNodeData[]) {

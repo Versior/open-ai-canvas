@@ -122,6 +122,11 @@ export function applyResourceReference(payload: Record<string, unknown>, storage
         throw new Error(`远端资源引用无效：${storageKey}`);
     }
     const url = resourceFileUrl(resourceId);
+    // The conversion card and downstream nodes both read the nested key. Sync the same output, not an unrelated result.
+    const conversion = payload.mediaConversion;
+    if (typeof payload.storageKey === "string" && conversion && typeof conversion === "object" && "resultStorageKey" in conversion && conversion.resultStorageKey === payload.storageKey) {
+        payload.mediaConversion = { ...conversion, resultStorageKey: storageKey };
+    }
     payload.storageKey = storageKey;
     for (const key of preserveTextContent ? [] : ["content", "dataUrl", "url", "coverUrl"]) {
         if (typeof payload[key] === "string") payload[key] = url;

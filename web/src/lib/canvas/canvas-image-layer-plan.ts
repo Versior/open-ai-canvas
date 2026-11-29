@@ -1,7 +1,12 @@
 import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
-import { configuredModelMatchesCapability, type AiConfig } from "@/stores/use-config-store";
+import { resolveSourceImageOutput } from "@/lib/image-request-size.mjs";
+import { imageQualityLabel } from "@/lib/image-quality";
+import { imageQualityForTier, imageResolutionTiers, imageResolutionUsesQuality } from "@/lib/image-size-presets";
+import { imageSettingIssues } from "@/lib/media-settings";
+import { currentEffectiveConfig, hasAvailableChannelModel, modelOptionName, resolveModelChannel, resolveModelRequestConfig, useConfigStore, type AiConfig } from "@/stores/use-config-store";
+import type { ImageLayerOrderSettings } from "@/types/canvas";
 import type { GenerationTask } from "@/services/api/task-center";
-import { IMAGE_LAYER_REGION_INSTRUCTIONS, parseImageLayerGeneration, type ImageLayerGeneration } from "@/lib/canvas/canvas-image-layers";
+import { IMAGE_LAYER_REGION_INSTRUCTIONS, layerDecompositionConfig, parseImageLayerGeneration, supportsExperimentalLayerExtraction, supportsLayerDecomposition, type ImageLayerGeneration } from "@/lib/canvas/canvas-image-layers";
 import type { ImageLayerExtraction } from "@/lib/canvas/canvas-image-layer-strategy";
 
 export type ImageLayerPlanningPurpose = "materials" | "recompose";
@@ -28,7 +33,7 @@ export type ImageLayerPlan = {
 
 export function imageLayerPlannerError(config: AiConfig, model: string) {
     if (!model) return "请选择用于识图规划的文本模型";
-    if (!configuredModelMatchesCapability(config, model, "text")) return "所选模型不是可用的文本模型";
+    if (!hasAvailableChannelModel(config, model, "text")) return "所选渠道的文本模型已不可用，请重新选择";
     if ((modelCapabilityConfigFor(config, model).text?.references.maxImages || 0) < 1) return "所选文本模型未配置识图输入，不能用于拆层规划；请选择支持参考图片的模型";
     return "";
 }
@@ -198,22 +203,76 @@ export function imageLayerPlanTargets(plan: ImageLayerPlan) {
     return plan.layers.map((layer) => `${layer.name}：${layer.description}${layer.bbox ? `，区域 <bbox>${layer.bbox.join(" ")}</bbox>` : ""}`);
 }
 
-/** 尺寸来自源图，不能把未支持的比例静默回退成模型默认方图。 */
-export function imageLayerOutputSize(config: AiConfig, model: string, source?: { width: number; height: number }) {
-    const size = modelCapabilityConfigFor(config, model).image?.size;
-    if (!source || !Number.isSafeInteger(source.width) || !Number.isSafeInteger(source.height) || source.width <= 0 || source.height <= 0) return "";
-    if (!size || size.parameter === "none") return "auto";
-    if (source && source.width > 0 && source.height > 0) {
-        const exact = `${source.width}x${source.height}`;
-        if (size.values.includes(exact)) return exact;
-        if (size.allowCustom) return `${source.width}:${source.height}`;
-        const match = size.values.find((value) => {
-            const pair = value.match(/^(\d+)(?::|x)(\d+)$/);
-            return pair && Math.abs(Number(pair[1]) / Number(pair[2]) / (source.width / source.height) - 1) < 0.01;
-        });
-        if (match) return match;
+/** 预览、首次规划前和重试都核对具体型号的订单，不允许自动改档。 */
+export function imageLayerOutput(config: AiConfig, model: string, source: ImageSize, confirmedSize?: string, confirmedWire?: ImageLayerOrderSettings["wire"]) {
+    if (!hasAvailableChannelModel(config, model, "image")) throw new Error("拆分型号已不可用，请重新选择型号");
+    const profile = modelCapabilityConfigFor(config, model).image;
+    const protocol = resolveModelRequestConfig(config, model).interfaceType;
+    const output = resolveSourceImageOutput(profile, config, source, protocol);
+    if (!profile || !output) throw new Error("当前档位不支持原图画幅，请切换分辨率或拆分模型");
+    if (confirmedSize !== undefined && output.size !== confirmedSize) throw new Error("原图或型号的请求尺寸已变化，请重新确认拆分设置");
+    if (confirmedWire !== undefined && (confirmedWire?.parameter !== output.wire?.parameter || confirmedWire?.value !== output.wire?.value)) throw new Error("原型号的请求尺寸映射已变化，请重新确认拆分设置");
+    const issue = imageSettingIssues(profile, { size: output.size, quality: config.quality, imageResolution: config.imageResolution, imageParameters: config.imageParameters, count: "1" }, protocol, "confirmed")[0];
+    if (issue) throw new Error(issue.message);
+    return output;
+}
+
+/** 新单的档位按原件画幅和同一套下单校验筛选，不用画布卡片尺寸。 */
+export function imageLayerTierSelection(config: AiConfig, source?: ImageSize, requested?: string) {
+    const profile = modelCapabilityConfigFor(config, config.model).image;
+    const legacy = profile && imageResolutionUsesQuality(profile);
+    const field = legacy ? "quality" : "imageResolution";
+    const declared = profile?.resolution.supported
+        ? profile.resolution.values.map((value) => ({ value, label: imageQualityLabel(value) }))
+        : profile && legacy
+          ? imageResolutionTiers(profile).flatMap((tier) => {
+                const value = imageQualityForTier(profile, tier);
+                return value ? [{ value, label: tier.toUpperCase() }] : [];
+            })
+          : [];
+    const options = source
+        ? declared.filter(({ value }) => {
+              try {
+                  imageLayerOutput({ ...config, [field]: value }, config.model, source);
+                  return true;
+              } catch {
+                  return false;
+              } // 仅过滤候选；所选配置的失败原因由面板与发单入口显示。
+          })
+        : [];
+    const value = requested ?? (options.find((item) => item.label.toUpperCase() === "1K") ?? options.find((item) => item.value === config[field]) ?? options[0])?.value;
+    return { field, options, value } as const;
+}
+
+export function imageLayerRetryConfig(config: AiConfig, model: string, order: Partial<ImageLayerOrderSettings>, source?: ImageSize) {
+    if (model !== order.model || !source || !order.size || !order.quality || !order.imageResolution) throw new Error("原单型号、规格或原图尺寸缺失，请重新确认拆分设置");
+    const settings = layerDecompositionConfig(config, model, { size: order.size, quality: order.quality, imageResolution: order.imageResolution, imageParameters: order.imageParameters });
+    imageLayerOutput(settings, model, source, order.size, order.wire);
+    if (order.defaultOptions) {
+        if (resolveModelRequestConfig(config, model).interfaceType !== order.protocol) throw new Error("原渠道调用协议已变化，请重新确认拆分设置");
+        settings.systemPrompt = order.systemPrompt ?? "";
+        const channel = resolveModelChannel(config, model);
+        settings.channels = config.channels.map((item) => (item !== channel ? item : { ...item, modelCosts: item.modelCosts?.map((cost) => (cost.model !== modelOptionName(model) ? cost : { ...cost, defaultOptions: order.defaultOptions })) }));
     }
-    return size.values.includes("auto") ? "auto" : "";
+    return settings;
+}
+
+/** 首次发单和重试都复核有效目录；不能用此检查阻断只读取回的原单。 */
+export function currentImageLayerOrderConfig(order: Partial<ImageLayerOrderSettings>, canvas: ImageSize, dedicated: boolean) {
+    const config = imageLayerRetryConfig(currentEffectiveConfig(), order.model || "", order, canvas);
+    if (!(dedicated ? supportsLayerDecomposition : supportsExperimentalLayerExtraction)(config, config.model) || !useConfigStore.getState().isAiConfigReady(config, config.model)) throw new Error("原型号或拆分协议不可用，不会自动换渠道");
+    return config;
+}
+
+export function assertImageLayerPlanningModels(confirmed: AiConfig, plannerModel: string, image: ImageLayerOrderSettings, canvas: ImageSize, dedicated: boolean) {
+    const current = { ...currentEffectiveConfig(), model: plannerModel, textModel: plannerModel, taskWorkflowProvider: "model" as const };
+    const error = imageLayerPlannerError(current, plannerModel);
+    if (error) throw new Error(error);
+    const before = resolveModelRequestConfig(confirmed, plannerModel);
+    const live = resolveModelRequestConfig(current, plannerModel);
+    if (live.interfaceType !== before.interfaceType || live.textWire !== before.textWire || live.apiFormat !== before.apiFormat || !useConfigStore.getState().isAiConfigReady(current, plannerModel))
+        throw new Error("视觉规划型号或调用协议已变化，请重新确认");
+    currentImageLayerOrderConfig(image, canvas, dedicated);
 }
 
 export function imageLayerRemovalPrompt(target: string) {

@@ -1,9 +1,9 @@
 import { CanvasWorkspaceAssetPanel } from "./canvas-workspace-asset-panel";
 import { CanvasWorkspaceHistoryPanel } from "./canvas-workspace-history-panel";
 import type { InsertAssetPayload } from "./asset-picker-modal";
-import { useDeferredValue, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { useDeferredValue, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Button } from "antd";
-import { PanelLeftClose, PanelLeftOpen, Layers3, Images, ListChecks, History, X } from "lucide-react";
+import { PanelLeftClose, PanelLeftOpen, Layers3, Images, ListChecks, History, LayoutGrid, Blocks, X } from "lucide-react";
 import { searchCanvasNodes } from "@/lib/canvas/canvas-node-search";
 import { useEffectiveConfig } from "@/stores/use-config-store";
 import { canvasDockStyle } from "@/lib/canvas/canvas-aceternity-style";
@@ -14,10 +14,22 @@ import type { GenerationTask } from "@/services/api/task-center";
 import { useCanvasWorkspaceTasks } from "@/pages/canvas/use-canvas-workspace-tasks";
 import { CanvasWorkspaceNodeListPanel } from "./canvas-workspace-node-list-panel";
 import { CanvasWorkspaceTaskPanel } from "./canvas-workspace-task-panel";
+import { CanvasNodePalette, useCanvasNodePalette, type CanvasPaletteProps } from "./canvas-node-palette";
 import "./canvas-workspace-panel.css";
+
+const functionEntry = { id: "functions", label: "功能节点", icon: Blocks } as const;
+const workspaceEntries = [
+    { id: "create", label: "更多节点", icon: LayoutGrid },
+    { id: "nodes", label: "节点", icon: Layers3 },
+    { id: "assets", label: "素材库", icon: Images },
+    { id: "tasks", label: "任务", icon: ListChecks },
+    { id: "history", label: "历史", icon: History },
+] as const;
+type WorkspaceEntry = typeof functionEntry | (typeof workspaceEntries)[number];
 
 export function CanvasWorkspacePanel({
     heading,
+    functionsOnly,
     projectId,
     nodes,
     selectedNodeIds,
@@ -29,8 +41,10 @@ export function CanvasWorkspacePanel({
     onAssets,
     onProjectAssets,
     onCancelTask,
+    palette,
 }: {
     heading: ReactNode;
+    functionsOnly?: boolean;
     projectId: string;
     nodes: CanvasNodeData[];
     selectedNodeIds: Set<string>;
@@ -42,8 +56,14 @@ export function CanvasWorkspacePanel({
     onAssets: () => void;
     onProjectAssets?: () => void;
     onCancelTask: (task: GenerationTask) => void;
+    palette: CanvasPaletteProps;
 }) {
-    const [tab, setTab] = useState("nodes");
+    const [workspaceTab, setTab] = useState<WorkspaceEntry["id"]>("nodes");
+    const tab = functionsOnly ? "functions" : workspaceTab;
+    const panelTrigger = useRef<HTMLButtonElement>(null);
+    const tools = useCanvasNodePalette(palette);
+    const shortcuts = ["text", "image", "video", "audio", "script", "project-character", "previs"].flatMap((id) => palette.commands.filter((c) => c.id === id));
+    const upload = palette.commands.find((c) => c.id === "upload");
     const theme = canvasThemes[useActiveTheme()];
     const [query, setQuery] = useState("");
     const history = tab === "history";
@@ -53,13 +73,7 @@ export function CanvasWorkspacePanel({
     const toggleRef = useRef<HTMLButtonElement>(null);
     const closePanel = () => {
         onClose();
-        toggleRef.current?.focus();
-    };
-    const markPointer = (event: PointerEvent<HTMLElement>) => {
-        event.currentTarget.dataset.inputModality = "pointer";
-    };
-    const markKeyboard = (event: KeyboardEvent<HTMLElement>) => {
-        if (event.key === "Tab" || event.key === "Enter" || event.key === " ") event.currentTarget.dataset.inputModality = "keyboard";
+        (panelTrigger.current || toggleRef.current)?.focus();
     };
     const tasks = useCanvasWorkspaceTasks(projectId, open && (tab === "tasks" || history));
     const content = (
@@ -67,6 +81,8 @@ export function CanvasWorkspacePanel({
             <button className="canvas-workspace-close" type="button" aria-label="关闭工作区" onClick={closePanel}>
                 <X className="size-4" />
             </button>
+            {tab === "create" && <CanvasNodePalette {...tools} />}
+            {tab === "functions" && <CanvasNodePalette {...tools} functionsOnly />}
             {tab === "nodes" && <CanvasWorkspaceNodeListPanel nodes={nodes} config={config} results={results} query={query} deferredQuery={deferredQuery} selectedNodeIds={selectedNodeIds} onQueryChange={setQuery} onFocus={onFocus} />}
             {tab === "assets" && <CanvasWorkspaceAssetPanel onInsert={onInsertAssets} onManage={onAssets} onProjectAssets={onProjectAssets} />}
             {(tab === "tasks" || history) && (
@@ -91,12 +107,28 @@ export function CanvasWorkspacePanel({
             )}
         </div>
     );
-    const entries = [
-        { id: "nodes", label: "节点", icon: Layers3 },
-        { id: "assets", label: "素材库", icon: Images },
-        { id: "tasks", label: "任务", icon: ListChecks },
-        { id: "history", label: "历史", icon: History },
-    ];
+    const entryButton = ({ id, label, icon: Icon }: WorkspaceEntry) => (
+        <button
+            key={id}
+            type="button"
+            className="canvas-workspace-rail-button"
+            title={open && tab === id ? `收起${label}` : `打开${label}`}
+            aria-pressed={id === "functions" ? undefined : open && tab === id}
+            aria-expanded={id === "functions" ? open && tab === id : undefined}
+            aria-controls={open && tab === id ? "canvas-workspace-details" : undefined}
+            onClick={(event) => {
+                panelTrigger.current = event.currentTarget;
+                if (open && tab === id) onClose();
+                else {
+                    setTab(id);
+                    onOpen();
+                }
+            }}
+        >
+            <Icon aria-hidden />
+            <span>{label}</span>
+        </button>
+    );
     return (
         <div
             className={`canvas-workspace-corner${open ? " is-expanded" : ""}`}
@@ -116,48 +148,59 @@ export function CanvasWorkspacePanel({
                 }}
             >
                 <nav className="canvas-workspace-rail" aria-label="画布左侧菜单" data-canvas-wheel-scroll>
-                    <div className="canvas-workspace-rail-items">
-                        {entries.map(({ id, label, icon: Icon }) => (
-                            <button
-                                key={id}
-                                type="button"
-                                className="canvas-workspace-rail-button"
-                                title={open && tab === id ? `收起${label}` : `打开${label}`}
-                                aria-pressed={open && tab === id}
-                                onPointerDown={markPointer}
-                                onKeyDown={markKeyboard}
-                                onClick={() => {
-                                    if (open && tab === id) onClose();
-                                    else {
-                                        setTab(id);
-                                        onOpen();
-                                    }
-                                }}
-                            >
-                                <Icon />
-                                <span>{label}</span>
-                            </button>
-                        ))}
+                    <div className="canvas-workspace-rail-items canvas-workspace-rail-functions" role="group" aria-label="功能节点库">
+                        {entryButton(functionEntry)}
                     </div>
-                    <span className="canvas-workspace-rail-divider" aria-hidden />
-                    <button
-                        ref={toggleRef}
-                        className="canvas-workspace-rail-button canvas-workspace-rail-toggle"
-                        type="button"
-                        onClick={open ? onClose : onOpen}
-                        onPointerDown={markPointer}
-                        onKeyDown={markKeyboard}
-                        aria-expanded={open}
-                        aria-controls={open ? "canvas-workspace-details" : undefined}
-                        aria-label={open ? "折叠面板" : "展开面板"}
-                        title={open ? "收起面板，扩大画布" : "展开工作区面板"}
-                    >
-                        {open ? <PanelLeftClose /> : <PanelLeftOpen />}
-                        <span>{open ? "收起" : "展开"}</span>
-                    </button>
+                    {!functionsOnly && (
+                        <>
+                            <div className="canvas-workspace-rail-items" role="group" aria-label="常用创作工具">
+                                {shortcuts.map((command) => (
+                                    <button
+                                        key={command.id}
+                                        type="button"
+                                        className="canvas-workspace-rail-button"
+                                        title={command.label}
+                                        {...(tools.available.some((c) => c.id === command.id) ? tools.buttonProps(command) : { disabled: palette.disabled, onClick: command.onClick })}
+                                    >
+                                        {command.icon}
+                                        <span>{command.label}</span>
+                                    </button>
+                                ))}
+                                {entryButton(workspaceEntries[0])}
+                            </div>
+                            <span className="canvas-workspace-rail-divider" aria-hidden />
+                            <div className="canvas-workspace-rail-items" role="group" aria-label="画布管理">
+                                {workspaceEntries.slice(1).map(entryButton)}
+                                {upload && (
+                                    <button type="button" className="canvas-workspace-rail-button" title={upload.label} disabled={palette.disabled} onClick={upload.onClick}>
+                                        {upload.icon}
+                                        <span>{upload.label}</span>
+                                    </button>
+                                )}
+                            </div>
+                            <button
+                                ref={toggleRef}
+                                className="canvas-workspace-rail-button canvas-workspace-rail-toggle"
+                                type="button"
+                                onClick={(event) => {
+                                    panelTrigger.current = event.currentTarget;
+                                    if (open) onClose();
+                                    else onOpen();
+                                }}
+                                aria-expanded={open}
+                                aria-controls={open ? "canvas-workspace-details" : undefined}
+                                aria-label={open ? "折叠面板" : "展开面板"}
+                                title={open ? "收起面板，扩大画布" : "展开工作区面板"}
+                            >
+                                {open ? <PanelLeftClose /> : <PanelLeftOpen />}
+                                <span>{open ? "收起" : "展开"}</span>
+                            </button>
+                        </>
+                    )}
                 </nav>
+                {tools.feedback}
                 {open ? (
-                    <aside id="canvas-workspace-details" className="min-h-0 min-w-0 flex-1" aria-label="画布工作区">
+                    <aside id="canvas-workspace-details" className="min-h-0 min-w-0 flex-1" aria-label={tab === "functions" ? "功能节点面板" : "画布工作区"}>
                         {content}
                     </aside>
                 ) : null}

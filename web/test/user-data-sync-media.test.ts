@@ -35,6 +35,17 @@ describe("画布资源引用同步", () => {
         expect(synced.metadata.content).toContain("/resources/image-file/file");
     });
 
+    test("转换成品同步一次；下游和新浏览器拿到的是同一份原件", async () => {
+        const local = "image:scope:media-conversion:node:grayscale",
+            remote = "resource:grayscale-original";
+        const metadata = { storageKey: local, mediaConversion: { resultStorageKey: local } };
+        const synced = await ensureRemoteResourceReferences(metadata, new Map([[local, remote]]));
+        expect(synced).toEqual({ storageKey: remote, mediaConversion: { resultStorageKey: remote } });
+        expect(metadata.mediaConversion.resultStorageKey).toBe(local);
+        const different = { storageKey: local, mediaConversion: { resultStorageKey: "resource:other-result" } };
+        expect((await ensureRemoteResourceReferences(different, new Map([[local, remote]]))).mediaConversion).toEqual(different.mediaConversion);
+    });
+
     test("加载旧画布时恢复已被保存成资源 URL 的文本正文", async () => {
         const project = {
             nodes: [

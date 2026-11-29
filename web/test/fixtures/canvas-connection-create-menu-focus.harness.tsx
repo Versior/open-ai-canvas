@@ -85,7 +85,7 @@ test("连接后菜单只列通用节点，不再出现已下线的电商节点",
     try {
         await act(async () => surface.root.render(<MenuHarness canvas={surface.canvas} onClose={() => {}} />));
         const labels = Array.from(surface.host.querySelectorAll<HTMLElement>("[data-create-option]"), (option) => option.getAttribute("aria-label"));
-        expect(labels).toEqual(["文本生成", "分镜脚本", "批量创作表", "图片生成", "生成配置", "视频生成", "音频参考", "转换"]);
+        expect(labels).toEqual(["文本生成", "分镜脚本", "批量创作表", "图片生成", "生成配置", "视频生成", "音频参考"]);
         for (const label of ["商品", "卖点", "电商生图台", "排版", "交付"]) expect(labels).not.toContain(label);
     } finally {
         await act(async () => surface.root.unmount());

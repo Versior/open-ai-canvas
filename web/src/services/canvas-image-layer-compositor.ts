@@ -1,17 +1,13 @@
 import { inspectLayerAlpha, MAX_GROUP_PIXELS, MAX_IMAGE_LAYERS, MAX_LAYER_PIXELS, validateLayerRasters, validateImageLayerOutput, type LayerRasterInfo } from "@/lib/canvas/canvas-image-layers";
-import { getImageBlob } from "@/services/image-storage";
+import { ImageLayerOutputError, readImageLayerBlob } from "@/lib/canvas/canvas-image-layer-run.mjs";
+import { readCanvasOriginalBlob } from "@/services/canvas-original-image";
 import type { CanvasNodeData, CanvasNodeMetadata } from "@/types/canvas";
 
 export type LayerInput = { dataUrl: string; storageKey?: string; width?: number; height?: number; bytes?: number; mimeType?: string };
 type DecodedLayer = { bitmap: ImageBitmap; blob: Blob; info: LayerRasterInfo };
 
 export async function decodeLayer(input: LayerInput): Promise<DecodedLayer> {
-    let blob = input.storageKey ? await getImageBlob(input.storageKey) : null;
-    if (!blob) {
-        const response = await fetch(input.dataUrl);
-        if (!response.ok) throw new Error("无法读取完整图层资源");
-        blob = await response.blob();
-    }
+    const blob = await readImageLayerBlob(input, readCanvasOriginalBlob);
     const bitmap = await createImageBitmap(blob);
     try {
         if (bitmap.width * bitmap.height > MAX_LAYER_PIXELS) throw new Error("图层尺寸超过处理上限");
@@ -51,7 +47,7 @@ export async function normalizeImageLayerCanvas(input: LayerInput, target?: { wi
         if (!target) return { image: { ...input, width: info.width, height: info.height }, info };
         if (!Number.isSafeInteger(target.width) || !Number.isSafeInteger(target.height) || target.width <= 0 || target.height <= 0 || target.width * target.height > MAX_LAYER_PIXELS) throw new Error("源图画布尺寸无效或超过处理上限");
         if (Math.abs(info.width / info.height / (target.width / target.height) - 1) > 0.01)
-            throw new Error(`模型结果比例与原图不一致（原图 ${target.width}×${target.height}，实际 ${info.width}×${info.height}），已拒绝该图层；不会拉伸或裁切来掩盖构图变化`);
+            throw new ImageLayerOutputError(`模型结果比例与原图不一致（原图 ${target.width}×${target.height}，实际 ${info.width}×${info.height}），已拒绝该图层；不会拉伸或裁切来掩盖构图变化`);
         if (info.width === target.width && info.height === target.height) return { image: { ...input, width: info.width, height: info.height }, info };
         const canvas = document.createElement("canvas");
         canvas.width = target.width;
@@ -80,7 +76,7 @@ export async function normalizeImageLayerCanvas(input: LayerInput, target?: { wi
 /** 验收所有输出后一次提交；失败时不留下部分画布图层。 */
 export async function decodeAndComposeImageLayers(inputs: LayerInput[], roles?: number[]) {
     if (roles && (roles.length !== inputs.length || !inputs.length || inputs.length > MAX_IMAGE_LAYERS)) throw new Error("拆层合成角色或数量无效");
-    if (!roles && (inputs.length < 2 || inputs.length > MAX_IMAGE_LAYERS)) validateLayerRasters(inputs.map(() => ({ width: 1, height: 1, transparent: true, nonempty: true })));
+    if (!roles && (inputs.length < 2 || inputs.length > MAX_IMAGE_LAYERS)) throw new ImageLayerOutputError(`拆层需要 2–${MAX_IMAGE_LAYERS} 张独立图片，实际为 ${inputs.length} 张`);
     if (inputs.some((input) => !input || (!input.dataUrl && !input.storageKey))) throw new Error("拆层结果包含缺失的图层资源");
     const decoded: DecodedLayer[] = [];
     try {

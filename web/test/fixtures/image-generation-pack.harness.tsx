@@ -237,6 +237,34 @@ test("袋子跨生成到图片加载保持同一元素；图片失败后恢复�
     await view.close();
 });
 
+test("旧回执不替换在途任务的文案和操作，也不展示旧任务的按钮", async () => {
+    const view = mount();
+    const clicked: string[] = [];
+    const render = (taskId: string, pending: boolean, succeeded = false) =>
+        view.render(
+            <ImageGenerationPack taskId={taskId} pending={pending} succeeded={succeeded} label={`正在生成 ${taskId}`} pendingActions={<button onClick={() => clicked.push(taskId)}>取消 {taskId}</button>}>
+                <img data-image-pack-result src={`/${taskId}.png`} alt="作品" />
+            </ImageGenerationPack>,
+        );
+    try {
+        await render("A", true);
+        await render("B", true);
+        for (const success of [false, true]) {
+            await render("A", false, success);
+            expect(view.host.querySelector(".image-pack-slot-label")?.textContent).toBe("正在生成 B");
+            const button = view.host.querySelector<HTMLButtonElement>(".image-pack-slot-actions button");
+            expect(button?.textContent).toBe("取消 B");
+            button!.click();
+        }
+        expect(clicked).toEqual(["B", "B"]);
+        await render("B", false, true);
+        expect(view.host.querySelector(".image-pack-slot-label")?.textContent).toContain("图片已生成");
+        expect(view.host.querySelector(".image-pack-slot-actions")).toBeNull();
+    } finally {
+        await view.close();
+    }
+});
+
 test("历史图片、任务失败、取消和明确关闭动效不播放", async () => {
     const view = mount();
     await view.render(

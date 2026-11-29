@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import "../src/i18n";
 import { zhCN as canvasAZh } from "../src/i18n/messages/areas/canvasA/zh-CN";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -14,7 +15,7 @@ test("connection menu omits the header and provides descriptions for every optio
     expect(component).not.toContain("absolute inset-x-8 top-0 h-px");
     const list = component.slice(component.indexOf("const CONNECTION_CREATE_OPTIONS"), component.indexOf("export function CanvasConnectionCreateMenu("));
     const options = list.match(/\{ type: CanvasNodeType\.\w+, title: "[^"]+", description: "[^"]+"/g) || [];
-    expect(options).toHaveLength(9);
+    expect(options).toHaveLength(8);
     expect(list).toContain('title: "批量创作表"');
     expect(list).toContain("type: CanvasNodeType.BatchTable");
     expect(component).toContain("onCreate(option.type)");
@@ -25,8 +26,9 @@ test("旧版电商节点不再出现在任何新建入口", () => {
     const context = readFileSync(new URL("../src/components/canvas/canvas-context-menu.tsx", import.meta.url), "utf8");
     const toolbar = readFileSync(new URL("../src/components/canvas/canvas-toolbar.tsx", import.meta.url), "utf8");
     for (const type of ["EcommerceStudio", "Product", "ShotRecipe", "SellingPoint", "Copy", "Style", "Layout", "Infographic", "Replica", "Teardown", "Delivery", "Revision", "EcommerceVideo", "Aplus"]) {
-        expect(commands).not.toContain(`CanvasNodeType.${type}`);
-        expect(component).not.toContain(`CanvasNodeType.${type}`);
+        const legacyType = new RegExp(`\\bCanvasNodeType\\.${type}\\b`);
+        expect(commands).not.toMatch(legacyType);
+        expect(component).not.toMatch(legacyType);
     }
     for (const source of [component, commands, context, toolbar]) expect(source).not.toContain("canvasKind");
 });

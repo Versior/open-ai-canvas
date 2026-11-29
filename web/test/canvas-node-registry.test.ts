@@ -10,6 +10,7 @@ function node(type: CanvasNodeType, metadata?: CanvasNodeMetadata, id = type): C
 }
 
 const ALL_TYPES = Object.values(CanvasNodeType);
+const archivedFunctions = ["colorgrade", "media-conversion", "print-vector", "trim-transparent", "product-palette", "product-white-check", "product-white-matte", "product-square", "print-tile-proof", "print-mirror", "print-alpha-plate", "print-color-plates", "print-density-300", "detail-slices"];
 
 describe("节点注册表——覆盖完整性", () => {
     test("每种节点类型都有定义", () => {
@@ -17,10 +18,15 @@ describe("节点注册表——覆盖完整性", () => {
         for (const type of ALL_TYPES) expect(getNodeMinSize(type)).toBeDefined();
     });
 
-    test("仅技能、生成配置与已下线的电商节点不进创建菜单", () => {
+    test("下架的功能节点保留定义，但不出现在可创建列表中", () => {
         const hidden = ALL_TYPES.filter((type) => !listCreatableNodeDefinitions().some((def) => def.type === type));
         const retired = Object.keys(RETIRED_ECOMMERCE_NODE_NAMES) as CanvasNodeType[];
-        expect(hidden.sort()).toEqual([CanvasNodeType.Config, CanvasNodeType.Skill, ...retired].sort());
+        expect(hidden.sort()).toEqual([CanvasNodeType.Config, CanvasNodeType.Skill, ...retired, ...archivedFunctions].sort());
+    });
+
+    test("基础创建和右键菜单均未注册下架功能的命令", async () => {
+        const { getAddNodeMenuCommands } = await import("../src/lib/canvas/tool-registry");
+        expect(getAddNodeMenuCommands().filter(({ id }) => archivedFunctions.includes(id)).map(({ id }) => id)).toEqual([]);
     });
 });
 

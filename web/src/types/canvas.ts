@@ -1,4 +1,12 @@
 import type { CanvasColorGrade } from "@/lib/canvas/canvas-color-grade";
+import type { PrintInput, StudioOptions } from "@/lib/canvas/commerce-studio";
+import type { AiConfig } from "@/stores/use-config-store";
+import type { ImageRequestSpec } from "@/lib/image-request-size.mjs";
+import type { PrintExtractionSettings } from "@/lib/canvas/print-extraction";
+import type { LocalEditDraft } from "@/lib/canvas/local-edit";
+import type { EcommerceSlicePlatform } from "@/lib/ecommerce/ecommerce-slice";
+import type { ProductSceneId } from "@/lib/canvas/product-variation";
+import type { SkuDeliverySettings } from "@/lib/canvas/sku-delivery";
 import type { MediaConversionNodeState } from "@/lib/media-conversion/contracts";
 import type { AssetCategory } from "@/lib/asset-category";
 import type { PortraitTextureSettings } from "@/lib/canvas/canvas-portrait-texture";
@@ -24,6 +32,8 @@ export type ViewportTransform = {
 
 export type CanvasFrameColor = "blue" | "green" | "violet" | "amber" | "rose" | "teal" | "slate";
 
+export type PsdInputBinding = { toolId: string; sourceId: string; edgeId: string; storageKey: string };
+
 export enum CanvasNodeType {
     Image = "image",
     Text = "text",
@@ -37,6 +47,44 @@ export enum CanvasNodeType {
     Panorama = "panorama",
     ColorGrade = "colorgrade",
     MediaConversion = "media-conversion",
+    PrintExtraction = "print-extraction",
+    ProductDetailPage = "product-detail-page",
+    ProductVariation = "product-variation",
+    PrintVector = "print-vector",
+    TrimTransparent = "trim-transparent",
+    ProductPalette = "product-palette",
+    ProductWhiteCheck = "product-white-check",
+    ProductWhiteMatte = "product-white-matte",
+    ProductSquare = "product-square",
+    DetailSlices = "detail-slices",
+    PrintTileProof = "print-tile-proof",
+    PrintMirror = "print-mirror",
+    PrintAlphaPlate = "print-alpha-plate",
+    PrintColorPlates = "print-color-plates",
+    PrintDensity300 = "print-density-300",
+    LocalEdit = "local-edit",
+    SkuDelivery = "sku-delivery",
+    PoseVariation = "pose-variation",
+    ActionVariation = "action-variation",
+    MultiModel = "multi-model",
+    ModelTryOn = "model-try-on",
+    ObjectTransfer = "object-transfer",
+    StudioCutout = "studio-cutout",
+    StudioExpand = "studio-expand",
+    StudioDetail = "studio-detail",
+    StudioLineart = "studio-lineart",
+    StudioPsd = "studio-psd",
+    StudioFlatlay = "studio-flatlay",
+    StudioTryOn = "studio-try-on",
+    StudioOnModel = "studio-on-model",
+    StudioOutfit = "studio-outfit",
+    StudioScene = "studio-scene",
+    StudioRetouch = "studio-retouch",
+    StudioHero = "studio-hero",
+    StudioMesh = "studio-mesh",
+    StudioAngles = "studio-angles",
+    StudioRecast = "studio-recast",
+    StudioFaceSwap = "studio-face-swap",
     BatchTable = "batch-table",
     /**
      * 以下十四种是旧版电商画布的节点类型，已下线（见 lib/canvas/canvas-retired-nodes.ts）。
@@ -75,13 +123,29 @@ export enum CanvasNodeType {
 export type PluginCanvasNodeType = string & { readonly __pluginCanvasNodeType?: unique symbol };
 export type CanvasNodeTypeId = CanvasNodeType | PluginCanvasNodeType;
 
+const pngUtilityTypes = [
+    CanvasNodeType.TrimTransparent,
+    CanvasNodeType.ProductPalette,
+    CanvasNodeType.ProductWhiteCheck,
+    CanvasNodeType.ProductWhiteMatte,
+    CanvasNodeType.ProductSquare,
+    CanvasNodeType.DetailSlices,
+    CanvasNodeType.PrintTileProof,
+    CanvasNodeType.PrintMirror,
+    CanvasNodeType.PrintAlphaPlate,
+    CanvasNodeType.PrintColorPlates,
+    CanvasNodeType.PrintDensity300,
+] as const;
+export function isPngUtilityNode(type: CanvasNodeTypeId): type is (typeof pngUtilityTypes)[number] {
+    return pngUtilityTypes.some((kind) => kind === type);
+}
+
 export function isBuiltinCanvasNodeType(type: CanvasNodeTypeId): type is CanvasNodeType {
     return Object.values(CanvasNodeType).includes(type as CanvasNodeType);
 }
 
 /** 从连线菜单能直接建出来的节点类型。 */
-export type CanvasCreatableNodeType =
-    CanvasNodeType.Image | CanvasNodeType.Text | CanvasNodeType.Script | CanvasNodeType.BatchTable | CanvasNodeType.Video | CanvasNodeType.Audio | CanvasNodeType.Drawing | CanvasNodeType.Config | CanvasNodeType.MediaConversion;
+export type CanvasCreatableNodeType = CanvasNodeType.Image | CanvasNodeType.Text | CanvasNodeType.Script | CanvasNodeType.BatchTable | CanvasNodeType.Video | CanvasNodeType.Audio | CanvasNodeType.Drawing | CanvasNodeType.Config;
 
 export type CanvasNodeStatus = "idle" | "success" | "loading" | "error";
 export type CanvasWorkspaceMode = "simple" | "professional";
@@ -201,6 +265,9 @@ export type StoryboardData = {
 export type CanvasBatchInputSnapshot = {
     version: 1;
     prompt: string;
+    studioSettings?: Pick<AiConfig, "model" | "imageModel" | "size" | "imageResolution" | "imageParameters" | "quality" | "transparentBackground" | "count">;
+    studioSpec?: ImageRequestSpec;
+    printInput?: PrintInput;
     context: {
         prompt: string;
         referenceImages: ReferenceImage[];
@@ -226,6 +293,8 @@ export type CanvasGenerationBatchItem = {
     retryCount: number;
     errorDetails?: string;
     costUncertain?: boolean;
+    /** 详情页验收的成品版本；后续手动换图不能把别的商品装订进原套图。 */
+    resultStorageKey?: string;
     inputSnapshot?: CanvasBatchInputSnapshot;
 };
 
@@ -271,8 +340,19 @@ export type CanvasBatchReferenceColumn = {
     type?: CanvasBatchColumnType;
 };
 export type CanvasBatchTableData = {
+    studioInputs?: { id: string; storageKey: string }[];
+    studioOptions?: StudioOptions;
     operation: CanvasBatchOperation;
     concurrency: number;
+    /** 详情页草稿所绑定的 SKU 原图版本；换图不能复用旧屏。 */
+    detailSourceKey?: string;
+    /** 静态姿势组的原件版本。首项由用户指定为模特，后续每项只提供一个动作。 */
+    poseInputs?: { id: string; storageKey: string }[];
+    poseSubjectId?: string;
+    /** 动作关键帧的编排顺序；原件版本与主体仍采用 poseInputs。 */
+    actionStepIds?: string[];
+    /** 一图多模：首项为固定服装，其余为用户确认有使用权的模特原件版本。 */
+    multiModel?: { garmentId: string; confirmedInputs?: { id: string; storageKey: string }[] };
     /** AI 输出的业务结构；分镜表会保留标准 StoryboardRow，避免依赖列名猜测。 */
     contentKind?: CanvasBatchTableContentKind;
     storyboardRows?: StoryboardRow[];
@@ -357,6 +437,15 @@ export type CanvasDramaRef = {
     segmentIndex?: number;
     /** 投送或最近一次同步时短剧侧的当前资源；短剧现状与它不同且与节点媒体也不同，说明短剧侧已更新。 */
     baseResourceId?: string;
+};
+
+export type ImageLayerOrderSettings = Pick<import("@/stores/use-config-store").AiConfig, "model" | "size" | "quality" | "imageResolution" | "imageParameters" | "transparentBackground"> & {
+    /** 仅图片生成指令和公开规格；渠道连接、凭据及完整请求不属于画布。 */
+    systemPrompt?: string;
+    protocol?: import("@/stores/use-config-store").ChannelInterfaceType;
+    defaultOptions?: Record<string, string | number | boolean>;
+    /** null 表示已确认由模型决定；旧记录未登记出网尺寸。 */
+    wire?: { parameter: string; value: string } | null;
 };
 
 export type CanvasNodeMetadata = {
@@ -481,9 +570,20 @@ export type CanvasNodeMetadata = {
     primaryImageId?: string;
     imageBatchExpanded?: boolean;
     /** 拆层请求身份与画布展开位置分离，恢复任务时沿用同一结果消费流程。 */
-    layerDecomposition?: { sourceNodeId: string; canvas?: { width: number; height: number } };
+    layerDecomposition?: { sourceNodeId: string; canvas?: { width: number; height: number }; source?: import("@/lib/canvas/canvas-image-layer-strategy").ImageLayerSource; rejectedTaskId?: string };
+    psdRun?: PsdInputBinding & { groupId: string };
     /** 一次拆分从视觉规划起计时；刷新不续发尚未提交的拆图请求。 */
-    imageLayerWorkflow?: { sourceNodeId: string; startedAt: string; stage: "planning" | "extract"; total?: number; plannerModel: string; planningTaskId?: string };
+    imageLayerWorkflow?: {
+        sourceNodeId: string;
+        startedAt: string;
+        stage: "planning" | "extract";
+        total?: number;
+        plannerModel: string;
+        planningTaskId?: string;
+        psdInput?: PsdInputBinding;
+        stageOrders?: true;
+        order?: { reference: import("@/lib/canvas/canvas-image-layer-strategy").ImageLayerSource; settings: ImageLayerOrderSettings; prompt: string };
+    };
     /** 普通生图模型逐层提取；刷新只恢复已提交任务，不自动提交下一次付费请求。 */
     experimentalLayerPlan?: {
         sourceNodeId: string;
@@ -509,6 +609,8 @@ export type CanvasNodeMetadata = {
         backgroundPatch?: import("@/lib/canvas/canvas-image-layer-strategy").ImageLayerBackgroundPatch;
         allowBackgroundRemoval?: boolean;
         backgroundRemovalModel?: string;
+        removalSettings?: ImageLayerOrderSettings;
+        removalSource?: import("@/lib/canvas/canvas-image-layer-strategy").ImageLayerSource;
         phase?: "extract" | "background-removal-required" | "remove-background" | "complete";
         extractionTaskId?: string;
         /** 原任务资源与本地归一化/修补后的资源分开登记，不能沿用原素材身份。 */
@@ -573,6 +675,8 @@ export type CanvasNodeMetadata = {
     characterVoiceSampleResourceId?: string;
     characterVoiceSampleUrl?: string;
     sharedCharacter?: boolean;
+    /** 仅由公开分享接口生成。没有批次、商品事实或私有存储键。 */
+    sharedDetailScreens?: { id: string; headline: string }[];
     selectedOutfitId?: string;
     officialCharacterSnapshot?: import("@/services/api/official-assets").OfficialAssetReference["character"];
     characterVoiceProfile?: {
@@ -611,6 +715,7 @@ export type CanvasNodeMetadata = {
     taskUpdatedAt?: string;
     generationEffectKeys?: string[];
     generationOutputCount?: number;
+    verifiedPng?: { taskId: string; outputIndex: number; storageKey: string };
     agentGenerationContinuation?: {
         id: string;
         taskId: string;
@@ -669,8 +774,22 @@ export type CanvasNodeMetadata = {
     /** 调色节点的参数；缺省视为未调色。 */
     colorGrade?: CanvasColorGrade;
     mediaConversion?: MediaConversionNodeState;
+    printExtraction?: PrintExtractionSettings;
+    printExtractionResult?: string;
+    printVectorDropWhite?: boolean;
+    localEditDraft?: LocalEditDraft;
+    detailSlicePlatform?: EcommerceSlicePlatform;
+    skuDelivery?: SkuDeliverySettings;
+    productScenes?: ProductSceneId[];
+    tryOnPersonId?: string;
+    tryOnNodeId?: string;
+    transferTargetId?: string;
+    transferSubject?: string;
+    transferNodeId?: string;
     /** 用户手动拉伸过尺寸；图片按真实比例自动适配时避让它。 */
     manualSize?: boolean;
+    /** 尺寸基准的视口倍率；新建或沿用手调尺寸时记录，用于预览、卡片内容和拖角下限，不是实时视口倍率。 */
+    creationZoom?: number;
     /** 当前画布内手动调尺寸的顺序，创建和生成不更新。 */
     manualSizeOrder?: number;
     /** true 表示保留节点名称，false 表示由生成提示词自动命名。 */
@@ -684,6 +803,7 @@ export type CanvasNodeMetadata = {
     batchTable?: CanvasBatchTableData;
     batchSourceNodeId?: string;
     batchRowId?: string;
+    printInput?: PrintInput;
     batchOperation?: CanvasBatchOperation;
     batchInputNodeIds?: string[];
     /**
@@ -719,6 +839,7 @@ export type CanvasNodeMetadata = {
     drawingPreviewUrl?: string;
     drawingShapeCount?: number;
     drawingPageCount?: number;
+    strictRegionSourceId?: string;
     emotionEdit?: {
         sourceNodeId: string;
         characterName: string;

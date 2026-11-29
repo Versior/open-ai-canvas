@@ -71,6 +71,7 @@ async function mount(initialNodes = nodes) {
         const selectedNodeIdsRef = useRef(new Set<string>());
         currentNodes = items;
         operations = useCanvasNodeOperations({
+            viewportRef,
             projectId: "test",
             defaultDrawingEngine: "excalidraw",
             nodesRef,
@@ -153,6 +154,13 @@ async function mount(initialNodes = nodes) {
         nodes: () => currentNodes,
         create: async (type: CanvasNodeData["type"]) => act(async () => operations.createNode(type)),
         resize: async (id: string, width: number, height: number) => act(async () => editor.handleNodeResize(id, width, height)),
+        promote: async (child: CanvasNodeData) => {
+            let changed = false;
+            await act(async () => {
+                changed = editor.setBatchPrimary(child);
+            });
+            return changed;
+        },
         edges: () => edges,
         hit: (id: string | null) => {
             hit = id ? host.querySelector(`[data-node-id="${id}"] span`) : null;
@@ -173,6 +181,43 @@ async function mount(initialNodes = nodes) {
         },
     };
 }
+
+test("已保存图片没有预览地址仍可设为主图；使用当前素材，保留批次原单和错误", async () => {
+    const root = {
+        ...nodes[0],
+        id: "stack",
+        type: CanvasNodeType.Image,
+        metadata: {
+            isBatchRoot: true,
+            taskId: "paid",
+            taskStatus: "failed" as const,
+            status: "error" as const,
+            errorDetails: "保存尚未完成",
+            primaryImageId: "stack:task:paid:image:0",
+            batchChildIds: ["stack:task:paid:image:0", "stack:task:paid:image:1"],
+            generationOutputCount: 2,
+            content: "/old",
+            previewContent: "/old-preview",
+            producedModel: "old",
+        },
+    };
+    const child = { ...root, id: root.metadata.batchChildIds[1], metadata: { status: "success" as const, batchRootId: root.id, storageKey: "resource:new", taskId: "paid", producedModel: "editor", naturalWidth: 1920, naturalHeight: 1080 } };
+    const orphan = { ...child, id: "not-in-index" };
+    const h = await mount([root, child, orphan]);
+    try {
+        expect(await h.promote({ ...child, metadata: { ...child.metadata, storageKey: "resource:outdated" } })).toBe(true);
+        const meta = h.nodes()[0].metadata;
+        expect(meta).toMatchObject({ primaryImageId: child.id, storageKey: "resource:new", taskId: "paid", taskStatus: "failed", status: "error", errorDetails: "保存尚未完成", producedModel: "editor", naturalWidth: 1920, naturalHeight: 1080 });
+        expect(meta?.content).toBeUndefined();
+        expect(meta?.previewContent).toBeUndefined();
+        expect(await h.promote({ ...child, id: "deleted", metadata: { ...child.metadata, content: "/detached" } })).toBe(false);
+        expect(await h.promote(orphan)).toBe(false);
+        expect(await h.promote({ ...child, metadata: { ...child.metadata, batchRootId: "old-group" } })).toBe(false);
+        expect(h.nodes()[0].metadata).toBe(meta);
+    } finally {
+        await h.dispose();
+    }
+});
 
 for (const batch of [false, true]) {
     test(`${batch ? "批量" : "普通"}连接只在释放时提交到可见前景节点`, async () => {

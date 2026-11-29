@@ -54,6 +54,14 @@ export function priceTiersForCurrentSelection(tiers: ModelPriceTier[], capabilit
     return matched;
 }
 
+/** 画质按钮与新订单使用同一报价条件。混合批次必须每种输入都有价。 */
+export function imageSelectionHasPrice(config: AiConfig, referenceCounts: readonly number[]) {
+    const model = config.model || config.imageModel;
+    const tiers = resolveModelChannel(config, model).modelCosts?.find((cost) => cost.model === modelOptionName(model))?.logicalPriceTiers;
+    if (!tiers?.length) return true;
+    return [...new Set(referenceCounts)].every((imageCount) => priceTiersForCurrentSelection(tiers, "image", config, { input: { textCount: 0, imageCount, videoCount: 0, audioCount: 0, characterCount: 0 } }).length > 0);
+}
+
 export function priceTierSummaryLabel(tiers: ModelPriceTier[], capability?: ModelCapability, compactTokenUnit = false) {
     if (tiers.some((tier) => tier.billingMode === "image_usage")) return "按图片输入张数及实际输出像素计费";
     const unitPrices = (billingMode: ModelPriceTier["billingMode"]) =>
@@ -236,7 +244,7 @@ function priceSelectorForRequest(capability: ModelCapability | undefined, config
             .trim()
             .toLowerCase();
         const imageSize = String(options.size ?? "").trim();
-        Object.assign(requested, imagePriceSelector(imageQuality, imageSize, modelCapabilityConfigFor(config, config.model || config.imageModel)?.image));
+        Object.assign(requested, imagePriceSelector(imageQuality, imageSize, profile, typeof options.imageResolution === "string" ? options.imageResolution : undefined));
     }
     return requested;
 }

@@ -23,7 +23,7 @@ import { ChannelModelTagsEditor } from "./channel-model-tags-editor";
 import { ChannelModelPresetPicker } from "./channel-model-preset-picker";
 import { applyModelMetadataPreset, loadModelMetadataPresets } from "@/lib/model-metadata-presets";
 import { modelGroupName } from "@/lib/model-group-name";
-import { autoConfigureChannelModel, copyChannelModelConfiguration } from "./channel-model-editor-form";
+import { autoConfigureChannelModel, canVerifyStrictRegion, copyChannelModelConfiguration, withoutStrictRegionVerification } from "./channel-model-editor-form";
 import { CapabilityTemplatePanel, PricingTemplatePanel } from "./channel-model-template-panels";
 import { priceSelectorIssues } from "./channel-model-templates";
 import { ChannelModelCopyPicker } from "./channel-model-copy-picker";
@@ -145,6 +145,7 @@ export function ChannelModelEditor({
     const releases = protocolFamily?.releases || [];
     const selectedRelease = releases.find((release) => release.sha256 === protocolRelease);
     const capabilityEditorProps = {
+        allowStrictRegionVerification: !importing && canVerifyStrictRegion(editing, { capability: modelCapability, protocol: modelProtocol, protocolRelease, providerModelKey, modelKey, priceTiers }),
         model: providerModelKey || modelKey,
         protocol: modelProtocol,
         definition: protocolDefinition,
@@ -205,6 +206,8 @@ export function ChannelModelEditor({
 
     const handleFormValuesChange = (changed: Partial<FormValues>) => {
         dirtyRef.current = true;
+        const current = form.getFieldsValue(true);
+        if (current.capabilityConfig?.image?.references.strictRegionVerified && !canVerifyStrictRegion(editing, current)) form.setFieldValue("capabilityConfig", withoutStrictRegionVerification(current.capabilityConfig));
         setIdentificationStatus("");
         setIdentificationError("");
         for (const key of Object.keys(changed)) protectedFields.current.add(key);

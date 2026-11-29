@@ -349,6 +349,11 @@ func (s *Service) prepareBatchModelContract(channel *model.ModelChannel, before 
 	}
 	after.Capability, after.Protocol = capability, protocol
 	if changes.Capability != nil || changes.Protocol != nil || changes.ProtocolRelease != nil || changes.CapabilityTemplate != nil {
+		if changes.CapabilityTemplate != nil {
+			config.clearStrictRegionVerification()
+		} else {
+			config.checkStrictRegionBinding(&before, upstream, protocol, release.SHA256)
+		}
 		encoded, err := json.Marshal(config)
 		if err != nil {
 			return nil, "", err

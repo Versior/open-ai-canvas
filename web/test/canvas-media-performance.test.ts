@@ -48,8 +48,8 @@ describe("large canvas media rendering", () => {
 
     test("does not eagerly load or resize LibTV thumbnails", () => {
         expect(canvasNodeContentSource).toContain('loading="lazy"');
-        expect(canvasNodeContentSource).not.toContain('importedFromLibTV ? "eager"');
-        expect(canvasNodeContentSource).toContain("if (importedFromLibTV) return;");
+        expect(canvasNodeContentSource).toContain('const directImage = !isRemoteResource && isLazyVisual && !node.metadata?.previewContent && node.metadata?.importSource?.provider !== "libtv"');
+        expect(canvasNodeContentSource).toContain('if (node.metadata?.importSource?.provider === "libtv") return;');
     });
 
     test("keeps canvas node action context stable across viewport renders", () => {

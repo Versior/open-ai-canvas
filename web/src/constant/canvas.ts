@@ -1,5 +1,8 @@
 import { CanvasNodeType } from "@/types/canvas";
 import type { CanvasNodeMetadata } from "@/types/canvas";
+import { DEFAULT_SKU_DELIVERY } from "@/lib/canvas/sku-delivery";
+import { studioMap } from "@/lib/canvas/commerce-studio";
+import { STORYBOARD_SIZE } from "@/lib/canvas/canvas-panel-layout.mjs";
 
 type CanvasNodeSpec = {
     width: number;
@@ -9,10 +12,11 @@ type CanvasNodeSpec = {
 };
 
 export const NODE_DEFAULT_SIZE = {
+    ...studioMap((_type, tool) => ({ width: 400, height: tool.max > 1 ? 466 : 410, title: tool.title })),
     [CanvasNodeType.Image]: { width: 720, height: 405, title: "图片" },
     [CanvasNodeType.Text]: { width: 340, height: 240, title: "Note" },
     [CanvasNodeType.Drawing]: { width: 440, height: 300, title: "绘图" },
-    [CanvasNodeType.Script]: { width: 920, height: 360, title: "分镜脚本" },
+    [CanvasNodeType.Script]: { ...STORYBOARD_SIZE, title: "分镜脚本" },
     [CanvasNodeType.Skill]: { width: 360, height: 220, title: "技能" },
     // 配置节点同时承载模式、渠道、工作流和参数；预留稳定空间，避免控件和错误状态互相挤压。
     [CanvasNodeType.Config]: { width: 480, height: 390, title: "生成配置" },
@@ -22,6 +26,28 @@ export const NODE_DEFAULT_SIZE = {
     [CanvasNodeType.Panorama]: { width: 520, height: 300, title: "全景" },
     [CanvasNodeType.ColorGrade]: { width: 420, height: 360, title: "调色" },
     [CanvasNodeType.MediaConversion]: { width: 480, height: 460, title: "转换" },
+    [CanvasNodeType.PrintExtraction]: { width: 380, height: 338, title: "印花提取" },
+    [CanvasNodeType.PrintVector]: { width: 370, height: 298, title: "印花矢量描摹" },
+    [CanvasNodeType.TrimTransparent]: { width: 348, height: 238, title: "透明边裁切" },
+    [CanvasNodeType.ProductPalette]: { width: 348, height: 238, title: "商品主色卡" },
+    [CanvasNodeType.ProductWhiteCheck]: { width: 376, height: 338, title: "商品白底检查" },
+    [CanvasNodeType.ProductWhiteMatte]: { width: 348, height: 238, title: "商品铺白底" },
+    [CanvasNodeType.ProductSquare]: { width: 348, height: 238, title: "商品主图方版" },
+    [CanvasNodeType.DetailSlices]: { width: 350, height: 324, title: "详情长图切片" },
+    [CanvasNodeType.PrintTileProof]: { width: 348, height: 238, title: "印花平铺打样" },
+    [CanvasNodeType.PrintMirror]: { width: 348, height: 238, title: "热转印镜像" },
+    [CanvasNodeType.PrintAlphaPlate]: { width: 348, height: 238, title: "印花透明度版" },
+    [CanvasNodeType.PrintColorPlates]: { width: 348, height: 252, title: "印花实色分版" },
+    [CanvasNodeType.PrintDensity300]: { width: 348, height: 252, title: "印花印刷尺寸" },
+    [CanvasNodeType.LocalEdit]: { width: 370, height: 302, title: "局部修改" },
+    [CanvasNodeType.ProductDetailPage]: { width: 432, height: 488, title: "一键详情页" },
+    [CanvasNodeType.SkuDelivery]: { width: 376, height: 392, title: "SKU 多规格交付" },
+    [CanvasNodeType.ProductVariation]: { width: 376, height: 360, title: "商品裂变" },
+    [CanvasNodeType.PoseVariation]: { width: 388, height: 420, title: "姿势裂变" },
+    [CanvasNodeType.ActionVariation]: { width: 388, height: 440, title: "动作裂变" },
+    [CanvasNodeType.MultiModel]: { width: 388, height: 440, title: "一图多模" },
+    [CanvasNodeType.ModelTryOn]: { width: 376, height: 390, title: "模特换装" },
+    [CanvasNodeType.ObjectTransfer]: { width: 376, height: 430, title: "万物迁移" },
     [CanvasNodeType.BatchTable]: { width: 1280, height: 560, title: "批量创作表" },
     // 旧版电商画布已下线：以下类型只为存量画布保留默认尺寸，不再新建。
     [CanvasNodeType.EcommerceStudio]: { width: 640, height: 740, title: "电商生图台" },
@@ -41,6 +67,7 @@ export const NODE_DEFAULT_SIZE = {
 } satisfies Record<CanvasNodeType, { width: number; height: number; title: string }>;
 
 export const NODE_SPECS = {
+    ...studioMap((type): CanvasNodeSpec => ({ ...NODE_DEFAULT_SIZE[type], metadata: { status: "idle", batchTable: { operation: "creative", concurrency: 1, rows: [] } } })),
     [CanvasNodeType.Image]: {
         ...NODE_DEFAULT_SIZE[CanvasNodeType.Image],
         metadata: { content: "", status: "idle" },
@@ -94,6 +121,28 @@ export const NODE_SPECS = {
         metadata: { status: "idle" },
     },
     [CanvasNodeType.MediaConversion]: { ...NODE_DEFAULT_SIZE[CanvasNodeType.MediaConversion], metadata: { status: "idle" } },
+    [CanvasNodeType.PrintExtraction]: { ...NODE_DEFAULT_SIZE[CanvasNodeType.PrintExtraction], metadata: { status: "idle" } },
+    [CanvasNodeType.PrintVector]: { ...NODE_DEFAULT_SIZE[CanvasNodeType.PrintVector], metadata: { status: "idle", printVectorDropWhite: false } },
+    [CanvasNodeType.TrimTransparent]: { ...NODE_DEFAULT_SIZE[CanvasNodeType.TrimTransparent], metadata: { status: "idle" } },
+    [CanvasNodeType.ProductPalette]: { ...NODE_DEFAULT_SIZE[CanvasNodeType.ProductPalette], metadata: { status: "idle" } },
+    [CanvasNodeType.ProductWhiteCheck]: { ...NODE_DEFAULT_SIZE[CanvasNodeType.ProductWhiteCheck], metadata: { status: "idle" } },
+    [CanvasNodeType.ProductWhiteMatte]: { ...NODE_DEFAULT_SIZE[CanvasNodeType.ProductWhiteMatte], metadata: { status: "idle" } },
+    [CanvasNodeType.ProductSquare]: { ...NODE_DEFAULT_SIZE[CanvasNodeType.ProductSquare], metadata: { status: "idle" } },
+    [CanvasNodeType.DetailSlices]: { ...NODE_DEFAULT_SIZE[CanvasNodeType.DetailSlices], metadata: { status: "idle" } },
+    [CanvasNodeType.PrintTileProof]: { ...NODE_DEFAULT_SIZE[CanvasNodeType.PrintTileProof], metadata: { status: "idle" } },
+    [CanvasNodeType.PrintMirror]: { ...NODE_DEFAULT_SIZE[CanvasNodeType.PrintMirror], metadata: { status: "idle" } },
+    [CanvasNodeType.PrintAlphaPlate]: { ...NODE_DEFAULT_SIZE[CanvasNodeType.PrintAlphaPlate], metadata: { status: "idle" } },
+    [CanvasNodeType.PrintColorPlates]: { ...NODE_DEFAULT_SIZE[CanvasNodeType.PrintColorPlates], metadata: { status: "idle" } },
+    [CanvasNodeType.PrintDensity300]: { ...NODE_DEFAULT_SIZE[CanvasNodeType.PrintDensity300], metadata: { status: "idle" } },
+    [CanvasNodeType.LocalEdit]: { ...NODE_DEFAULT_SIZE[CanvasNodeType.LocalEdit], metadata: { status: "idle" } },
+    [CanvasNodeType.ProductDetailPage]: { ...NODE_DEFAULT_SIZE[CanvasNodeType.ProductDetailPage], metadata: { status: "idle", batchTable: { operation: "product", concurrency: 1, rows: [] } } },
+    [CanvasNodeType.ProductVariation]: { ...NODE_DEFAULT_SIZE[CanvasNodeType.ProductVariation], metadata: { status: "idle" } },
+    [CanvasNodeType.PoseVariation]: { ...NODE_DEFAULT_SIZE[CanvasNodeType.PoseVariation], metadata: { status: "idle", batchTable: { operation: "creative", concurrency: 1, rows: [] } } },
+    [CanvasNodeType.ActionVariation]: { ...NODE_DEFAULT_SIZE[CanvasNodeType.ActionVariation], metadata: { status: "idle", batchTable: { operation: "creative", concurrency: 1, rows: [] } } },
+    [CanvasNodeType.MultiModel]: { ...NODE_DEFAULT_SIZE[CanvasNodeType.MultiModel], metadata: { status: "idle", batchTable: { operation: "try_on", concurrency: 1, rows: [] } } },
+    [CanvasNodeType.ModelTryOn]: { ...NODE_DEFAULT_SIZE[CanvasNodeType.ModelTryOn], metadata: { status: "idle" } },
+    [CanvasNodeType.ObjectTransfer]: { ...NODE_DEFAULT_SIZE[CanvasNodeType.ObjectTransfer], metadata: { status: "idle" } },
+    [CanvasNodeType.SkuDelivery]: { ...NODE_DEFAULT_SIZE[CanvasNodeType.SkuDelivery], metadata: { status: "idle", skuDelivery: DEFAULT_SKU_DELIVERY } },
     [CanvasNodeType.BatchTable]: {
         ...NODE_DEFAULT_SIZE[CanvasNodeType.BatchTable],
         metadata: {

@@ -361,6 +361,79 @@ func TestImageParametersSaveDifferentRatiosPerResolution(t *testing.T) {
 	}
 }
 
+func TestSaveImageChannelModelSizeContract(t *testing.T) {
+	svc, db := newChannelModelTestService(t)
+	admin := &model.User{ID: "admin", Role: model.UserRoleAdmin}
+	channel := model.ModelChannel{ID: "size-contract", UserID: admin.ID, Scope: model.ChannelScopeSystem, Name: "Test", APIFormat: "openai", ModelsJSON: `[]`}
+	if err := db.Create(&channel).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, mappedTier := range []string{"1K", "Wide"} {
+		t.Run(mappedTier, func(t *testing.T) {
+			key := "mixed-" + strings.ToLower(mappedTier)
+			profile := DefaultModelCapabilityConfigForModel("openai-image", key)
+			profile.Image.Parameters = []protocol.ImageParameter{
+				{Name: "size", Type: "string", Values: []any{"16:9", "1920x1080"}, Default: "1920x1080", Encoding: "pixels"},
+				{Name: "imageResolution", Type: "string", Values: []any{mappedTier, "2K"}, Default: "2K"},
+			}
+			profile.Image.Size.Presets = []ImageSizePreset{{Tier: strings.ToUpper(mappedTier), Ratio: "16:9", Width: 1824, Height: 1024, Size: "1824x1024"}}
+			req := ChannelModelRequest{ModelKey: key, Capability: "image", Protocol: "openai-image", CapabilityConfig: profile, PriceTiers: []ChannelModelPriceTierRequest{{BillingMode: "fixed_request", UnitPriceMicrocredits: 123, PriceConfigured: true}}}
+			saved, err := svc.SaveAdminChannelModel(admin, channel.ID, "", req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			stored, err := svc.repo.ChannelModelByID(channel.ID, saved.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, tc := range []struct{ tier, size, want string }{{mappedTier, "16:9", "1824x1024"}, {"2K", "1920x1080", "1920x1080"}, {"2K", "16:9", ""}, {mappedTier, "1920x1080", ""}} {
+				config := map[string]any{"channelId": channel.ID, "model": key, "size": tc.size, "imageResolution": strings.ToLower(tc.tier)}
+				err := svc.ValidateTaskCapability(map[string]any{"mode": "image", "prompt": "fixture", "config": config})
+				if tc.want == "" {
+					if err == nil {
+						t.Errorf("accepted unmapped selection %s / %s", tc.tier, tc.size)
+					}
+				} else if err != nil || config["size"] != tc.want || config["imageResolution"] != tc.tier {
+					t.Errorf("admission %s / %s: got %v / %v, err=%v", tc.tier, tc.size, config["imageResolution"], config["size"], err)
+				}
+			}
+			req.ExpectedUpdatedAt, req.ExpectedPriceVersion = stored.UpdatedAt, stored.PriceVersion
+			req.PriceTiers[0].UnitPriceMicrocredits = 456
+			profile.Image.Parameters[1].Values = append(profile.Image.Parameters[1].Values, "4K")
+			if _, err := svc.SaveAdminChannelModel(admin, channel.ID, stored.ID, req); err == nil || !strings.Contains(err.Error(), "4K") {
+				t.Fatalf("unmapped tier update: %v", err)
+			}
+			profile.Image.Parameters[1].Values = profile.Image.Parameters[1].Values[:2]
+			profile.Image.Size.Presets = nil
+			if _, err := svc.SaveAdminChannelModel(admin, channel.ID, stored.ID, req); err == nil || !strings.Contains(err.Error(), "16:9") {
+				t.Fatalf("unmapped ratio update: %v", err)
+			}
+			after, err := svc.repo.ChannelModelByID(channel.ID, stored.ID)
+			if err != nil || after.CapabilityConfigJSON != stored.CapabilityConfigJSON || after.PriceVersion != stored.PriceVersion || !after.UpdatedAt.Equal(stored.UpdatedAt) || len(after.PriceTiers) != 1 || after.PriceTiers[0].UnitPriceMicrocredits != 123 {
+				t.Fatalf("rejected update changed the saved model or price: %v", err)
+			}
+		})
+	}
+	for _, tc := range []struct {
+		name, protocolID, size string
+		values                 []any
+	}{{"ratio-only", "gemini-image", "16:9", []any{"16:9"}}, {"pixels-only", "openai-image", "1920x1080", []any{"1920x1080"}}, {"free-pixels", "openai-image", "1920x1080", nil}} {
+		t.Run(tc.name, func(t *testing.T) {
+			profile := DefaultModelCapabilityConfigForModel(tc.protocolID, tc.name)
+			profile.Image.Parameters = []protocol.ImageParameter{{Name: "size", Type: "string", Default: tc.size, Values: tc.values}}
+			profile.Image.Size.Presets = nil
+			_, err := svc.SaveAdminChannelModel(admin, channel.ID, "", ChannelModelRequest{ModelKey: tc.name, Capability: "image", Protocol: tc.protocolID, CapabilityConfig: profile})
+			if err != nil {
+				t.Fatal(err)
+			}
+			config := map[string]any{"channelId": channel.ID, "model": tc.name, "size": tc.size}
+			if err := svc.ValidateTaskCapability(map[string]any{"mode": "image", "config": config}); err != nil || config["size"] != tc.size {
+				t.Fatalf("direct size %s: got %v, err=%v", tc.size, config["size"], err)
+			}
+		})
+	}
+}
+
 func TestImageParametersFreePixelEncodingReachesAdapterParameters(t *testing.T) {
 	profile := DefaultModelCapabilityConfigForModel("opaque-provider", "opaque-model")
 	profile.Image.Parameters = []protocol.ImageParameter{{Name: "size", Label: "Size", Type: "string", Default: "1024x1024", Binding: "aspectRatio", Encoding: "pixels"}}
@@ -404,6 +477,37 @@ func TestImageParametersPixelSelectionKeepsExactSizeWithoutResolution(t *testing
 	}
 	if config.Size != "2048x2048" || config.ImageResolution != "" || config.Quality != "" {
 		t.Fatalf("unexpected encoding: %#v", config)
+	}
+	for _, size := range []string{"1024x1024", "2048x2048"} {
+		input := canvasGenerationInput{Config: providerConfig{Size: size}}
+		if err := validateImageTaskWithResolvedSize(map[string]any{}, &input, profile.Image); err != nil || input.Config.Size != size {
+			t.Fatalf("pixel-only admission for %s: size=%s err=%v", size, input.Config.Size, err)
+		}
+	}
+}
+
+func TestImagePresetAdmissionUsesExactSizeAndDeclaredTier(t *testing.T) {
+	for _, parameter := range []string{"aspect_ratio", "size"} {
+		for _, custom := range []bool{false, true} {
+			profile := DefaultImageCapabilityConfig("openai-image", "fixture")
+			profile.Resolution = ImageResolutionConfig{Supported: true, Values: []string{"Wide", "Tall"}, Default: "Wide"}
+			profile.Size = ImageSizeConfig{Parameter: parameter, AllowCustom: custom, Default: "1920x1080", Values: []string{"1920x1080", "2:1", "1:1", "1600x800", "1024x1024"}, Presets: []ImageSizePreset{
+				{Tier: "WIDE", Ratio: "2:1", Size: "1600x800", Width: 1600, Height: 800},
+				{Tier: "tall", Ratio: "1:1", Size: "1024x1024", Width: 1024, Height: 1024},
+			}}
+			if err := validateImageCapabilityConfig(profile); err != nil {
+				t.Fatal(err)
+			}
+			for _, tc := range []struct {
+				size, tier string
+				ok         bool
+			}{{"1600x800", "wide", true}, {"1600x800", "Tall", false}, {"1920x1080", "WIDE", true}, {"1920x1080", "Tall", false}, {"1:1", "Wide", custom}, {"2:1", "wide", true}} {
+				input := canvasGenerationInput{Config: providerConfig{Size: tc.size, ImageResolution: tc.tier}}
+				if err := validateImageTask(profile, input); (err == nil) != tc.ok {
+					t.Errorf("%s custom=%t size=%s tier=%s: %v", parameter, custom, tc.size, tc.tier, err)
+				}
+			}
+		}
 	}
 }
 

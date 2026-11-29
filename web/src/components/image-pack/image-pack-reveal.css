@@ -36,6 +36,19 @@
     opacity: 0;
     pointer-events: none;
 }
+@media (prefers-reduced-motion: no-preference) {
+    .image-pack-slot[data-fade-result]:not([data-active]) > .image-pack-slot-body {
+        animation: image-pack-result-fade var(--motion-dur-base-calc) var(--motion-ease-out);
+    }
+}
+@keyframes image-pack-result-fade {
+    from {
+        opacity: 0;
+    }
+    to {
+        opacity: 1;
+    }
+}
 .image-pack-slot-waiting {
     position: absolute;
     inset: 0;

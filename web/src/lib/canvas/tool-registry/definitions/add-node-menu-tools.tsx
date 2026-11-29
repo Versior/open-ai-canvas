@@ -3,13 +3,15 @@ import { Folder, FolderOpen, Layers3, Palette, PersonStanding, UploadCloud, User
 import { getNodeIcon, getNodeLabel } from "@/lib/canvas/node-registry";
 import { registerAddNodeMenuCommands, type AddNodeMenuCommand } from "@/lib/canvas/tool-registry";
 import { CanvasNodeType } from "@/types/canvas";
+import { studioTypes } from "@/lib/canvas/commerce-studio";
 
 /** 真正创建节点的命令，文案与图标统一取自节点注册表。 */
-function nodeCommand(type: CanvasNodeType, rest: Omit<AddNodeMenuCommand, "id" | "label" | "icon" | "section">): AddNodeMenuCommand {
+function nodeCommand(type: AddNodeMenuCommand["id"], rest: Omit<AddNodeMenuCommand, "id" | "label" | "icon" | "section">): AddNodeMenuCommand {
     return { id: type, label: getNodeLabel(type), icon: getNodeIcon(type), section: "node", ...rest };
 }
 
 export const addNodeMenuCommands: AddNodeMenuCommand[] = [
+    ...studioTypes.map((type, index) => nodeCommand(type, { defaultOrder: 81 + index, run: (ctx) => ctx.handlers.onAddExtensionNode(type) })),
     // 项目级动作不占用节点网格，创作节点保持统一排列。
     { id: "style", label: "项目画风", icon: <Palette />, section: "project", defaultOrder: 10, applicable: (ctx) => !ctx.isProjectLinked, run: (ctx) => ctx.handlers.onChooseStyle() },
     // 创作节点
@@ -22,7 +24,16 @@ export const addNodeMenuCommands: AddNodeMenuCommand[] = [
     { id: "project-character", label: "角色卡", icon: <UserRound />, section: "node", defaultOrder: 55, run: (ctx) => ctx.handlers.onOpenProjectCharacters() },
     nodeCommand(CanvasNodeType.Video, { defaultOrder: 60, run: (ctx) => ctx.handlers.onAddVideo() }),
     nodeCommand(CanvasNodeType.BatchTable, { defaultOrder: 66, run: (ctx) => ctx.handlers.onAddExtensionNode(CanvasNodeType.BatchTable) }),
-    nodeCommand(CanvasNodeType.MediaConversion, { badge: "本地", defaultOrder: 65, run: (ctx) => ctx.handlers.onAddExtensionNode(CanvasNodeType.MediaConversion) }),
+    nodeCommand(CanvasNodeType.PrintExtraction, { badge: "PNG", defaultOrder: 67, run: (ctx) => ctx.handlers.onAddExtensionNode(CanvasNodeType.PrintExtraction) }),
+    nodeCommand(CanvasNodeType.LocalEdit, { badge: "蒙版", defaultOrder: 64, run: (ctx) => ctx.handlers.onAddExtensionNode(CanvasNodeType.LocalEdit) }),
+    nodeCommand(CanvasNodeType.ProductDetailPage, { badge: "组图", defaultOrder: 68, run: (ctx) => ctx.handlers.onAddExtensionNode(CanvasNodeType.ProductDetailPage) }),
+    nodeCommand(CanvasNodeType.ObjectTransfer, { badge: "双图", defaultOrder: 68.5, run: (ctx) => ctx.handlers.onAddExtensionNode(CanvasNodeType.ObjectTransfer) }),
+    nodeCommand(CanvasNodeType.PoseVariation, { badge: "组图", defaultOrder: 71, run: (ctx) => ctx.handlers.onAddExtensionNode(CanvasNodeType.PoseVariation) }),
+    nodeCommand(CanvasNodeType.ActionVariation, { badge: "关键帧", defaultOrder: 76, run: (ctx) => ctx.handlers.onAddExtensionNode(CanvasNodeType.ActionVariation) }),
+    nodeCommand(CanvasNodeType.MultiModel, { badge: "同款", defaultOrder: 72, run: (ctx) => ctx.handlers.onAddExtensionNode(CanvasNodeType.MultiModel) }),
+    nodeCommand(CanvasNodeType.ProductVariation, { badge: "换景", defaultOrder: 73, run: (ctx) => ctx.handlers.onAddExtensionNode(CanvasNodeType.ProductVariation) }),
+    nodeCommand(CanvasNodeType.ModelTryOn, { badge: "局改", defaultOrder: 74, run: (ctx) => ctx.handlers.onAddExtensionNode(CanvasNodeType.ModelTryOn) }),
+    nodeCommand(CanvasNodeType.SkuDelivery, { badge: "ZIP", defaultOrder: 69, run: (ctx) => ctx.handlers.onAddExtensionNode(CanvasNodeType.SkuDelivery) }),
     // 世界引擎落在节点分区，但它开的是导演工作台、不是某种画布节点，故不走注册表。
     { id: "previs", label: "世界引擎", icon: <Layers3 />, badge: "3D", section: "node", defaultOrder: 70, applicable: (ctx) => ctx.workspaceMode !== "simple", run: (ctx) => ctx.handlers.onOpenPrevis() },
     nodeCommand(CanvasNodeType.Audio, { defaultOrder: 80, applicable: (ctx) => ctx.workspaceMode !== "simple", run: (ctx) => ctx.handlers.onAddAudio() }),

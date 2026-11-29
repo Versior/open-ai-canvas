@@ -20,6 +20,15 @@ func TestShareOfficialResourceRequiresCanvasReferenceAndOfficialAccess(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := sqlDB.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 	if err = db.AutoMigrate(&model.CanvasShare{}, &model.CanvasProject{}, &model.Resource{}, &model.OfficialAsset{}); err != nil {
 		t.Fatal(err)
 	}
@@ -139,5 +148,181 @@ func TestPublicCanvasProjectDropsUnmanagedMediaURL(t *testing.T) {
 	encoded, _ := json.Marshal(public)
 	if strings.Contains(string(encoded), "tracker.example") || !strings.Contains(string(encoded), "public prompt") {
 		t.Fatalf("unexpected public payload: %s", encoded)
+	}
+}
+
+func TestPublicPoseVariationHidesPrivateDraftAndOutputInstructions(t *testing.T) {
+	payload := `{"nodes":[
+		{"id":"poses","type":"pose-variation","title":"姿势裂变","metadata":{"prompt":"private-parent","storageKey":"resource:private-parent","batchTable":{"poseInputs":[{"storageKey":"resource:private-pose"}]},"generationBatches":[{"inputSnapshot":"private-draft"}]}},
+		{"id":"result","type":"image","title":"private-auto-title","metadata":{"batchSourceNodeId":"poses","batchRowId":"pose-variation:1","composerContent":"private-directions","references":["resource:private-ref"],"storageKey":"resource:posed"}},
+		{"id":"orphan","type":"image","title":"private-orphan-title","metadata":{"batchSourceNodeId":"deleted","batchOperation":"creative","batchRowId":"pose-variation:2","prompt":"private-instructions","storageKey":"resource:orphan"}}
+	]}`
+	public, allowed, err := publicCanvasProject(&model.CanvasProject{PayloadJSON: payload}, "share-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(public)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), "private-") || strings.Contains(string(encoded), "batchTable") || strings.Contains(string(encoded), "generationBatches") {
+		t.Fatal("姿势分享不应暴露私有设置")
+	}
+	if len(allowed) != 2 || !allowed["posed"] || !allowed["orphan"] || !strings.Contains(string(encoded), "/api/public/canvas-shares/share-token/resources/posed/file") {
+		t.Fatal("只应授权公开结果原件")
+	}
+}
+
+func TestPublicMultiModelKeepsPrivateDraftAndSourceConfirmationsOutOfOutputs(t *testing.T) {
+	payload := `{"nodes":[
+		{"id":"models","type":"multi-model","metadata":{"prompt":"private-parent","storageKey":"resource:private-parent","batchTable":{"multiModel":{"garmentId":"private-sku","confirmedInputs":[{"storageKey":"resource:private-portrait"}]}}}},
+		{"id":"result","type":"image","title":"private-auto-title","metadata":{"batchSourceNodeId":"models","composerContent":"private-directions","storageKey":"resource:fitted"}},
+		{"id":"orphan","type":"image","title":"private-orphan-title","metadata":{"batchSourceNodeId":"deleted","batchOperation":"try_on","batchRowId":"multi-model:2","prompt":"private-instructions","storageKey":"resource:orphan"}}
+	]}`
+	public, allowed, err := publicCanvasProject(&model.CanvasProject{PayloadJSON: payload}, "share-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(public)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encoded), "private-") || strings.Contains(string(encoded), "confirmedInputs") || len(allowed) != 2 || !allowed["fitted"] || !allowed["orphan"] {
+		t.Fatal("一图多模只应公开结果，不应公开素材确认或内部参数")
+	}
+}
+
+func TestPublicActionVariationKeepsStepBindingsAndDirectionsPrivate(t *testing.T) {
+	payload := `{"nodes":[
+		{"id":"sequence","type":"action-variation","metadata":{"prompt":"private-steps","storageKey":"resource:private-tool","batchTable":{"actionStepIds":["private-frame"]}}},
+		{"id":"frame","type":"image","title":"private-auto-title","metadata":{"batchSourceNodeId":"sequence","composerContent":"private-step","storageKey":"resource:frame"}},
+		{"id":"detached","type":"image","title":"private-orphan","metadata":{"batchOperation":"creative","batchRowId":"action-variation:2","prompt":"private-direction","storageKey":"resource:detached"}}
+	]}`
+	public, allowed, err := publicCanvasProject(&model.CanvasProject{PayloadJSON: payload}, "share-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(public)
+	if err != nil || strings.Contains(string(encoded), "private-") || strings.Contains(string(encoded), "actionStepIds") || strings.Count(string(encoded), "动作关键帧") != 2 || len(allowed) != 2 || !allowed["frame"] || !allowed["detached"] {
+		t.Fatal("静态动作节点及其已断开结果不得公开原件绑定、私有提示或自动标题")
+	}
+}
+
+func TestPublicStudioSharesOnlyFinishedResources(t *testing.T) {
+	payload := `{"nodes":[
+		{"id":"cutout","type":"studio-cutout","metadata":{"storageKey":"resource:private-original","prompt":"private-cutout"}},
+		{"id":"outfit","type":"studio-outfit","metadata":{"composerContent":"private-style","batchTable":{"studioInputs":[{"storageKey":"resource:private-item"}],"studioOptions":{"brief":"private-brief","consent":true}}}},
+		{"id":"connected","type":"image","title":"private-auto","metadata":{"batchSourceNodeId":"outfit","references":["private-reference"],"storageKey":"resource:look"}},
+		{"id":"orphan","type":"image","title":"private-auto","metadata":{"batchRowId":"studio-recast:1","batchOperation":"creative","composerContent":"private-person","storageKey":"resource:portrait"}}
+	]}`
+	public, allowed, err := publicCanvasProject(&model.CanvasProject{PayloadJSON: payload}, "test-share")
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(public)
+	if err != nil || strings.Contains(string(encoded), "private-") || strings.Contains(string(encoded), "studioOptions") || len(allowed) != 2 || !allowed["look"] || !allowed["portrait"] {
+		t.Fatal("分享只能公开可见成品，不应泄漏草稿、原件、自动标题、素材授权或额外的资源权限")
+	}
+}
+
+func TestPublicProductVariationDoesNotPublishExportInputs(t *testing.T) {
+	payload := `{"nodes":[{"id":"scene","type":"product-variation","title":"商品裂变","metadata":{"productScenes":["white"],"prompt":"private-note","storageKey":"resource:private-cutout"}}]}`
+	public, allowed, err := publicCanvasProject(&model.CanvasProject{PayloadJSON: payload}, "share-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(public)
+	if err != nil || strings.Contains(string(encoded), "private-") || strings.Contains(string(encoded), "productScenes") || len(allowed) != 0 {
+		t.Fatal("本地换景工具的公开卡不得授予素材访问或公开导出设置")
+	}
+}
+
+func TestPublicPrintVectorDoesNotPublishOriginalOrOptions(t *testing.T) {
+	payload := `{"nodes":[{"id":"trace","type":"print-vector","title":"印花矢量描摹","metadata":{"printVectorDropWhite":true,"prompt":"private-note","storageKey":"resource:private-print"}}]}`
+	public, allowed, err := publicCanvasProject(&model.CanvasProject{PayloadJSON: payload}, "share-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(public)
+	if err != nil || !strings.Contains(string(encoded), "print-vector") || strings.Contains(string(encoded), "private-") || strings.Contains(string(encoded), "printVectorDropWhite") || len(allowed) != 0 {
+		t.Fatal("公开描摹节点只应保留空壳，不得授权读取原件或导出设置")
+	}
+}
+
+func TestPublicLocalEditDoesNotDiscloseDraftOrOriginal(t *testing.T) {
+	payload := `{"nodes":[{"id":"tool","type":"local-edit","metadata":{"storageKey":"resource:private-input","prompt":"private-note","localEditDraft":{"storageKey":"resource:private-ref","regions":[{"protect":true}]}}},{"id":"result","type":"image","title":"private-user-instruction","metadata":{"strictRegionSourceId":"private-source","prompt":"private-direction","storageKey":"resource:finished"}}]}`
+	public, allowed, err := publicCanvasProject(&model.CanvasProject{PayloadJSON: payload}, "share-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(public)
+	if err != nil || strings.Contains(string(encoded), "private-") || strings.Contains(string(encoded), "localEditDraft") || !strings.Contains(string(encoded), "局部修改结果") || !allowed["finished"] || len(allowed) != 1 {
+		t.Fatal("只可公开明确分享的成品，不公开局改原件绑定、提示词、默认结果标题或保护区草稿")
+	}
+}
+
+func TestPublicPngUtilityDoesNotGrantInputAccess(t *testing.T) {
+	for _, kind := range []string{"trim-transparent", "product-palette", "product-white-check", "product-white-matte", "product-square", "detail-slices", "print-tile-proof", "print-mirror", "print-alpha-plate", "print-density-300", "print-color-plates"} {
+		payload := `{"nodes":[{"id":"tool","type":"` + kind + `","metadata":{"storageKey":"resource:private-input","prompt":"private-choice"}}]}`
+		public, allowed, err := publicCanvasProject(&model.CanvasProject{PayloadJSON: payload}, "sample-share")
+		data, marshalErr := json.Marshal(public)
+		if err != nil || marshalErr != nil || len(allowed) != 0 || strings.Contains(string(data), "private-") {
+			t.Errorf("public %s must not authorize an original", kind)
+		}
+	}
+}
+
+func TestPublicDetailPageShowsOnlyScreenCopyAndPublicResultImages(t *testing.T) {
+	payload := `{"nodes":[
+		{"id":"suite","type":"product-detail-page","metadata":{"sharedDetailScreens":[{"headline":"private-spoof"}],"prompt":"private-description","batchTable":{"detailSourceKey":"resource:private-source","productLock":"internal-facts","rows":[{"id":"detail-1","cells":{"headline":"实拍展示","extra":"private-cell"},"prompt":"private-direction"},{"id":"detail-1","cells":{"headline":"private-duplicate"}},{"id":"unknown","cells":{"headline":"private-unknown"}},{"id":"detail-5","cells":{"headline":{"bad":"private-object"}}}]},"generationBatches":[{"inputSnapshot":"private-snapshot"}]}},
+		{"id":"result","type":"image","metadata":{"batchSourceNodeId":"suite","batchRowId":"detail-1","prompt":"internal-facts","composerContent":"private-direction","references":["resource:private-ref"],"skillSnapshot":{"name":"private-copy"},"storageKey":"resource:result","naturalWidth":750}},
+		{"id":"orphan","type":"image","metadata":{"batchSourceNodeId":"deleted-suite","batchOperation":"product","batchRowId":"detail-6","composerContent":"internal-facts","storageKey":"resource:orphan"}},
+		{"id":"other","type":"text","metadata":{"prompt":"普通公开提示词"}}
+	]}`
+	public, allowed, err := publicCanvasProject(&model.CanvasProject{PayloadJSON: payload}, "share-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(public)
+	if err != nil {
+		t.Fatal(err)
+	}
+	value := string(encoded)
+	for _, expected := range []string{`"sharedDetailScreens":[{"headline":"实拍展示","id":"detail-1"},{"headline":"","id":"detail-5"}]`, "/api/public/canvas-shares/share-token/resources/result/file", `"naturalWidth":750`, "普通公开提示词"} {
+		if !strings.Contains(value, expected) {
+			t.Errorf("missing public field %q", expected)
+		}
+	}
+	for _, forbidden := range []string{"private-", "internal-facts", "productLock", "detailSourceKey", "batchTable", "generationBatches", "storageKey"} {
+		if strings.Contains(value, forbidden) {
+			t.Errorf("unexpected private field: %s", forbidden)
+		}
+	}
+	if len(allowed) != 2 || !allowed["result"] || !allowed["orphan"] {
+		t.Fatalf("unexpected public resources: %v", allowed)
+	}
+}
+
+func TestPublicModelTryOnOnlySharesExplicitResult(t *testing.T) {
+	payload := `{"nodes":[{"id":"tool","type":"model-try-on","title":"模特换装","metadata":{"tryOnPersonId":"private-id","storageKey":"resource:private-person","prompt":"private-note"}},{"id":"orphan","type":"image","title":"private-auto-title","metadata":{"tryOnNodeId":"deleted","prompt":"private-directions","storageKey":"resource:final"}}]}`
+	public, allowed, err := publicCanvasProject(&model.CanvasProject{PayloadJSON: payload}, "share-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(public)
+	if err != nil || strings.Contains(string(encoded), "private-") || !strings.Contains(string(encoded), "模特换装结果") || len(allowed) != 1 || !allowed["final"] {
+		t.Fatal("公开换装卡只能展示结果图，不能暴露指令、绑定或授予原件访问")
+	}
+}
+
+func TestPublicObjectTransferOnlySharesExplicitResult(t *testing.T) {
+	payload := `{"nodes":[{"id":"tool","type":"object-transfer","title":"万物迁移","metadata":{"transferTargetId":"private-id","transferSubject":"private-object","storageKey":"resource:private-source","prompt":"private-note"}},{"id":"orphan","type":"image","title":"private-auto-title","metadata":{"transferNodeId":"deleted","prompt":"private-placement","storageKey":"resource:final"}}]}`
+	public, allowed, err := publicCanvasProject(&model.CanvasProject{PayloadJSON: payload}, "share-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(public)
+	if err != nil || strings.Contains(string(encoded), "private-") || !strings.Contains(string(encoded), "万物迁移结果") || len(allowed) != 1 || !allowed["final"] {
+		t.Fatal("迁移工具或孤立的结果公开了私有绑定、自动标题或原件")
 	}
 }

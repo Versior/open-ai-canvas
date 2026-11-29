@@ -33,11 +33,14 @@ import { useAssetStore } from "@/stores/use-asset-store";
 
 import { useCanvasNodeActions } from "./canvas-node-action-context";
 import { CanvasImageLayerControls } from "./canvas-image-layer-controls";
+import { ImageLayerRecoveryButtons } from "./canvas-node-status-content";
+import { imageLayerOrder } from "@/lib/canvas/canvas-image-layer-run.mjs";
 
 import { canvasThemes } from "@/lib/canvas-theme";
 import type { CanvasNodeRenderLOD } from "@/lib/canvas/canvas-node-lod";
 import { canvasConnectionTilt } from "@/lib/canvas/canvas-connection-tilt";
-import { storyboardMinNodeHeight } from "@/lib/canvas/canvas-storyboard-layout";
+import { hasImageBatchResult } from "@/lib/canvas/canvas-image-batch-retry";
+import { canvasPanelBase, canvasPanelScale, storyboardMinNodeHeight } from "@/lib/canvas/canvas-panel-layout.mjs";
 import { currentMediaVersion, hasMediaVersionHistory } from "@/lib/canvas/canvas-media-versions";
 import { resourceStorageLabel, resourceStorageLocation, resourceStorageTitle } from "@/lib/canvas/resource-storage-status";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
@@ -51,10 +54,11 @@ import type { NodeResizeCorner } from "@/lib/canvas/node-resize-geometry";
 import { useCanvasNodeResize } from "./use-canvas-node-resize";
 import { useCanvasConnectionTilt } from "./use-canvas-connection-tilt";
 import { useCanvasNodeResizeStyle } from "./canvas-node-resize-motion";
-import { canvasNodeRendersStatusContent, canvasNodeUsesCustomContent, CanvasNodeContent, CanvasNodeImageInfo, CanvasNodeProducedModel } from "./canvas-node-content";
+import { canvasNodeRendersStatusContent, canvasNodeUsesCustomContent, CanvasNodeContent, CanvasNodeImageInfo, CanvasNodeProducedModel, type CanvasNodeContentProps } from "./canvas-node-content";
 import { canvasNodeCanResyncTask } from "@/lib/canvas/canvas-task-state";
 import { canvasNodeStateScale } from "@/lib/canvas/canvas-text-scale";
 import "./canvas-node-state.css";
+import "./canvas-function-card.css";
 
 type CanvasTheme = (typeof canvasThemes)[keyof typeof canvasThemes];
 
@@ -96,7 +100,8 @@ type CanvasNodeProps = {
     onContentChange: (nodeId: string, content: string) => void;
     onToggleBatch?: (nodeId: string) => void;
     onSetBatchPrimary?: (node: CanvasNodeData) => void;
-    onRetry?: (node: CanvasNodeData) => void;
+    onRetry?: CanvasNodeContentProps["onRetry"];
+    layerRecoveryBusy?: boolean;
     onReloadResource?: (node: CanvasNodeData) => void;
     onOpenTaskDetails?: (node: CanvasNodeData) => void;
     onViewImage?: (node: CanvasNodeData) => void;
@@ -147,6 +152,7 @@ export const CanvasNode = React.memo(function CanvasNode({
     onToggleBatch,
     onSetBatchPrimary,
     onRetry,
+    layerRecoveryBusy,
     onReloadResource,
     onOpenTaskDetails,
     onViewImage,
@@ -162,7 +168,7 @@ export const CanvasNode = React.memo(function CanvasNode({
     const [isEditingTitle, setIsEditingTitle] = useState(false);
     const [titleDraft, setTitleDraft] = useState(data.title);
     const { download: downloadNode, duplicate: duplicateNode, deleteNode, openMediaVersions, dramaStaleNodeIds, refreshFromDrama } = useCanvasNodeActions();
-    const hasImageContent = data.type === CanvasNodeType.Image && Boolean(data.metadata?.content);
+    const hasImageContent = data.type === CanvasNodeType.Image && hasImageBatchResult(data);
     const hasVideoContent = data.type === CanvasNodeType.Video && Boolean(data.metadata?.content);
     const hasAudioContent = data.type === CanvasNodeType.Audio && Boolean(data.metadata?.content || data.metadata?.storageKey);
     const mediaDimensionLabel = formatMediaDimensionLabel(data, hasImageContent || hasVideoContent);
@@ -177,10 +183,12 @@ export const CanvasNode = React.memo(function CanvasNode({
     const showStatusTrack = Boolean(resourceLabel || data.metadata?.locked || isBatchRoot || (isBatchChild && !readOnly) || (hasMediaContent && !readOnly) || showVersionBadge || dramaStale);
     const isActive = isConnectionTarget || isSelected || isFocusRelated;
     const showConnectionRails = !isConnecting && (hovered || isSelected || isFocusRelated);
-    const effectiveRenderLOD: CanvasNodeRenderLOD = renderLOD === "full" || hovered || isEditingContent || isEditingTitle || mediaActive ? "full" : renderLOD;
+    const definition = getNodeDefinition(data.type);
+    const functionBase = canvasPanelBase(data, definition?.paletteGroup ? definition.defaultSize : undefined);
+    const effectiveRenderLOD: CanvasNodeRenderLOD = renderLOD === "full" || functionBase || hovered || isEditingContent || isEditingTitle || mediaActive ? "full" : renderLOD;
     const showChrome = effectiveRenderLOD === "full";
     const nodeState = isFocusRelated ? "focus" : isConnectionTarget ? "target" : isSelected ? "selected" : isRelated && !isBatchChild ? "related" : "idle";
-    const showOutputConnection = getNodeDefinition(data.type)?.showOutputConnection !== false;
+    const showOutputConnection = definition?.showOutputConnection !== false;
     // 已下线的电商节点只保留数据和占位，两侧都不提供连接点。
     const connectable = !isRetiredEcommerceNode(data);
     const assetTags = data.metadata?.assetTags?.filter((tag) => tag.trim()) || [];
@@ -188,14 +196,16 @@ export const CanvasNode = React.memo(function CanvasNode({
     const textareaRef = useRef<HTMLTextAreaElement>(null);
     const nodeRef = useRef<HTMLDivElement>(null);
     const shellRef = useRef<HTMLDivElement>(null);
-    const resizeMotion = useCanvasNodeResizeStyle(nodeRef, data, dragOffset);
+    const resizeMotion = useCanvasNodeResizeStyle(nodeRef, data, dragOffset, functionBase);
     const toggleBatch = useCallback(() => onToggleBatch?.(data.id), [data.id, onToggleBatch]);
     const handleResizePointerDown = useCanvasNodeResize(data, scale, scriptMinHeight, onResize, readOnly);
     const generationStatus = data.metadata?.status;
     const generationRevealing = useGenerationReveal(generationStatus, disableMediaEffects);
     const statusShownInContent = canvasNodeRendersStatusContent(data, { isBatchRoot, isEditingContent, hasCustomRenderer: Boolean(renderNodeContent) });
     const statusBadge = generationStatus === "success" ? (generationRevealing ? generationStatus : undefined) : (generationStatus === "loading" || generationStatus === "error") && !statusShownInContent ? generationStatus : undefined;
-    const canResyncTask = canvasNodeCanResyncTask(data.metadata);
+    const layer = imageLayerOrder(data.metadata);
+    const pendingLayer = generationStatus === "idle" && data.metadata?.layerExtraction?.phase === "background-removal-required";
+    const canResyncTask = !layer && canvasNodeCanResyncTask(data.metadata, data.id);
 
     useEffect(() => {
         const textarea = textareaRef.current;
@@ -262,6 +272,7 @@ export const CanvasNode = React.memo(function CanvasNode({
                     width: data.width,
                     height: data.height,
                     "--canvas-node-state-scale": canvasNodeStateScale(data.width, data.height),
+                    ...(functionBase && { "--canvas-function-scale": canvasPanelScale(data, functionBase) }),
                     contain: "layout style",
                     ...(entranceDelay === null ? {} : { "--agent-enter-delay": `${entranceDelay}ms` }),
                 } as CSSProperties
@@ -348,7 +359,8 @@ export const CanvasNode = React.memo(function CanvasNode({
                 }}
             >
                 <div
-                    className={`relative flex h-full w-full items-center justify-center rounded-[inherit] ${isBatchRoot || data.type === CanvasNodeType.Script || data.type === CanvasNodeType.BatchTable || isComposerNode ? "overflow-visible" : "overflow-hidden"}`}
+                    data-function-group={functionBase && definition?.paletteGroup}
+                    className={`relative flex h-full w-full items-center justify-center rounded-[inherit] ${functionBase && showChrome ? "canvas-function-surface" : ""} ${isBatchRoot || data.type === CanvasNodeType.Script || data.type === CanvasNodeType.BatchTable || isComposerNode ? "overflow-visible" : "overflow-hidden"}`}
                     style={
                         {
                             background: hasImageContent || hasVideoContent || hasAudioContent ? "transparent" : theme.node.fill,
@@ -385,7 +397,8 @@ export const CanvasNode = React.memo(function CanvasNode({
                         mentionReferences={mentionReferences}
                         onContentChange={onContentChange}
                         onStopEditing={() => setIsEditingContent(false)}
-                        onRetry={onRetry}
+                        onRetry={readOnly && layer ? undefined : onRetry}
+                        layerRecoveryBusy={layerRecoveryBusy}
                         onReloadResource={onReloadResource}
                         onOpenTaskDetails={onOpenTaskDetails}
                         onToggleBatch={toggleBatch}
@@ -424,7 +437,7 @@ export const CanvasNode = React.memo(function CanvasNode({
                         {hasMediaContent && !readOnly ? <ResourceStorageBadge storageKey={data.metadata?.storageKey} active={isActive} theme={theme} /> : null}
                         {isBatchRoot ? <BatchToggleBadge count={batchCount} expanded={batchExpanded} theme={theme} onToggle={() => onToggleBatch?.(data.id)} /> : null}
                         {data.metadata?.imageLayerGroup && !readOnly ? <CanvasImageLayerControls node={data} /> : null}
-                        {isBatchChild && !data.metadata?.imageLayer && !data.metadata?.layerExtraction && !readOnly ? (
+                        {isBatchChild && hasImageContent && !data.metadata?.imageLayer && !data.metadata?.layerExtraction && !readOnly ? (
                             <BatchPrimaryBadge visible={batchPrimary || hovered || isSelected} selected={batchPrimary} theme={theme} onSelect={() => onSetBatchPrimary?.(data)} />
                         ) : null}
                         {dramaStale ? <DramaStaleBadge theme={theme} onRefresh={refreshFromDrama ? () => refreshFromDrama(data) : undefined} /> : null}
@@ -432,9 +445,17 @@ export const CanvasNode = React.memo(function CanvasNode({
                         {data.metadata?.locked ? <NodeLockBadge theme={theme} /> : null}
                     </div>
                 ) : null}
-                {/* 批次子图操作条：成功子项提供下载/副本/设为主图，失败子项提供重试/删除 */}
+                {pendingLayer && !readOnly && !data.metadata?.locked && onRetry ? (
+                    <div
+                        className="canvas-layer-pending-actions"
+                        style={{ "--canvas-gen-ink": theme.node.text, "--canvas-gen-surface": theme.toolbar.panel, "--canvas-gen-primary": theme.accent.primary, "--canvas-gen-on-primary": theme.accent.onPrimary } as CSSProperties}
+                    >
+                        <ImageLayerRecoveryButtons node={data} onRetry={onRetry} layerRecoveryBusy={layerRecoveryBusy} />
+                    </div>
+                ) : null}
+                {/* 拆层操作有独立的常驻入口；悬停只补充下载、副本等通用操作。 */}
                 {showChrome && isBatchChild && !readOnly && (hasImageContent || data.metadata?.status === "error") && (hovered || isSelected) ? (
-                    <div className="absolute inset-x-0 bottom-2 z-[var(--node-z-overlay)] flex justify-center" onMouseDown={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()}>
+                    <div className={`absolute z-[var(--node-z-overlay)] flex justify-center ${layer ? "left-2 top-2" : "inset-x-0 bottom-2"}`} onMouseDown={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()}>
                         <div className="flex items-center gap-0.5 rounded-[var(--r-md)] border px-1 py-1 backdrop-blur-xl" style={{ background: `${theme.toolbar.panel}e6`, borderColor: theme.toolbar.border }}>
                             {hasImageContent ? <BatchChildActionButton theme={theme} label="下载图片" icon={<Download className="size-3.5" />} onClick={() => downloadNode?.(data)} /> : null}
                             {hasImageContent ? <BatchChildActionButton theme={theme} label="创建副本" icon={<Copy className="size-3.5" />} onClick={() => duplicateNode?.(data)} /> : null}
@@ -447,7 +468,7 @@ export const CanvasNode = React.memo(function CanvasNode({
                                 />
                             ) : null}
                             {data.metadata?.status === "error" && canResyncTask ? <BatchChildActionButton theme={theme} label="重新获取结果" icon={<RefreshCw className="size-3.5" />} onClick={() => onReloadResource?.(data)} /> : null}
-                            {data.metadata?.status === "error" ? (
+                            {data.metadata?.status === "error" && !layer ? (
                                 <BatchChildActionButton theme={theme} label={data.metadata?.taskCanRecoverMedia ? "重新保存" : "重新生成"} icon={<RotateCcw className="size-3.5" />} onClick={() => onRetry?.(data)} />
                             ) : null}
                             {data.metadata?.status === "error" ? <BatchChildActionButton theme={theme} label="删除" icon={<Trash2 className="size-3.5" />} danger onClick={() => deleteNode?.(data)} /> : null}
@@ -535,6 +556,7 @@ function areCanvasNodePropsEqual(previous: CanvasNodeProps, next: CanvasNodeProp
         previous.onToggleBatch === next.onToggleBatch &&
         previous.onSetBatchPrimary === next.onSetBatchPrimary &&
         previous.onRetry === next.onRetry &&
+        previous.layerRecoveryBusy === next.layerRecoveryBusy &&
         previous.onReloadResource === next.onReloadResource &&
         previous.onOpenTaskDetails === next.onOpenTaskDetails &&
         previous.onViewImage === next.onViewImage &&
@@ -800,7 +822,13 @@ function NodeExternalHeader({
             onPointerDown={(event) => event.stopPropagation()}
         >
             <div className="flex min-w-0 items-center gap-1" style={{ maxWidth: maxHeaderWidth }}>
-                <Icon className="size-3 shrink-0" strokeWidth={1.8} />
+                {getNodeDefinition(node.type)?.paletteGroup ? (
+                    <span aria-hidden className="shrink-0 [&_svg]:size-3">
+                        {getNodeDefinition(node.type)?.icon}
+                    </span>
+                ) : (
+                    <Icon className="size-3 shrink-0" strokeWidth={1.8} />
+                )}
                 {editing ? (
                     <input
                         autoFocus

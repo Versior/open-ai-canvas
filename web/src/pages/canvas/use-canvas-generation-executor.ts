@@ -12,6 +12,11 @@ import { canvasVideoOperation } from "@/lib/canvas/canvas-video-reference-mode";
 import { isGenerationTaskCapacityError } from "@/lib/canvas/canvas-generation-batch";
 import { canvasGenerationInputPrompt } from "@/lib/canvas/canvas-generation-input-prompt";
 import { resolveCanvasBatchInputContext } from "@/lib/canvas/canvas-batch-input-snapshot";
+import { confirmedBatchImageConfig } from "@/lib/canvas/canvas-batch-image-model";
+import { boundBatchInputsCurrent } from "@/lib/canvas/canvas-batch-receipt";
+import { bindStudioOrder, printModelReferences } from "@/lib/canvas/commerce-image-edits.mjs";
+import { cropDataUrl } from "@/lib/canvas/canvas-image-data";
+import { resolveProcessableImageSource } from "@/services/canvas-original-image";
 import { isRetiredEcommerceNode } from "@/lib/canvas/canvas-retired-nodes";
 import { buildTextRewritePrompt } from "@/lib/prompts";
 import { resolveCanvasStyleExecution } from "@/lib/canvas/canvas-style-execution";
@@ -24,7 +29,7 @@ import type { Skill } from "@/services/api/skills";
 import { skillRuntime } from "@/services/skill-runtime";
 import { loadPromptMentionedAssets } from "@/services/user-data-sync";
 import type { GenerationTask } from "@/services/api/task-center";
-import { useConfigStore, useEffectiveConfig } from "@/stores/use-config-store";
+import { currentEffectiveConfig, useConfigStore, useEffectiveConfig } from "@/stores/use-config-store";
 import type { Asset } from "@/stores/use-asset-store";
 import { CanvasNodeType, type CanvasBatchInputSnapshot, type CanvasConnection, type CanvasNodeData } from "@/types/canvas";
 
@@ -150,8 +155,18 @@ export function useCanvasGenerationExecutor({
                     // 不接住它，异常会冲出整个提交（批次调度那条路已经单独接了一次），
                     // 节点状态停在「提交中」、用户看到的是点了没反应。
                     let generationConfig;
+                    const boundConfig = () =>
+                        confirmedBatchImageConfig(
+                            currentEffectiveConfig(),
+                            sourceNode,
+                            nodesRef.current.find((n) => n.id === sourceNode?.metadata?.batchSourceNodeId),
+                            options?.inputSnapshot,
+                        );
+                    let confirmedConfig;
                     try {
-                        generationConfig = buildGenerationConfig(effectiveConfig, sourceNode, mode, undefined, false, referenceImageSize);
+                        confirmedConfig = boundConfig();
+                        if (confirmedConfig && mode !== "image") throw Error("此功能节点只支持图片模型");
+                        generationConfig = confirmedConfig ?? buildGenerationConfig(effectiveConfig, sourceNode, mode, undefined, false, referenceImageSize);
                     } catch (error) {
                         failPreflight(error);
                         return;
@@ -240,6 +255,7 @@ export function useCanvasGenerationExecutor({
                             );
 
                         let rawGenerationContext: Awaited<ReturnType<typeof hydrateNodeGenerationContext>>;
+                        let beforeTaskCreate: (() => void) | undefined;
                         // AutoDL/其他声明式视频协议需要结构化参考素材；只有普通
                         // 模型视频接口才把提示词视为纯文本输入。
                         const usesWorkflowProvider = Boolean(mode !== "text" && generationConfig.taskWorkflowProvider && generationConfig.taskWorkflowProvider !== "model");
@@ -251,13 +267,24 @@ export function useCanvasGenerationExecutor({
                             const contextAssets = options?.inputSnapshot ? assets : await loadPromptMentionedAssets(contextPrompt);
                             const baseContext = resolveCanvasBatchInputContext(options?.inputSnapshot, () => buildNodeGenerationContext(nodeId, nodesRef.current, connectionsRef.current, contextPrompt, contextAssets, promptOnly));
                             const requirements = generationModelRequirements(mode, baseContext, sourceNode, generationConfig, true);
-                            generationConfig = buildGenerationConfig(effectiveConfig, sourceNode, mode, requirements, false, referenceImageSize);
+                            generationConfig = confirmedConfig ?? buildGenerationConfig(effectiveConfig, sourceNode, mode, requirements, false, referenceImageSize);
                             const compatibilityError = usesWorkflowProvider ? "" : modelCompatibilityError(generationConfig, generationConfig.model, requirements);
                             if (compatibilityError) throw new Error(translate("canvasPage.generation.modelIncompatible", { error: compatibilityError }));
+                            if (confirmedConfig) {
+                                const binding = bindStudioOrder(sourceNode, () => ({ nodes: nodesRef.current, connections: connectionsRef.current }), baseContext.referenceImages, confirmedConfig, options?.inputSnapshot, boundBatchInputsCurrent);
+                                if (!binding) throw Error("图片订单绑定缺失，未提交任务");
+                                beforeTaskCreate = () => {
+                                    boundConfig();
+                                    binding.check();
+                                };
+                                const selection = binding.print;
+                                if (selection?.crop)
+                                    baseContext.referenceImages = await printModelReferences({ source: `${selection.id}:${selection.storageKey}`, crop: selection.crop }, baseContext.referenceImages, resolveProcessableImageSource, cropDataUrl);
+                            }
                             const referenceLimits = usesWorkflowProvider ? undefined : modelGroupReferenceLimits(effectiveConfig, generationConfig.model, mode, requirements);
                             rawGenerationContext = await hydrateNodeGenerationContext(baseContext, projectId, domainProjectId, mode, mode === "video" && Boolean(referenceLimits?.maxAudios), !promptOnly, referenceLimits, false);
                             const hydratedRequirements = generationModelRequirements(mode, rawGenerationContext, sourceNode, generationConfig);
-                            generationConfig = buildGenerationConfig(effectiveConfig, sourceNode, mode, hydratedRequirements, false, referenceImageSize);
+                            generationConfig = confirmedConfig ?? buildGenerationConfig(effectiveConfig, sourceNode, mode, hydratedRequirements, false, referenceImageSize);
                             const hydratedCompatibilityError = usesWorkflowProvider ? "" : modelCompatibilityError(generationConfig, generationConfig.model, hydratedRequirements);
                             if (hydratedCompatibilityError) throw new Error(translate("canvasPage.generation.modelIncompatible", { error: hydratedCompatibilityError }));
                         } catch (error) {
@@ -416,6 +443,7 @@ export function useCanvasGenerationExecutor({
                             generationConfig,
                             generationContext,
                             controller,
+                            beforeTaskCreate,
                             expectedUserScope,
                             editingTextNode,
                             styleMetadata,

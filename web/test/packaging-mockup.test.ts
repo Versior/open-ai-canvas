@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { packagingMockupConfig, packagingMockupInput, packagingMockupPrompt, packagingMockupRequirements, packagingMockupScenes } from "../src/lib/packaging/mockup";
 import { defaultImageParamsForModel } from "../src/lib/model-selection";
 import { defaultModelCapabilityConfig } from "../src/lib/model-capabilities";
@@ -10,10 +10,16 @@ import type { CreateTaskInput } from "../src/services/api/task-center";
 
 const originalAdapter = apiClient.defaults.adapter;
 const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+beforeEach(() => {
+    Object.defineProperty(globalThis, "navigator", { configurable: true, value: { locks: { request: async (_: string, operation: () => Promise<unknown>) => operation() } } });
+});
 afterEach(() => {
     apiClient.defaults.adapter = originalAdapter;
     if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow);
     if (!originalWindow) Reflect.deleteProperty(globalThis, "window");
+    if (originalNavigator) Object.defineProperty(globalThis, "navigator", originalNavigator);
+    else Reflect.deleteProperty(globalThis, "navigator");
 });
 
 const project: PackagingProject = {

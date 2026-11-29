@@ -58,10 +58,11 @@ type ImageCapabilityConfig struct {
 }
 
 type ImageReferenceConfig struct {
-	PromptMaxChars int   `json:"promptMaxChars"`
-	MaxImages      int   `json:"maxImages"`
-	MaxImageBytes  int64 `json:"maxImageBytes"`
-	MaskSupported  bool  `json:"maskSupported"`
+	PromptMaxChars       int   `json:"promptMaxChars"`
+	MaxImages            int   `json:"maxImages"`
+	MaxImageBytes        int64 `json:"maxImageBytes"`
+	MaskSupported        bool  `json:"maskSupported"`
+	StrictRegionVerified bool  `json:"strictRegionVerified,omitempty"`
 }
 
 type ImageSizeConfig struct {
@@ -203,6 +204,19 @@ func DecodeModelCapabilityConfig(raw string) (*ModelCapabilityConfig, error) {
 	return &value, nil
 }
 
+// 蒙版合同可以复用，实际验收不能跨渠道、上游型号、协议或发行包复用。
+func (c *ModelCapabilityConfig) clearStrictRegionVerification() {
+	if c != nil && c.Image != nil {
+		c.Image.References.StrictRegionVerified = false
+	}
+}
+
+func (c *ModelCapabilityConfig) checkStrictRegionBinding(before *model.ChannelModel, upstream string, protocol model.ChannelInterfaceType, digest string) {
+	if before.ID == "" || firstNonEmpty(before.ProviderModelKey, before.ModelKey) != upstream || before.Protocol != protocol || before.ProtocolRelease != digest || digest == "" {
+		c.clearStrictRegionVerification()
+	}
+}
+
 // normalizedChannelModelCapability 按渠道模型绑定的插件版本读取能力配置。
 func normalizedChannelModelCapability(channelModel *model.ChannelModel, registries ...*protocolcontract.Registry) (*ModelCapabilityConfig, error) {
 	if channelModel == nil {
@@ -223,7 +237,9 @@ func normalizedChannelModelCapability(channelModel *model.ChannelModel, registri
 	if err != nil {
 		return nil, fmt.Errorf("解析渠道模型能力配置失败：%w", err)
 	}
-	return NormalizeModelCapabilityConfigForModel(normalizeCapability(channelModel.Capability), string(channelModel.Protocol), firstNonEmpty(channelModel.ProviderModelKey, channelModel.ModelKey), config, registry)
+	config, err = NormalizeModelCapabilityConfigForModel(normalizeCapability(channelModel.Capability), string(channelModel.Protocol), firstNonEmpty(channelModel.ProviderModelKey, channelModel.ModelKey), config, registry)
+	config.restrictStrictRegionToTestedSKU(channelModel)
+	return config, err
 }
 
 func NormalizeModelCapabilityConfig(capability string, protocol string, input *ModelCapabilityConfig) (*ModelCapabilityConfig, error) {
@@ -298,6 +314,9 @@ func NormalizeModelCapabilityConfigForModel(capability string, protocol string, 
 			return nil, BadAuthRequest("请配置图片模型能力参数")
 		}
 		image := *input.Image
+		if !image.References.MaskSupported || image.References.MaxImages == 0 {
+			image.References.StrictRegionVerified = false
+		}
 		image.Size.Values = slices.Clip(image.Size.Values)
 		// 旧 OpenAI Images 配置要在插件投影写入 Parameters 前补齐换算表。
 		if image.Parameters == nil && strings.TrimSpace(protocol) == string(model.ChannelInterfaceOpenAIImage) {
@@ -572,6 +591,9 @@ func CapabilitySpecFromModelCapabilityConfig(config *ModelCapabilityConfig, capa
 		addInputConstraint(spec.Inputs, "image", 0, image.References.MaxImages)
 		if image.References.MaskSupported {
 			addInputConstraint(spec.Inputs, "mask", 0, 1)
+			if image.References.StrictRegionVerified {
+				addInputConstraint(spec.Inputs, "strictmask", 0, 1)
+			}
 		}
 		if image.Size.Parameter != "none" {
 			spec.Options["size"] = imageSizeOptionConstraint(image.Size)

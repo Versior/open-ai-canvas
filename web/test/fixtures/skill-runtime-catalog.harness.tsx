@@ -2,12 +2,12 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import React, { act } from "react";
 import { reconciler } from "@react-three/fiber";
 
-import { useSkillRuntimeCatalog } from "../src/components/skills/skill-runtime-picker";
-import { getActiveUserScope, setActiveUserScope } from "../src/lib/user-scope";
-import { apiClient } from "../src/services/api/request";
-import { addSkill, getSkill, listAddedSkills, listSkills } from "../src/services/api/skills";
-import { getPublicSkillCuration } from "../src/services/api/skill-curation";
-import { useUserStore, type LocalUser } from "../src/stores/use-user-store";
+import { useSkillRuntimeCatalog } from "@/components/skills/skill-runtime-picker";
+import { getActiveUserScope, setActiveUserScope } from "@/lib/user-scope";
+import { apiClient } from "@/services/api/request";
+import { addSkill, getSkill, listAddedSkills, listSkills } from "@/services/api/skills";
+import { getPublicSkillCuration } from "@/services/api/skill-curation";
+import { useUserStore, type LocalUser } from "@/stores/use-user-store";
 
 const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
 const originalRequest = apiClient.request;

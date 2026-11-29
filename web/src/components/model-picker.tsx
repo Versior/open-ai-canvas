@@ -8,7 +8,7 @@ import { canvasThemes, type CanvasTheme } from "@/lib/canvas-theme";
 import { modelCapabilityConfigFor, videoDurationOptions } from "@/lib/model-capabilities";
 import { formatPriceRange, modelQuoteDescription, modelQuoteRequest, normalizeTierResolution, priceTierSummaryLabel, priceTiersForCurrentSelection, tokenPriceRuleDescription } from "@/lib/model-pricing";
 import { compatibleModelInGroup, configuredModelDisplayName, modelCompatibilityError, resolveCompatibleModel, type ModelRequirements } from "@/lib/model-selection";
-import { groupModelsForPicker, isDirectSystemModel, modelChannelLabel, type ModelPickerGroup } from "@/lib/model-picker-groups";
+import { exactModelOptionLabel, groupModelsForPicker, isDirectSystemModel, modelChannelLabel, type ModelPickerGroup } from "@/lib/model-picker-groups";
 import { cn } from "@/lib/utils";
 import { modelDisplayName, modelIcon, modelOptionName, resolveModelChannel, selectableModelsByCapability, type AiConfig, type ModelCapability } from "@/stores/use-config-store";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
@@ -34,6 +34,8 @@ type ModelPickerProps = {
     variant?: "default" | "creation";
     requirements?: ModelRequirements;
     showConfiguredModelName?: boolean;
+    /** 已确认订单按渠道型号发单，不能在选择器中合并同名型号。 */
+    exactModel?: boolean;
     modelFilter?: (model: string) => boolean;
     /** 独立编辑或预览配置不读取当前会话的系统目录状态。 */
     catalogSource?: "session" | "provided";
@@ -58,6 +60,7 @@ export function ModelPicker({
     variant = "creation",
     requirements,
     showConfiguredModelName = false,
+    exactModel = false,
     modelFilter,
     catalogSource = "session",
     modelDisabledReason,
@@ -90,11 +93,11 @@ export function ModelPicker({
         // 按需加载，避免静态模型展示也初始化整个用户会话模块。
         void import("@/lib/user-session").then(({ refreshSystemChannels }) => refreshSystemChannels()).catch(() => {});
     };
-    const optionGroups = useMemo(() => groupModelsForPicker(config, options), [config, options]);
+    const optionGroups = useMemo(() => groupModelsForPicker(config, options, exactModel), [config, options, exactModel]);
     const storedCurrent = value?.trim() || "";
     // 参数档位会在选中模型后由调用方归一到其能力配置，不能因为旧模型留下的参数而禁止切换。
     const selectionRequirements = requirements ? { ...requirements, videoSeconds: undefined, imageSize: undefined, options: undefined } : undefined;
-    const resolvedCurrent = isDirectSystemModel(config, storedCurrent) ? storedCurrent : resolveCompatibleModel(config, storedCurrent, selectionRequirements) || storedCurrent;
+    const resolvedCurrent = exactModel || isDirectSystemModel(config, storedCurrent) ? storedCurrent : resolveCompatibleModel(config, storedCurrent, selectionRequirements) || storedCurrent;
     // 旧画布可能保存过已下架或前端历史内置模型；它们不能重新进入当前可选目录。
     const current = options.includes(resolvedCurrent) ? resolvedCurrent : "";
     const currentPrice = modelMenuPrice(config, current, capability, false, requirements);
@@ -332,7 +335,7 @@ export function ModelPicker({
                                                         theme={theme}
                                                         creationVariant
                                                         showConfiguredModelName={showConfiguredModelName}
-                                                        label={group.kind === "product" ? modelGroup.label : undefined}
+                                                        label={exactModel ? exactModelOptionLabel(config, displayModel) : group.kind === "product" ? modelGroup.label : undefined}
                                                         requirements={requirements}
                                                         showPrice={showOptionPrices && creditsEnabled}
                                                         disabledReason={disabledReason}
@@ -397,7 +400,7 @@ export function ModelPicker({
                     aria-haspopup="listbox"
                     aria-expanded={open}
                     aria-label={placeholder}
-                    title={current ? pickerModelOptionLabel(config, current, showConfiguredModelName) : placeholder}
+                    title={current ? (exactModel ? exactModelOptionLabel(config, current) : pickerModelOptionLabel(config, current, showConfiguredModelName)) : placeholder}
                     onKeyDown={handleTriggerKeyDown}
                 >
                     <span className="canvas-model-picker-label flex min-w-0 items-center gap-2">
@@ -406,7 +409,9 @@ export function ModelPicker({
                         </span>
                         <span className="canvas-model-picker-trigger-text min-w-0 flex-1 truncate">
                             {current ? (
-                                adaptiveTrigger && currentLabelParts ? (
+                                exactModel ? (
+                                    exactModelOptionLabel(config, current)
+                                ) : adaptiveTrigger && currentLabelParts ? (
                                     <>
                                         <span className="canvas-model-picker-trigger-primary">{currentLabelParts.primary}</span>
                                         {currentLabelParts.secondary ? <span className="canvas-model-picker-trigger-secondary">{` · ${currentLabelParts.secondary}`}</span> : null}

@@ -27,11 +27,13 @@ export function imagePriceSelector(quality: string, size: string, profile?: Imag
     if (quality && quality !== "auto" && quality !== "any") selector.quality = quality;
     if (size && size !== "auto" && size !== "any") selector.size = size;
     const pixel = buildImageResolutionOptions([size])[0];
-    if (pixel) {
+    const resolution = imageResolution?.trim().toLowerCase();
+    if (resolution && resolution !== "auto" && resolution !== "any") selector.resolution = resolution;
+    else if (pixel) {
         selector.resolution = profile?.size.presets?.find((preset) => preset.size.toLowerCase() === size)?.tier || pixel.tier;
     } else if (isImageResolutionTier(quality)) {
         selector.resolution = quality;
-    } else if (profile?.size.parameter === "aspect_ratio") {
+    } else if (profile?.size.parameter === "aspect_ratio" && !profile.resolution.supported) {
         const tier = ({ low: "1k", medium: "2k", high: "4k" } as Record<string, string>)[quality];
         if (tier && profile.quality.supported) selector.resolution = tier;
         else if (!profile.quality.supported) {

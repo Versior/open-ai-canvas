@@ -55,6 +55,18 @@ func (s *Service) createGenerationTask(userID string, req CreateTaskRequest, sub
 		return nil, err
 	}
 	if metadata, ok := normalizedInput["metadata"].(map[string]any); ok {
+		if composesRegion(metadata) && (taskType != "canvas_image" || isTextReplayTaskRequest(normalizedInput)) {
+			return nil, BadAuthRequest("严格局改或裁片重绘只接受服务端画布图片任务，不能使用文本回放")
+		}
+		if _, cropped := metadata["regionCrop"]; cropped && !composesRegion(metadata) {
+			return nil, BadAuthRequest("选区裁片不允许降级为整图重绘")
+		}
+		if err := validateObjectTransferIntent(metadata); err != nil {
+			return nil, err
+		}
+		if marked, present := metadata["modelTryOn"]; present && (marked != true || !wantsStrictRegion(normalizedInput)) {
+			return nil, BadAuthRequest("模特换装不允许降级为整图重绘")
+		}
 		if err := validateStudioDetailSubmission(taskType, prompt, normalizedInput, metadata); err != nil {
 			return nil, err
 		}
@@ -188,7 +200,7 @@ func (s *Service) createGenerationTask(userID string, req CreateTaskRequest, sub
 	if err := s.requireCustomChannelsForTaskInput(normalizedInput); err != nil {
 		return nil, err
 	}
-	if err := s.ValidateTaskCapability(normalizedInput); err != nil {
+	if err := s.validateTaskCapability(normalizedInput, userID); err != nil {
 		return nil, err
 	}
 	if containsInlineMediaDataURL(normalizedInput) {

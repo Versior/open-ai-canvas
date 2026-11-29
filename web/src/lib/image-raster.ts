@@ -8,6 +8,10 @@ export async function prepareRasterSource(source: string, readBlob?: () => Promi
         if (!response.ok) throw new Error(`原图读取失败（${response.status}）`);
         blob = await response.blob();
     }
+    return rasterBlobSource(blob);
+}
+
+export function rasterBlobSource(blob: Blob) {
     const url = URL.createObjectURL(blob);
     return { url, release: () => URL.revokeObjectURL(url) };
 }

@@ -6,20 +6,20 @@ import "./image-pack-reveal.css";
 
 let activeScenes = 0;
 
-export default function ImagePackReveal({ images, anchor, results, onComplete }: { images: readonly PackImage[]; anchor: HTMLElement; results: HTMLElement; onComplete: () => void }) {
+export default function ImagePackReveal({ images, anchor, results, onComplete, onFallback = onComplete }: { images: readonly PackImage[]; anchor: HTMLElement; results: HTMLElement; onComplete: () => void; onFallback?: () => void }) {
     const [canvas, setCanvas] = useState<HTMLCanvasElement | null>(null);
     const [phase, setPhase] = useState<PackPhase>("loading");
 
     useEffect(() => {
         if (!canvas) return;
         // 与一次最多展示八张图片的范围一致，避免第五张起跳过开包。
-        if (activeScenes >= 8) return onComplete();
+        if (activeScenes >= 8) return onFallback();
         activeScenes += 1;
         let active = true;
         const animations: Animation[] = [];
         const fail = () => {
-            console.warn("图片生成动效未能播放，已直接显示生成结果。");
-            onComplete();
+            console.warn("图片开包动效未能播放，已改用普通结果展示。");
+            onFallback();
         };
         // 动效失败只降级展示，生成结果和保存状态仍由任务流程决定。
         try {
@@ -86,7 +86,7 @@ export default function ImagePackReveal({ images, anchor, results, onComplete }:
             activeScenes -= 1;
             fail();
         }
-    }, [canvas, images, anchor, results, onComplete]);
+    }, [canvas, images, anchor, results, onComplete, onFallback]);
 
     return (
         <div className="image-generation-reveal" data-phase={phase} inert={phase !== "opening" ? true : undefined} data-canvas-no-zoom onPointerDown={(event) => event.stopPropagation()}>

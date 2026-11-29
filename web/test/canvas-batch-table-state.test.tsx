@@ -13,6 +13,7 @@ import { createModelChannel, defaultConfig } from "@/stores/use-config-store";
 import { defaultImageCapabilityConfig } from "@/lib/model-capabilities";
 import { projectImageParameters } from "@/lib/image-parameters";
 import { CanvasNodeType, type CanvasConnection, type CanvasNodeData } from "@/types/canvas";
+import { batchImageTestConfig, confirmBatchImage } from "./helpers/confirmed-batch-image";
 
 function fixture() {
     const image = (id: string): CanvasNodeData => ({ id, type: CanvasNodeType.Image, title: id, position: { x: 0, y: 0 }, width: 200, height: 200, metadata: { content: `/api/resources/${id}/file`, storageKey: `resource:${id}` } });
@@ -53,8 +54,8 @@ function freeze<T>(value: T): T {
     return value;
 }
 
-function prepare(state: ReturnType<typeof fixture>, nodes = state.nodes, settings = defaultConfig) {
-    return prepareCanvasBatchTableGeneration({ nodes, connections: state.connections, sourceNodeId: state.source.id, rows: state.source.metadata!.batchTable!.rows, config: defaultConfig, settings, assets: [] });
+function prepare(state: ReturnType<typeof fixture>, nodes = state.nodes, config = batchImageTestConfig, settings = confirmBatchImage(config)) {
+    return prepareCanvasBatchTableGeneration({ nodes, connections: state.connections, sourceNodeId: state.source.id, rows: state.source.metadata!.batchTable!.rows, config, settings, assets: [] });
 }
 
 describe("batch table state transitions", () => {
@@ -141,6 +142,7 @@ describe("batch table state transitions", () => {
         const channel = createModelChannel({
             id: "batch",
             interfaceType: "openai-image",
+            apiKey: "test-only",
             models: ["image"],
             modelCosts: [{ model: "image", capability: "image", capabilityConfig: { version: 1, image }, billingMode: "fixed_request", unitPriceMicrocredits: 0 }],
         });
@@ -150,7 +152,7 @@ describe("batch table state transitions", () => {
             generationSpec: specFromConfig("image", "stale prompt", { ...configured, size: "1:1", imageResolution: "1K", imageParameters: JSON.stringify({ ratio: "1:1" }), quality: "low", transparentBackground: "false" }),
         };
         const settings = { ...configured, size: "3:2", imageResolution: "4K", imageParameters: JSON.stringify({ ratio: "3:2" }), quality: "high", transparentBackground: "true" };
-        const candidate = prepare(state, state.nodes, settings);
+        const candidate = prepare(state, state.nodes, configured, confirmBatchImage(configured, settings));
         const output = candidate.nodes.find((node) => node.id === state.output.id)!;
         const spec = readNodeGenerationSpec(output)!;
         expect(output.metadata?.generationSpec).toBeUndefined();

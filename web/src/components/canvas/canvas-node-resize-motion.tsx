@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRe
 
 import { createCanvasNodeResizeMotion, type CanvasNodeResizeMotion } from "@/lib/canvas/canvas-node-resize-motion";
 import { canvasNodeStateScale } from "@/lib/canvas/canvas-text-scale";
+import { canvasPanelScale } from "@/lib/canvas/canvas-panel-layout.mjs";
 import type { CanvasNodeData, Position } from "@/types/canvas";
 
 // 比例过渡沿用 BeUI AspectRatio 的弹簧手感，直接插值几何以保留画布坐标与媒体比例。
@@ -50,7 +51,7 @@ export function useCanvasNodeResizeMotion() {
 }
 
 /** 节点只更新 DOM 几何，不逐帧重渲染媒体、编辑器或整张画布。 */
-export function useCanvasNodeResizeStyle(ref: RefObject<HTMLDivElement | null>, node: CanvasNodeData, dragOffset?: Position) {
+export function useCanvasNodeResizeStyle(ref: RefObject<HTMLDivElement | null>, node: CanvasNodeData, dragOffset?: Position, functionBase?: { width: number; height: number }) {
     const motion = useCanvasNodeResizeMotion();
     const latest = useRef({ node, dragOffset });
     const update = useCallback(() => {
@@ -62,7 +63,8 @@ export function useCanvasNodeResizeStyle(ref: RefObject<HTMLDivElement | null>, 
         element.style.width = `${visual.width}px`;
         element.style.height = `${visual.height}px`;
         element.style.setProperty("--canvas-node-state-scale", String(canvasNodeStateScale(visual.width, visual.height)));
-    }, [motion, ref]);
+        if (functionBase) element.style.setProperty("--canvas-function-scale", String(canvasPanelScale({ ...node, width: visual.width, height: visual.height }, functionBase)));
+    }, [motion, ref, functionBase]);
     useLayoutEffect(() => {
         latest.current = { node, dragOffset };
         if (motion?.getGeometry(node.id)) update();

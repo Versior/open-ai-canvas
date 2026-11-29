@@ -63,7 +63,7 @@ export function applyCapabilityTemplate(id: string, values: ChannelModelFormValu
             image: {
                 ...previous,
                 ...image,
-                references: { ...previous?.references, ...image.references },
+                references: { ...previous?.references, ...image.references, strictRegionVerified: false },
                 size: { ...previous?.size, ...image.size },
                 resolution: { ...previous?.resolution, ...image.resolution },
                 quality: { ...previous?.quality, ...image.quality },

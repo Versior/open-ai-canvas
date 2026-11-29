@@ -19,6 +19,9 @@ func validateChannelModelTierCapabilities(tiers []model.ChannelModelPriceTier, r
 		if err != nil || config == nil || config.Image == nil {
 			return BadAuthRequest("图片模型能力配置无效，无法校验价格档规格")
 		}
+		if err := validateImageSizePresetRequirement(capability, protocol, config); err != nil {
+			return err
+		}
 		image := config.Image
 		if image.Parameters != nil {
 			for _, tier := range tiers {

@@ -1,16 +1,17 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { canvasAppearanceForPreset, resolveCanvasAppearance, switchCanvasAppearanceTheme, updateCustomCanvasAppearance } from "../src/lib/canvas/canvas-appearance";
 import { useThemeStore } from "../src/stores/use-theme-store";
-import { useCanvasThemeStore } from "../src/stores/canvas/use-canvas-theme-store";
+import { useActiveTheme } from "../src/stores/canvas/use-canvas-theme-store";
 
 const workspaceBefore = useThemeStore.getState().theme;
-const canvasBefore = useCanvasThemeStore.getState().theme;
 afterEach(() => {
     useThemeStore.setState({ theme: workspaceBefore });
-    useCanvasThemeStore.setState({ theme: canvasBefore, active: false });
 });
 
 describe("canvas theme ownership", () => {
-    test("default workspace aliases share the white semantic background", async () => {
+    test("explicit light and dark keep their own semantic backgrounds", async () => {
         const css = await Bun.file(new URL("../src/styles/globals.css", import.meta.url)).text();
         expect(css.match(/--background:\s*(#[a-f0-9]+);/i)?.[1].toUpperCase()).toBe("#FFFFFF");
         expect(css).toContain("--user-page-bg: var(--background)");
@@ -19,32 +20,24 @@ describe("canvas theme ownership", () => {
         expect(css).toContain("--user-page-bg: #151517");
     });
 
-    test("defaults to black while allowing an explicit light theme", () => {
-        expect(useCanvasThemeStore.getInitialState().theme).toBe("dark");
-        useCanvasThemeStore.getState().setTheme("light");
-        expect(useCanvasThemeStore.getState().theme).toBe("light");
-    });
-    test("editing the canvas theme never mutates the workspace preference", () => {
-        useThemeStore.setState({ theme: "light" });
-        useCanvasThemeStore.setState({ active: true });
-        useCanvasThemeStore.getState().setTheme("dark");
-        expect(useThemeStore.getState().theme).toBe("light");
-        expect(useCanvasThemeStore.getState().theme).toBe("dark");
-        useCanvasThemeStore.setState({ active: false });
+    test("the workspace and the unscoped first render default to dark", () => {
+        expect(useThemeStore.getInitialState().theme).toBe("dark");
+        function Probe() {
+            return useActiveTheme();
+        }
+        expect(renderToStaticMarkup(createElement(Probe))).toBe("dark");
+        useThemeStore.getState().setTheme("light");
+        useThemeStore.getState().setTheme("invalid" as "light");
         expect(useThemeStore.getState().theme).toBe("light");
     });
-    test("workspace switches cannot change canvas preference", () => {
-        useCanvasThemeStore.setState({ theme: "light" });
-        useThemeStore.getState().setTheme("dark");
-        expect(useCanvasThemeStore.getState().theme).toBe("light");
-    });
-    test("rejects malformed canvas themes", () => {
-        useCanvasThemeStore.setState({ theme: "light", active: true });
-        useCanvasThemeStore.getState().setTheme("invalid" as "light");
-        expect(useCanvasThemeStore.getState().theme).toBe("light");
-    });
-    test("persistence source contract excludes transient route state", async () => {
-        const source = await Bun.file(new URL("../src/stores/canvas/use-canvas-theme-store.ts", import.meta.url)).text();
-        expect(source).toContain("partialize: ({ theme }) => ({ theme })");
+
+    test("entering with the opposite tone restores its fine tuning without editing the project", () => {
+        const dark = updateCustomCanvasAppearance(canvasAppearanceForPreset("slate"), { backgroundColor: "#253043", gridOpacity: 45 }, "dark");
+        const saved = canvasAppearanceForPreset("mint", dark);
+        const before = structuredClone(saved);
+        const shown = switchCanvasAppearanceTheme(saved, "dark");
+        expect(resolveCanvasAppearance(shown, "dark")).toEqual(resolveCanvasAppearance(dark, "dark"));
+        expect(switchCanvasAppearanceTheme(saved, "light")).toBe(saved);
+        expect(saved).toEqual(before);
     });
 });

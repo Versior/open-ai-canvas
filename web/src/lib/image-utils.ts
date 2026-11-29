@@ -15,7 +15,7 @@ export function formatDuration(milliseconds: number): string {
     return `${Math.trunc(seconds / 60)}分${String(seconds % 60).padStart(2, "0")}秒`;
 }
 
-function decodeDataUrl(url: string): { bytes: Uint8Array<ArrayBuffer>; mimeType: string } {
+export function decodeDataUrl(url: string): { bytes: Uint8Array<ArrayBuffer>; mimeType: string } {
     const separator = url.indexOf(",");
     if (!url.startsWith("data:") || separator < 0) throw new Error("无效的图片数据地址");
     const parameters = url.slice(5, separator).split(";");

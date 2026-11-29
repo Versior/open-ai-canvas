@@ -340,6 +340,12 @@
     justify-content: flex-start;
 }
 
+/* 分组纵向滚动，表格的横向滚动由 Ant Table 的 content 容器负责。 */
+[data-admin-root] .admin-channel-key-group .admin-table-scroll {
+    height: auto;
+    overflow: visible;
+}
+
 .admin-channel-detail-title {
     overflow-wrap: anywhere;
     font-size: 22px;
@@ -630,6 +636,11 @@
 
     .admin-channel-detail {
         overflow: clip;
+    }
+
+    .admin-channel-key-groups {
+        flex: none;
+        overflow: visible;
     }
 
     .admin-channel-key-groups {

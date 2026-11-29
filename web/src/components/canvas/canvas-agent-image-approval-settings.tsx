@@ -108,6 +108,7 @@ export function CanvasAgentImageApprovalSettings({
             </div>
             {model ? (
                 <ImageSettingsPanel
+                    referenceCounts={[initial.referenceNodeIds.length]}
                     config={{ ...config, model, imageModel: model, size: settings.size, imageResolution: settings.imageResolution || "auto", imageParameters: settings.imageParameters, quality: settings.quality, count: "1" }}
                     onConfigChange={changeOption}
                     theme={theme}

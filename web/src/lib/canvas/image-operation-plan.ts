@@ -26,6 +26,13 @@ export interface ImageSplitPiece {
 export const MAX_UPSCALE_LONG_EDGE = 4096;
 export const MAX_IMAGE_GRID = 12;
 
+/** 无缩放方版的内存预算取决于长边的平方，而不是输入面积。 */
+export function productSquareSide({ width, height }: PixelSize) {
+    const side = Math.max(width, height);
+    return side * side <= 12_000_000 ? side : undefined;
+}
+export const PRODUCT_SQUARE_TOO_LARGE = "方图超过 1200 万像素，请先缩小原图。";
+
 export function assertPixelSize(size: PixelSize): void {
     if (![size.width, size.height].every((n) => Number.isSafeInteger(n) && n > 0)) {
         throw new RangeError("图片尺寸必须是正整数");

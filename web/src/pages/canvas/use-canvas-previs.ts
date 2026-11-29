@@ -4,7 +4,8 @@ import { App } from "antd";
 import { nanoid } from "nanoid";
 
 import { imageMetadata, videoMetadata } from "@/lib/canvas/canvas-generation-task-sync";
-import { fitImageNodeSize, fitNodeSize, preserveImageNodeSize } from "@/lib/canvas/canvas-node-size";
+import { atCreationZoom, fitImageNodeSize, fitNodeSize, preserveImageNodeSize } from "@/lib/canvas/canvas-node-size";
+import { PREVIS_NODE_SIZE } from "@/lib/canvas/canvas-panel-layout.mjs";
 import { createCanvasNode } from "@/lib/canvas/canvas-project-domain";
 import { resolvePrevisShotCameraMove } from "@/lib/canvas/previs/previs-camera-techniques";
 import { findAvailableGenerationGroupPosition } from "@/lib/canvas/canvas-generation-layout";
@@ -30,6 +31,7 @@ type UseCanvasPrevisOptions = {
     previsScenes: PrevisScene[];
     nodesRef: { current: CanvasNodeData[] };
     connectionsRef: { current: CanvasConnection[] };
+    viewportRef: { current: { k: number } };
     getCanvasCenter: () => Position;
     setNodes: Dispatch<SetStateAction<CanvasNodeData[]>>;
     setConnections: Dispatch<SetStateAction<CanvasConnection[]>>;
@@ -40,11 +42,11 @@ type UseCanvasPrevisOptions = {
 };
 
 const NODE_STATUS_IDLE = "idle" as const;
-const PREVIS_NODE_SIZE = { width: 520, height: 340 } as const;
 const PREVIS_LEGACY_NODE_SIZE = { width: 760, height: 500 } as const;
 
 function shouldUpgradePrevisNodeSize(node: CanvasNodeData) {
     // 只迁移世界引擎曾经写入的默认尺寸；用户后续手动调整过的节点保持原样。
+    if (node.metadata?.manualSize || node.metadata?.creationZoom) return false;
     const isLegacyDefault = node.width === PREVIS_LEGACY_NODE_SIZE.width && node.height === PREVIS_LEGACY_NODE_SIZE.height;
     const isEarlyCompactDefault = node.width <= 720 && node.height <= 320;
     return isLegacyDefault || isEarlyCompactDefault;
@@ -65,6 +67,7 @@ export function useCanvasPrevis({
     previsScenes,
     nodesRef,
     connectionsRef,
+    viewportRef,
     getCanvasCenter,
     setNodes,
     setConnections,
@@ -95,7 +98,10 @@ export function useCanvasPrevis({
             let scene = createPrevisSceneFromTemplate(templateId, translate("canvasPage.previs.shot", { index: shotIndex }));
             const shot = scene.shots[0];
             scene = { ...scene, world: { ...PREVIS_DEFAULT_WORLD }, shots: [{ ...shot, name: translate("canvasPage.previs.shot", { index: shotIndex }) }] };
-            const node = createCanvasNode(CanvasNodeType.Video, position || getCanvasCenter(), {
+            const center = position || getCanvasCenter();
+            const zoom = viewportRef.current.k;
+            const node = createCanvasNode(CanvasNodeType.Video, center, {
+                creationZoom: zoom,
                 workflowKind: "shot",
                 workflowTitle: translate("canvasPage.previs.shot", { index: shotIndex }),
                 shotIndex,
@@ -107,8 +113,8 @@ export function useCanvasPrevis({
                 previsShotId: shot.id,
             });
             node.title = translate("canvasPage.previs.shot", { index: shotIndex });
-            node.width = PREVIS_NODE_SIZE.width;
-            node.height = PREVIS_NODE_SIZE.height;
+            Object.assign(node, atCreationZoom(PREVIS_NODE_SIZE, zoom));
+            node.position = { x: center.x - node.width / 2, y: center.y - node.height / 2 };
             const nextNodes = [...nodesRef.current, node];
             nodesRef.current = nextNodes;
             setNodes(nextNodes);
@@ -117,7 +123,7 @@ export function useCanvasPrevis({
             updateProject(projectId, { previsScenes: upsertPrevisSceneById(currentPrevisScenes(projectId, previsScenes), scene) });
             message.success(translate("canvasPage.previs.created"));
         },
-        [previsScenes, getCanvasCenter, message, nodesRef, projectId, setNodes, setSelectedConnectionId, setSelectedNodeIds, updateProject],
+        [previsScenes, getCanvasCenter, message, nodesRef, projectId, setNodes, setSelectedConnectionId, setSelectedNodeIds, updateProject, viewportRef],
     );
 
     const openPrevisWorkbench = useCallback(
@@ -436,10 +442,15 @@ export function useCanvasPrevis({
             const raced = findDramaPrevisDraft(nodesRef.current, latestScenes, request.episode.projectId, request.segment.id);
             if (raced) return raced.node.id;
             const pendingImages: CanvasNodeData[] = [];
+            const zoom = viewportRef.current.k;
+            const center = getCanvasCenter();
+            const place = (size: { width: number; height: number }) => findAvailableGenerationGroupPosition([...nodesRef.current, ...pendingImages], { x: center.x - size.width / 2, y: center.y - size.height / 2 }, size);
             const references = referenceInputs.map((reference) => {
                 const existingImage = imageFor(reference.resourceId) || pendingImages.find((item) => item.metadata?.storageKey === `resource:${reference.resourceId}`);
                 if (existingImage) return existingImage;
-                const image = createCanvasNode(CanvasNodeType.Image, findAvailableGenerationGroupPosition([...nodesRef.current, ...pendingImages], getCanvasCenter(), { width: 240, height: 160 }), {
+                const size = atCreationZoom({ width: 240, height: 160 }, zoom);
+                const image = createCanvasNode(CanvasNodeType.Image, center, {
+                    creationZoom: zoom,
                     content: resourceFileUrl(reference.resourceId),
                     storageKey: `resource:${reference.resourceId}`,
                     assetId: assetIds.get(reference.resourceId),
@@ -447,14 +458,15 @@ export function useCanvasPrevis({
                     ...(reference.castId ? { dramaRef: { projectId: request.episode.projectId, kind: "cast", id: reference.castId, baseResourceId: reference.resourceId } as const } : {}),
                 });
                 image.title = `${reference.label} · ${reference.name}`;
-                image.width = 240;
-                image.height = 160;
+                Object.assign(image, size, { position: place(size) });
                 pendingImages.push(image);
                 return image;
             });
             const firstFrameIndex = referenceInputs.findIndex((reference) => reference.firstFrame);
             const firstFrameNodeId = firstFrameIndex >= 0 ? references[firstFrameIndex].id : undefined;
-            const node = createCanvasNode(CanvasNodeType.Video, findAvailableGenerationGroupPosition([...nodesRef.current, ...pendingImages], getCanvasCenter(), PREVIS_NODE_SIZE), {
+            const size = atCreationZoom(PREVIS_NODE_SIZE, zoom);
+            const node = createCanvasNode(CanvasNodeType.Video, center, {
+                creationZoom: zoom,
                 workflowKind: "shot",
                 workflowTitle: scene.title,
                 workflowDescription: prompt,
@@ -471,7 +483,7 @@ export function useCanvasPrevis({
                 previsShotId: scene.activeShotId,
             });
             node.title = `${scene.title} · 预演`;
-            Object.assign(node, PREVIS_NODE_SIZE);
+            Object.assign(node, size, { position: place(size) });
             const nextNodes = [...nodesRef.current, ...pendingImages, node];
             const nextConnections = [...connectionsRef.current, ...[...new Set(references.map((reference) => reference.id))].map((referenceId) => ({ id: nanoid(), fromNodeId: referenceId, toNodeId: node.id }))];
             nodesRef.current = nextNodes;
@@ -482,7 +494,7 @@ export function useCanvasPrevis({
             message.info("已带入本段镜头脚本与参考图；3D 布局从空场景开始，请安排站位与机位");
             return node.id;
         },
-        [connectionsRef, getCanvasCenter, message, nodesRef, previsScenes, projectId, setConnections, setNodes, updateProject],
+        [connectionsRef, getCanvasCenter, message, nodesRef, previsScenes, projectId, setConnections, setNodes, updateProject, viewportRef],
     );
 
     return { addPrevisToCanvas, applyPrevisOutput, createPrevisShot, openPrevisWorkbench, prepareDramaPrevis, savePrevisScene };

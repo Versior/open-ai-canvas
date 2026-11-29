@@ -23,11 +23,11 @@ describe("image resolution tiers", () => {
         profile.size = { parameter: "size", values: ["1920x1080", "3840x2160", "2160x3840", "1824x1024"], default: "1920x1080", allowCustom: false };
         expect(imageResolutionChoices(profile.size.values)).toEqual(["1k", "2k", "4k"]);
         expect(imageSizeForResolution(buildImageResolutionOptions(profile.size.values), "1k", "16:9")).toBe("1824x1024");
-        expect(resolveImageRequestSize(profile, undefined, "1920x1080")).toEqual({ parameter: "size", value: "1920x1080" });
+        expect(resolveImageRequestSize(profile, { size: "1920x1080" })).toEqual({ parameter: "size", value: "1920x1080" });
         profile.size = { parameter: "aspect_ratio", values: ["16:9"], default: "16:9", allowCustom: false };
-        expect(resolveImageRequestSize(profile, undefined, "16:9")).toEqual({ parameter: "aspect_ratio", value: "16:9" });
+        expect(resolveImageRequestSize(profile, { size: "16:9" })).toEqual({ parameter: "aspect_ratio", value: "16:9" });
         profile.size = { parameter: "size", values: [], default: "auto", allowCustom: true };
-        expect(() => resolveImageRequestSize(profile, undefined, "1920x1080")).toThrow("16 的倍数");
+        expect(() => resolveImageRequestSize(profile, { size: "1920x1080" })).toThrow("16 的倍数");
     });
     test("将 Xiaobaishu 的精确尺寸整理为 1K、2K、4K 各十种比例", () => {
         const options = buildImageResolutionOptions(sizes);

@@ -1,21 +1,25 @@
 import { translate } from "@/i18n";
+import { isPairedEditKind, pairedTargetField } from "@/lib/canvas/paired-region-edit";
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { App } from "antd";
 import copyToClipboard from "copy-to-clipboard";
 import { nanoid } from "nanoid";
 
 import { NODE_DEFAULT_SIZE } from "@/constant/canvas";
+import { isFashionBatchType, isFashionOriginal } from "@/lib/canvas/fashion-batch";
+import { isStudioType } from "@/lib/canvas/commerce-studio";
 import { FOLDER_COLLAPSED_HEIGHT, FOLDER_COLLAPSED_WIDTH, FRAME_HEADER_HEIGHT, getFrameChildIds, getFrameChildren, isFrameNode } from "@/lib/canvas/canvas-frame";
 import { alignCanvasNodes, layoutCanvasAuto, layoutCanvasFlow, layoutCanvasNodes, nextCanvasVersionLabel, spreadCanvasNodes, type CanvasAlignmentMode } from "@/lib/canvas/canvas-layout";
 import { applyCanvasConnectionPromptSync } from "@/lib/canvas/canvas-resource-references";
 import { createCanvasNode, isHiddenBatchChild, removeCanvasNodes } from "@/lib/canvas/canvas-project-domain";
 import { isolateCopiedNodeMetadata, nextCopiedNodeTitle } from "@/lib/canvas/canvas-node-copy";
+import { getNodeDefinition } from "@/lib/canvas/node-registry";
 import { inheritCanvasNodeSize } from "@/lib/canvas/canvas-node-size";
 import { createCanvasImageEditCopy } from "@/lib/canvas/canvas-image-edit-copy";
 import { copyImageLayerSources } from "@/lib/canvas/canvas-image-layers";
 import { adoptMediaVersion, createNodeFromMediaVersion, mediaVersionAdoptBlock, removeMediaVersion } from "@/lib/canvas/canvas-media-versions";
 import { canvasEditLeases } from "@/services/canvas-edit-leases";
-import { CanvasNodeType, type CanvasConnection, type CanvasFolderStyle, type CanvasFolderTheme, type CanvasNodeData, type CanvasNodeMetadata, type CanvasNodeTypeId, type ContextMenuState, type Position } from "@/types/canvas";
+import { CanvasNodeType, isPngUtilityNode, type CanvasConnection, type CanvasFolderStyle, type CanvasFolderTheme, type CanvasNodeData, type CanvasNodeMetadata, type CanvasNodeTypeId, type ContextMenuState, type Position } from "@/types/canvas";
 import { cloneCanvasDrawing } from "@/lib/canvas/canvas-drawing-storage";
 import { isDrawingEngineAvailable, type CanvasDrawingEngine } from "@/lib/canvas/canvas-drawing-engine";
 import { useUserStore } from "@/stores/use-user-store";
@@ -36,6 +40,7 @@ type UseCanvasNodeOperationsOptions = {
     projectId: string;
     defaultDrawingEngine: CanvasDrawingEngine;
     nodesRef: { current: CanvasNodeData[] };
+    viewportRef: { current: { k: number } };
     connectionsRef: { current: CanvasConnection[] };
     selectedNodeIdsRef: { current: Set<string> };
     getCanvasCenter: () => Position;
@@ -52,6 +57,7 @@ export function useCanvasNodeOperations({
     projectId,
     defaultDrawingEngine,
     nodesRef,
+    viewportRef,
     connectionsRef,
     selectedNodeIdsRef,
     getCanvasCenter,
@@ -158,33 +164,54 @@ export function useCanvasNodeOperations({
         (type: CanvasNodeTypeId, position?: Position, workflowProvider?: "runninghub") => {
             if (type === CanvasNodeType.Drawing && !isDrawingEngineAvailable(defaultDrawingEngine, tldrawLicenseKey)) {
                 message.error(translate("canvasPage.connection.tldrawLicenseMissing"));
-                return;
+                return null;
             }
             const selectedWorkflowProvider = type === CanvasNodeType.Config ? workflowProvider || (workflowProviderPluginEnabled(runtimeStatuses, "runninghub") ? "runninghub" : undefined) : undefined;
             if (selectedWorkflowProvider && !workflowProviderPluginEnabled(runtimeStatuses, selectedWorkflowProvider)) {
                 message.error(translate("canvasPage.connection.runningHubDisabled"));
-                return;
+                return null;
             }
             const workflowTitle = type === CanvasNodeType.Config && selectedWorkflowProvider === "runninghub" ? translate("canvasPage.connection.runningHubWorkflow") : undefined;
             const metadata: CanvasNodeMetadata | undefined =
                 type === CanvasNodeType.Drawing ? { drawingEngine: defaultDrawingEngine } : type === CanvasNodeType.Config ? { generationMode: "image", workflowProvider: selectedWorkflowProvider || "model" } : undefined;
-            const node = inheritCanvasNodeSize(createCanvasNode(type, position || getCanvasCenter(), metadata), nodesRef.current);
+            const node = inheritCanvasNodeSize(createCanvasNode(type, position || getCanvasCenter(), metadata), nodesRef.current, { zoom: viewportRef.current.k });
             if (workflowTitle) node.title = workflowTitle;
+            const needsOrdinaryPhoto =
+                isStudioType(type) || type === CanvasNodeType.ProductVariation || isPairedEditKind(type) || type === CanvasNodeType.PrintVector || isPngUtilityNode(type) || type === CanvasNodeType.LocalEdit || isFashionBatchType(type);
+            if ((type === CanvasNodeType.PrintExtraction || type === CanvasNodeType.ProductDetailPage || type === CanvasNodeType.SkuDelivery || type === CanvasNodeType.ColorGrade || needsOrdinaryPhoto) && selectedNodeIdsRef.current.size === 1) {
+                const source = nodesRef.current.find(
+                    (n) => selectedNodeIdsRef.current.has(n.id) && n.type === CanvasNodeType.Image && (n.metadata?.storageKey || ((type === CanvasNodeType.PrintExtraction || type === CanvasNodeType.ProductDetailPage) && n.metadata?.content)),
+                );
+                if (source && (!needsOrdinaryPhoto || isFashionOriginal(source))) {
+                    if (isPairedEditKind(type)) node.metadata = { ...node.metadata, [pairedTargetField(type)]: source.id };
+                    if (isFashionBatchType(type) && node.metadata?.batchTable)
+                        node.metadata = { ...node.metadata, batchTable: { ...node.metadata.batchTable, ...(type === CanvasNodeType.MultiModel ? { multiModel: { garmentId: source.id } } : { poseSubjectId: source.id }) } };
+                    commitConnections([...connectionsRef.current, { id: nanoid(), fromNodeId: source.id, toNodeId: node.id }]);
+                }
+            }
             commitNodes([...nodesRef.current, node]);
             selectNodes(new Set([node.id]));
-            if (type === CanvasNodeType.Script) setDialogNodeId(null);
-            if (
-                type !== CanvasNodeType.Text &&
-                type !== CanvasNodeType.Script &&
-                type !== CanvasNodeType.BatchTable &&
-                type !== CanvasNodeType.Audio &&
-                type !== CanvasNodeType.Frame &&
-                type !== CanvasNodeType.Drawing &&
-                type !== CanvasNodeType.MediaConversion
-            )
-                setDialogNodeId(node.id);
+            if (type === CanvasNodeType.Script || getNodeDefinition(type)?.paletteGroup) setDialogNodeId(null);
+            else if (type !== CanvasNodeType.Text && type !== CanvasNodeType.BatchTable && type !== CanvasNodeType.Audio && type !== CanvasNodeType.Frame && type !== CanvasNodeType.Drawing) setDialogNodeId(node.id);
+            return node.id;
         },
-        [commitNodes, defaultDrawingEngine, effectiveConfig.runningHub.enabled, effectiveConfig.runningHub.workflows.length, getCanvasCenter, message, nodesRef, runtimeStatuses, selectNodes, setDialogNodeId, tldrawLicenseKey],
+        [
+            commitConnections,
+            commitNodes,
+            connectionsRef,
+            defaultDrawingEngine,
+            effectiveConfig.runningHub.enabled,
+            effectiveConfig.runningHub.workflows.length,
+            getCanvasCenter,
+            message,
+            nodesRef,
+            viewportRef,
+            runtimeStatuses,
+            selectedNodeIdsRef,
+            selectNodes,
+            setDialogNodeId,
+            tldrawLicenseKey,
+        ],
     );
 
     const createFolder = useCallback(

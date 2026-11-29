@@ -806,7 +806,7 @@ for (const configured of [false, true]) {
         const catalog = [{ ...protocols[0], releases: [release, { ...release, version: "2.0", sha256: "c".repeat(64), current: true }] }];
         const values = { ...draft(), modelKey: sourceKey, providerModelKey: sourceKey, protocolRelease: release.sha256, description: "来源说明", tags: [{ text: "绘图", color: "green" as const }] };
         Object.assign(values.capabilityConfig!.image!, { maxOutputs: 4 });
-        Object.assign(values.capabilityConfig!.image!.references, { maxImages: 3, maskSupported: true });
+        Object.assign(values.capabilityConfig!.image!.references, { maxImages: 3, maskSupported: true, strictRegionVerified: true });
         values.capabilityConfig!.mediaTransport = { image: "base64" };
         values.priceTiers.push({ ...values.priceTiers[0], matchMode: "advanced", operation: "image_to_image", providerModelKey: "independent-edit", unitPrice: 31, costUnitPrice: 7 });
         const source = savedModel(values);
@@ -857,7 +857,7 @@ for (const configured of [false, true]) {
                 protocolRelease: release.sha256,
                 capability: "image",
                 priceCurrency: "USD",
-                capabilityConfig: { mediaTransport: { image: "base64" }, image: { maxOutputs: 4, references: { maxImages: 3, maskSupported: true } } },
+                capabilityConfig: { mediaTransport: { image: "base64" }, image: { maxOutputs: 4, references: { maxImages: 3, maskSupported: true, strictRegionVerified: false } } },
                 priceTiers: [
                     { providerModelKey: key, unitPriceMicrocredits: 17_000_000, costPricing: { unitPriceMicrocredits: 3_000_000 } },
                     { providerModelKey: key, selector: { operation: "image_to_image" }, unitPriceMicrocredits: 31_000_000, costPricing: { unitPriceMicrocredits: 7_000_000 } },
@@ -1022,6 +1022,50 @@ test("复制模型：主动清空的产品标识不被上游识别回填，来�
         expect(fixture.saves).toHaveLength(0);
     } finally {
         await fixture.close();
+    }
+});
+
+test("严格局改真实表单：新建和复制不能继承验收，编辑绑定、套模板和关闭蒙版都撤销旧验收", async () => {
+    const release = { pluginId: "image-test", version: "1.0", sha256: "f".repeat(64), current: true, create: protocols[0].create, imageParameters: protocols[0].imageParameters };
+    const catalog = [{ ...protocols[0], releases: [release] }];
+    const values = { ...draft(), protocolRelease: release.sha256 };
+    Object.assign(values.capabilityConfig!.image!.references, { maskSupported: true, strictRegionVerified: true });
+    const source = savedModel(values);
+    const gate = () => button("严格局改已实测支持");
+    const fresh = await mountEditor(null, catalog, { ...values, modelKey: "new-product" }, false, [source]);
+    try {
+        expect(gate().disabled).toBe(true);
+        expect(gate().getAttribute("aria-checked")).toBe("false");
+        await choose("配置来源模型", `${source.channelLabel || source.providerModelKey} · openai-image · 1 个价格档`);
+        await click("复制完整配置到表单");
+        await click("创建副本");
+        expect(fresh.saves).toHaveLength(1);
+        expect(fresh.saves[0].capabilityConfig.image.references.strictRegionVerified).not.toBe(true);
+    } finally {
+        await fresh.close();
+    }
+    const editing = await mountEditor(source, catalog);
+    try {
+        expect(gate().disabled).toBe(false);
+        expect(gate().getAttribute("aria-checked")).toBe("true");
+        await tab("能力与参数");
+        await click("蒙版编辑支持");
+        expect(gate().disabled).toBe(true);
+        await click("蒙版编辑支持");
+        expect(gate().getAttribute("aria-checked")).toBe("false");
+        await click("严格局改已实测支持");
+        await choose("选择能力模板", "GPT Image · OpenAI Images");
+        await click("应用能力模板");
+        expect(gate().getAttribute("aria-checked")).toBe("false");
+        await tab("基本信息");
+        await inputValue('input[id="providerModelKey"]', "other-image");
+        expect(gate().disabled).toBe(true);
+        await click("保存修改");
+        expect(editing.saves).toHaveLength(1);
+        expect(editing.saves[0].providerModelKey).toBe("other-image");
+        expect(editing.saves[0].capabilityConfig.image.references.strictRegionVerified).not.toBe(true);
+    } finally {
+        await editing.close();
     }
 });
 

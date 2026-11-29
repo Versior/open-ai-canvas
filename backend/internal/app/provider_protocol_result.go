@@ -32,7 +32,8 @@ func appendProtocolQuery(rawURL string, values map[string][]string) (string, err
 	return parsed.String(), nil
 }
 
-func finishProtocolResult(ctx context.Context, config providerConfig, mode string, taskID string, result *protocol.Result, pollPolicy videoPollPolicy) (map[string]interface{}, error) {
+func finishProtocolResult(ctx context.Context, input canvasGenerationInput, taskID string, result *protocol.Result, pollPolicy videoPollPolicy) (map[string]interface{}, error) {
+	mode, config := input.Mode, input.Config
 	if result == nil {
 		return nil, errors.New("声明式协议已完成但没有返回结果")
 	}
@@ -57,11 +58,17 @@ func finishProtocolResult(ctx context.Context, config providerConfig, mode strin
 	if len(references) == 0 {
 		return nil, errors.New("声明式协议已完成但没有返回媒体地址")
 	}
+	strict := composesRegion(input.Metadata)
 	if output, handled, err := recoverProtocolMedia(ctx, config, mode, references); handled {
-		if err == nil {
+		// Usage has already been recorded for billing. Plugin-defined usage
+		// fields can contain candidate previews and are not part of a strict PNG.
+		if err == nil && !strict {
 			attachProtocolUsage(output, mode, result)
 		}
 		return output, err
+	}
+	if strict {
+		return nil, errors.New("严格局改缺少成品合成任务，不能交付候选图")
 	}
 	items := make([]interface{}, 0, len(references))
 	for _, reference := range references {
@@ -117,11 +124,11 @@ func finishProtocolAdapterResult(ctx context.Context, input canvasGenerationInpu
 		if err := recordProtocolImageUsage(ctx, input, request, result); err != nil {
 			return nil, err
 		}
-		return finishProtocolResult(ctx, input.Config, input.Mode, taskID, result, pollPolicy)
+		return finishProtocolResult(ctx, input, taskID, result, pollPolicy)
 	}
 	resultAdapter, ok := protocolResultEndpoint(adapter)
 	if !ok {
-		return finishProtocolResult(ctx, input.Config, input.Mode, taskID, result, pollPolicy)
+		return finishProtocolResult(ctx, input, taskID, result, pollPolicy)
 	}
 	spec, err := resultAdapter.BuildResult(ctx, protocol.PollContext{BaseURL: input.Config.BaseURL, Model: request.Model, Request: request, TaskID: taskID})
 	if err != nil {
@@ -178,7 +185,7 @@ func finishProtocolAdapterResult(ctx context.Context, input canvasGenerationInpu
 		if err := recordProtocolImageUsage(ctx, input, request, state.Result); err != nil {
 			return nil, err
 		}
-		return finishProtocolResult(ctx, input.Config, input.Mode, taskID, state.Result, pollPolicy)
+		return finishProtocolResult(ctx, input, taskID, state.Result, pollPolicy)
 	}
 	if mimeType == "" {
 		mimeType = "application/octet-stream"
@@ -201,7 +208,7 @@ func finishProtocolAdapterResult(ctx context.Context, input canvasGenerationInpu
 	if err := recordProtocolImageUsage(ctx, input, request, downloaded); err != nil {
 		return nil, err
 	}
-	return finishProtocolResult(ctx, input.Config, input.Mode, taskID, downloaded, pollPolicy)
+	return finishProtocolResult(ctx, input, taskID, downloaded, pollPolicy)
 }
 
 // errProtocolResultNotReady 表示上游已报告完成，但独立结果接口返回的清单里还没有媒体。

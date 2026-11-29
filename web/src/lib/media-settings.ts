@@ -1,5 +1,6 @@
 import { modelCapabilityConfigFor, normalizeImageValue, videoDurationAllowed, type ImageCapabilityConfig, type VideoCapabilityConfig } from "@/lib/model-capabilities";
 import { imageHostControls, imageParameterAccepts, type ImageParameter } from "@/lib/image-parameters";
+import { imageResolutionValue, selectableImageResolutions } from "@/lib/image-resolution-selection.mjs";
 import { resolveModelRequestConfig, type AiConfig } from "@/stores/use-config-store";
 import type { ModelProtocol } from "@/lib/model-protocols";
 import { currentGenerationBatchLimit } from "@/lib/generation-batch-limit";
@@ -174,17 +175,19 @@ const issue = (field: string, label: string, value: string, supported: string[],
     message: `${label}“${value}”待调整：${supported.length ? `当前模型支持 ${supported.join("、")}` : "当前模型未提供此设置"}`,
 });
 
-export function imageSettingIssues(profile: ImageCapabilityConfig, input: ImageSettings, protocol?: ModelProtocol): MediaSettingIssue[] {
-    const value = preserveImageSettings(profile, input, protocol);
-    const issues: MediaSettingIssue[] = [];
+export function imageSettingIssues(profile: ImageCapabilityConfig, input: ImageSettings, protocol?: ModelProtocol, selection: "adapt" | "confirmed" = "adapt"): MediaSettingIssue[] {
     const defaults = normalizeImageValue(profile, {}, protocol);
+    // A confirmed order may not silently adapt an explicit value after a catalog change.
+    const value = selection === "confirmed" ? { ...defaults, ...input } : preserveImageSettings(profile, input, protocol);
+    const issues: MediaSettingIssue[] = [];
     const add = (field: keyof ImageSettings, label: string, values: string[], allowed: boolean) => {
         const raw = value[field];
         if (present(raw) && !allowed) issues.push(issue(field, label, raw, values, defaults[field] ?? ""));
     };
     {
-        add("size", "比例/尺寸", profile.size.values, profile.size.parameter === "none" ? neutral(value.size) : profile.size.allowCustom || profile.size.values.includes(value.size));
-        add("imageResolution", "分辨率", profile.resolution.values, neutral(value.imageResolution) || Boolean(profile.resolution.supported && (!profile.resolution.values.length || match(profile.resolution.values, value.imageResolution!))));
+        add("size", "比例/尺寸", profile.size.values, profile.size.parameter === "none" ? neutral(value.size) : profile.size.allowCustom || profile.size.values.includes(value.size ?? ""));
+        const resolutions = selectableImageResolutions(profile, value.size);
+        add("imageResolution", "分辨率", resolutions, neutral(value.imageResolution) || Boolean(profile.resolution.supported && (!profile.resolution.values.length || imageResolutionValue(resolutions, value.imageResolution))));
         add(
             "quality",
             "质量",

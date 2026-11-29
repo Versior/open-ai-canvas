@@ -1,6 +1,10 @@
 import { canvasNodeToAsset, declaredCanvasNodeAssetCategory, findCanvasNodeAsset, requiresMaterializedCanvasAsset, type CanvasAssetSource } from "@/lib/canvas/canvas-node-asset";
 import { canvasVideoAssetPreviewUrl } from "@/lib/canvas/canvas-media-preview";
 import { readImageMeta } from "@/lib/image-utils";
+import { generationTaskInput } from "@/lib/canvas/canvas-task-state";
+import { requiresTransparentPng } from "@/lib/canvas/commerce-image-edits.mjs";
+import { assertSamePngBytes, submittedPngTool, verifyCanvasPngOutput } from "@/lib/canvas/canvas-transparent-png.mjs";
+import { readCanvasOriginalBlob } from "@/services/canvas-original-image";
 import { parseAssetStorageDocumentRecovering } from "@/lib/asset-storage-revision";
 import { parseBackendGenerationResult, type BackendGenerationResult } from "@/services/api/generation-task";
 import { ApiError } from "@/services/api/request";
@@ -352,6 +356,7 @@ async function syncAssetToProject(assetId: string, domainProjectId: string, cate
 
 function generationTaskResult(task: GenerationTask): BackendGenerationResult {
     if (task.resultJson) return parseBackendGenerationResult(task);
+    if (requiresTransparentPng(submittedPngTool(generationTaskInput(task)?.metadata))) throw new Error("透明 PNG 任务缺少原件，不使用预览图入库");
     if (!task.previewUrl) return {};
     return task.previewKind === "video" ? { mode: "video", video: { dataUrl: task.previewUrl } } : { mode: "image", images: [{ dataUrl: task.previewUrl }] };
 }
@@ -390,11 +395,13 @@ export function projectGenerationTaskResult(task: GenerationTask, result?: Backe
     };
 }
 
-async function storedGenerationImage(result: NonNullable<BackendGenerationResult["images"]>[number], effectKey: string, scope: string, signal?: AbortSignal) {
+async function storedGenerationImage(result: NonNullable<BackendGenerationResult["images"]>[number], effectKey: string, scope: string, signal?: AbortSignal, studioTool?: string) {
     throwIfAborted(signal);
+    const verified = await verifyCanvasPngOutput(studioTool, result, readCanvasOriginalBlob, signal);
     if (result.storageKey) {
         const url = await resolveImageUrl(result.storageKey, result.dataUrl);
         if (!url) throw new Error("图片结果资源不可用");
+        if (verified) return { url, storageKey: result.storageKey, ...verified.info };
         const meta = result.width && result.height ? undefined : await readImageMeta(url, signal);
         throwIfAborted(signal);
         return {
@@ -410,7 +417,12 @@ async function storedGenerationImage(result: NonNullable<BackendGenerationResult
     const blob = await loadOrStoreGenerationArtifact({
         effectKey: storageKey,
         read: (key) => getImageBlob(key),
-        materialize: async () => (await fetch(result.dataUrl, { signal })).blob(),
+        materialize: async () => {
+            if (verified) return verified.blob.slice(0, verified.blob.size, verified.info.mimeType);
+            const response = await fetch(result.dataUrl, { signal });
+            if (!response.ok) throw new Error(`图片原件读取失败（HTTP ${response.status}）`);
+            return response.blob();
+        },
         write: async (key, artifact) => {
             await setImageBlob(key, artifact);
         },
@@ -419,6 +431,11 @@ async function storedGenerationImage(result: NonNullable<BackendGenerationResult
     const url = await resolveImageUrl(storageKey);
     throwIfAborted(signal);
     if (!url) throw new Error("图片结果资源不可用");
+    if (verified) {
+        // 已有缓存可能来自旧预览，不能代替这次读取的原件。
+        await assertSamePngBytes(verified.blob, blob);
+        return { url, storageKey, ...verified.info };
+    }
     const meta = result.width && result.height ? undefined : await readImageMeta(url, signal);
     throwIfAborted(signal);
     return {
@@ -495,7 +512,7 @@ async function generationOutputAsset(input: Parameters<MaterializeGenerationTask
     if (input.output.mediaType === "image") {
         const image = result.images?.[input.output.outputIndex];
         if (!image) throw new Error("生成任务缺少图片输出");
-        const stored = await storedGenerationImage(image, input.effectKey, scope, input.signal);
+        const stored = await storedGenerationImage(image, input.effectKey, scope, input.signal, submittedPngTool(generationTaskInput(input.task)?.metadata));
         return {
             kind: "image",
             title,

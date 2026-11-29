@@ -75,18 +75,24 @@ export async function requestGeneration(config: AiConfig, prompt: string, option
     validateImageCapability(imageProfile, []);
     const normalizedImage = normalizeImageValue(imageProfile, config, requestConfig.interfaceType);
     const n = Number(normalizedImage.count);
+    const requestSize = resolveImageRequestSize(imageProfile, normalizedImage, requestConfig.interfaceType);
     if (requestConfig.interfaceType === "gemini-image") {
         try {
-            return await requestGeminiImages(requestConfig, prompt, [], n, buildGeminiImageGenerationConfig(normalizedImage.size, normalizedImage.quality, extractThinkingLevel(config), normalizedImage.imageResolution), options);
+            return await requestGeminiImages(
+                requestConfig,
+                prompt,
+                [],
+                n,
+                buildGeminiImageGenerationConfig(requestSize?.value, imageProfile.resolution.supported ? undefined : normalizedImage.quality, extractThinkingLevel(config), normalizedImage.imageResolution),
+                options,
+            );
         } catch (error) {
             throw new Error(readAxiosError(error, "请求失败"));
         }
     }
     if (requestConfig.interfaceType === "grok-image") {
         try {
-            const size = normalizedImage.size && normalizedImage.size !== "auto" ? normalizedImage.size : undefined;
-            const aspectRatio = size?.includes(":") ? size : undefined;
-            const resolution = normalizeGrokImageResolution(normalizedImage.imageResolution !== "auto" ? normalizedImage.imageResolution : normalizedImage.quality);
+            const resolution = normalizeGrokImageResolution(imageProfile.resolution.supported ? normalizedImage.imageResolution : normalizedImage.quality);
             const responseData = await postChannelJSON<ImageApiResponse>(
                 requestConfig,
                 aiApiUrl(requestConfig, "/images/generations"),
@@ -95,8 +101,7 @@ export async function requestGeneration(config: AiConfig, prompt: string, option
                     prompt: withSystemPrompt(requestConfig, prompt),
                     n,
                     response_format: "url",
-                    ...(size ? { size } : {}),
-                    ...(aspectRatio ? { aspect_ratio: aspectRatio } : {}),
+                    ...(requestSize ? { aspect_ratio: requestSize.value } : {}),
                     ...(resolution ? { resolution } : {}),
                 },
                 options,
@@ -107,7 +112,6 @@ export async function requestGeneration(config: AiConfig, prompt: string, option
         }
     }
     const quality = imageProfile.quality.supported && normalizedImage.quality !== "auto" ? normalizeQuality(normalizedImage.quality) || normalizedImage.quality : undefined;
-    const requestSize = resolveImageRequestSize(imageProfile, imageProfile.resolution.supported ? normalizedImage.imageResolution : quality, normalizedImage.size);
     const responseFormat = imageResponseFormatFor(imageProfile);
     const isVolcengineArk = isVolcengineArkImageProtocol(requestConfig.interfaceType);
     const normalizedRequestSize = requestSize?.parameter === "size" && isVolcengineArk ? { ...requestSize, value: normalizeVolcengineArkImageSize(requestSize.value)! } : requestSize;
@@ -155,10 +159,18 @@ export async function requestEdit(config: AiConfig, prompt: string, references: 
     const normalizedImage = normalizeImageValue(imageProfile, config, requestConfig.interfaceType);
     const n = Number(normalizedImage.count);
     const requestPrompt = buildImageReferencePromptText(prompt, references);
+    const requestSize = resolveImageRequestSize(imageProfile, normalizedImage, requestConfig.interfaceType);
     if (requestConfig.interfaceType === "gemini-image") {
         if (mask) throw new Error("Gemini 调用格式暂不支持蒙版编辑");
         try {
-            return await requestGeminiImages(requestConfig, requestPrompt, references, n, buildGeminiImageGenerationConfig(normalizedImage.size, normalizedImage.quality, extractThinkingLevel(config), normalizedImage.imageResolution), options);
+            return await requestGeminiImages(
+                requestConfig,
+                requestPrompt,
+                references,
+                n,
+                buildGeminiImageGenerationConfig(requestSize?.value, imageProfile.resolution.supported ? undefined : normalizedImage.quality, extractThinkingLevel(config), normalizedImage.imageResolution),
+                options,
+            );
         } catch (error) {
             throw new Error(readAxiosError(error, "请求失败"));
         }
@@ -168,9 +180,7 @@ export async function requestEdit(config: AiConfig, prompt: string, references: 
         if (references.length !== 1) throw new Error("Grok 图片编辑必须提供且仅支持 1 张参考图");
         try {
             const imageUrl = await grokImageInputURL(references[0]);
-            const size = normalizedImage.size && normalizedImage.size !== "auto" ? normalizedImage.size : undefined;
-            const aspectRatio = size?.includes(":") ? size : undefined;
-            const resolution = normalizeGrokImageResolution(normalizedImage.imageResolution !== "auto" ? normalizedImage.imageResolution : normalizedImage.quality);
+            const resolution = normalizeGrokImageResolution(imageProfile.resolution.supported ? normalizedImage.imageResolution : normalizedImage.quality);
             const response = await postChannelJSON<ImageApiResponse>(
                 requestConfig,
                 aiApiUrl(requestConfig, "/images/edits"),
@@ -180,8 +190,7 @@ export async function requestEdit(config: AiConfig, prompt: string, references: 
                     image: { url: imageUrl },
                     n,
                     response_format: "url",
-                    ...(size ? { size } : {}),
-                    ...(aspectRatio ? { aspect_ratio: aspectRatio } : {}),
+                    ...(requestSize ? { aspect_ratio: requestSize.value } : {}),
                     ...(resolution ? { resolution } : {}),
                 },
                 options,
@@ -193,9 +202,7 @@ export async function requestEdit(config: AiConfig, prompt: string, references: 
     }
     if (isVolcengineArkImageProtocol(requestConfig.interfaceType)) {
         if (mask) throw new Error("火山方舟图片协议不支持蒙版编辑，请移除蒙版后重试");
-        const quality = imageProfile.quality.supported && normalizedImage.quality !== "auto" ? normalizeQuality(normalizedImage.quality) || normalizedImage.quality : undefined;
-        const sizeRequest = resolveImageRequestSize(imageProfile, imageProfile.resolution.supported ? normalizedImage.imageResolution : quality, normalizedImage.size);
-        const requestSize = sizeRequest?.parameter === "size" ? { ...sizeRequest, value: normalizeVolcengineArkImageSize(sizeRequest.value)! } : sizeRequest;
+        const arkSize = requestSize?.parameter === "size" ? normalizeVolcengineArkImageSize(requestSize.value) : requestSize?.value;
         try {
             const images = await Promise.all(references.map((image) => imageToDataUrl(image)));
             const response = await postVolcengineArkImage(
@@ -206,7 +213,7 @@ export async function requestEdit(config: AiConfig, prompt: string, references: 
                     n,
                     response_format: "b64_json",
                     watermark: false,
-                    ...(requestSize ? { [requestSize.parameter]: requestSize.value } : {}),
+                    ...(requestSize ? { [requestSize.parameter]: arkSize } : {}),
                     ...(images.length === 1 ? { image: images[0] } : images.length > 1 ? { image: images } : {}),
                 },
                 options,
@@ -217,7 +224,6 @@ export async function requestEdit(config: AiConfig, prompt: string, references: 
         }
     }
     const quality = imageProfile.quality.supported && normalizedImage.quality !== "auto" ? normalizeQuality(normalizedImage.quality) || normalizedImage.quality : undefined;
-    const requestSize = resolveImageRequestSize(imageProfile, imageProfile.resolution.supported ? normalizedImage.imageResolution : quality, normalizedImage.size);
     const formData = new FormData();
     formData.set("model", requestConfig.model);
     formData.set("prompt", withSystemPrompt(requestConfig, requestPrompt));

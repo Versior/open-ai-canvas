@@ -123,6 +123,7 @@ export function isolateCopiedNodeMetadata(node: CanvasNodeData, idMap: ReadonlyM
     delete metadata.imageBatchExpanded;
     delete metadata.batchUsesReferenceImages;
     delete metadata.layerDecomposition;
+    delete metadata.psdRun;
     delete metadata.imageLayerWorkflow;
     delete metadata.experimentalLayerPlan;
     delete metadata.layerExtraction;
@@ -194,6 +195,24 @@ export function isolateCopiedNodeMetadata(node: CanvasNodeData, idMap: ReadonlyM
     metadata.batchTable = node.metadata?.batchTable
         ? {
               ...node.metadata.batchTable,
+              studioOptions: node.metadata.batchTable.studioOptions
+                  ? {
+                        ...node.metadata.batchTable.studioOptions,
+                        leadId: remapReferenceId(node.metadata.batchTable.studioOptions.leadId, idMap),
+                        modelId: remapReferenceId(node.metadata.batchTable.studioOptions.modelId, idMap),
+                        poseId: remapReferenceId(node.metadata.batchTable.studioOptions.poseId, idMap),
+                    }
+                  : undefined,
+              studioInputs: node.metadata.batchTable.studioInputs?.map((b) => ({ ...b, id: idMap.get(b.id) || b.id })),
+              poseSubjectId: remapReferenceId(node.metadata.batchTable.poseSubjectId, idMap),
+              poseInputs: node.metadata.batchTable.poseInputs?.map((binding) => ({ ...binding, id: idMap.get(binding.id) || binding.id })),
+              actionStepIds: remapReferenceIds(node.metadata.batchTable.actionStepIds, idMap),
+              multiModel: node.metadata.batchTable.multiModel
+                  ? {
+                        garmentId: idMap.get(node.metadata.batchTable.multiModel.garmentId) || node.metadata.batchTable.multiModel.garmentId,
+                        confirmedInputs: node.metadata.batchTable.multiModel.confirmedInputs?.map((b) => ({ ...b, id: idMap.get(b.id) || b.id })),
+                    }
+                  : undefined,
               referenceColumns: node.metadata.batchTable.referenceColumns?.map((column) => ({ ...column })),
               textColumns: node.metadata.batchTable.textColumns?.map((column) => ({ ...column })),
               referenceColumnInputs: node.metadata.batchTable.referenceColumnInputs
@@ -212,6 +231,11 @@ export function isolateCopiedNodeMetadata(node: CanvasNodeData, idMap: ReadonlyM
               storyboardSourceNodeIds: remapReferenceIds(node.metadata.batchTable.storyboardSourceNodeIds, idMap),
           }
         : undefined;
+    metadata.tryOnPersonId = remapReferenceId(node.metadata?.tryOnPersonId, idMap);
+    if (node.metadata?.transferTargetId) metadata.transferTargetId = remapOwnedNodeId(node.metadata.transferTargetId, idMap);
+    if (node.metadata?.transferNodeId) metadata.transferNodeId = remapReferenceId(node.metadata.transferNodeId, idMap);
+    if (node.metadata?.localEditDraft) metadata.localEditDraft = { ...node.metadata.localEditDraft, sourceId: idMap.get(node.metadata.localEditDraft.sourceId) || node.metadata.localEditDraft.sourceId };
+    metadata.tryOnNodeId = remapReferenceId(node.metadata?.tryOnNodeId, idMap);
     metadata.batchSourceNodeId = remapOwnedNodeId(node.metadata?.batchSourceNodeId, idMap);
     metadata.batchRowId = metadata.batchSourceNodeId ? node.metadata?.batchRowId : undefined;
     metadata.batchOperation = metadata.batchSourceNodeId ? node.metadata?.batchOperation : undefined;

@@ -367,7 +367,7 @@ func TestValidateTaskCapabilityRewritesRatioSizeToPixelPreset(t *testing.T) {
 			t.Fatal(err)
 		}
 		err = (&Service{}).ValidateTaskCapability(normalized)
-		if err == nil || !strings.Contains(err.Error(), "支持范围") {
+		if err == nil || !strings.Contains(err.Error(), "不支持所选图片宽高比") {
 			t.Fatalf("expected local size validation error, got %v", err)
 		}
 	})

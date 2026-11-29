@@ -5,8 +5,15 @@ export const MEDIA_NODE_MIN_SIZE = { width: 420, height: 236 } as const;
 export const VIDEO_NODE_MAX_SIZE = { width: 720, height: 520 } as const;
 export const IMAGE_NODE_MAX_SIZE = { width: 720, height: 520 } as const;
 
+type Size = { width: number; height: number };
+type CreationOptions = { sourceNodeId?: string; preserveRatio?: boolean; zoom?: number };
+
+export function atCreationZoom(size: Size, zoom?: number): Size {
+    return zoom && Number.isFinite(zoom) && zoom > 0 && zoom !== 1 ? { width: size.width / zoom, height: size.height / zoom } : size;
+}
+
 /** 新节点沿用本画布同类节点最近手动确定的显示尺寸，不改变生成参数。 */
-export function canvasNodeCreationSize(type: CanvasNodeTypeId, size: { width: number; height: number }, nodes: CanvasNodeData[], options: { sourceNodeId?: string; preserveRatio?: boolean } = {}): { width: number; height: number; manualSize?: true } {
+export function canvasNodeCreationSize(type: CanvasNodeTypeId, size: Size, nodes: CanvasNodeData[], options: CreationOptions = {}): Size & { manualSize?: true; creationZoom?: number } {
     const candidates = nodes.filter((item) => item.type === type && item.metadata?.manualSize && !item.metadata.folder && !item.metadata.frame?.collapsed);
     const reference =
         candidates.find((item) => item.id === options.sourceNodeId) ||
@@ -15,20 +22,20 @@ export function canvasNodeCreationSize(type: CanvasNodeTypeId, size: { width: nu
             const order = (item.metadata?.manualSizeOrder || 0) - (latest.metadata?.manualSizeOrder || 0);
             return order > 0 || (order === 0 && (item.updatedAt || "") >= (latest.updatedAt || "")) ? item : latest;
         }, undefined);
-    if (!reference) return size;
+    if (!reference) return atCreationZoom(size, options.zoom);
     const factor = Math.min(reference.width / size.width, reference.height / size.height);
-    return { width: options.preserveRatio ? size.width * factor : reference.width, height: options.preserveRatio ? size.height * factor : reference.height, manualSize: true };
+    return { width: options.preserveRatio ? size.width * factor : reference.width, height: options.preserveRatio ? size.height * factor : reference.height, manualSize: true, creationZoom: reference.metadata?.creationZoom };
 }
 
-export function inheritCanvasNodeSize(node: CanvasNodeData, nodes: CanvasNodeData[], options: { sourceNodeId?: string; preserveRatio?: boolean } = {}): CanvasNodeData {
+export function inheritCanvasNodeSize(node: CanvasNodeData, nodes: CanvasNodeData[], options: CreationOptions = {}): CanvasNodeData {
     const size = canvasNodeCreationSize(node.type, node, nodes, options);
-    if (!size.manualSize) return node;
+    if (size === node) return node;
     return {
         ...node,
         width: size.width,
         height: size.height,
         position: { x: node.position.x + (node.width - size.width) / 2, y: node.position.y + (node.height - size.height) / 2 },
-        metadata: { ...node.metadata, manualSize: true },
+        metadata: { ...node.metadata, ...(size.manualSize ? { manualSize: true, creationZoom: size.creationZoom } : { creationZoom: options.zoom }) },
     };
 }
 
@@ -43,7 +50,7 @@ export function fitImageNodeSize(width: number, height: number, maxWidth: number
 
 /** 异步产物回填只更新媒体；用户在等待期间确定的显示尺寸仍然有效。 */
 export function preserveImageNodeSize(node: CanvasNodeData | null | undefined, suggested: { width: number; height: number }) {
-    return node && (node.metadata?.manualSize || node.metadata?.locked || node.metadata?.freeResize) ? { width: node.width, height: node.height } : suggested;
+    return node && (node.metadata?.manualSize || node.metadata?.locked || node.metadata?.freeResize) ? { width: node.width, height: node.height } : atCreationZoom(suggested, node?.metadata?.creationZoom);
 }
 
 /** 素材使用有界预览框，极宽文字/极窄装饰不能把整组撑大；文件比例由 object-contain 保留。 */
@@ -123,7 +130,7 @@ export function fitVideoNodeToSource(node: CanvasNodeData, sourceWidth?: number,
     const sourceRatio = sourceWidth / sourceHeight;
     if (Math.abs(node.width / node.height - sourceRatio) / sourceRatio <= VIDEO_RATIO_TOLERANCE) return node;
     const upscale = Math.max(1, VIDEO_NODE_MAX_SIZE.width / sourceWidth, VIDEO_NODE_MAX_SIZE.height / sourceHeight);
-    const size = fitNodeSize(sourceWidth * upscale, sourceHeight * upscale, VIDEO_NODE_MAX_SIZE.width, VIDEO_NODE_MAX_SIZE.height);
+    const size = atCreationZoom(fitNodeSize(sourceWidth * upscale, sourceHeight * upscale, VIDEO_NODE_MAX_SIZE.width, VIDEO_NODE_MAX_SIZE.height), metadata?.creationZoom);
     return {
         ...node,
         width: size.width,
@@ -140,7 +147,8 @@ export function ensureMediaNodeMinimumSize(node: CanvasNodeData) {
         // 手动尺寸、自由拉伸及锁定布局必须跨保存和重载保持不变。
         if (metadata?.manualSize || metadata?.freeResize || metadata?.locked) return title === node.title ? node : { ...node, title };
         const natural = metadata?.naturalWidth && metadata.naturalHeight ? (metadata.imageLayerMaterial ? fitImageMaterialNodeSize(metadata.naturalWidth, metadata.naturalHeight) : fitImageNodeSize(metadata.naturalWidth, metadata.naturalHeight)) : null;
-        const size = natural || (!metadata?.content && metadata?.size ? imageNodeSizeFromRatio(metadata.size) : null) || (node.width > 0 && node.height > 0 ? fitImageNodeSize(node.width, node.height) : NODE_DEFAULT_SIZE[CanvasNodeType.Image]);
+        const measured = natural || (!metadata?.content && metadata?.size ? imageNodeSizeFromRatio(metadata.size) : null);
+        const size = measured ? atCreationZoom(measured, metadata?.creationZoom) : metadata?.creationZoom ? node : node.width > 0 && node.height > 0 ? fitImageNodeSize(node.width, node.height) : NODE_DEFAULT_SIZE[CanvasNodeType.Image];
         if (size.width === node.width && size.height === node.height && title === node.title) return node;
         return { ...node, title, width: size.width, height: size.height, position: { x: node.position.x + node.width / 2 - size.width / 2, y: node.position.y + node.height / 2 - size.height / 2 } };
     }
@@ -156,8 +164,7 @@ export function ensureMediaNodeMinimumSize(node: CanvasNodeData) {
     // 如果未完成节点（生成中/失败/空节点）指定了目标比例（如 3:4, 9:16），按目标比例保持占位框尺寸，不能强制变成 16:9 横屏。
     const targetSize = node.metadata?.size ? nodeSizeFromRatio(node.metadata.size, emptyStage?.width || 720, emptyStage?.height || 405) : null;
     if (targetSize && !node.metadata?.content && !node.metadata?.freeResize && !node.metadata?.locked) {
-        width = targetSize.width;
-        height = targetSize.height;
+        ({ width, height } = atCreationZoom(targetSize, metadata?.creationZoom));
     } else {
         const shouldPromoteEmptyStage = !node.metadata?.content && !node.metadata?.freeResize && !node.metadata?.locked && emptyStage !== undefined && (width <= 0 || height <= 0);
         if (shouldPromoteEmptyStage) {
@@ -165,8 +172,9 @@ export function ensureMediaNodeMinimumSize(node: CanvasNodeData) {
             height = emptyStage.height;
         }
     }
-    if (width < MEDIA_NODE_MIN_SIZE.width || height < MEDIA_NODE_MIN_SIZE.height) {
-        const scale = Math.max(1, MEDIA_NODE_MIN_SIZE.width / Math.max(1, width), MEDIA_NODE_MIN_SIZE.height / Math.max(1, height));
+    const minimum = atCreationZoom(MEDIA_NODE_MIN_SIZE, metadata?.creationZoom);
+    if (width < minimum.width || height < minimum.height) {
+        const scale = Math.max(1, minimum.width / Math.max(1, width), minimum.height / Math.max(1, height));
         width *= scale;
         height *= scale;
     }

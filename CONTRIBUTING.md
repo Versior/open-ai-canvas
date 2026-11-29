@@ -6,9 +6,40 @@
 
 - 前端：Bun、Vite、React、TypeScript。
 - 后端：Go、Gin、GORM、SQLite。
-- 本地全栈：`docker compose up -d --build`。
+- Versior 本机只运行已有产物；不编译源码，也不构建镜像。该约定适用于日常开发、测试和同步上游，见[二开仓库同步](#versior-二开仓库同步)。
 
 不要提交 `.env`、数据库、数据目录、生成产物、编辑器配置或真实 API/OSS 密钥。新增配置项时只在 `.env.example` 中提供无敏感信息的说明。
+
+### Windows：重启已接入原管理员的本地测试环境
+
+仅用于已经备份、迁移并核对过的副本。已有服务就绪时直接复用；以下命令仅在维护者要求重启时使用。两个 PowerShell 都从仓库根目录开始。使用同一版本、来源已核对的后端可执行文件和前端 `web/dist`；如缺少则停止，不改用 `go run`、Vite 开发模式或本地构建。不要用指向另一份数据目录的默认启动脚本。
+
+```powershell
+# 窗口一：后端。缺文件即停止，不新建空库或密钥。
+$ErrorActionPreference = 'Stop'
+$data = (Resolve-Path -LiteralPath '.local/admin-data-workbench').Path
+foreach ($item in @('open_ai_canvas.db', '.settings-key', 'plugin_registry.json', 'official-plugin-set')) {
+    if (!(Test-Path -LiteralPath (Join-Path $data $item))) { throw "缺少 $item，停止启动" }
+}
+$env:CANVAS_BACKEND_DATA_DIR = $data
+$env:CANVAS_OFFICIAL_PLUGIN_DIR = Join-Path $data 'official-plugin-set'
+$env:CANVAS_DATABASE_DRIVER = 'sqlite'
+$env:DATABASE_URL = $null
+$env:CANVAS_BACKEND_ADDR = '127.0.0.1:8080'
+$server = (Resolve-Path -LiteralPath (Read-Host '已核对的后端可执行文件路径')).Path
+Set-Location -LiteralPath backend
+& $server
+```
+
+```powershell
+# 窗口二：只提供已有静态文件，不加载开发配置，也不重新打包。
+$ErrorActionPreference = 'Stop'
+Set-Location -LiteralPath web
+if (!(Test-Path -LiteralPath 'dist/index.html' -PathType Leaf)) { throw '缺少前端产物，停止预览' }
+node --input-type=module -e "import { preview } from 'vite'; await preview({ configFile:false, envFile:false, preview:{ host:'127.0.0.1', port:3000, strictPort:true, proxy:{ '/api':{ target:'http://127.0.0.1:8080', ws:true } } } });"
+```
+
+分别访问 `http://127.0.0.1:8080/api/health/ready` 和 `http://127.0.0.1:3000/api/health/ready`，确认两边的 `data.ready` 都是 `true`。在 `http://127.0.0.1:3000/login` 用原管理员登录；在“系统渠道”核对渠道模型，再进入画布核对旧项目。“前台模型”是另一类配置，其数量不能用来判断渠道模型是否丢失。
 
 ## 提交要求
 
@@ -21,7 +52,7 @@
 
 ## 质量检查与合并
 
-检查命令以 `.github/workflows/quality.yml` 为准。`bun run build` 只做类型检查和打包，不会运行 lint、单元测试或浏览器 E2E；不能用构建成功代替 Web checks 通过。
+以下是 CI 检查口径，不是 Versior 本机的构建步骤。检查命令以 `.github/workflows/quality.yml` 为准。`bun run build` 只做类型检查和打包，不会运行 lint、单元测试或浏览器 E2E；不能用构建成功代替 Web checks 通过。
 
 - 前端使用 Bun 1.3.9 和 `bun install --frozen-lockfile`，执行 `bun run typecheck`、`bun run lint`、`bun run test`、`bun run test:previs:e2e`（均在 `web/` 下）。E2E 需要 Chrome/Chromium，可用 `CHROME_BIN` 指定。改动文件另做 Prettier 检查；CI 用 `web/scripts/check-changed-formatting.mjs` 检查提交差异。
 - 后端在 `backend/` 下运行 `gofmt -l .` 并修复列出的文件，再运行 `go test -json -timeout=20m ./...`。完整测试需要 Node 22.19.0、`backend/agent-runtime/pi/` 中的 `npm ci --omit=dev --ignore-scripts`、`redis-server` 和独立的 PostgreSQL 测试库；连接通过 `CANVAS_TEST_POSTGRES_DSN` 提供。缺少服务导致用例跳过时，不能声称与 Backend checks 等价。
@@ -34,7 +65,10 @@ Pull Request 应包含改动摘要、风险、验证方式和必要截图，并�
 ### Versior 二开仓库同步
 
 - 默认只在本地开发和测试。先把已测、未测和失败项交给维护者验收；即使全部通过，也要等维护者明确要求推送**本次更新**。此前的同步请求不是后续更新的持续授权。以下推送、临时标签、远端预检、镜像及部署流程不得自行启动。
+- 本机验证用已有静态产物、可执行文件或经授权的 CI 产物。纯样式可在真实页面加载修改后的 CSS；这只证明样式和该页面交互，不代表未打包的代码已验证。需要编译而没有对应产物时记为待验，不在本机补编，也不自行触发 CI。
 - `origin` 指向 `Versior/open-ai-canvas`，`upstream` 指向 `ddcat-ai/open-ai-canvas`。在现有 `main` 合并 `upstream/main`、解决冲突并验证最终提交；分支更新只快进推送到 `origin/main`，不另开分支、不强推、不向上游推送。
 - 新提交的作者和提交者用 `Versior` 和该账号的 GitHub noreply 邮箱，只配置当前仓库，不改写历史。推送前用 `gh api user --jq .login` 核对登录账号。
-- 同步上游时不在本机编译或构建镜像。推送 `main` 前，在 Fork 给候选提交推送临时标签 `sync-check-<sha>`，再通过 `gh workflow run publish-images.yml -R Versior/open-ai-canvas --ref sync-check-<sha> -f preview=false` 手动预检（将 `<sha>` 替换为候选提交 SHA）。标签不得以 `v` 开头，否则会进入版本发布流程。预检只发布 SHA 镜像，不更新 `latest`、预览标签或 GitHub Release。确认运行的 `headSha` 等于候选提交且整轮成功后，快进推送同一提交，删除临时标签，再确认正式运行已更新 Web、Backend 和 Agent 的 `latest`。
+- 获准推送本次更新后，在 Fork 给候选提交推送临时标签 `sync-check-<sha>`，再通过 `gh workflow run publish-images.yml -R Versior/open-ai-canvas --ref sync-check-<sha> -f preview=false` 手动预检（将 `<sha>` 替换为候选提交 SHA）。标签不得以 `v` 开头，否则会进入版本发布流程。预检只发布 SHA 镜像，不更新 `latest`、预览标签或 GitHub Release。确认运行的 `headSha` 等于候选提交且整轮成功后，快进推送同一提交，删除临时标签，再确认正式运行已更新 Web、Backend 和 Agent 的 `latest`。
 - 镜像发布不是部署。测试环境只保留一套，使用已配置模型的测试数据库；更新前后端及 Agent 后单独做冒烟验证，不提交数据库、配置或凭据。
+- 本地接入已有账号时，先备份，再在 Git 忽略的数据副本上迁移。SQLite、配套 `.settings-key`、插件登记文件及包、`resources/` 原件要分别核对；遇到同版本插件摘要冲突，只采用与登记摘要一致的原包，不关闭校验。前后端仅监听回环地址，分别验证 `/api/health/ready` 和前端代理。已有会话过期时由维护者在本地页面登录，不重置密码；库中有素材记录不代表原件已恢复。
+- 画布电商工具按「一项功能一个独立节点」开发。素材、参数、产出随节点独立保存；左栏点击、键盘或拖放只建草稿。涉及生成时复用画布既有模型、张数、画质及费用流程；本地导出不显示无效的模型参数。每项分别记录交互、真实文件和实际模型验收，见[画布节点实施方案](docs/plans/canvas-ai-node-product-plan.md)。

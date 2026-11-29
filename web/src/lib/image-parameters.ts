@@ -115,7 +115,7 @@ export function imageParameterRequest(profile: ImageCapabilityConfig, config: { 
     const size = profile.parameters.find((p) => p.name === "size" && p.enabled !== false);
     if (size && values.size !== undefined && !imageParameterAccepts(size, values.size)) {
         const requestedTier = values.imageResolution === "auto" ? (profile.resolution.default !== "auto" ? profile.resolution.default : profile.size.defaultTier) : values.imageResolution;
-        const preset = profile.size.presets?.find((p) => (p.size === values.size || p.ratio === values.size) && (!requestedTier || p.tier === requestedTier));
+        const preset = profile.size.presets?.find((p) => (p.size === values.size || p.ratio === values.size) && (!requestedTier || p.tier.toLowerCase() === String(requestedTier).toLowerCase()));
         if (preset) {
             if (imageParameterAccepts(size, preset.size)) values.size = preset.size;
             else if (imageParameterAccepts(size, preset.ratio)) values.size = preset.ratio;
@@ -162,7 +162,7 @@ export function projectImageParameters(profile: ImageCapabilityConfig, parameter
                   presets: profile.size.presets?.filter(
                       (p) =>
                           (!size.values?.length || size.values.includes(p.ratio) || size.values.includes(p.size)) &&
-                          (!active.has("imageResolution") || !active.get("imageResolution")?.values?.length || active.get("imageResolution")!.values!.includes(p.tier)),
+                          (!active.get("imageResolution")?.values?.length || active.get("imageResolution")!.values!.some((value) => typeof value === "string" && value.toLowerCase() === p.tier.toLowerCase())),
                   ),
               }
             : { ...profile.size, parameter: "none", values: [], default: "auto", allowCustom: false },

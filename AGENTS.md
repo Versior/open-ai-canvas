@@ -22,7 +22,7 @@
 
 详细说明请参考 [docs/AGENT_LOCAL_DEVELOPMENT.md](docs/AGENT_LOCAL_DEVELOPMENT.md)。
 
-**快速启动**：
+**通用源码快速启动**（不适用于 Versior 本机，此处按[贡献指南](CONTRIBUTING.md#versior-二开仓库同步)复用已有产物）：
 
 ```bash
 # 1. 安装 Agent runtime 依赖
@@ -138,7 +138,7 @@ cd web && bun run dev
 
 ## 7. 本地开发、部署和数据目录
 
-- 本项目镜像统一通过 GitHub Actions 构建和发布；本机和服务器只拉取、运行镜像，不在本机或服务器执行镜像构建。源码测试、类型检查和前端构建检查不属于镜像构建。
+- 本项目镜像统一通过 GitHub Actions 构建和发布，本机和服务器只拉取、运行镜像。Versior 本机在日常开发、测试和同步上游时也不编译前后端或文档，不通过源码开发服务器或测试命令间接编译；只用已有产物验证。缺少对应版本记为待验，不自行推送或触发 CI。
 
 - 先阅读 `.env.example` 和对应 Compose 文件。宿主机后端开发必须使用 Git 忽略的 `.local/project-workbench-debug`，通过 `CANVAS_BACKEND_DATA_DIR` 显式指定；不要把 `backend/data` 当作开发账号数据库。
 - 本地缓存放 `.local/cache`；不要提交数据库、上传文件、`.env`、真实密钥、构建产物或编辑器配置。
@@ -151,7 +151,7 @@ cd web && bun run dev
 
 ## 8. 验证纪律
 
-项目当前默认不自动运行语法检查、类型检查、测试或构建（推送前例外，见下方「推送前验证」）。用户明确要求验证，或改动风险需要验证时，按范围选择最小充分命令，并在交付中如实记录：
+项目当前默认不自动运行语法检查、类型检查、测试或构建（推送前例外，见下方「推送前验证」）。以下是通用检查口径，Versior 本机验证仍遵守第 7 节。用户明确要求验证，或改动风险需要验证时，按范围选择最小充分命令，并在交付中如实记录：
 
 - 前端：`cd web && bun run build`；专项测试用 `bun test ...`。UI 退场规则用 `bun run lint`（只禁 antd Empty 和静态 `Modal.confirm`，不是风格检查）。
 - 后端：`cd backend && go test ./...`；涉及 PostgreSQL、资源、任务或权限时补对应集成/冒烟路径。
@@ -166,7 +166,7 @@ cd web && bun run dev
 
 推送到 `main` 或任何会触发 CI 的分支前，必须在本地通过 CI「Quality checks」中与改动相关的检查；未通过不得推送，也不要推送后再看 CI 修。
 
-Versior 二开仓库同步上游时不在本机编译，改用[贡献指南](CONTRIBUTING.md#versior-二开仓库同步)的 GitHub Actions 预检。必须对拟推送的同一 SHA 跑完质量检查，不能用历史构建结果代替。
+Versior 二开仓库不执行下列本机编译检查。只有维护者明确要求推送本次更新后，才按[贡献指南](CONTRIBUTING.md#versior-二开仓库同步)启动 GitHub Actions 预检。必须对拟推送的同一 SHA 跑完质量检查，不能用历史构建结果代替。
 
 1. `git fetch` 后把本地提交 rebase 到最新的远端分支，再验证要推送的那组提交；工作区应干净（未提交改动会混进验证结果）。
 2. 在仓库根目录运行 `bun scripts/verify-before-push.mjs`。脚本按相对 `origin/main` 的改动挑选检查并行运行：

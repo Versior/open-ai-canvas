@@ -806,6 +806,14 @@ export function installRemoteUserDataAutoSync() {
         if (state.projects === previous.projects) return;
         const before = new Map(previous.projects.map((project) => [project.id, project]));
         const changed = state.projects.filter((project) => !sameCanvasContent(before.get(project.id), project));
+        if (state.projects.some((project) => project.id === "print-handoff") || before.has("print-handoff"))
+            console.warn("[canvas-debug] store subscribe", {
+                phase: remoteUserDataPhase,
+                activeRemoteUserId,
+                projects: state.projects.map((project) => `${project.id}:${project.nodes.length}`),
+                changed: changed.map((project) => `${project.id}:${project.nodes.length}`),
+                acknowledged: acknowledgedProjects.get("print-handoff")?.nodes.length,
+            });
         // Viewport writes are local persistence only. They must never enqueue a
         // cloud sync, even while the local persistence queue is being flushed.
         if (!changed.length) return;
@@ -898,6 +906,7 @@ export function withRemoteUserDataSyncExclusive<T>(operation: () => Promise<T>):
 }
 
 export function scheduleRemoteUserDataSync() {
+    if (useCanvasStore.getState().projects.some((project) => project.id === "print-handoff")) console.warn("[canvas-debug] schedule", { phase: remoteUserDataPhase, activeRemoteUserId, syncPromise: Boolean(syncPromise), syncTimer: Boolean(syncTimer) });
     if (!activeRemoteUserId || remoteUserDataPhase !== "ready") return;
     if (syncPromise) {
         autoSyncQueued = true;
@@ -1324,6 +1333,7 @@ export function buildCanvasOperations(base: CanvasProject | undefined, next: Can
             operations.push({ type: "set_field", field, value: nextValue, beforeValue: previousValue });
         }
     }
+    if (next.id === "print-handoff") console.warn("[canvas-debug] build operations", { baseNodes: base?.nodes.length, nextNodes: next.nodes.length, operations: operations.map((operation) => operation.type) });
     return operations;
 }
 
@@ -1337,6 +1347,7 @@ class CanvasMutationRejectedError extends Error {
 }
 
 async function submitPendingCanvasMutation(entry: PendingCanvasMutation) {
+    if (entry.projectId === "print-handoff") console.warn("[canvas-debug] submit pending", { operations: entry.request.operations.map((operation) => operation.type), phase: remoteUserDataPhase, activeRemoteUserId });
     try {
         return await submitCanvasMutation(entry);
     } catch (error) {
@@ -1639,7 +1650,14 @@ async function saveRemoteUserDataBatch(uploaded: Map<string, string>, options: {
             .filter((project) => !remoteDeletedProjects.has(project.id) && (syncProjectIds === undefined || syncProjectIds.has(project.id)) && (pendingCanvasMutations.has(project.id) || !sameCanvasContent(acknowledgedProjects.get(project.id), project)))
             .map((project) => project.id),
     );
-    repairMissingCanvasAssets(changedProjectIds, incrementalSession);
+    if (changedProjectIds.has("print-handoff")) console.warn("[canvas-debug] repair assets before", { incrementalSession, changedProjects: [...changedProjectIds] });
+    try {
+        const repair = repairMissingCanvasAssets(changedProjectIds, incrementalSession);
+        if (changedProjectIds.has("print-handoff")) console.warn("[canvas-debug] repair assets after", repair);
+    } catch (error) {
+        if (changedProjectIds.has("print-handoff")) console.warn("[canvas-debug] repair assets error", error);
+        throw error;
+    }
     const currentProjects = useCanvasStore.getState().projects;
     const currentAssets = useAssetStore.getState().assets;
     const dirtyProjects = currentProjects.filter((project) => {
@@ -1647,12 +1665,26 @@ async function saveRemoteUserDataBatch(uploaded: Map<string, string>, options: {
         const selected = selectedProjectIds === undefined || selectedProjectIds.has(project.id);
         return selected && dirty;
     });
+    if (currentProjects.some((project) => project.id === "print-handoff"))
+        console.warn("[canvas-debug] save batch", {
+            phase: remoteUserDataPhase,
+            activeRemoteUserId,
+            selectedProjectIds: options.projectId,
+            dirtyProjects: dirtyProjects.map((project) => `${project.id}:${project.nodes.length}`),
+            acknowledged: acknowledgedProjects.get("print-handoff")?.nodes.length,
+            pending: pendingCanvasMutations.has("print-handoff"),
+        });
     const canvasAssetIds = selectedProjectIds?.size ? new Set(currentProjects.filter((project) => selectedProjectIds.has(project.id)).flatMap((project) => [...collectAssetIds(project)])) : undefined;
     const dirtyAssets = currentAssets.filter((asset) => {
         const dirty = !sameEntitySnapshot(acknowledgedAssets.get(asset.id), asset);
         const selected = !canvasAssetIds || canvasAssetIds.has(asset.id) || (typeof asset.metadata?.canvasId === "string" && selectedProjectIds!.has(asset.metadata.canvasId));
         return selected && dirty;
     });
+    if (currentProjects.some((project) => project.id === "print-handoff"))
+        console.warn(
+            "[canvas-debug] dirty assets",
+            dirtyAssets.map((asset) => ({ id: asset.id, storageKey: asset.kind === "text" || asset.kind === "entity" ? undefined : asset.data.storageKey })),
+        );
     if (!dirtyProjects.length && !dirtyAssets.length) return;
 
     let reconciled = false;
@@ -1660,8 +1692,11 @@ async function saveRemoteUserDataBatch(uploaded: Map<string, string>, options: {
     const failedAssets = new Map<string, unknown>();
     for (const asset of dirtyAssets) {
         try {
+            if (asset.metadata?.canvasId === "print-handoff") console.warn("[canvas-debug] sync asset before", asset.id);
             await syncRemoteAssetBatch([asset], uploaded);
+            if (asset.metadata?.canvasId === "print-handoff") console.warn("[canvas-debug] sync asset after", asset.id);
         } catch (error) {
+            if (asset.metadata?.canvasId === "print-handoff") console.warn("[canvas-debug] sync asset error", { id: asset.id, error });
             requireCurrentSession();
             if (error instanceof AssetSyncConflictError) {
                 try {
@@ -1737,7 +1772,15 @@ async function saveRemoteUserDataBatch(uploaded: Map<string, string>, options: {
             }
             const base = acknowledgedProjects.get(source.id);
             const editVersions = canvasEditLeases.versions(source.id);
-            const prepared = await ensureRemoteResourceReferences(current, uploaded, onMediaUploaded);
+            if (source.id === "print-handoff") console.warn("[canvas-debug] ensure refs before", { nodes: current.nodes.length, uploads: uploaded.size });
+            let prepared: CanvasProject;
+            try {
+                prepared = await ensureRemoteResourceReferences(current, uploaded, onMediaUploaded);
+                if (source.id === "print-handoff") console.warn("[canvas-debug] ensure refs after", { nodes: prepared.nodes.length, uploads: uploaded.size });
+            } catch (error) {
+                if (source.id === "print-handoff") console.warn("[canvas-debug] ensure refs error", error);
+                throw error;
+            }
             requireCurrentSession();
             const pendingJournal = pendingCanvasMutations.get(source.id);
             let acknowledgedEditVersions = editVersions;
@@ -1747,6 +1790,7 @@ async function saveRemoteUserDataBatch(uploaded: Map<string, string>, options: {
             let savedRevision: number | undefined;
             let remoteSnapshot: CanvasProject | undefined;
             if (pendingJournal) {
+                if (source.id === "print-handoff") console.warn("[canvas-debug] pending journal", { operations: pendingJournal.request.operations.length });
                 acknowledgedEditVersions = pendingJournal.editSession === canvasEditLeases.session() ? pendingJournal.editVersions || {} : {};
                 preparedForMutation = pendingJournal.localPrepared ?? (sameCanvasContent(prepared, pendingJournal.prepared) ? current : pendingJournal.prepared);
                 const repairedRequest = prepareJournalRequestForReplay(pendingJournal.request, pendingJournal.baseline, pendingJournal.prepared);
@@ -1762,21 +1806,29 @@ async function saveRemoteUserDataBatch(uploaded: Map<string, string>, options: {
                     if (pendingJournal.editSession !== canvasEditLeases.session()) {
                         acknowledgedEditVersions = Object.fromEntries((pendingJournal.request.editProofs || []).filter((proof) => ids.has(proof.nodeId) && !(proof.nodeId in ownedVersions)).map((proof) => [proof.nodeId, 1]));
                     }
+                    if (source.id === "print-handoff") console.warn("[canvas-debug] proofs before", { ids: [...ids] });
                     const proofs = await canvasEditLeases.proofs(source.id, ids, pendingJournal.request.editProofs);
+                    if (source.id === "print-handoff") console.warn("[canvas-debug] proofs after", { count: proofs.length });
                     if (proofs.length) {
                         const replaced = new Set(proofs.map((proof) => proof.nodeId));
                         pendingJournal.request.editProofs = [...(pendingJournal.request.editProofs || []).filter((proof) => !replaced.has(proof.nodeId)), ...proofs];
+                        if (source.id === "print-handoff") console.warn("[canvas-debug] persist journal before", { mode: "replay-proofs" });
                         await persistPendingCanvasMutationJournal();
+                        if (source.id === "print-handoff") console.warn("[canvas-debug] persist journal after", { mode: "replay-proofs" });
                     }
                     requireCurrentSession();
+                    if (source.id === "print-handoff") console.warn("[canvas-debug] submit before", { mode: "replay" });
                     const response = await submitPendingCanvasMutation(pendingJournal);
+                    if (source.id === "print-handoff") console.warn("[canvas-debug] submit after", { mode: "replay" });
                     requireCurrentSession();
                     savedRevision = Number(response.project.revision);
                 } else {
                     savedRevision = Number(current.revision);
                 }
             } else {
+                if (source.id === "print-handoff") console.warn("[canvas-debug] build before", { baseNodes: base?.nodes.length, nextNodes: prepared.nodes.length });
                 const operations = buildCanvasOperations(base, prepared);
+                if (source.id === "print-handoff") console.warn("[canvas-debug] build after", { count: operations.length });
                 if (!operations.length) {
                     // No cloud write is needed, but local persistence and progress
                     // still need the same completion path as a submitted mutation.
@@ -1794,10 +1846,14 @@ async function saveRemoteUserDataBatch(uploaded: Map<string, string>, options: {
                     requireCurrentSession();
                     const entry: PendingCanvasMutation = { projectId: source.id, request, baseline: base, prepared, localPrepared: current, editVersions, editSession: canvasEditLeases.session(), createdAt: new Date().toISOString() };
                     pendingCanvasMutations.set(source.id, entry);
+                    if (source.id === "print-handoff") console.warn("[canvas-debug] persist journal before", { mode: "new", operations: operations.map((operation) => operation.type) });
                     await persistPendingCanvasMutationJournal();
+                    if (source.id === "print-handoff") console.warn("[canvas-debug] persist journal after", { mode: "new" });
                     requireCurrentSession();
                     useSyncProgressStore.getState().setProjectProgress(source.id, { phase: "saving", message: base ? "正在提交画布操作" : "正在创建画布" });
+                    if (source.id === "print-handoff") console.warn("[canvas-debug] submit before", { mode: "new" });
                     const response = await submitPendingCanvasMutation(entry);
+                    if (source.id === "print-handoff") console.warn("[canvas-debug] submit after", { mode: "new" });
                     if (assetSyncEpoch !== sessionEpoch) throw new Error("账号已切换，已停止旧会话保存");
                     savedRevision = Number(response.project.revision);
                 }
@@ -1845,6 +1901,7 @@ async function saveRemoteUserDataBatch(uploaded: Map<string, string>, options: {
             if (pending) syncQueued = true;
         } catch (error) {
             if (epoch !== sessionEpoch) throw error;
+            if (source.id === "print-handoff") console.warn("[canvas-debug] project save error", error);
             if (error instanceof CanvasMutationRejectedError) {
                 try {
                     const rejected = error.entry;

@@ -49,7 +49,6 @@ mock.module("@/stores/canvas/use-canvas-store", () => ({
 }));
 const { useUserStore } = await import("@/stores/use-user-store");
 useUserStore.getState().setHydrated(true);
-mock.module("@/stores/canvas/use-canvas-theme-store", () => ({ useCanvasThemeStore: { getState: () => ({ theme: "dark", setTheme: noop }) } }));
 mock.module("@/services/api/skills", () => ({ listAddedSkills: async () => ({ skills: [] }) }));
 mock.module("@/services/canvas-edit-leases", () => ({ canvasEditLeases: { tick: async () => {}, statusToken: noop, status: noop } }));
 mock.module("@/services/canvas-sync-polling", () => ({ startCanvasSyncPolling: () => noop }));

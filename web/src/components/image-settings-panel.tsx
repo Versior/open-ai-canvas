@@ -1,6 +1,6 @@
 import { ImageSizePicker } from "./image-size-picker";
 import { ImageParameterFields } from "./image-parameter-fields";
-import { imageResolutionUsesQuality, imageSizePresets } from "@/lib/image-size-presets";
+import { imageResolutionUsesQuality } from "@/lib/image-size-presets";
 import { useEffect, useState, type ReactNode } from "react";
 import { ConfigProvider } from "antd";
 import { Switch } from "@/components/ui/base/switch";
@@ -8,12 +8,13 @@ import { ChevronDown, ChevronUp } from "lucide-react";
 
 import { type CanvasTheme } from "@/lib/canvas-theme";
 import { buildImageResolutionOptions, formatImageResolutionSize } from "@/lib/image-resolution-tiers";
-import { modelCapabilityConfigFor, type ImageCapabilityConfig } from "@/lib/model-capabilities";
+import type { ImageCapabilityConfig } from "@/lib/model-capabilities";
+import type { ModelProtocol } from "@/lib/model-protocols";
 import { preserveImageSettings as normalizeImageValue, type ImageSettings } from "@/lib/media-settings";
 import { MediaSettingsNotice } from "./media-settings-notice";
 import { mergedImageCapabilityConfig } from "@/lib/model-selection";
-import { imagePriceSelector, normalizeImagePriceSelector } from "@/lib/image-pricing";
-import { modelOptionName, resolveModelChannel, resolveModelRequestConfig, type AiConfig } from "@/stores/use-config-store";
+import { imageSelectionHasPrice } from "@/lib/model-pricing";
+import { resolveModelRequestConfig, type AiConfig } from "@/stores/use-config-store";
 import { imageQualityLabel } from "@/lib/image-quality";
 
 export { imageQualityLabel } from "@/lib/image-quality";
@@ -46,12 +47,14 @@ type ImageSettingsPanelProps = {
     showQuality?: boolean;
     showTransparent?: boolean;
     showSize?: boolean;
+    showSizePreview?: boolean;
     showCount?: boolean;
     className?: string;
     maxCount?: number;
     quickCount?: number;
     /** 画布节点的张数是拆单数，传值时按账号同时任务数取上限，不再受单模型 maxOutputs 限制。 */
     countLimit?: number;
+    referenceCounts?: readonly number[];
     /** 局部编辑等场景需要先允许选择参数，由后端负责最终计费校验。 */
     bypassPriceGuard?: boolean;
 };
@@ -62,7 +65,7 @@ export function ImageSettingsPanel(props: ImageSettingsPanelProps) {
     return (
         <>
             <MediaSettingsNotice config={props.config} capability="image" onChange={(field, value) => props.onConfigChange(field as Parameters<ImageSettingsPanelProps["onConfigChange"]>[0], value)} />
-            <ImageProfileControls {...props} profile={mergedImageCapabilityConfig(config, model)} protocol={resolveModelRequestConfig(config, model).interfaceType} priceTiers={imageModelPriceTiers(config)} />
+            <ImageProfileControls {...props} profile={mergedImageCapabilityConfig(config, model)} protocol={resolveModelRequestConfig(config, model).interfaceType} />
         </>
     );
 }
@@ -71,21 +74,24 @@ export function ImageProfileControls({
     config,
     profile,
     protocol,
-    priceTiers = [],
+    referenceCounts = [0],
     onConfigChange,
     theme,
     showTitle = true,
     showQuality = true,
     showTransparent = true,
     showSize = true,
+    showSizePreview,
     showCount = true,
     className = "w-[304px] space-y-3 rounded-2xl px-1 py-0.5",
     maxCount = 15,
     quickCount = 3,
     countLimit,
     bypassPriceGuard = false,
-}: Omit<ImageSettingsPanelProps, "config"> & { profile: ImageCapabilityConfig; protocol?: string; config: ImageSettings; priceTiers?: ReturnType<typeof imageModelPriceTiers> }) {
+}: Omit<ImageSettingsPanelProps, "config"> & { profile: ImageCapabilityConfig; protocol?: ModelProtocol; config: ImageSettings | AiConfig }) {
     const normalized = normalizeImageValue(profile, config, protocol);
+    // 后台能力预览只有表单值，没有可计费的渠道。
+    const qualityDisabled = (value: string) => !bypassPriceGuard && "channels" in config && !imageSelectionHasPrice({ ...config, quality: value }, referenceCounts);
     const quality = normalized.quality;
     const transparentBackground = normalized.transparentBackground === "true";
     const effectiveMaxCount = Math.min(maxCount, countLimit === undefined ? profile.maxOutputs : countLimit);
@@ -98,7 +104,19 @@ export function ImageProfileControls({
             <ImageSettingsTheme theme={theme}>
                 <div className={className}>
                     {showTitle ? <div className="mb-3 text-base font-semibold">图像设置</div> : null}
-                    <ImageParameterFields profile={profile} config={config} onChange={onConfigChange} showSize={showSize} showCount={showCount} showQuality={showQuality} showTransparent={showTransparent} countLimit={countLimit} />
+                    <ImageParameterFields
+                        profile={profile}
+                        config={config}
+                        protocol={protocol}
+                        onChange={onConfigChange}
+                        showSize={showSize}
+                        showSizePreview={showSizePreview}
+                        showCount={showCount}
+                        showQuality={showQuality}
+                        showTransparent={showTransparent}
+                        countLimit={countLimit}
+                        qualityDisabled={qualityDisabled}
+                    />
                 </div>
             </ImageSettingsTheme>
         );
@@ -147,13 +165,7 @@ export function ImageProfileControls({
                         <SettingTitle color={theme.node.muted}>{isGrokResolutionQuality(profile) ? "分辨率" : "质量"}</SettingTitle>
                         <div className={`grid gap-2 ${activeQualityOptions.length <= 2 ? "grid-cols-2" : "grid-cols-4"}`}>
                             {activeQualityOptions.map((item) => (
-                                <OptionPill
-                                    key={item.value}
-                                    selected={quality === item.value}
-                                    disabled={!bypassPriceGuard && !hasPriceTierForImageSelection(priceTiers, item.value, activeSize)}
-                                    theme={theme}
-                                    onClick={() => onConfigChange("quality", item.value)}
-                                >
+                                <OptionPill key={item.value} selected={quality === item.value} disabled={qualityDisabled(item.value)} theme={theme} onClick={() => onConfigChange("quality", item.value)}>
                                     {item.label}
                                 </OptionPill>
                             ))}
@@ -162,6 +174,8 @@ export function ImageProfileControls({
                 ) : null}
                 {showSize ? (
                     <ImageSizePicker
+                        declaredSizeOptions
+                        showSizePreview={showSizePreview}
                         profile={profile}
                         size={activeSize}
                         quality={quality}
@@ -202,21 +216,6 @@ function isGrokResolutionQuality(profile: ImageCapabilityConfig) {
 export function imageSizeLabel(size: string) {
     const resolutionLabel = formatImageResolutionSize(size, buildImageResolutionOptions([size]));
     return resolutionLabel !== size ? resolutionLabel : aspectOptions.find((item) => (item.size || item.value) === size || item.value === size)?.label || size;
-}
-
-function imageModelPriceTiers(config: AiConfig) {
-    const channel = resolveModelChannel(config, config.model || config.imageModel);
-    const cost = channel.modelCosts?.find((item) => item.model === modelOptionName(config.model || config.imageModel));
-    return cost?.logicalPriceTiers || [];
-}
-
-function hasPriceTierForImageSelection(tiers: ReturnType<typeof imageModelPriceTiers>, quality: string, size: string) {
-    if (!tiers.length) return true;
-    const requested = imagePriceSelector(quality, size);
-    return tiers.some((tier) => {
-        const selector = normalizeImagePriceSelector(tier.selector || {});
-        return Object.entries(selector).every(([key, value]) => value === "*" || requested[key] === value);
-    });
 }
 
 function OptionPill({ selected, disabled = false, theme, onClick, children }: { selected: boolean; disabled?: boolean; theme: CanvasTheme; onClick: () => void; children: ReactNode }) {

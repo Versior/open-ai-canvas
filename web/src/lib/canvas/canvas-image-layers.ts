@@ -1,20 +1,21 @@
-import { configuredModelMatchesCapability, resolveModelRequestConfig, type AiConfig } from "@/stores/use-config-store";
+import { hasAvailableChannelModel, modelOptionName, resolveModelChannel, resolveModelRequestConfig, type AiConfig } from "@/stores/use-config-store";
 import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
-import type { CanvasNodeData, CanvasNodeMetadata } from "@/types/canvas";
+import type { CanvasNodeData, CanvasNodeMetadata, ImageLayerOrderSettings } from "@/types/canvas";
+import { assertImageLayerPixelBudget, ImageLayerOutputError, MAX_LAYER_PIXELS } from "./canvas-image-layer-run.mjs";
+import { resolveImageRequestSize } from "@/lib/image-request-size.mjs";
 
 export const LAYER_DECOMPOSITION_PROTOCOL = "image-tools-layer-decomposition";
 export const MAX_IMAGE_LAYERS = 32;
-export const MAX_LAYER_PIXELS = 16_777_216;
-export const MAX_GROUP_PIXELS = 67_108_864;
+export { MAX_GROUP_PIXELS, MAX_LAYER_PIXELS } from "./canvas-image-layer-run.mjs";
 export const IMAGE_LAYER_REGION_INSTRUCTIONS =
     "若目标含 <bbox>左 上 右 下</bbox>，它是整张参考图的 0–1000 相对坐标，不是像素：像素 x=坐标×参考图宽度/1000，像素 y=坐标×参考图高度/1000。区域只用于定位本层，不能把该区域裁成新画布、居中或放大；保持原始画布和对象位置。";
 
 export function supportsLayerDecomposition(config: AiConfig, model: string) {
-    return Boolean(model) && resolveModelRequestConfig(config, model).interfaceType === LAYER_DECOMPOSITION_PROTOCOL;
+    return hasAvailableChannelModel(config, model, "image") && resolveModelRequestConfig(config, model).interfaceType === LAYER_DECOMPOSITION_PROTOCOL;
 }
 
 export function supportsExperimentalLayerExtraction(config: AiConfig, model: string) {
-    return Boolean(model) && configuredModelMatchesCapability(config, model, "image") && (modelCapabilityConfigFor(config, model).image?.references.maxImages || 0) >= 1;
+    return hasAvailableChannelModel(config, model, "image") && (modelCapabilityConfigFor(config, model).image?.references.maxImages || 0) >= 1;
 }
 
 export function parseExperimentalLayerTargets(text: string) {
@@ -68,8 +69,26 @@ export function experimentalLayerSignature(root: CanvasNodeData, nodes: CanvasNo
     );
 }
 
-export function layerDecompositionConfig(config: AiConfig, model: string, parameters?: Partial<Pick<AiConfig, "size" | "quality">>): AiConfig {
+export function layerDecompositionConfig(config: AiConfig, model: string, parameters?: Partial<Pick<AiConfig, "size" | "quality" | "imageResolution" | "imageParameters">>): AiConfig {
     return { ...config, ...parameters, model, imageModel: model, count: "1", taskWorkflowProvider: "model" };
+}
+
+export function imageLayerOrderSettings(config: AiConfig): ImageLayerOrderSettings {
+    const { model, size, quality, imageResolution, imageParameters, transparentBackground, systemPrompt } = config;
+    const cost = resolveModelChannel(config, model).modelCosts?.find((item) => item.model === modelOptionName(model));
+    const defaultOptions: NonNullable<ImageLayerOrderSettings["defaultOptions"]> = {};
+    // 声明式图片参数由 imageParameters 传递；旧协议只登记公开的图像规格，不保存任意渠道字段。
+    if (!cost?.capabilityConfig?.image?.parameters) {
+        for (const [key, value] of Object.entries(cost?.defaultOptions ?? {})) {
+            if (!["size", "quality", "imageResolution", "count", "transparentBackground", "background", "output_format", "output_compression"].includes(key) || (typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean"))
+                throw new Error("拆分型号包含未识别的图片默认规格，未提交图片订单");
+            defaultOptions[key] = value;
+        }
+    }
+    const protocol = resolveModelRequestConfig(config, model).interfaceType;
+    const profile = modelCapabilityConfigFor(config, model).image;
+    const wire = profile && resolveImageRequestSize(profile, config, protocol);
+    return { model, size, quality, imageResolution, imageParameters, transparentBackground, systemPrompt, protocol, defaultOptions, wire: wire ?? null };
 }
 
 export type LayerRasterInfo = { width: number; height: number; transparent: boolean; nonempty: boolean; opaque?: boolean; transparentPixels?: number };
@@ -99,7 +118,7 @@ export function hasUsableLayerTransparency(info: LayerRasterInfo) {
 
 /** 最终产出保留原始 alpha；透明度只决定是否走既有去背景流程，不阻止显示和合成。 */
 export function validateImageLayerOutput(info: LayerRasterInfo) {
-    if (!info.nonempty) throw new Error("提取结果是完全透明的空图层");
+    if (!info.nonempty) throw new ImageLayerOutputError("提取结果是完全透明的空图层");
 }
 
 /** 原图底板修补的输入仍要求完整不透明，避免改变区域外原像素。 */
@@ -111,12 +130,12 @@ export function validateImageLayerRole(info: LayerRasterInfo, index: number) {
 
 /** 最终图层只按资源、尺寸和数量验收，保留其真实 alpha。 */
 export function validateLayerRasters(layers: LayerRasterInfo[]) {
-    if (layers.length < 2) throw new Error("拆层至少需要两张独立图片，单张拼版图不能作为图层结果");
-    if (layers.length > MAX_IMAGE_LAYERS) throw new Error(`图层数量超过 ${MAX_IMAGE_LAYERS} 层处理上限`);
+    if (layers.length < 2) throw new ImageLayerOutputError("拆层至少需要两张独立图片，单张拼版图不能作为图层结果");
+    if (layers.length > MAX_IMAGE_LAYERS) throw new ImageLayerOutputError(`图层数量超过 ${MAX_IMAGE_LAYERS} 层处理上限`);
     const { width, height } = layers[0];
-    if (layers.some((layer) => !layer.nonempty)) throw new Error("拆层结果包含完全透明的空图层");
-    if (layers.some((layer) => layer.width !== width || layer.height !== height)) throw new Error("图层尺寸不一致，无法确定合成坐标；请使用同尺寸透明图层输出");
-    if (width * height > MAX_LAYER_PIXELS || width * height * layers.length > MAX_GROUP_PIXELS) throw new Error("图层总像素量超过处理上限");
+    if (layers.some((layer) => !layer.nonempty)) throw new ImageLayerOutputError("拆层结果包含完全透明的空图层");
+    if (layers.some((layer) => layer.width !== width || layer.height !== height)) throw new ImageLayerOutputError("图层尺寸不一致，无法确定合成坐标；请使用同尺寸透明图层输出");
+    assertImageLayerPixelBudget({ width, height }, layers.length);
     const opaque = layers.flatMap((layer, index) => (layer.transparent ? [] : [index]));
     // 只有唯一候选底图时沿用置底规则；多张候选不猜角色，保留模型输出顺序。
     if (opaque.length !== 1) return layers.map((_, index) => index);

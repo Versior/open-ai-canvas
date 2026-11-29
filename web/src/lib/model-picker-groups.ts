@@ -1,4 +1,4 @@
-import { groupModelsByDisplayName, isDirectSystemModel, type DisplayModelGroup } from "@/lib/model-selection";
+import { configuredModelDisplayName, groupModelsByDisplayName, isDirectSystemModel, type DisplayModelGroup } from "@/lib/model-selection";
 import { modelGroupName } from "@/lib/model-group-name";
 import { modelIcon, modelOptionName, PUBLIC_MODEL_CATALOG_ID, resolveModelChannel, type AiConfig } from "@/stores/use-config-store";
 
@@ -20,8 +20,14 @@ export function modelChannelLabel(config: AiConfig, value: string) {
     return cost?.channelLabel?.trim() || channel.name || "未命名渠道";
 }
 
+export function exactModelOptionLabel(config: AiConfig, value: string) {
+    const channel = resolveModelChannel(config, value);
+    const channelName = channel.id === PUBLIC_MODEL_CATALOG_ID ? "" : channel.name;
+    return [...new Set([configuredModelDisplayName(config, value), modelOptionName(value), modelChannelLabel(config, value), channelName].filter(Boolean))].join(" · ");
+}
+
 // 一级按有效展示名跨渠道聚合；二级保留独立调用与售价。
-export function groupModelsForPicker(config: AiConfig, options: string[]): ModelPickerGroup[] {
+export function groupModelsForPicker(config: AiConfig, options: string[], exactModel = false): ModelPickerGroup[] {
     const groups = new Map<string, ModelPickerGroup>();
     for (const channel of config.channels) {
         const models = options.filter((value) => resolveModelChannel(config, value).id === channel.id);
@@ -46,7 +52,7 @@ export function groupModelsForPicker(config: AiConfig, options: string[]): Model
                 icon: modelIcon(config, otherModels[0]),
                 scope: channel.id === PUBLIC_MODEL_CATALOG_ID ? "" : "我的模型",
                 kind: "channel",
-                models: groupModelsByDisplayName(config, otherModels),
+                models: exactModel ? otherModels.map((model) => ({ key: model, label: exactModelOptionLabel(config, model), models: [model] })) : groupModelsByDisplayName(config, otherModels),
             });
         }
     }

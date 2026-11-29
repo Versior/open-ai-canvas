@@ -1,4 +1,6 @@
 import { nanoid } from "nanoid";
+import { isFashionBatchType } from "./fashion-batch";
+import { isStudioModel } from "./commerce-studio";
 
 import type { CanvasBatchOperation, CanvasBatchProductRecipe, CanvasBatchReferenceColumn, CanvasBatchRow, CanvasBatchTableData, CanvasConnection, CanvasNodeData } from "@/types/canvas";
 
@@ -219,7 +221,7 @@ export function moveBatchReferenceCell(table: CanvasBatchTableData, sourceRowId:
 
 export function batchPromptForRow(table: CanvasBatchTableData, row: CanvasBatchRow) {
     // 电商创作：锁定块 + 配方。锁定块是叠加约束，不是覆盖，所以不走 globalPrompt 的覆盖语义。
-    if (table.operation === "product") return composeProductPrompt(table.productLock, row.prompt);
+    if (table.operation === "product") return composeProductPrompt(table.productLock, table.detailSourceKey ? `${row.prompt}\n保留原图商品外观；生成无字底图，不添加文案、数字或未经证实的标志。` : row.prompt);
     return table.globalPrompt?.trim() || row.prompt;
 }
 
@@ -245,14 +247,22 @@ export function batchRowReady(row: CanvasBatchRow, table: CanvasBatchTableData, 
     });
 }
 
+export function isBoundImageBatch(type?: string) {
+    return type === "product-detail-page" || isFashionBatchType(type) || isStudioModel(type);
+}
+
 export function batchGenerationRows(source: CanvasNodeData, nodes: CanvasNodeData[], requestedRowIds?: string[]) {
     const table = source.metadata?.batchTable;
     if (!table) return [];
     const byId = new Map(nodes.map((node) => [node.id, node]));
     const active = new Set((source.metadata?.generationBatches || []).filter((batch) => batch.mode === "batch_image").flatMap((batch) => batch.items.filter((item) => ["waiting", "submitting", "queued", "running"].includes(item.status)).map((item) => item.nodeId)));
     const requested = requestedRowIds ? new Set(requestedRowIds) : null;
+    // 电商组图首单只收未提交行。已有尝试必须走原批次的重试/对账。
+    const attempts = isBoundImageBatch(source.type) ? new Set(source.metadata?.generationBatches?.flatMap((batch) => batch.items.map((item) => item.rowId))) : null;
     return table.rows.filter((row) => {
         if ((requested && !requested.has(row.id)) || !batchRowReady(row, table, byId)) return false;
+        if (source.type === "product-detail-page" && !table.productLock?.trim()) return false;
+        if (attempts && (!row.prompt.trim() || row.outputNodeId || attempts.has(row.id))) return false;
         const output = byId.get(row.outputNodeId || "");
         if (output && active.has(output.id)) return false;
         return Boolean(requested) || !Boolean(output?.metadata?.content || output?.metadata?.storageKey);

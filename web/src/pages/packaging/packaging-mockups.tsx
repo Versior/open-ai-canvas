@@ -168,7 +168,15 @@ export function PackagingMockups({ project, reference, enabled, admin = false }:
                             showOptionPrices
                         />
                         {model ? (
-                            <ImageSettingsPanel config={config} onConfigChange={(name, value) => setSettings((current) => ({ ...current, [name]: value }))} theme={canvasThemes[theme]} showTitle={false} showCount={false} showTransparent={false} />
+                            <ImageSettingsPanel
+                                config={config}
+                                referenceCounts={[1]}
+                                onConfigChange={(name, value) => setSettings((current) => ({ ...current, [name]: value }))}
+                                theme={canvasThemes[theme]}
+                                showTitle={false}
+                                showCount={false}
+                                showTransparent={false}
+                            />
                         ) : null}
                         <p className="pkg-help">{!enabled ? "后台未开放包装效果图生成" : problem || "每次提交一张效果图，按所选模型计费。"}</p>
                         <GenerationCostNotice config={config} model={model} capability="image" requirements={requirements} label="包装效果图" />

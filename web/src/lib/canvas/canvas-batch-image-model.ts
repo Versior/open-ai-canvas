@@ -1,0 +1,73 @@
+import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
+import { defaultImageParamsForModel, modelCompatibilityError } from "@/lib/model-selection";
+import { hasAvailableChannelModel, resolveModelRequestConfig, selectableModelsByCapability, useConfigStore, type AiConfig } from "@/stores/use-config-store";
+import { imageSettingIssues, preserveImageSettings, type ImageSettings } from "@/lib/media-settings";
+import { imageQualityForTier, imageResolutionUsesQuality, imageSizePresets, imageTierAvailable } from "@/lib/image-size-presets";
+import { initialBatchImageSize } from "@/lib/image-resolution-selection.mjs";
+import { assertConfirmedImageRequestSpec, resolveImageRequestSize, type ImageRequestSpec } from "@/lib/image-request-size.mjs";
+import { imageSelectionHasPrice } from "@/lib/model-pricing";
+import type { CanvasBatchInputSnapshot, CanvasNodeData } from "@/types/canvas";
+import { batchImageNeeds, batchImageSettings, freezeStudioSettings, studioOrderKind } from "./commerce-image-edits.mjs";
+
+export type BatchImageNeeds = ReturnType<typeof batchImageNeeds>;
+
+export function batchImageDefaults(config: AiConfig, model: string, transparent: boolean, source?: ImageSettings) {
+    const profile = modelCapabilityConfigFor(config, model).image!;
+    const protocol = resolveModelRequestConfig(config, model).interfaceType;
+    const defaults = preserveImageSettings(profile, { ...defaultImageParamsForModel(config, model), ...source, count: "1" }, protocol);
+    const initial = initialBatchImageSize(profile, defaults.size, profile.resolution.supported && profile.size.parameter === "size" ? imageSizePresets(profile) : undefined);
+    const legacy1k = imageResolutionUsesQuality(profile) && imageTierAvailable(profile, "1k") && imageQualityForTier(profile, "1k");
+    const first = legacy1k ? { ...defaults, quality: legacy1k } : undefined;
+    const values = first && !imageSettingIssues(profile, first, protocol, "confirmed").length ? first : { ...defaults, ...initial };
+    return batchImageSettings({ ...values, imageResolution: values.imageResolution ?? "", imageParameters: values.imageParameters ?? "{}" }, model, transparent);
+}
+
+export type { ImageRequestSpec } from "@/lib/image-request-size.mjs";
+
+export function reviewBatchImageSettings(config: AiConfig, referenceCounts: readonly number[]): { issue: string; spec?: ImageRequestSpec } {
+    if (!config.model || config.model !== config.imageModel || config.count !== "1") return { issue: "请为每行选择同一个图片型号，每单只生成一张" };
+    const profile = modelCapabilityConfigFor(config, config.model).image!;
+    const protocol = resolveModelRequestConfig(config, config.model).interfaceType;
+    if (!protocol) return { issue: "此型号的图片渠道尚未配置完成" };
+    const issue = imageSettingIssues(profile, config, protocol, "confirmed")[0]?.message;
+    if (issue) return { issue };
+    if (!imageSelectionHasPrice(config, referenceCounts)) return { issue: "当前尺寸、画质和参考图组合没有匹配价格，请调整设置" };
+    try {
+        return { issue: "", spec: { protocol, wire: resolveImageRequestSize(profile, config, protocol) } };
+    } catch (error) {
+        return { issue: error instanceof Error ? error.message : "无法确定当前型号的输出尺寸" };
+    }
+}
+
+/** The menu and the write path check the same concrete channel model, not a display-name sibling. */
+export function batchImageModelIssue(config: AiConfig, model: string, needs: Pick<BatchImageNeeds, "references" | "transparent">) {
+    if (!hasAvailableChannelModel(config, model, "image")) return "请从当前渠道选择一个可用的图片模型";
+    if (!useConfigStore.getState().isAiConfigReady({ ...config, taskWorkflowProvider: "model" }, model)) return "此型号的图片渠道尚未配置完成";
+    const image = modelCapabilityConfigFor(config, model).image;
+    if (needs.transparent && !image?.transparentBackground.supported) return "此节点需要支持透明背景 PNG 的图片型号";
+    return modelCompatibilityError(config, model, {
+        capability: "image",
+        input: { textCount: 0, imageCount: needs.references, videoCount: 0, audioCount: 0, characterCount: 0 },
+        options: needs.transparent ? { transparentBackground: true } : undefined,
+    });
+}
+
+/** Bound results have no model fallback. Revalidate the exact selection against the live catalog. */
+export function confirmedBatchImageConfig(base: AiConfig, output: CanvasNodeData | undefined, source: CanvasNodeData | undefined, snapshot?: CanvasBatchInputSnapshot): AiConfig | undefined {
+    const kind = studioOrderKind(output, source);
+    if (!kind && !snapshot?.studioSettings) return;
+    if (!kind || kind !== source?.type || !snapshot?.studioSettings) throw Error("缺少原功能节点或已确认的订单，请从功能节点重新配置，不会按普通图片生成");
+    const settings = freezeStudioSettings(snapshot.studioSettings);
+    const config = { ...base, ...settings, taskWorkflowProvider: "model" as const };
+    if (!selectableModelsByCapability(base, "image").includes(settings.model)) throw Error("已确认的图片型号已不可用，未切换到其他型号");
+    const { referenceImages, referenceAudios, referenceVideos, characterReferences } = snapshot.context;
+    if (referenceAudios.length || referenceVideos.length || characterReferences.length) throw Error("功能节点只接受已确认的图片原件");
+    const needs = batchImageNeeds(kind, [{ inputNodeIds: referenceImages.map((ref) => ref.id) }]);
+    if (needs.transparent && settings.transparentBackground !== "true") throw Error("此节点必须交付透明 PNG");
+    const issue = batchImageModelIssue(config, settings.model, needs);
+    if (issue) throw Error(issue);
+    const review = reviewBatchImageSettings(config, needs.referenceCounts);
+    if (!review.spec) throw Error(review.issue);
+    assertConfirmedImageRequestSpec(snapshot.studioSpec, review.spec);
+    return config;
+}

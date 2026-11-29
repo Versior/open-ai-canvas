@@ -37,6 +37,26 @@ export type ChannelModelFormValues = {
 
 export type EditorSection = "identity" | "capabilities" | "pricing";
 
+export function withoutStrictRegionVerification(config: ModelCapabilityConfig | undefined) {
+    if (!config?.image?.references.strictRegionVerified) return config;
+    return { ...config, image: { ...config.image, references: { ...config.image.references, strictRegionVerified: false } } };
+}
+
+export function canVerifyStrictRegion(item: ChannelModel | null, values: Pick<ChannelModelFormValues, "capability" | "protocol" | "protocolRelease" | "modelKey" | "providerModelKey" | "priceTiers">) {
+    const upstream = normalizeUpstreamModelKey(values.providerModelKey || values.modelKey);
+    return Boolean(
+        item?.id &&
+        item.capability === "image" &&
+        values.capability === "image" &&
+        item.protocol === values.protocol &&
+        item.protocolRelease &&
+        item.protocolRelease === values.protocolRelease &&
+        upstream &&
+        upstream === normalizeUpstreamModelKey(item.providerModelKey || item.modelKey) &&
+        !values.priceTiers.some((tier) => tier.enabled && tier.priceConfigured && tier.providerModelKey?.trim() && normalizeUpstreamModelKey(tier.providerModelKey) !== upstream),
+    );
+}
+
 export function copyChannelModelPrices(values: ChannelModelFormValues, source: ChannelModel, protocols?: ModelProtocolDefinition[]): ChannelModelFormValues {
     if (source.capability !== values.capability) throw new Error("请选择相同能力的模型复制价格");
     const tiers = source.priceTiers?.length ? source.priceTiers.map((tier) => priceTierToForm(tier, source.capabilityConfig?.image, source.protocol)) : [legacyPriceTierToForm(source)];
@@ -81,7 +101,7 @@ export function copyChannelModelConfiguration(values: ChannelModelFormValues, so
     return next;
 }
 
-// 从目标出发，只导入三类配置；规格的上游 SKU 仍使用目标自己的路由。
+// 从目标出发，只导入三类配置；上游 SKU 与实测结论不是可复制的参数。
 export function reuseChannelModelDraft(target: ChannelModelFormValues, draft: ChannelModelFormValues): ChannelModelFormValues {
     const skuKey = (record: ChannelModelFormValues, tier: PriceTierFormValues) => canonicalize(skuSelectorFromForm(record.capability, tier, record.capabilityConfig));
     const routes = new Map(target.capability === draft.capability ? target.priceTiers.filter((tier) => tier.providerModelKey).map((tier) => [skuKey(target, tier), tier.providerModelKey]) : []);
@@ -90,7 +110,7 @@ export function reuseChannelModelDraft(target: ChannelModelFormValues, draft: Ch
         protocol: draft.protocol,
         protocolRelease: draft.protocolRelease,
         capability: draft.capability,
-        capabilityConfig: structuredClone(draft.capabilityConfig),
+        capabilityConfig: withoutStrictRegionVerification(structuredClone(draft.capabilityConfig)),
         priceCurrency: draft.priceCurrency,
         referenceVideoBilling: draft.referenceVideoBilling,
         priceTiers: draft.priceTiers.map((tier) => ({ ...structuredClone(tier), providerModelKey: routes.get(skuKey(draft, tier)) || "" })),
@@ -158,6 +178,7 @@ export function autoConfigureChannelModel(values: ChannelModelFormValues, models
         if (!protectedFields.has("icon")) next.icon = applied.icon;
         sources.push(`参数匹配 ${preset.id}`);
     }
+    next.capabilityConfig = withoutStrictRegionVerification(next.capabilityConfig);
     return { values: next, source: sources.join("；") };
 }
 
@@ -252,6 +273,7 @@ export function duplicateChannelModelValues(item: ChannelModel, protocols: Model
     }
     return {
         ...values,
+        capabilityConfig: withoutStrictRegionVerification(values.capabilityConfig),
         modelKey,
         providerModelKey: sourceUpstream,
         priceTiers: values.priceTiers.map((tier) => (normalizeUpstreamModelKey(tier.providerModelKey) === sourceUpstream ? { ...tier, providerModelKey: "" } : tier)),

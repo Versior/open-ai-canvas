@@ -393,6 +393,12 @@ func skuSelectorForIntent(intent ModelRequestIntent) map[string]string {
 				selector["quality"] = resolution
 			}
 		}
+		if resolution, ok := intent.Options["imageResolution"].(string); ok {
+			resolution = strings.ToLower(strings.TrimSpace(resolution))
+			if resolution != "" && resolution != "auto" && resolution != "any" {
+				selector["resolution"] = resolution
+			}
+		}
 		if quality := selector["quality"]; quality == "auto" || quality == "any" {
 			delete(selector, "quality")
 		}

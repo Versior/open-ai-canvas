@@ -4,6 +4,9 @@ import type { ModelProtocolDefinition } from "../src/lib/model-protocols";
 import type { ChannelModel } from "../src/services/api/wallet";
 import { copyChannelModelConfiguration, copyChannelModelPrices, initialChannelModelValues } from "../src/pages/admin/components/channel-model-editor-form";
 import { identifyChannelModelConfiguration } from "../src/pages/admin/components/channel-model-identification";
+import { autoConfigureChannelModel, duplicateChannelModelValues, canVerifyStrictRegion } from "../src/pages/admin/components/channel-model-editor-form";
+import { applyCapabilityTemplate } from "../src/pages/admin/components/channel-model-templates";
+import { capabilitySnapshot } from "../src/pages/admin/components/saved-capability-templates";
 import { priceTierPayloadFromForm } from "../src/pages/admin/components/channel-model-price-tier-form";
 import { priceSelectorIssues } from "../src/pages/admin/components/channel-model-templates";
 
@@ -57,6 +60,38 @@ test("完整复制按来源固定发行版校验规格价，不用新版规则�
     expect(copyChannelModelPrices(copied, pricedSource, catalog).protocolRelease).toBe(release.sha256);
     expect(() => copyChannelModelPrices({ ...copied, protocolRelease: catalog[0].releases[1].sha256 }, pricedSource, catalog)).toThrow("style=ink");
     expect(() => copyChannelModelConfiguration(target, { ...item, protocolRelease: "uninstalled" }, catalog)).toThrow("发行版");
+});
+
+test("严格验收只留在原绑定；复制、识别与模板不能带走验收", () => {
+    const cfg = defaultModelCapabilityConfig("openai-image", "fixture");
+    Object.assign(cfg.image!.references, { maskSupported: true, strictRegionVerified: true });
+    const item: ChannelModel = { ...source, capability: "image", protocol: "image", protocolRelease: "pinned", billingMode: "fixed_request", capabilityConfig: cfg };
+    const catalog = protocols.map((p) => (p.value === item.protocol ? { ...p, releases: [{ pluginId: "image", version: "1", sha256: "pinned", current: true, create: p.create }] } : p));
+    const original = initialChannelModelValues(item, catalog);
+    expect(original.capabilityConfig!.image!.references.strictRegionVerified).toBe(true);
+    for (const next of [
+        duplicateChannelModelValues(item, catalog, [item]),
+        copyChannelModelConfiguration(original, item, catalog),
+        identifyChannelModelConfiguration({ ...original, modelKey: "other-product", capabilityConfig: undefined }, [item], protocols, []).values,
+        autoConfigureChannelModel(original, [item], protocols, []).values,
+        applyCapabilityTemplate("gpt-image-openai-v1", original),
+        capabilitySnapshot(original),
+    ]) {
+        expect(next.capabilityConfig!.image!.references.maskSupported).toBe(true);
+        expect(next.capabilityConfig!.image!.references.strictRegionVerified).not.toBe(true);
+    }
+    expect(cfg.image!.references.strictRegionVerified).toBe(true);
+    expect(canVerifyStrictRegion(item, original)).toBe(true);
+    for (const change of [
+        { protocolRelease: undefined },
+        { protocolRelease: "different" },
+        { protocol: "other" },
+        { providerModelKey: "different" },
+        { priceTiers: [{ ...original.priceTiers[0], enabled: true, priceConfigured: true, providerModelKey: "different" }] },
+    ]) {
+        expect(canVerifyStrictRegion(item, { ...original, ...change })).toBe(false);
+    }
+    expect(canVerifyStrictRegion(null, original)).toBe(false);
 });
 
 test("整套复制不能用默认图片能力代替未读到的来源参数；未固定的来源使用当前发行版而非目标旧版", () => {

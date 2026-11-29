@@ -91,7 +91,7 @@ func saveChannelMediaTransport(repo *repository.Repository, id, actor string, va
 }
 
 // The channel and its transport policy commit together; omitted policy preserves the old value.
-func (s *Service) saveChannelWithMediaTransport(channel *model.ModelChannel, actor string, value *ReferenceMediaTransport, create bool, expectedVersion ...time.Time) error {
+func (s *Service) saveChannelWithMediaTransport(channel *model.ModelChannel, actor string, value *ReferenceMediaTransport, previous *time.Time, connectionChanged bool) error {
 	return s.repo.Transaction(func(repo *repository.Repository) error {
 		var err error
 		if channel.WebsiteID != "" {
@@ -105,15 +105,18 @@ func (s *Service) saveChannelWithMediaTransport(channel *model.ModelChannel, act
 		} else if err = repo.EnsureChannelWebsite(channel); err != nil {
 			return err
 		}
-		if create {
+		if previous == nil {
 			err = repo.Create(channel)
-		} else if len(expectedVersion) > 0 {
-			err = repo.SaveSystemChannelVersion(channel, expectedVersion[0])
 		} else {
-			err = repo.Save(channel)
+			err = repo.SaveSystemChannelVersion(channel, *previous)
 		}
 		if err != nil {
 			return err
+		}
+		if connectionChanged {
+			if err := revokeChannelStrictRegion(repo, channel.ID); err != nil {
+				return err
+			}
 		}
 		return saveChannelMediaTransport(repo, channel.ID, actor, value)
 	})

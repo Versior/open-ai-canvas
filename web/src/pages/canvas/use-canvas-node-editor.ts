@@ -8,6 +8,7 @@ import { FOLDER_COLLAPSED_HEIGHT, FOLDER_COLLAPSED_WIDTH, FRAME_COLLAPSED_HEIGHT
 import { buildCanvasMediaDownloadFileName, canDownloadCanvasNodeMedia, canvasMediaFileExtension, downloadImageConvertedToFormat, isCanvasMediaCompositePending, preferredImageDownloadFormat, withFileExtension } from "@/lib/canvas/canvas-media-download";
 import { resourceIdFromStorageKey, resourceFileUrl } from "@/services/api/resources";
 import { writeCanvasNodePrompt } from "@/lib/canvas/canvas-node-prompt";
+import { hasImageBatchResult } from "@/lib/canvas/canvas-image-batch-retry";
 import { applyBatchPrimaryImage, applyNodeConfigPatch } from "@/lib/canvas/canvas-project-domain";
 import { resetGenerationTaskMetadata } from "@/lib/canvas/canvas-project-generation";
 import { CONTENT_MODERATION_ERROR_CODE, isContentModerationError } from "@/lib/generation-error";
@@ -202,12 +203,19 @@ export function useCanvasNodeEditor({ config, canvasId, canvasTitle, domainProje
     );
 
     const setBatchPrimary = useCallback(
-        (child: CanvasNodeData) => {
-            const rootId = child.metadata?.batchRootId;
-            if (!rootId || !child.metadata?.content) return;
-            setNodes((current) => current.map((node) => (node.id === rootId ? applyBatchPrimaryImage(node, child) : node)));
+        (shown: CanvasNodeData) => {
+            const current = nodesRef.current;
+            const child = current.find((item) => item.id === shown.id);
+            const rootId = child?.metadata?.batchRootId;
+            if (!rootId || rootId !== shown.metadata?.batchRootId || child?.type !== CanvasNodeType.Image || child.id === rootId || !hasImageBatchResult(child) || child.metadata?.imageLayer || child.metadata?.layerExtraction) return false;
+            const root = current.find((item) => item.id === rootId);
+            if (root?.type !== CanvasNodeType.Image || !root.metadata?.isBatchRoot || root.metadata.locked || !root.metadata.batchChildIds?.includes(child.id)) return false;
+            const updated = applyBatchPrimaryImage(root, child);
+            if (updated === root) return false;
+            setNodes(current.map((item) => (item === root ? updated : item)));
+            return true;
         },
-        [setNodes],
+        [nodesRef, setNodes],
     );
 
     const handleNodePromptChange = useCallback(

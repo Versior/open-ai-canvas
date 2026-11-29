@@ -2423,6 +2423,8 @@ paths:
         channelLabel 是后台渠道模型创建和更新时配置的渠道展示名，去除首尾空白后最多 80 字，空字符串表示使用所属渠道名称。
         description 是后台渠道模型创建和更新时填写的公开模型描述，去除首尾空白后最多 500 字；空字符串表示未填写。
         displayName 和 icon 用于一级模型菜单，channelLabel 不参与路由、权限或计费。
+        系统图片型号的 cropRedraw 表示可用固定像素画幅和协议默认文件传输做单图裁片编辑，不是严格蒙版验收。省略表示不支持。
+        capabilityConfig.image.references.strictRegionVerified 仅在当前固定发行版与传图方式支持严格蒙版时对外生效；改为 URL 传图后目录与任务准入均不放行严格模式，不影响普通生图。
         渠道级 publicAlias 已废弃；成本配置和成本快照仅供管理端，不包含在本接口及用户报价中。
       responses:
         "200":
@@ -2464,6 +2466,9 @@ paths:
                                 properties:
                                   modelKey:
                                     type: string
+                                  cropRedraw:
+                                    type: boolean
+                                    description: 固定发行版的声明式 OpenAI Images 文件协议支持参考图，并可指定不超过 8388608 像素的画幅；只有 auto 或只有超限固定尺寸时不支持。供应商只接收裁片文件。
                                   displayName:
                                     type: string
                                   icon:

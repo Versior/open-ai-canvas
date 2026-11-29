@@ -110,7 +110,7 @@ test("brand components render the built-in identity and configured appearance br
         darkLogoUrl: "/custom-dark.svg",
     };
     useAppearanceStore.setState({ appearance: customAppearance });
-    await render(createElement("div", null, createElement(BrandLogo, { className: "custom-logo", alt: "CUSTOM", theme: "light", fallback: null }), createElement(BrandWordmark, { className: "custom-wordmark" })));
+    await render(createElement("div", null, createElement(BrandLogo, { className: "custom-logo", alt: "CUSTOM", theme: "light", fallback: null }), createElement(BrandWordmark, { className: "custom-wordmark", theme: "light" })));
     const image = host.querySelector("img");
     expect(image?.getAttribute("src")).toBe("/custom-light.svg");
     expect(image?.getAttribute("alt")).toBe("CUSTOM");

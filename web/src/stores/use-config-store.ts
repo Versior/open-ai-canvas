@@ -106,6 +106,7 @@ export type ModelChannel = {
         icon?: string;
         capability: ModelCapability;
         protocol?: ModelProtocol;
+        cropRedraw?: boolean;
         /** 仅系统渠道：模型目录按插件 create 路径识别的文本请求格式。 */
         textWire?: TextWire;
         pricePolicy?: "channel" | "unified";
@@ -358,6 +359,13 @@ export function configuredModelMatchesCapability(config: AiConfig, model: string
     return selectableModelsByCapability(config, capability).includes(normalized);
 }
 
+/** 已确认的订单必须匹配确切渠道；同名型号不是替代项。 */
+export function hasAvailableChannelModel(config: AiConfig, model: string, capability: ModelCapability) {
+    if (!model || !selectableModelsByCapability(config, capability).includes(model)) return false;
+    const channel = resolveModelChannel(config, model);
+    return channel.enabled !== false && channel.modelCosts?.find((cost) => cost.model === modelOptionName(model))?.available !== false;
+}
+
 function isAiConfigReady(config: AiConfig, model: string) {
     if (config.taskWorkflowProvider === "runninghub") {
         const key = config.runningHub.apiKey;
@@ -506,16 +514,23 @@ function normalizeSelectedModel(value: string, channels: ModelChannel[], options
 export function useEffectiveConfig() {
     const config = useConfigStore((state) => state.config);
     const customChannelsEnabled = useUserStore((state) => state.features.customChannelsEnabled);
-    return useMemo(() => {
-        if (!workspaceTeamId) return effectiveConfigForCustomChannels(config, customChannelsEnabled);
-        const channels = config.channels
-            .filter((channel) => channel.scope === "system")
-            .map((channel) => ({
-                ...channel,
-                models: channel.models.filter((name) => channel.modelCosts?.some((cost) => cost.model === name && cost.available !== false && cost.capability === "text" && (cost.billingMode === "fixed_request" || cost.billingMode === "token"))),
-            }));
-        return normalizeConfigSnapshot({ config: { ...config, taskWorkflowProvider: "model", channels } }).config;
-    }, [config, customChannelsEnabled]);
+    return useMemo(() => effectiveWorkspaceConfig(config, customChannelsEnabled), [config, customChannelsEnabled]);
+}
+
+/** 异步准备素材后从同一份有效目录复核，不使用打开弹窗时的闭包。 */
+export function currentEffectiveConfig() {
+    return effectiveWorkspaceConfig(useConfigStore.getState().config, useUserStore.getState().features.customChannelsEnabled);
+}
+
+function effectiveWorkspaceConfig(config: AiConfig, customChannelsEnabled: boolean) {
+    if (!workspaceTeamId) return effectiveConfigForCustomChannels(config, customChannelsEnabled);
+    const channels = config.channels
+        .filter((channel) => channel.scope === "system")
+        .map((channel) => ({
+            ...channel,
+            models: channel.models.filter((name) => channel.modelCosts?.some((cost) => cost.model === name && cost.available !== false && cost.capability === "text" && (cost.billingMode === "fixed_request" || cost.billingMode === "token"))),
+        }));
+    return normalizeConfigSnapshot({ config: { ...config, taskWorkflowProvider: "model", channels } }).config;
 }
 
 export function effectiveConfigForCustomChannels(config: AiConfig, customChannelsEnabled: boolean): AiConfig {
@@ -579,6 +594,7 @@ export function resolveModelRequestConfig(config: AiConfig, value: string) {
         apiFormat: interfaceType ? (interfaceType === "gemini-veo" || interfaceType === "gemini-image" ? ("gemini" as const) : interfaceType === "claude-api" ? ("claude" as const) : ("openai" as const)) : channel.apiFormat,
         interfaceType,
         textWire: modelCost?.textWire,
+        cropRedraw: channel.scope === "system" && modelCost?.cropRedraw === true,
         channelId: channel.scope === "system" ? channel.id : "",
     };
 }

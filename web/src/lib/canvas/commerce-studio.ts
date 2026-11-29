@@ -1,0 +1,41 @@
+import { studioTools, studioViews, defaultStudioExecution } from "./commerce-image-edits.mjs";
+import type { ImageCropRect } from "./image-operation-plan";
+
+export { studioTools, studioViews };
+
+export type StudioType = keyof typeof studioTools;
+type ToolsWithMode<M extends string> = { [K in StudioType]: (typeof studioTools)[K]["mode"] extends M ? K : never }[StudioType];
+export type StudioModel = ToolsWithMode<"model" | "hybrid">;
+// These two nodes keep their existing registry entries, connection handles and file exporters.
+type RegisteredStudio = Exclude<StudioType, "print-extraction" | "product-variation">;
+export type StudioFile = Extract<ToolsWithMode<"file" | "hybrid">, RegisteredStudio>;
+export const studioTypes = (Object.keys(studioTools) as StudioType[]).filter((id): id is RegisteredStudio => id !== "print-extraction" && id !== "product-variation");
+export const isStudioType = (s?: string): s is StudioType => !!s && Object.hasOwn(studioTools, s);
+export const isStudioModel = (s?: string): s is StudioModel => isStudioType(s) && (studioTools[s].mode === "model" || studioTools[s].mode === "hybrid");
+export const studioFileMode = (s: StudioType, o: StudioOptions): StudioFile | undefined => {
+    if (s !== "product-variation" && s !== "print-extraction" && defaultStudioExecution(studioTools[s], o.execution) === "local") return s as StudioFile;
+};
+export function studioMap<T>(map: (type: RegisteredStudio, tool: (typeof studioTools)[RegisteredStudio]) => T) {
+    return Object.fromEntries(studioTypes.map((id) => [id, map(id, studioTools[id])])) as Record<RegisteredStudio, T>;
+}
+
+export type StudioView = keyof typeof studioViews;
+export type PrintRegion = { source: string; crop: ImageCropRect };
+export type PrintInput = { id: string; storageKey: string; crop?: ImageCropRect };
+export type StudioOptions = {
+    execution?: "model" | "local";
+    printRegion?: PrintRegion;
+    leadId?: string;
+    modelId?: string;
+    poseId?: string;
+    brief?: string;
+    count?: number;
+    views?: StudioView[];
+    consent?: boolean;
+    scale?: number;
+    x?: number;
+    y?: number;
+    strength?: number;
+    extendMode?: "subject" | "mirror";
+};
+export const needsStudioConsent = (kind: StudioType, inputCount: number) => kind === "studio-try-on" || kind === "studio-recast" || kind === "studio-face-swap" || (kind === "studio-on-model" && inputCount > 1);

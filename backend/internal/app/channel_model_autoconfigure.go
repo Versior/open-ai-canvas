@@ -50,6 +50,7 @@ func (s *Service) autoConfigureNewChannelModel(channel *model.ModelChannel, req 
 			if req.CapabilityConfig == nil && best >= 2 {
 				config, err := DecodeModelCapabilityConfig(template.CapabilityConfigJSON)
 				if err == nil {
+					config.clearStrictRegionVerification()
 					req.CapabilityConfig = config
 				}
 			}

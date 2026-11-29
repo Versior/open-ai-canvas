@@ -1,6 +1,6 @@
 import { NODE_DEFAULT_SIZE, getNodeSpec } from "@/constant/canvas";
 import { PromptTemplateOperation } from "@/lib/prompts";
-import { STORYBOARD_HEADER_HEIGHT, STORYBOARD_ROW_HEIGHT, storyboardTableHeight } from "@/lib/canvas/canvas-storyboard-layout";
+import { storyboardHandleY } from "@/lib/canvas/canvas-panel-layout.mjs";
 import { normalizeStoryboardAssetBindings } from "@/lib/canvas/canvas-storyboard-assets";
 import { bindingForConnectedNode, storyboardComposerContent, storyboardRowReferenceNodeIds } from "@/lib/canvas/canvas-storyboard-materializer";
 import type { CanvasImageAngleParams } from "@/components/canvas/canvas-node-angle-dialog";
@@ -11,7 +11,8 @@ import { batchCellAnchor, type BatchScroll } from "@/lib/canvas/canvas-batch-ref
 import { canvasNodeMentionToken, canvasResourceMentionToken, type CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
 import { getNodeDefinition } from "@/lib/canvas/node-registry";
 import { batchReferenceHandleY } from "@/lib/canvas/canvas-batch-table";
-import { reconcileImageBatchRoot } from "@/lib/canvas/canvas-image-batch-retry";
+import { imageBatchPrimaryMedia, reconcileImageBatchRoot } from "@/lib/canvas/canvas-image-batch-retry";
+import { isTaskImageStack } from "./canvas-transparent-png.mjs";
 import { scopedLocalStorage } from "@/lib/user-scope";
 import type { GenerationTask } from "@/services/api/task-center";
 import { synchronizeGenerationSpec } from "@/lib/canvas/generation-contract";
@@ -368,30 +369,6 @@ export function getConnectionTargetAnchor(node: CanvasNodeData, current: Connect
     };
 }
 
-export function storyboardHandleAtY(node: CanvasNodeData, worldY: number, scrollTop = 0) {
-    const rows = node.metadata?.storyboard?.rows || [];
-    const localY = worldY - node.position.y - STORYBOARD_HEADER_HEIGHT;
-    const tableHeight = storyboardTableHeight(node.height, node.metadata?.storyboardComposerHeight);
-    if (rows.length && localY >= 0 && localY <= tableHeight) {
-        const index = Math.max(0, Math.min(rows.length - 1, Math.floor((localY + scrollTop) / STORYBOARD_ROW_HEIGHT)));
-        return `row:${rows[index].id}`;
-    }
-    const composerTop = node.height - (node.metadata?.storyboardComposerHeight || 104);
-    if (worldY >= node.position.y + composerTop && worldY <= node.position.y + node.height) return "storyboard:context";
-    return undefined;
-}
-
-function storyboardHandleY(node: CanvasNodeData, handleId?: string, scrollTop = 0) {
-    if (node.type !== CanvasNodeType.Script) return undefined;
-    if (handleId === "storyboard:context") return node.position.y + node.height - (node.metadata?.storyboardComposerHeight || 104) / 2;
-    if (!handleId?.startsWith("row:")) return undefined;
-    const rowId = handleId.slice(4);
-    const index = (node.metadata?.storyboard?.rows || []).findIndex((row) => row.id === rowId);
-    if (index < 0) return undefined;
-    const tableHeight = storyboardTableHeight(node.height, node.metadata?.storyboardComposerHeight);
-    return node.position.y + STORYBOARD_HEADER_HEIGHT + clamp(index * STORYBOARD_ROW_HEIGHT + STORYBOARD_ROW_HEIGHT / 2 - scrollTop, 4, tableHeight - 4);
-}
-
 export function normalizeConnection(firstNodeId: string, secondNodeId: string, nodes: CanvasNodeData[], firstHandleType: "source" | "target") {
     const first = nodes.find((node) => node.id === firstNodeId);
     const second = nodes.find((node) => node.id === secondNodeId);
@@ -489,10 +466,6 @@ export function getInputSummary(inputs: NodeGenerationInput[]) {
     };
 }
 
-function clamp(value: number, min: number, max: number) {
-    return Math.min(Math.max(value, min), max);
-}
-
 export type NodeAlignmentContext = {
     movingBounds: { left: number; top: number; right: number; bottom: number };
     targets: Array<{ x: number[]; y: number[] }>;
@@ -580,25 +553,18 @@ export function sameNodeSemanticData(left: CanvasNodeData, right: CanvasNodeData
 
 export function applyBatchPrimaryImage(root: CanvasNodeData, primary: CanvasNodeData): CanvasNodeData {
     if (root.metadata?.imageLayerGroup || root.metadata?.experimentalLayerPlan) return root;
-    // 主图是根节点对媒体的完整代理；可选字段也必须显式覆盖，避免残留上一张图的存储身份。
+    const singleOrder = isTaskImageStack(root);
     return {
         ...root,
         width: primary.width,
         height: primary.height,
         metadata: {
             ...root.metadata,
-            primaryImageId: primary.id,
-            content: primary.metadata?.content,
-            storageKey: primary.metadata?.storageKey,
-            assetId: primary.metadata?.assetId,
-            status: primary.metadata?.status,
-            naturalWidth: primary.metadata?.naturalWidth,
-            naturalHeight: primary.metadata?.naturalHeight,
-            bytes: primary.metadata?.bytes,
-            mimeType: primary.metadata?.mimeType,
-            errorDetails: primary.metadata?.errorDetails,
-            generationErrorCode: primary.metadata?.generationErrorCode,
-            failedPromptFingerprint: primary.metadata?.failedPromptFingerprint,
+            ...imageBatchPrimaryMedia(primary),
+            status: singleOrder ? root.metadata?.status : primary.metadata?.status,
+            errorDetails: singleOrder ? root.metadata?.errorDetails : primary.metadata?.errorDetails,
+            generationErrorCode: singleOrder ? root.metadata?.generationErrorCode : primary.metadata?.generationErrorCode,
+            failedPromptFingerprint: singleOrder ? root.metadata?.failedPromptFingerprint : primary.metadata?.failedPromptFingerprint,
             freeResize: primary.metadata?.freeResize,
         },
     };

@@ -12,7 +12,6 @@ import (
 
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/outbound/outboundtest"
-	"yingce/backend/internal/protocol"
 	"yingce/backend/internal/repository"
 
 	"gorm.io/driver/sqlite"
@@ -590,27 +589,13 @@ func TestConfigurationOnlyUpdatesExistingTargetWithoutWritingIdentity(t *testing
 func TestConfigurationOnlyKeepsTargetSKUsAndSourceReleasePolicy(t *testing.T) {
 	svc, db := newChannelModelTestService(t)
 	admin := &model.User{ID: "admin", Role: model.UserRoleAdmin}
-	const provider = "openai-image"
-	adapter, ok := svc.protocolRegistry().Resolve(provider)
-	if !ok {
-		t.Fatal("fixture image protocol unavailable")
-	}
-	registry, err := protocol.NewRegistry(adapter)
-	if err != nil {
-		t.Fatal(err)
-	}
-	old, current := strings.Repeat("1", 64), strings.Repeat("2", 64)
-	for i, digest := range []string{old, current} {
-		if err := registry.RegisterRelease(provider, strconv.Itoa(i+1)+".0.0", digest, i == 1, true, []protocol.Adapter{adapter}, nil); err != nil {
-			t.Fatal(err)
-		}
-	}
+	registry, old, current := strictRegionTestRegistry(t)
 	svc.pluginRuntime = &pluginRuntime{registry: registry}
 	channel := model.ModelChannel{ID: "import-test", UserID: admin.ID, Scope: model.ChannelScopeSystem, APIFormat: "openai", ModelsJSON: `[]`}
 	if err := db.Create(&channel).Error; err != nil {
 		t.Fatal(err)
 	}
-	req := ChannelModelRequest{ModelKey: "gpt-image-2.6", Protocol: provider, ProtocolRelease: old, Capability: "image", CapabilityConfig: &ModelCapabilityConfig{Version: 1, Image: DefaultImageCapabilityConfig(provider, "gpt-image-2.6")}}
+	req := strictRegionTestRequest("gpt-image-2.6", old)
 	req.PriceTiers = []ChannelModelPriceTierRequest{{BillingMode: "fixed_request", ProviderModelKey: "target-default-sku", PriceConfigured: true, UnitPriceMicrocredits: 7}}
 	target, err := svc.SaveAdminChannelModel(admin, channel.ID, "", req)
 	if err != nil {
@@ -628,6 +613,10 @@ func TestConfigurationOnlyKeepsTargetSKUsAndSourceReleasePolicy(t *testing.T) {
 		}
 		if target.ProtocolRelease != digest {
 			t.Fatalf("source release policy not preserved: got %q, want %q", target.ProtocolRelease, digest)
+		}
+		cfg, err := DecodeModelCapabilityConfig(target.CapabilityConfigJSON)
+		if err != nil || cfg.Image.References.StrictRegionVerified {
+			t.Fatal("copied a model-specific verification")
 		}
 		if len(target.PriceTiers) != 2 || target.PriceTiers[0].ProviderModelKey != "target-default-sku" || target.PriceTiers[1].ProviderModelKey != "gpt-image-2.6" {
 			t.Fatal("target SKU matching or fallback incorrect")

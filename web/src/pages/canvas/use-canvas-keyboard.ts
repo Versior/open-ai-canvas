@@ -130,7 +130,8 @@ export function useCanvasKeyboard({
             }
             if (isTextEditingTarget) return;
             const isCanvasControlTarget = Boolean(target?.closest("[data-canvas-no-zoom]"));
-            if (isCanvasControlTarget && !(isModifierShortcut && !event.altKey && (key === "c" || key === "v"))) return;
+            const paletteHistoryKey = (key === "z" || key === "y") && target?.closest(".canvas-palette-card");
+            if (isCanvasControlTarget && !(isModifierShortcut && !event.altKey && (key === "c" || key === "v" || paletteHistoryKey))) return;
             if (event.altKey && !isModifierShortcut && key === "l") {
                 event.preventDefault();
                 if (!event.repeat && selectedNodeIdsRef.current.size > 0) beginBatchConnection();

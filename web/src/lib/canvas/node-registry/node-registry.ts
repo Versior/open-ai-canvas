@@ -1,5 +1,6 @@
 import type { CanvasNodeData, CanvasNodeTypeId } from "@/types/canvas";
 import type { PluginCanvasNodeContribution } from "@/lib/plugins/plugin-types";
+import { atCreationZoom } from "../canvas-node-size";
 
 import { canvasNodeDefinitionFromPlugin, type CanvasNodeDefinition } from "./node-definition";
 
@@ -81,11 +82,15 @@ export function getNodeMinSize(type: CanvasNodeTypeId) {
 }
 
 /** Image previews can be narrower than media composer panels; keep a usable long edge. */
-export function getNodeResizeMinSize(node: CanvasNodeData) {
-    if (node.type !== "image") return getNodeMinSize(node.type);
-    if (node.metadata?.freeResize) return { width: 80, height: 80 };
+export function getNodeResizeMinSize(node: CanvasNodeData, minimumHeight?: number | null) {
+    const zoom = node.metadata?.creationZoom;
+    if (node.type !== "image") {
+        const minimum = getNodeMinSize(node.type);
+        return atCreationZoom(minimumHeight == null ? minimum : { ...minimum, height: minimumHeight }, zoom);
+    }
+    if (node.metadata?.freeResize) return atCreationZoom({ width: 80, height: 80 }, zoom);
     const factor = 160 / Math.max(1, node.width, node.height);
-    return { width: node.width * factor, height: node.height * factor };
+    return atCreationZoom({ width: node.width * factor, height: node.height * factor }, zoom);
 }
 
 /** 拉伸时是否锁定宽高比 */

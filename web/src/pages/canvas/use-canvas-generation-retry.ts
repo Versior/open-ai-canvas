@@ -5,14 +5,11 @@ import { App } from "antd";
 
 import { buildNodeGenerationContext, hydrateNodeGenerationContext } from "@/components/canvas/canvas-node-generation";
 import { nodeGenerationPrompt } from "@/lib/canvas/generation-contract";
-import { imageLayerProviderMetadata, layerDecompositionConfig, supportsExperimentalLayerExtraction, supportsLayerDecomposition } from "@/lib/canvas/canvas-image-layers";
-import { imageLayerOutputSize, imageLayerRemovalPrompt } from "@/lib/canvas/canvas-image-layer-plan";
-import { extractImageLayerFromSource } from "@/services/canvas-image-layer-source";
-import { buildSourceImageLayerNodeResult } from "@/lib/canvas/canvas-generation-task-sync";
-import { isCanvasGenerationDurableAckError, prepareCanvasMediaNodeAsset } from "@/services/canvas-generation-consumer";
-import { runGenerationConsumer } from "@/services/generation-consumer-lifecycle";
-import { commitCanvasGenerationResult } from "@/lib/canvas/canvas-generation-result";
-import { resolveImageRequestSize } from "@/services/api/image-validation";
+import { runCanvasImageLayerOrder } from "./retry-canvas-image-layer";
+import { dispatchImageLayerRecovery, imageLayerOrder, type ImageLayerRecoveryAction } from "@/lib/canvas/canvas-image-layer-run.mjs";
+import { batchRowReceipt } from "@/lib/canvas/canvas-batch-receipt";
+import { studioRetryRoute } from "@/lib/canvas/commerce-image-edits.mjs";
+import { isCanvasGenerationDurableAckError } from "@/services/canvas-generation-consumer";
 import { producedModelCandidateForGeneration } from "@/lib/canvas/produced-model";
 import type { CanvasNodeGenerationMode } from "@/components/canvas/canvas-node-prompt-panel";
 import { buildEmotionImageArtifacts, emotionGenerationSizeFor, emotionProviderMask, normalizeEmotionPromptForProvider, resolveEmotionEditPlan, supportsEmotionEdit } from "@/lib/canvas/canvas-emotion";
@@ -62,10 +59,13 @@ type UseCanvasGenerationRetryOptions = {
     connectionsRef: { current: CanvasConnection[] };
     setNodes: Dispatch<SetStateAction<CanvasNodeData[]>>;
     setRunningNodeId: Dispatch<SetStateAction<string | null>>;
+    isLayerRequestBusy: (node: CanvasNodeData) => boolean;
+    resyncGenerationTaskNode: (node: CanvasNodeData) => Promise<void>;
     startGenerationRequest: (targetNodeId: string, originNodeId: string, runningId?: string, controller?: AbortController) => AbortController;
     finishGenerationRequest: (targetNodeId: string, controller: AbortController) => void;
     bindGenerationTask: (targetNodeId: string, task: GenerationTask) => void;
     applyGenerationTaskResult: (targetNodeId: string, task: GenerationTask) => Promise<void>;
+    retryFailedBatchItems: (sourceId: string, batchId: string, itemId: string) => void;
 };
 
 const NODE_STATUS_LOADING = "loading" as const;
@@ -81,17 +81,43 @@ export function useCanvasGenerationRetry({
     connectionsRef,
     setNodes,
     setRunningNodeId,
+    isLayerRequestBusy,
+    resyncGenerationTaskNode,
     startGenerationRequest,
     finishGenerationRequest,
     bindGenerationTask,
     applyGenerationTaskResult,
+    retryFailedBatchItems,
 }: UseCanvasGenerationRetryOptions) {
     const { message } = App.useApp();
     const effectiveConfig = useEffectiveConfig();
     const isAiConfigReady = useConfigStore((state) => state.isAiConfigReady);
 
     return useCallback(
-        async (node: CanvasNodeData) => {
+        async (node: CanvasNodeData, action?: ImageLayerRecoveryAction) => {
+            if (action || imageLayerOrder(node.metadata)) {
+                return dispatchImageLayerRecovery(
+                    node,
+                    nodesRef.current.find((item) => item.id === node.id),
+                    action,
+                    {
+                        isBusy: isLayerRequestBusy,
+                        restore: resyncGenerationTaskNode,
+                        retry: async (live, intent) => {
+                            const controller = startGenerationRequest(live.id, imageLayerOrder(live.metadata)!.sourceNodeId, live.id);
+                            setRunningNodeId(live.id);
+                            try {
+                                await runCanvasImageLayerOrder(live, { projectId, intent, signal: controller.signal, nodesRef, connectionsRef, setNodes, bindGenerationTask, applyGenerationTaskResult });
+                            } catch (error) {
+                                if (!controller.signal.aborted && !isGenerationCanceled(error)) message.error(error instanceof Error ? error.message : translate("canvasPage.retry.layerRetryFailed"));
+                            } finally {
+                                finishGenerationRequest(live.id, controller);
+                                setRunningNodeId((current) => (current === live.id ? null : current));
+                            }
+                        },
+                    },
+                );
+            }
             if (node.metadata?.experimentalLayerPlan) {
                 const complete = node.metadata.experimentalLayerPlan.requests.every((request) => {
                     const child = nodesRef.current.find((item) => item.id === request.nodeId);
@@ -110,38 +136,8 @@ export function useCanvasGenerationRetry({
                 );
                 return;
             }
-            // Canvas caches may predate the failure. Consult the original task
-            // before deciding to submit another paid generation.
+            // Canvas caches may predate the failure. Consult the original task before submitting another generation.
             let sourceTask: GenerationTask | undefined;
-            const localExtraction = node.metadata?.layerExtraction;
-            if (localExtraction?.strategy && localExtraction.strategy.method !== "generate") {
-                if (!localExtraction.source || !localExtraction.canvas) {
-                    message.error(translate("canvasPage.retry.layerSourceLost"));
-                    return;
-                }
-                const controller = startGenerationRequest(node.id, localExtraction.sourceNodeId, node.id);
-                setRunningNodeId(node.id);
-                setNodes((current) => current.map((item) => (item.id === node.id ? { ...item, metadata: { ...item.metadata, status: "loading", errorDetails: undefined } } : item)));
-                try {
-                    await runGenerationConsumer(controller.signal, async (signal) => {
-                        const image = await extractImageLayerFromSource(localExtraction.source!, localExtraction.strategy!, localExtraction.canvas!);
-                        const result = await buildSourceImageLayerNodeResult(node, image, signal);
-                        const completed = await prepareCanvasMediaNodeAsset(projectId, result, signal);
-                        if (signal.aborted) throw new DOMException("Aborted", "AbortError");
-                        if (!nodesRef.current.some((item) => item.id === node.id)) return;
-                        setNodes((current) => commitCanvasGenerationResult(current, node, completed, node.metadata?.taskId || ""));
-                    });
-                } catch (error) {
-                    if (controller.signal.aborted || isGenerationCanceled(error)) return;
-                    const details = error instanceof Error ? error.message : translate("canvasPage.retry.sourceExtractFailed");
-                    if (!controller.signal.aborted) message.error(details);
-                    setNodes((current) => current.map((item) => (item.id === node.id && item.metadata?.taskId === node.metadata?.taskId ? { ...item, metadata: { ...item.metadata, status: "error", errorDetails: details } } : item)));
-                } finally {
-                    finishGenerationRequest(node.id, controller);
-                    setRunningNodeId((current) => (current === node.id ? null : current));
-                }
-                return;
-            }
             if (node.metadata?.taskId) {
                 try {
                     sourceTask = await queryGenerationTask(node.metadata.taskId);
@@ -150,128 +146,26 @@ export function useCanvasGenerationRetry({
                     return;
                 }
             }
-            if (
-                (node.metadata?.layerDecomposition || node.metadata?.layerExtraction) &&
-                sourceTask?.status === "succeeded" &&
-                node.metadata?.layerExtraction?.rejectedTaskId !== sourceTask.id &&
-                node.metadata?.layerExtraction?.phase !== "background-removal-required"
-            ) {
-                try {
-                    await applyGenerationTaskResult(node.id, sourceTask);
-                } catch (error) {
-                    message.error(error instanceof Error ? error.message : translate("canvasPage.retry.layerRestoreFailed"));
-                }
+            const source = nodesRef.current.find((item) => item.id === node.metadata?.batchSourceNodeId);
+            const row = source?.metadata?.batchTable?.rows.find((item) => item.id === node.metadata?.batchRowId);
+            const receipt =
+                source && row
+                    ? batchRowReceipt(
+                          source,
+                          row,
+                          nodesRef.current.find((item) => item.id === node.id),
+                      )
+                    : undefined;
+            const studioRetry = studioRetryRoute(node, source, sourceTask, receipt);
+            if (studioRetry === "requeue" && source && receipt?.state === "retry") {
+                retryFailedBatchItems(source.id, receipt.batchId, receipt.itemId);
                 return;
             }
-            if (node.metadata?.layerExtraction) {
-                const extraction = node.metadata.layerExtraction;
-                const removing = extraction.phase === "background-removal-required" || extraction.phase === "remove-background";
-                const source = removing ? node : nodesRef.current.find((item) => item.id === extraction.sourceNodeId);
-                if ((!source?.metadata?.content && (removing || !extraction.source)) || !extraction.canvas) {
-                    message.error(translate("canvasPage.retry.layerCanvasLost"));
-                    return;
-                }
-                const model = removing ? extraction.backgroundRemovalModel || node.metadata.model : node.metadata.model;
-                if (!model) {
-                    message.error(translate("canvasPage.retry.layerNoModel"));
-                    return;
-                }
-                const config = layerDecompositionConfig(buildGenerationConfig(effectiveConfig, node, "image"), model, { size: imageLayerOutputSize(effectiveConfig, model, extraction.canvas) });
-                config.transparentBackground = extraction.index > 0 ? "true" : "false";
-                if (!config.size || !supportsExperimentalLayerExtraction(config, model) || !isAiConfigReady(config, model)) {
-                    message.error(translate("canvasPage.retry.layerModelUnsupported"));
-                    return;
-                }
-                try {
-                    const profile = modelCapabilityConfigFor(config, model).image;
-                    if (profile) config.size = resolveImageRequestSize(profile, config.quality, config.size)?.value || "auto";
-                } catch (error) {
-                    message.error(error instanceof Error ? error.message : translate("canvasPage.retry.invalidModelSize"));
-                    return;
-                }
-                const parent = nodesRef.current.find((item) => item.id === extraction.groupId);
-                const target = parent?.metadata?.experimentalLayerPlan?.requests.find((request) => request.nodeId === node.id)?.target || node.title;
-                const prompt = removing ? imageLayerRemovalPrompt(target) : nodeGenerationPrompt(node);
-                const reference =
-                    !removing && extraction.source
-                        ? { id: extraction.sourceNodeId, name: "原图", type: extraction.source.mimeType || "image/png", ...extraction.source }
-                        : { id: source!.id, name: `${source!.title || "图层"}.png`, type: source!.metadata!.mimeType || "image/png", dataUrl: source!.metadata!.content!, storageKey: source!.metadata!.storageKey };
-                const controller = startGenerationRequest(node.id, extraction.sourceNodeId, node.id);
-                setRunningNodeId(node.id);
-                let retryTaskId = node.metadata?.taskId;
-                try {
-                    if (sourceTask && (sourceTask.status === "queued" || sourceTask.status === "running")) {
-                        bindGenerationTask(node.id, sourceTask);
-                        const completed = await waitForGenerationTask(sourceTask.id, { initialTask: sourceTask, signal: controller.signal, timeoutMs: 25 * 60_000, onTaskUpdate: (task) => bindGenerationTask(node.id, task) });
-                        await applyGenerationTaskResult(node.id, completed);
-                        return;
-                    }
-                    retryTaskId = undefined;
-                    setNodes((current) =>
-                        current.map((item) =>
-                            item.id === node.id
-                                ? {
-                                      ...item,
-                                      metadata: {
-                                          ...item.metadata,
-                                          ...buildImageGenerationMetadata("edit", config, 1, [reference]),
-                                          prompt,
-                                          status: "loading",
-                                          errorDetails: undefined,
-                                          taskId: undefined,
-                                          layerExtraction: { ...extraction, phase: removing ? "remove-background" : "extract", rejectedTaskId: undefined },
-                                      },
-                                  }
-                                : item,
-                        ),
-                    );
-                    const retryContext = sourceTask ? await createGenerationRetryContext(sourceTask.id, node.metadata.attemptGroupId) : {};
-                    await runCanvasGenerationTaskToConsumer(
-                        {
-                            projectId,
-                            nodeId: node.id,
-                            mode: "image",
-                            prompt,
-                            config,
-                            referenceImages: [reference],
-                            signal: controller.signal,
-                            ...retryContext,
-                            metadata: { retry: true, sourceNodeId: extraction.sourceNodeId, edit: removing ? "layer-background-removal" : "layer-extraction", ...imageLayerProviderMetadata(config, extraction.index) },
-                        },
-                        {
-                            bindTask: (task) => {
-                                retryTaskId = task.id;
-                                bindGenerationTask(node.id, task);
-                            },
-                            consumeTask: (task) => applyGenerationTaskResult(node.id, task),
-                        },
-                    );
-                    // 刷新后的手动恢复一次只发起一项付费调用，后续去背景由用户继续。
-                    setNodes((current) =>
-                        current.map((item) =>
-                            item.id === node.id && item.metadata?.layerExtraction?.phase === "background-removal-required"
-                                ? { ...item, metadata: { ...item.metadata, status: "error", errorDetails: translate("canvasPage.retry.needsBackgroundRemoval") } }
-                                : item,
-                        ),
-                    );
-                } catch (error) {
-                    if (controller.signal.aborted || isGenerationCanceled(error)) return;
-                    const details = error instanceof Error ? error.message : translate("canvasPage.retry.layerRetryFailed");
-                    message.error(details);
-                    if (!isCanvasGenerationDurableAckError(error))
-                        setNodes((current) =>
-                            current.map((item) =>
-                                item.id === node.id && item.metadata?.taskId === retryTaskId
-                                    ? { ...item, metadata: { ...item.metadata, status: "error", errorDetails: details, layerExtraction: { ...item.metadata!.layerExtraction!, rejectedTaskId: item.metadata?.taskId } } }
-                                    : item,
-                            ),
-                        );
-                } finally {
-                    finishGenerationRequest(node.id, controller);
-                }
+            if (studioRetry && studioRetry !== "restore") {
+                message.info("请回到原功能节点核对订单、费用和参考图，不会按普通图片重新生成。");
                 return;
             }
-            if (sourceTask?.mediaStage && sourceTask.status !== "cancelled") {
+            if (sourceTask && (studioRetry === "restore" || (sourceTask.mediaStage && sourceTask.status !== "cancelled"))) {
                 const controller = startGenerationRequest(node.id, node.id, node.id);
                 try {
                     const initialTask = sourceTask.status === "failed" ? await recoverGenerationTaskMedia(sourceTask.id) : sourceTask;
@@ -289,6 +183,10 @@ export function useCanvasGenerationRetry({
                 } finally {
                     finishGenerationRequest(node.id, controller);
                 }
+                return;
+            }
+            if (node.metadata?.strictRegionSourceId) {
+                message.info("请重新打开局部修改，确认原图、模式和选区后再生成，不会按整图重试。");
                 return;
             }
             // 处理节点按保存的参数重建请求，不能落入普通视频生成。
@@ -348,22 +246,19 @@ export function useCanvasGenerationRetry({
                           ...sourceGenerationConfig,
                           model: savedImageMetadata.model || effectiveConfig.imageModel || effectiveConfig.model || sourceGenerationConfig.model,
                           quality: savedImageMetadata.quality || effectiveConfig.quality || sourceGenerationConfig.quality,
+                          imageResolution: savedImageMetadata.imageResolution ?? sourceGenerationConfig.imageResolution,
+                          imageParameters: savedImageMetadata.imageParameters ?? sourceGenerationConfig.imageParameters,
                           size: savedImageMetadata.size || effectiveConfig.size || sourceGenerationConfig.size,
                           transparentBackground: (savedImageMetadata.transparentBackground || effectiveConfig.transparentBackground || sourceGenerationConfig.transparentBackground) === "true" ? "true" : "false",
                           count: "1",
                       }
                     : { ...sourceGenerationConfig, count: "1" };
-            if (node.metadata?.layerDecomposition) generationConfig = layerDecompositionConfig(generationConfig, generationConfig.model);
-            if (node.metadata?.layerDecomposition && !supportsLayerDecomposition(generationConfig, generationConfig.model)) {
-                message.error(translate("canvasPage.retry.layerProtocolMissing"));
-                return;
-            }
             if (!isAiConfigReady(generationConfig, generationConfig.model)) {
                 navigateToSettings({ continueCreation: true });
                 return;
             }
 
-            const retryPromptSource = node.metadata?.layerDecomposition || node.metadata?.layerExtraction ? nodeGenerationPrompt(node) : nodeGenerationPrompt(sourceNode) || nodeGenerationPrompt(node);
+            const retryPromptSource = nodeGenerationPrompt(sourceNode) || nodeGenerationPrompt(node);
             const retryContextPrompt = retryMode === "image" && sourceNode.metadata?.portraitTexture ? buildPortraitTexturePrompt(retryPromptSource, sourceNode.metadata.portraitTexture) : retryPromptSource;
             if (unchangedModeratedPrompt(node.metadata, retryPromptSource)) {
                 message.warning(translate("canvasPage.retry.promptRejected"));
@@ -653,6 +548,8 @@ export function useCanvasGenerationRetry({
                           model: generationConfig.model,
                           producedModelCandidate: producedModelCandidateForGeneration(generationConfig),
                           size: generationConfig.size,
+                          imageResolution: generationConfig.imageResolution,
+                          imageParameters: generationConfig.imageParameters,
                           quality: generationConfig.quality,
                           transparentBackground: generationConfig.transparentBackground,
                           count: savedImageMetadata.count || 1,
@@ -681,7 +578,6 @@ export function useCanvasGenerationRetry({
                     metadata: {
                         retry: true,
                         sourceNodeId: sourceNode.id,
-                        layerDecomposition: Boolean(node.metadata?.layerDecomposition),
                         resolvedCharacterVersions: context?.resolvedCharacterVersions || [],
                         promptTemplateOperation: node.metadata?.promptTemplateOperation,
                         promptTemplateVariables: node.metadata?.promptTemplateVariables,
@@ -699,7 +595,26 @@ export function useCanvasGenerationRetry({
                 setRunningNodeId(null);
             }
         },
-        [addedSkills, applyGenerationTaskResult, assets, bindGenerationTask, connectionsRef, domainProjectId, effectiveConfig, finishGenerationRequest, isAiConfigReady, message, nodesRef, projectId, setNodes, setRunningNodeId, startGenerationRequest],
+        [
+            addedSkills,
+            applyGenerationTaskResult,
+            assets,
+            bindGenerationTask,
+            connectionsRef,
+            domainProjectId,
+            effectiveConfig,
+            finishGenerationRequest,
+            isAiConfigReady,
+            isLayerRequestBusy,
+            resyncGenerationTaskNode,
+            message,
+            nodesRef,
+            projectId,
+            retryFailedBatchItems,
+            setNodes,
+            setRunningNodeId,
+            startGenerationRequest,
+        ],
     );
 }
 

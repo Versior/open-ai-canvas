@@ -5,7 +5,7 @@ import { defaultModelCapabilityConfig, pluginWorkflowCapabilityConfig } from "@/
 import { applyModelMetadataPreset, matchingModelPresets, modelFamilyIdentity, modelMatchScore, presetApplicationError, type ModelMetadataPreset } from "@/lib/model-metadata-presets";
 import type { ModelProtocolDefinition } from "@/lib/model-protocols";
 import type { ChannelModel } from "@/services/api/wallet";
-import { initialChannelModelValues, updateChannelModelUpstreamCapabilities, validateChannelModelProtocol, type ChannelModelFormValues } from "./channel-model-editor-form";
+import { initialChannelModelValues, updateChannelModelUpstreamCapabilities, validateChannelModelProtocol, withoutStrictRegionVerification, type ChannelModelFormValues } from "./channel-model-editor-form";
 
 // Explicit identification only changes model metadata. Prices and activation remain under administrator control.
 export function identifyChannelModelConfiguration(values: ChannelModelFormValues, models: ChannelModel[], protocols: ModelProtocolDefinition[], presets: ModelMetadataPreset[], catalog: ChannelModelCatalogItem[] = [], apiFormat = "openai") {
@@ -39,7 +39,7 @@ export function identifyChannelModelConfiguration(values: ChannelModelFormValues
     if (!protocol) throw new Error("模型能力已识别，但有多个可用调用协议，请先选择该渠道实际支持的协议");
     validateChannelModelProtocol(capability, protocol.value, protocols);
     const sameContract = values.capability === capability && values.protocol === protocol.value;
-    let config = template?.protocol === protocol.value ? structuredClone(initialChannelModelValues(template, protocols).capabilityConfig) : sameContract ? structuredClone(values.capabilityConfig) : undefined;
+    let config = template?.protocol === protocol.value ? withoutStrictRegionVerification(structuredClone(initialChannelModelValues(template, protocols).capabilityConfig)) : sameContract ? structuredClone(values.capabilityConfig) : undefined;
     const sources: string[] = [];
     if (template?.protocol === protocol.value) sources.push(`已配置型号 ${template.providerModelKey || template.modelKey}`);
     const selectedWorkflow = workflowMatches.find((item) => item.protocol.value === protocol.value);
