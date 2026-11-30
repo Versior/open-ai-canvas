@@ -32,10 +32,10 @@ export function CanvasFunctionGenerationSettings({ config, values = {}, referenc
     };
 
     return (
-        <div className="canvas-node-composer-footer min-w-0" data-canvas-no-zoom aria-label={title} onMouseDown={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()}>
-            <div className="canvas-node-composer-model">
+        <div className="canvas-function-generation-settings" data-canvas-no-zoom aria-label={title} onMouseDown={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()}>
+            <div className="canvas-function-generation-model">
                 <ModelPicker
-                    className="canvas-node-composer-model-trigger"
+                    className="canvas-function-generation-model-trigger"
                     fullWidth
                     config={settings}
                     value={model}
@@ -45,14 +45,14 @@ export function CanvasFunctionGenerationSettings({ config, values = {}, referenc
                     onChange={(nextModel) => onChange({ model: nextModel, imageModel: nextModel, ...defaultImageParamsForModel(config, nextModel) })}
                 />
             </div>
-            <div className="canvas-node-composer-output-tools">
+            <div className="canvas-function-generation-options">
                 <CanvasImageSettingsPopover
                     config={settings}
                     referenceCounts={[Math.max(0, referenceCount)]}
                     countLimit={effectiveCountLimit}
                     showCount={showCount}
                     placement="topLeft"
-                    buttonClassName="canvas-node-composer-settings-trigger [&>span]:min-w-0 [&_.lucide]:!size-3"
+                    buttonClassName="canvas-function-generation-options-trigger [&>span]:min-w-0 [&_.lucide]:!size-3"
                     onConfigChange={updateSetting}
                 />
             </div>
