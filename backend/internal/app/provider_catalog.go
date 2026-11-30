@@ -325,7 +325,7 @@ func (s *Service) buildCatalogChannelModel(channel *model.ModelChannel, entry pr
 	if err != nil {
 		return model.ChannelModel{}, nil, err
 	}
-	release, err := selectModelRelease(s.protocolRegistry(), protocolID, "")
+	release, err := selectModelRelease(s.protocolRegistry(), protocolID, "", true)
 	if err != nil {
 		return model.ChannelModel{}, nil, err
 	}

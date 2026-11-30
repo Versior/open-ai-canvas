@@ -461,7 +461,7 @@ func (s *Service) resolveProviderConfig(config providerConfig, task *model.Task)
 			return providerConfig{}, errors.New("历史任务缺少可核验的插件版本，请核对原始请求")
 		}
 		var release protocol.ProviderRelease
-		release, err = selectModelRelease(config.registry, string(channelModel.Protocol), channelModel.ProtocolRelease)
+		release, err = selectModelRelease(config.registry, string(channelModel.Protocol), channelModel.ProtocolRelease, false)
 		config.registry = release.Registry
 	}
 	if err != nil {

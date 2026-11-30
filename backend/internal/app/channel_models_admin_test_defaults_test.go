@@ -104,7 +104,7 @@ func TestAdminManchuangUpgradeAndManualModelRequests(t *testing.T) {
 		t.Fatal(err)
 	}
 	registry := service.protocolRegistry()
-	current, err := selectModelRelease(registry, provider, "")
+	current, err := selectModelRelease(registry, provider, "", true)
 	if err != nil || current.Version != "1.1.0" || current.SHA256 == previousDigest {
 		t.Fatalf("expected current 1.1.0: %v, %v", current, err)
 	}

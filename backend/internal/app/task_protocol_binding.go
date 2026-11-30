@@ -61,7 +61,7 @@ func (s *Service) captureTaskProtocolBinding(input map[string]any, selected *mod
 	if id != stringValue(config["interfaceType"]) || selected.ChannelID != channelID || selected.ProtocolRelease != stringValue(config["protocolRelease"]) || !hasPrice || !hasProfile || selected.PriceVersion != priceRevision || selected.CapabilityVersion != profileRevision {
 		return "", InvalidModelSelection("模型配置已更新，请重新选择")
 	}
-	release, err := selectModelRelease(s.protocolRegistry(), id, selected.ProtocolRelease)
+	release, err := selectModelRelease(s.protocolRegistry(), id, selected.ProtocolRelease, false)
 	if err != nil || release.SHA256 == "" {
 		return "", err
 	}
@@ -112,7 +112,7 @@ func (s *Service) boundChannelModel(binding taskProtocolBinding, channel *model.
 		return nil, err
 	}
 	if binding.Capability == "video" && string(item.Protocol) == binding.ProviderID && item.ProtocolRelease != binding.Digest {
-		selected, selectErr := selectModelRelease(registry, binding.ProviderID, item.ProtocolRelease)
+		selected, selectErr := selectModelRelease(registry, binding.ProviderID, item.ProtocolRelease, false)
 		if selectErr == nil && selected.PluginID == release.PluginID && selected.SHA256 != release.SHA256 && selected.Registry.IsCapability(binding.ProviderID, protocol.CapabilityVideo) {
 			adapter, _ := selected.Registry.Get(binding.ProviderID)
 			config.videoResultParser = adapter.ParsePoll

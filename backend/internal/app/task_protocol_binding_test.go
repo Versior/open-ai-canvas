@@ -117,7 +117,7 @@ func TestModelReleaseSurvivesUpgradeAndRestart(t *testing.T) {
 	if _, err := svc.InstallPlugin(archive("1.0.0", "modified"), "changed.yingce-plugin"); err == nil {
 		t.Fatal("replaced archived release")
 	}
-	if _, err := selectModelRelease(svc.protocolRegistry(), "other-provider", first.SHA256); err == nil {
+	if _, err := selectModelRelease(svc.protocolRegistry(), "other-provider", first.SHA256, false); err == nil {
 		t.Fatal("accepted unrelated provider")
 	}
 	if _, err := svc.ResolveSystemProxyContract(providerID, strings.Repeat("0", 64)); err == nil {
