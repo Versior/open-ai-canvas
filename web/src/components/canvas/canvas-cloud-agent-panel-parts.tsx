@@ -18,6 +18,16 @@ import { cn } from "@/lib/utils";
 import { Live2DAvatar } from "./live2d-avatar";
 import { agentAvatarBundleFileURL, live2DModelURL } from "@/services/api/appearance";
 import { AgentAvatarVideo } from "@/components/canvas/agent-avatar-video";
+import { AgentPetBubble } from "@/components/canvas/agent-pet-bubble";
+import { AgentPetContextMenu, type AgentPetMenuPoint } from "@/components/canvas/agent-pet-context-menu";
+import { AgentPetStoreModal } from "@/components/canvas/agent-pet-picker";
+import { AgentPetSprite, useAgentPetSheetMetrics, type AgentPetAction } from "@/components/canvas/agent-pet-sprite";
+import { useActiveAgentPet } from "@/hooks/use-active-agent-pet";
+import { useAgentPetChatter } from "@/hooks/use-agent-pet-chatter";
+import { useAgentAvatarMotion } from "@/hooks/use-agent-avatar-motion";
+import { AGENT_PET_ASPECT, agentPetLauncherHeight } from "@/lib/canvas/agent-pet";
+import { agentPetSpritesheetURL, type AgentPetRow } from "@/services/api/agent-pets";
+import { useAgentPetPrefsStore } from "@/stores/use-agent-pet-prefs-store";
 import { useThemePack } from "@/themes/use-theme-pack";
 import { AgentOrb, agentOrbStateForAvatar } from "@/components/ui/agent-orb";
 import { ArrowDown, Brain, Check, ChevronDown, Clapperboard, Download, Ellipsis, LoaderCircle, Maximize2, MessageSquarePlus, Minus, PanelRight, PictureInPicture2, Scaling, Settings2, ShieldCheck, X, Sparkles } from "lucide-react";
@@ -76,7 +86,23 @@ export const AgentLauncher = memo(function AgentLauncher({
     const pack = useThemePack();
     const { avatar: avatarPreference } = usePersonalAppearancePreferences();
     const themeCapsule = avatarPreference === "site" && pack?.launcher?.defaultForm === "capsule" && appearance.avatarType === "bundle" && !appearance.avatarBundleResourceId && appearance.avatarAssetScope !== "personal";
-    const live = appearance.avatarType === "live2d" && Boolean(appearance.live2dResourceId && appearance.live2dEntry);
+    const { pet: selectedPet, pending: petPending } = useActiveAgentPet();
+    const [failedPetId, setFailedPetId] = useState("");
+    const pet = selectedPet && selectedPet.id !== failedPetId ? selectedPet : null;
+    const [petHovered, setPetHovered] = useState(false);
+    const petSize = useAgentPetPrefsStore((state) => state.size);
+    const launcherRef = useRef<HTMLButtonElement>(null);
+    const [menuPoint, setMenuPoint] = useState<AgentPetMenuPoint | null>(null);
+    const [storeOpen, setStoreOpen] = useState(false);
+    const closeMenu = useCallback((restoreFocus: boolean) => {
+        setMenuPoint(null);
+        if (restoreFocus) launcherRef.current?.focus({ preventScroll: true });
+    }, []);
+    useEffect(() => {
+        if (hidden) setMenuPoint(null);
+    }, [hidden]);
+    const bundleActive = appearance.avatarType === "bundle" && !pet;
+    const live = !pet && appearance.avatarType === "live2d" && Boolean(appearance.live2dResourceId && appearance.live2dEntry);
     const avatarState = agentAvatarStateForRunStatus(status);
     const resting = !["queued", "running", "waiting_approval"].includes(avatarState);
     const [petAction, setPetAction] = useState<AgentPetAction>();
@@ -109,10 +135,21 @@ export const AgentLauncher = memo(function AgentLauncher({
     const currentBundleManifestState = bundleManifestState?.url === bundleManifestURL ? bundleManifestState : null;
     const bundleManifest = currentBundleManifestState?.manifest ?? null;
     const bundleManifestLoading = !themeCapsule && appearance.avatarType === "bundle" && currentBundleManifestState === null;
-    const clip = bundleManifest ? agentAvatarClipForState(appearance, avatarState, bundleManifest) : "";
+    const [minimized, setCollapsed] = useState(readAgentLauncherCollapsed);
+    const collapsed = !pet && minimized;
+    const avatarMotion = useAgentAvatarMotion({
+        manifest: bundleManifest,
+        state: avatarState,
+        stateClip: bundleManifest ? agentAvatarClipForState(appearance, avatarState, bundleManifest) : "",
+        idleClip: bundleManifest ? agentAvatarClipForState(appearance, "idle", bundleManifest) : "",
+        paused: Boolean(hidden) || collapsed,
+        reducedMotion,
+        engaged: petHovered,
+    });
+    const clip = avatarMotion.clip;
     const clipFile = bundleManifest?.clips[clip] || "";
     const mediaURL =
-        !themeCapsule && appearance.avatarType === "bundle" && clipFile
+        bundleActive && clipFile
             ? appearance.avatarBundleResourceId
                 ? agentAvatarBundleFileURL(appearance.avatarBundleResourceId, clipFile, assetScope, appearanceRevision)
                 : `/doll/${encodeURIComponent(clipFile)}`
@@ -153,9 +190,30 @@ export const AgentLauncher = memo(function AgentLauncher({
     const minRight = matchPath("/admin/channels", pathname) ? 44 : 0;
     // 收起后只留小圆球入口：不加载 Live2D / 动画，也不挡画布。位置以右下角为锚点，收起展开不跳位。
     const keepsAvatarSize = largeAvatar && !collapsed;
-    const height = capsule ? 40 : compactOrb ? 48 : collapsed ? AGENT_LAUNCHER_COLLAPSED_SIZE : keepsAvatarSize ? resolveAgentLauncherAvatarHeight(appearance.avatarHeight, aspectRatio, viewport, inCanvasEditor) : 76;
+    const avatarHeight = pet ? agentPetLauncherHeight(petSize, appearance.avatarHeight, viewport, inCanvasEditor) : resolveAgentLauncherAvatarHeight(appearance.avatarHeight, aspectRatio, viewport, inCanvasEditor);
+    const height = capsule ? 40 : compactOrb ? 48 : collapsed ? AGENT_LAUNCHER_COLLAPSED_SIZE : keepsAvatarSize ? avatarHeight : 76;
     const width = capsule ? Math.min(180, 52 + Array.from(capsuleText).length * 14) : compactOrb ? 48 : collapsed ? AGENT_LAUNCHER_COLLAPSED_SIZE : keepsAvatarSize ? Math.round(height * aspectRatio) : 76;
-    const { position, dragging, handlers } = useAgentLauncherPosition(onOpen, width, height, inCanvasEditor, minRight);
+    const { position, dragging, handlers } = useAgentLauncherPosition(onOpen, width, height, { allowDock: Boolean(pet), inCanvasEditor, minRight });
+    const [peeking, setPeeking] = useState(false);
+    useEffect(() => {
+        setPeeking(false);
+        if (!pet || !position.dock || hidden || reducedMotion || dragging) return;
+        let timer: number;
+        const schedule = () => {
+            timer = window.setTimeout(() => {
+                if (!document.hidden) setPeeking(true);
+                timer = window.setTimeout(() => {
+                    setPeeking(false);
+                    schedule();
+                }, 2400);
+            }, 18000 + Math.random() * 12000);
+        };
+        schedule();
+        return () => window.clearTimeout(timer);
+    }, [pet?.id, position.dock, hidden, reducedMotion, dragging]);
+    const peekSide = pet && !dragging && !approvalPending ? position.dock : undefined;
+    const peekEngaged = petHovered || peeking;
+    const displayPosition = { right: position.dock ? (position.dock === "right" ? 8 : viewport.width - width - 8) : position.right, bottom: position.bottom };
     const { onClick, onKeyDown, onDoubleClick, ...pointerHandlers } = handlers;
     // 大形象的外框大多是透明像素：外框不接收指针，只有身体热区可点、可拖，透明处的点击落到下面的页面。
     // 键盘聚焦与激活仍在按钮上；小圆球和默认 76px 入口整块可点。

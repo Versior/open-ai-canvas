@@ -10,6 +10,12 @@ export type AgentPrefillRequest = CloudAgentMessagePresentation & { id: number; 
 /** 画布为 Agent 输入框新建的节点，输入框据此显示附件卡片。 */
 export type AgentInsertedNode = { nodeId: string; title: string; kind: "image" | "text" | "video" | "audio"; previewUrl?: string };
 
+export type AgentStudioContext = {
+    productId: string;
+    productName: string;
+    prefillRequest?: AgentPrefillRequest | null;
+};
+
 export type AgentPageActivityKind = "navigation" | "reading" | "control";
 export type AgentPageActivityStatus = "running" | "success" | "failed";
 export type AgentPageActivity = {
@@ -57,6 +63,7 @@ type GlobalAgentStore = {
     /** 平台唯一 Agent 面板的开合状态，跨路由保持。 */
     open: boolean;
     canvas: AgentCanvasContext | null;
+    studio: AgentStudioContext | null;
     page: AgentPageBinding | null;
     pageActivity: AgentPageActivity | null;
     prefillRequest: AgentPrefillRequest | null;
@@ -65,6 +72,7 @@ type GlobalAgentStore = {
     openAgent: () => void;
     closeAgent: () => void;
     setCanvas: (canvas: AgentCanvasContext | null) => void;
+    setStudio: (studio: AgentStudioContext | null) => void;
     setPage: (page: AgentPageBinding | null) => void;
     beginPageActivity: (activity: Omit<AgentPageActivity, "status">) => void;
     finishPageActivity: (id: string, status: Exclude<AgentPageActivityStatus, "running">) => void;
@@ -139,6 +147,7 @@ export const useGlobalAgentStore = create<GlobalAgentStore>()((set, get) => ({
     open: false,
     canvas: null,
     studio: null,
+    studio: null,
     page: null,
     pageActivity: null,
     prefillRequest: null,
@@ -180,6 +189,12 @@ export const useGlobalAgentStore = create<GlobalAgentStore>()((set, get) => ({
             const same = previous && studio && previous.productId === studio.productId && previous.productName === studio.productName && previous.prefillRequest === studio.prefillRequest;
             return same || (!previous && !studio) ? state : { studio };
         }),
+    setStudio: (studio) =>
+        set((state) => {
+            const previous = state.studio;
+            const same = previous && studio && previous.productId === studio.productId && previous.productName === studio.productName && previous.prefillRequest === studio.prefillRequest;
+            return same || (!previous && !studio) ? state : { studio };
+        }),
     setDocked: (docked) => {
         const dock = { ...get().dock, docked };
         set({ dock });
@@ -191,5 +206,5 @@ export const useGlobalAgentStore = create<GlobalAgentStore>()((set, get) => ({
         set({ dock });
         persistDockPreference(dock);
     },
-    reset: () => set({ open: false, canvas: null, page: null, pageActivity: null, prefillRequest: null }),
+    reset: () => set({ open: false, canvas: null, studio: null, page: null, pageActivity: null, prefillRequest: null }),
 }));

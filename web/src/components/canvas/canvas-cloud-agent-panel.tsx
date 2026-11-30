@@ -269,9 +269,11 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
     const domainProjectId = useGlobalAgentStore((state) => state.canvas?.domainProjectId);
     const nodeCount = useGlobalAgentStore((state) => state.canvas?.nodeCount ?? 0);
     const references = useGlobalAgentStore((state) => state.canvas?.references ?? EMPTY_REFERENCES);
-    const canvasPrefillRequest = useGlobalAgentStore((state) => state.canvas?.prefillRequest ?? null);
-    const pageContext = useGlobalAgentStore((state) => (state.canvas ? undefined : state.page?.context));
-    const pageLabel = useGlobalAgentStore((state) => (state.canvas ? "" : state.page?.label || ""));
+    const canvasPrefillRequest = useGlobalAgentStore((state) => state.canvas?.prefillRequest ?? state.studio?.prefillRequest ?? null);
+    const studioProductId = useGlobalAgentStore((state) => (state.canvas ? "" : state.studio?.productId ?? ""));
+    const studioProductName = useGlobalAgentStore((state) => (state.canvas ? "" : state.studio?.productName ?? ""));
+    const pageContext = useGlobalAgentStore((state) => (state.canvas || state.studio ? undefined : state.page?.context));
+    const pageLabel = useGlobalAgentStore((state) => (state.canvas || state.studio ? "" : state.page?.label || ""));
     const launcherHost = useGlobalAgentStore((state) => !state.canvas && state.page?.launcherHost);
     const globalPrefillRequest = useGlobalAgentStore((state) => state.prefillRequest);
     const clearGlobalPrefill = useGlobalAgentStore((state) => state.clearPrefill);
@@ -371,6 +373,8 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
     const conversationSnapshots = useRef(conversations);
     conversationSnapshots.current = conversations;
     const [activeConversationId, setActiveConversationId] = useState(() => nanoid());
+    const selectedHistory = conversations.find((item) => item.id === activeConversationId);
+    const cloudMissing = selectedHistory?.cloudMissing === true;
     const selectedHistory = conversations.find((item) => item.id === activeConversationId);
     const cloudMissing = selectedHistory?.cloudMissing === true;
     const [historyHydrated, setHistoryHydrated] = useState(false);
@@ -1315,6 +1319,9 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
     };
     const pauseOutbox = (reason: AgentOutboxPauseReason, detail?: string) => updateOutbox(conversationScope, (current) => pauseAgentOutbox(current, reason, detail));
     const currentRunSettings = (): AgentRunSettings => ({ model: selectedModel, permissionMode, reasoningMode, skillIds: [], contextScope: [...contextScope], maxCredits, maxGenerationTasks, maxVideoSeconds });
+    const conversationReferences = references;
+    const [selectedSkillIds, setSelectedSkillIds] = useState<string[]>([]);
+    const setSkillsOpen = (_open?: boolean) => setView("settings");
     // 发送时才读当前选中节点：面板只订阅选中数量，点选节点不会让对话重渲染。排队时在入队那一刻读。
     // 来自输入框的消息：附件节点排在选区前面；用户点了「不带选区」时只带附件。
     const liveFocusSnapshot = (extras?: ComposerExtras) => {
@@ -2470,6 +2477,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
             setRetryingRun(false);
         }
     };
+    const retryFailedRun = retryLatestRun;
 
     const draftWelcomePrompt = (text: string) => {
         if (pageContext) useGlobalAgentStore.getState().requestPrefill({ text, target: { canvasId: "", pageContext } });

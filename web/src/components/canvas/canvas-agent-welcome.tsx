@@ -13,6 +13,7 @@ type AgentWelcomeProps = {
     workspacePageLabel?: string;
     /** null 表示当前不在画布中。 */
     nodeCount: number | null;
+    onChooseSkill?: () => void;
     /** null 表示技能库还没读到。 */
     installedSkillCount?: number | null;
     onOpenSkillRecommendations?: () => void;
@@ -62,6 +63,16 @@ export function AgentWelcome({ appearance, dramaPageLabel, workspacePageLabel, n
                 <p>{agentCopy(appearance.welcomeDescription, appearance.agentName)}</p>
             </div>
             <div className="agent-welcome-actions">
+                {onChooseSkill ? (
+                    <button type="button" onClick={onChooseSkill}>
+                        <Sparkles aria-hidden="true" />
+                        <span>
+                            <strong>选择技能</strong>
+                            <small>为这次创作指定方法库</small>
+                        </span>
+                        <ArrowUpRight className="agent-welcome-arrow" aria-hidden="true" />
+                    </button>
+                ) : null}
                 {suggestRecommendations ? (
                     <button type="button" onClick={() => onOpenSkillRecommendations?.()}>
                         <Sparkles aria-hidden="true" />

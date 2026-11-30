@@ -323,7 +323,8 @@ func buildRenderFFmpegArgs(plan renderPlan, target string) []string {
 	}
 	black := fmt.Sprintf("color=c=black:s=%dx%d:r=%d", width, height, renderFPS)
 	silence := fmt.Sprintf("anullsrc=r=%d:cl=stereo", renderSampleRate)
-	args := []string{"-nostdin", "-y"}
+	threads := strconv.Itoa(min(runtime.GOMAXPROCS(0), 4))
+	args := []string{"-nostdin", "-y", "-filter_complex_threads", threads}
 	videoInputs := make([]int, len(plan.Segments))
 	audioInputs := make([]int, len(plan.Segments))
 	nextInput := 0

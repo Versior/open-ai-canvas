@@ -1,4 +1,5 @@
-import { groupModelsByDisplayName, isDirectSystemModel, type DisplayModelGroup } from "@/lib/model-selection";
+import { configuredModelDisplayName, groupModelsByDisplayName, isDirectSystemModel, type DisplayModelGroup } from "@/lib/model-selection";
+import { modelGroupName } from "@/lib/model-group-name";
 import { compareDisplayMembers, displayGroupComparator } from "./model-display-order";
 import { modelIcon, modelOptionName, PUBLIC_MODEL_CATALOG_ID, resolveModelChannel, type AiConfig } from "@/stores/use-config-store";
 
@@ -20,6 +21,12 @@ export function modelChannelLabel(config: AiConfig, value: string) {
     return cost?.channelLabel?.trim() || channel.name || "未命名渠道";
 }
 
+export function exactModelOptionLabel(config: AiConfig, value: string) {
+    const channel = resolveModelChannel(config, value);
+    const channelName = channel.id === PUBLIC_MODEL_CATALOG_ID ? "" : channel.name;
+    return [...new Set([configuredModelDisplayName(config, value), modelOptionName(value), modelChannelLabel(config, value), channelName].filter(Boolean))].join(" · ");
+}
+
 function modelSortOrder(config: AiConfig, value: string | undefined) {
     if (!value) return 0;
     const cost = resolveModelChannel(config, value).modelCosts?.find((item) => item.model === modelOptionName(value));
@@ -27,7 +34,7 @@ function modelSortOrder(config: AiConfig, value: string | undefined) {
 }
 
 // 一级按已设置的模型展示名跨渠道聚合，空值归入未分类；二级保留独立调用与售价。
-export function groupModelsForPicker(config: AiConfig, options: string[]): ModelPickerGroup[] {
+export function groupModelsForPicker(config: AiConfig, options: string[], exactModel = false): ModelPickerGroup[] {
     const groups = new Map<string, ModelPickerGroup>();
     for (const channel of config.channels) {
         const models = options.filter((value) => resolveModelChannel(config, value).id === channel.id);

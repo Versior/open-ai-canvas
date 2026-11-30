@@ -19,6 +19,34 @@ function MetaRow({ label, children }: { label: string; children: React.ReactNode
     );
 }
 
+function InspirationDetailMedia({ item }: { item: CreationInspiration }) {
+    const videoRef = useRef<HTMLVideoElement>(null);
+    const [failed, setFailed] = useState(false);
+    const [controls, setControls] = useState(false);
+    useEffect(() => {
+        const video = videoRef.current;
+        if (!video || !item.videoUrl) return;
+        video.muted = true;
+        video.src = item.videoUrl;
+        video.load();
+        void video.play().catch(() => setControls(true));
+        return () => {
+            video.pause();
+            video.removeAttribute("src");
+            video.load();
+        };
+    }, [item.videoUrl]);
+    return (
+        <div className="inspiration-detail-cover">
+            {item.mode === "video" && item.videoUrl && !failed ? (
+                <video ref={videoRef} poster={item.image} autoPlay muted controls={controls} playsInline preload="auto" tabIndex={0} aria-label={item.title} onPointerEnter={() => setControls(true)} onFocus={() => setControls(true)} onPlay={() => setControls(false)} onError={() => setFailed(true)} />
+            ) : (
+                <InspirationCover key={item.image} image={item.image} />
+            )}
+        </div>
+    );
+}
+
 export function InspirationDetailModal({
     item,
     categoryLabel,

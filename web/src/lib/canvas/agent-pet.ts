@@ -55,6 +55,7 @@ export const DEFAULT_AGENT_PET_STATE_ROWS: Record<AgentAvatarState, AgentPetRow>
     failed: "failed",
     cancelled: "idle",
     rejected: "review",
+    waiting_user: "waiting",
 };
 
 export const AGENT_PET_ROW_LABELS: Record<AgentPetRow, string> = {
