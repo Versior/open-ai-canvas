@@ -122,6 +122,14 @@ type Service struct {
 	adminModelHealthMu       sync.Mutex
 	adminModelHealthCache    *AdminChannelModelHealthReport
 	// studioModelImport 是后台远程拉取模特库的进度：一次只跑一个，只存在本进程内存里。
+	studioModelImportMu          sync.Mutex
+	studioModelImport            *studioModelImportJob
+	agentPetImportMu             sync.Mutex
+	agentPetImport               *studioModelImportJob
+	socialVideoURLValidator      func(string) (*url.URL, error)
+	socialVideoParseHTTPClient   func(time.Duration) *http.Client
+	socialVideoParseURLValidator func(string) (*url.URL, error)
+	// studioModelImport 是后台远程拉取模特库的进度：一次只跑一个，只存在本进程内存里。
 	studioModelImportMu sync.Mutex
 	studioModelImport   *studioModelImportJob
 	agentPetImportMu    sync.Mutex

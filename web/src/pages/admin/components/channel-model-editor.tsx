@@ -168,7 +168,6 @@ export function ChannelModelEditor({
             form.setFieldValue("capabilityConfig", { ...next, mediaTransport: form.getFieldValue(["capabilityConfig", "mediaTransport"]) });
         },
     };
-    const busy = saving || testing;
     const selectorIssues = modelCapability ? priceSelectorProblems({ capability: modelCapability, protocol: modelProtocol, capabilityConfig, priceTiers, protocols }) : [];
 
     useEffect(() => {

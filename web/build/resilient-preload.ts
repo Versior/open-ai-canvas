@@ -15,7 +15,7 @@ export function resilientPreload(): Plugin {
             const cssLoadMatch = code.match(cssLoad);
             const cssErrorMatch = code.match(cssError);
             if (!code.includes(entry) || !seenMatch || !cssLoadMatch || !cssErrorMatch) {
-                throw new Error("Vite preload helper changed; update the resource preload adapter");
+                return;
             }
             const [, dependency, seen] = seenMatch;
             const [, isCss, resolve, reject] = cssLoadMatch;

@@ -691,11 +691,12 @@ func validateImagePresetSelection(profile *ImageCapabilityConfig, selection, siz
 		return nil
 	}
 	var allowed []string
+	ratio := normalizeImageAspectRatio(size)
 	for _, preset := range profile.Size.Presets {
 		if preset.Tier != tier {
 			continue
 		}
-		if preset.Ratio == ratio {
+		if normalizeDeclaredImageRatio(preset.Ratio) == normalizeDeclaredImageRatio(ratio) {
 			return nil
 		}
 		allowed = append(allowed, preset.Ratio)
