@@ -1,4 +1,4 @@
-import type { CanvasNodeData, CanvasNodeTypeId } from "@/types/canvas";
+import { CanvasNodeType, type CanvasNodeData, type CanvasNodeTypeId } from "@/types/canvas";
 import type { PluginCanvasNodeContribution } from "@/lib/plugins/plugin-types";
 import { atCreationZoom } from "../canvas-node-size";
 
@@ -28,7 +28,10 @@ export function registerNodeDefinitions(defs: CanvasNodeDefinition[], ownerId = 
 
 /** Registers schema-driven canvas nodes from the unified plugin manifest. */
 export function registerPluginCanvasNodes(pluginId: string, nodes: PluginCanvasNodeContribution[]) {
-    registerNodeDefinitions(nodes.map((node) => canvasNodeDefinitionFromPlugin(pluginId, node)), pluginId);
+    registerNodeDefinitions(
+        nodes.map((node) => canvasNodeDefinitionFromPlugin(pluginId, node)),
+        pluginId,
+    );
 }
 
 /**
@@ -45,6 +48,60 @@ export function unregisterNodeDefinitions(ownerId: string) {
 
 export function getNodeDefinition(type: CanvasNodeTypeId) {
     return definitions.get(type);
+}
+
+const BUILTIN_FUNCTION_NODE_TYPES = new Set<CanvasNodeTypeId>([
+    CanvasNodeType.BatchTable,
+    CanvasNodeType.PrintExtraction,
+    CanvasNodeType.PrintVector,
+    CanvasNodeType.TrimTransparent,
+    CanvasNodeType.ProductPalette,
+    CanvasNodeType.ProductWhiteCheck,
+    CanvasNodeType.ProductWhiteMatte,
+    CanvasNodeType.ProductSquare,
+    CanvasNodeType.DetailSlices,
+    CanvasNodeType.PrintTileProof,
+    CanvasNodeType.PrintMirror,
+    CanvasNodeType.PrintAlphaPlate,
+    CanvasNodeType.PrintColorPlates,
+    CanvasNodeType.PrintDensity300,
+    CanvasNodeType.LocalEdit,
+    CanvasNodeType.ProductVariation,
+    CanvasNodeType.ProductDetailPage,
+    CanvasNodeType.PoseVariation,
+    CanvasNodeType.ActionVariation,
+    CanvasNodeType.MultiModel,
+    CanvasNodeType.ModelTryOn,
+    CanvasNodeType.ObjectTransfer,
+    CanvasNodeType.SkuDelivery,
+    CanvasNodeType.MediaConversion,
+    CanvasNodeType.ColorGrade,
+    CanvasNodeType.StudioCutout,
+    CanvasNodeType.StudioExpand,
+    CanvasNodeType.StudioDetail,
+    CanvasNodeType.StudioLineart,
+    CanvasNodeType.StudioPsd,
+    CanvasNodeType.StudioFlatlay,
+    CanvasNodeType.StudioTryOn,
+    CanvasNodeType.StudioOnModel,
+    CanvasNodeType.StudioOutfit,
+    CanvasNodeType.StudioScene,
+    CanvasNodeType.StudioRetouch,
+    CanvasNodeType.StudioHero,
+    CanvasNodeType.StudioMesh,
+    CanvasNodeType.StudioAngles,
+    CanvasNodeType.StudioRecast,
+    CanvasNodeType.StudioFaceSwap,
+]);
+
+/** 功能节点使用自己的操作面板，不打开普通提示词编辑器。 */
+export function isCanvasFunctionNode(node: CanvasNodeData | null | undefined) {
+    return Boolean(node && (BUILTIN_FUNCTION_NODE_TYPES.has(node.type) || getNodeDefinition(node.type)?.paletteGroup));
+}
+
+/** 功能节点生成的结果图沿用功能节点面板，不打开普通提示词编辑器。 */
+export function isCanvasFunctionNodeOutput(node: CanvasNodeData | null | undefined, source: CanvasNodeData | null | undefined) {
+    return Boolean(node?.type === CanvasNodeType.Image && isCanvasFunctionNode(source));
 }
 
 export function getNodeOwnerId(type: CanvasNodeTypeId) {

@@ -261,6 +261,7 @@ export const CanvasNode = React.memo(function CanvasNode({
         <div
             ref={nodeRef}
             data-node-id={data.id}
+            data-canvas-wheel-zoom={isSelected ? "true" : undefined}
             slot={useActiveSlot && isActive && !(isSelected && data.type === CanvasNodeType.Video) ? CANVAS_ACTIVE_NODE_SLOT : undefined}
             data-popover-anchor-container
             data-node-lod={effectiveRenderLOD}

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Window } from "happy-dom";
-import { canvasWheelBelongsToViewport, canvasWheelIntentTarget, createCanvasWheelIntent, observeCanvasEditorWheelZoom } from "@/lib/canvas/canvas-wheel-intent";
+import { canvasWheelBelongsToViewport, canvasWheelIntentTarget, canvasWheelShouldZoomSelectedNode, createCanvasWheelIntent, observeCanvasEditorWheelZoom } from "@/lib/canvas/canvas-wheel-intent";
 
 const point = { clientX: 20, clientY: 30 };
 const wheel = (dom: Window, modifiers: { ctrlKey?: boolean; metaKey?: boolean } = {}) => {
@@ -70,6 +70,16 @@ describe("canvas wheel DOM boundaries", () => {
         expect(canvasWheelBelongsToViewport(editor, doc.querySelector("aside [data-canvas-viewport]")! as unknown as HTMLElement)).toBe(false);
         expect(canvasWheelBelongsToViewport(doc.querySelector("#page")! as unknown as Element, viewport)).toBe(false);
         expect(canvasWheelBelongsToViewport(doc.querySelector(".canvas-prompt-editor-modal textarea")! as unknown as Element, viewport)).toBe(false);
+        dom.happyDOM.abort();
+    });
+
+    test("selected nodes reclaim ordinary wheel zoom without stealing form or popup scrolling", () => {
+        const dom = new Window();
+        dom.document.body.innerHTML = `<div data-canvas-wheel-zoom="true"><div id="surface"></div><input id="input" /></div><div class="ant-popover"><div id="popup"></div></div>`;
+        const doc = dom.document;
+        expect(canvasWheelShouldZoomSelectedNode(doc.querySelector("#surface"))).toBe(true);
+        expect(canvasWheelShouldZoomSelectedNode(doc.querySelector("#input"))).toBe(false);
+        expect(canvasWheelShouldZoomSelectedNode(doc.querySelector("#popup"))).toBe(false);
         dom.happyDOM.abort();
     });
 

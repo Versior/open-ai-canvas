@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { createPortraitTextureNode, isCanvasImageSourceNode } from "../src/lib/canvas/canvas-image-source";
+import { isCanvasFunctionNode, isCanvasFunctionNodeOutput } from "../src/lib/canvas/node-registry/node-registry";
 import { canGenerateImageInPlace } from "../src/lib/canvas/canvas-generation-layout";
 import { CanvasNodeType, type CanvasNodeData } from "../src/types/canvas";
 import { moduleGroupSource } from "./helpers/module-group-source";
@@ -48,7 +49,7 @@ describe("上传图片是输入素材", () => {
         expect(canGenerateImageInPlace(source)).toBe(false);
     });
     test("页面和工具入口共享素材判定，人物质感接入原图连线", () => {
-        expect(flat(moduleGroupSource("pages/canvas/project.tsx"))).toContain("dialogNode && !isRetiredEcommerceNode(dialogNode) && !isCanvasImageSourceNode(dialogNode)");
+        expect(flat(moduleGroupSource("pages/canvas/project.tsx"))).toContain("dialogNode && !isRetiredEcommerceNode(dialogNode)");
         expect(read("lib/canvas/tool-registry/definitions/node-hover-tools.tsx")).toContain("!isCanvasImageSourceNode(ctx.node)");
         const mediaTools = read("pages/canvas/use-canvas-media-tools.ts");
         const portrait = mediaTools.slice(mediaTools.indexOf("const openPortraitTextureEditor"), mediaTools.indexOf("const cropImageNode"));
@@ -60,6 +61,13 @@ describe("上传图片是输入素材", () => {
         const dialog = read("components/canvas/canvas-node-region-edit-dialog.tsx");
         expect(dialog).toContain("ModelPicker");
         expect(dialog).toContain("CanvasImageSettingsPopover");
+    });
+    test("功能节点不打开普通提示词编辑器", () => {
+        expect(isCanvasFunctionNode({ ...source, type: CanvasNodeType.ModelTryOn })).toBe(true);
+        expect(isCanvasFunctionNode({ ...source, type: CanvasNodeType.Image, metadata: { ...source.metadata, generationType: "edit" } })).toBe(false);
+        expect(isCanvasFunctionNodeOutput({ ...source, metadata: { ...source.metadata, batchSourceNodeId: "function" } }, { ...source, id: "function", type: CanvasNodeType.ModelTryOn })).toBe(true);
+        expect(isCanvasFunctionNodeOutput({ ...source, metadata: { ...source.metadata, batchSourceNodeId: "ordinary" } }, { ...source, id: "ordinary", type: CanvasNodeType.Image })).toBe(false);
+        expect(flat(moduleGroupSource("pages/canvas/project.tsx"))).toContain("!isCanvasFunctionNode(dialogNode)");
     });
 });
 

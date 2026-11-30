@@ -26,6 +26,7 @@ import { uploadImage } from "@/services/image-storage";
 import { imageMetadata } from "@/lib/canvas/canvas-generation-task-sync";
 import { findAvailableGenerationGroupPosition } from "@/lib/canvas/canvas-generation-layout";
 import { isCanvasImageSourceNode } from "@/lib/canvas/canvas-image-source";
+import { isCanvasFunctionNode, isCanvasFunctionNodeOutput } from "@/lib/canvas/node-registry/node-registry";
 import { isRetiredEcommerceNode } from "@/lib/canvas/canvas-retired-nodes";
 import copyToClipboard from "copy-to-clipboard";
 import { saveAs } from "file-saver";
@@ -1296,12 +1297,14 @@ function CanvasViewportPage() {
 
     const handleCanvasSelectionStart = useCallback(() => {
         setContextMenu(null);
+        setNodeImageSettingsOpen(false);
     }, []);
 
     const handleNodeInteractionStart = useCallback((selectionModifier: boolean) => {
         setContextMenu(null);
         setHoveredNodeId(null);
         setToolbarNodeId(null);
+        setNodeImageSettingsOpen(false);
         if (selectionModifier) setDialogNodeId(null);
     }, []);
 
@@ -1327,6 +1330,15 @@ function CanvasViewportPage() {
                 setArtCritiqueNodeId(node.id);
             } else if (node.type === CanvasNodeType.Panorama) {
                 // 全景节点是纯查看器，没有可编辑提示词，不弹提示词面板。
+                setDialogNodeId(null);
+            } else if (
+                isCanvasFunctionNode(node) ||
+                isCanvasFunctionNodeOutput(
+                    node,
+                    nodesRef.current.find((item) => item.id === node.metadata?.batchSourceNodeId),
+                )
+            ) {
+                // 功能节点使用自己的操作面板，不显示普通提示词编辑器。
                 setDialogNodeId(null);
             } else {
                 // 选择参考媒体时保留当前工作流配置面板，避免点击图片后配置“返回/消失”。
@@ -1362,6 +1374,11 @@ function CanvasViewportPage() {
                 node.type === CanvasNodeType.Drawing ||
                 node.type === CanvasNodeType.Panorama ||
                 node.type === ART_CRITIQUE_NODE_TYPE ||
+                isCanvasFunctionNode(node) ||
+                isCanvasFunctionNodeOutput(
+                    node,
+                    nodesRef.current.find((item) => item.id === node.metadata?.batchSourceNodeId),
+                ) ||
                 (node.metadata?.workflowKind === "character" && (node.metadata.characterAssetId || node.metadata.officialAssetId))
             ) {
                 setDialogNodeId(null);
@@ -1379,6 +1396,7 @@ function CanvasViewportPage() {
         setContextMenu(null);
         setHoveredNodeId(null);
         setToolbarNodeId(null);
+        setNodeImageSettingsOpen(false);
         setDialogNodeId(null);
     }, []);
 
@@ -2372,7 +2390,17 @@ function CanvasViewportPage() {
     const renderCanvasNodePanel = useCallback(
         (panelNode: CanvasNodeData) => {
             // 已下线的电商节点只显示占位，不打开提示词面板。
-            if (isRetiredEcommerceNode(panelNode) || panelNode.type === CanvasNodeType.Script || panelNode.type === CanvasNodeType.Drawing) return null;
+            if (
+                isRetiredEcommerceNode(panelNode) ||
+                isCanvasFunctionNode(panelNode) ||
+                isCanvasFunctionNodeOutput(
+                    panelNode,
+                    nodesRef.current.find((item) => item.id === panelNode.metadata?.batchSourceNodeId),
+                ) ||
+                panelNode.type === CanvasNodeType.Script ||
+                panelNode.type === CanvasNodeType.Drawing
+            )
+                return null;
             const emptyRemakeImage = panelNode.metadata?.videoRemake
                 ? connectionsRef.current
                       .filter((edge) => edge.toNodeId === panelNode.id)
@@ -2435,6 +2463,7 @@ function CanvasViewportPage() {
                         setNodeImageSettingsOpen(open);
                         if (open) setToolbarNodeId(null);
                     }}
+                    imageSettingsOpen={nodeImageSettingsOpen}
                     onListGenerate={(nodeId, listPrompt) => {
                         void handleListGenerate({
                             sourceNodeId: nodeId,
@@ -3522,6 +3551,8 @@ function CanvasViewportPage() {
                             {dialogNode &&
                             !isRetiredEcommerceNode(dialogNode) &&
                             !isCanvasImageSourceNode(dialogNode) &&
+                            !isCanvasFunctionNode(dialogNode) &&
+                            !isCanvasFunctionNodeOutput(dialogNode, nodeById.get(dialogNode.metadata?.batchSourceNodeId || "")) &&
                             !dialogNode.metadata?.fileUpload &&
                             dialogNode.type !== CanvasNodeType.Script &&
                             dialogNode.type !== CanvasNodeType.BatchTable &&
@@ -3628,7 +3659,19 @@ function CanvasViewportPage() {
                                 onEditText={openTextNodeEditor}
                                 onDecreaseFont={(node) => handleFontSizeChange(node.id, Math.max(10, (node.metadata?.fontSize || 14) - 2))}
                                 onIncreaseFont={(node) => handleFontSizeChange(node.id, Math.min(32, (node.metadata?.fontSize || 14) + 2))}
-                                onToggleDialog={(node) => setDialogNodeId((current) => (current === node.id ? null : node.id))}
+                                onToggleDialog={(node) => {
+                                    if (
+                                        isCanvasFunctionNode(node) ||
+                                        isCanvasFunctionNodeOutput(
+                                            node,
+                                            nodesRef.current.find((item) => item.id === node.metadata?.batchSourceNodeId),
+                                        )
+                                    ) {
+                                        setDialogNodeId(null);
+                                        return;
+                                    }
+                                    setDialogNodeId((current) => (current === node.id ? null : node.id));
+                                }}
                                 onGenerateImage={generateImageFromTextNode}
                                 onUpload={(node) => handleUploadRequest(node.id)}
                                 onDownload={downloadNodeImage}

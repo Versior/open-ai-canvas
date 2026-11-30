@@ -86,6 +86,7 @@ type CanvasNodePromptPanelProps = {
     onClose?: () => void;
     onNodeMouseDown?: (event: ReactPointerEvent, nodeId: string) => void;
     onImageSettingsOpenChange?: (open: boolean) => void;
+    imageSettingsOpen?: boolean;
     workspaceMode?: CanvasWorkspaceMode;
     onListGenerate?: (nodeId: string, prompt: string) => void;
     /** 第一张上游参考图的尺寸；图片尺寸未由用户选择时按它的比例显示和生成。 */
@@ -126,6 +127,7 @@ export function CanvasNodePromptPanel({
     onClose,
     onNodeMouseDown,
     onImageSettingsOpenChange,
+    imageSettingsOpen,
     workspaceMode = "professional",
     onListGenerate,
     referenceImageSize,
@@ -642,6 +644,7 @@ export function CanvasNodePromptPanel({
                         <>
                             <CanvasCameraControlPopover cameraControl={node.metadata?.cameraControl} onCameraControlChange={(options) => onConfigChange(node.id, { cameraControl: options })} theme={theme} compact={!expanded} />
                             <CanvasImageSettingsPopover
+                                open={expanded ? undefined : imageSettingsOpen}
                                 config={config}
                                 referenceCounts={[inputSummary.imageCount + inputSummary.characterCount]}
                                 countLimit={batchLimit}

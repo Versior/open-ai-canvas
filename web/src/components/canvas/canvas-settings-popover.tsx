@@ -1,6 +1,6 @@
 import { useId, useState, type ReactNode } from "react";
 import { Button, Popover } from "antd";
-import { Settings2 } from "lucide-react";
+import { Settings2, X } from "lucide-react";
 import { canvasThemes } from "@/lib/canvas-theme";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
 import { usePopoverAnchorAlign } from "@/hooks/use-popover-anchor-align";
@@ -17,15 +17,18 @@ type SettingsPopoverProps = {
     onOpenChange?: (open: boolean) => void;
     getPopupContainer?: (trigger: HTMLElement) => HTMLElement;
     autoAdjustOverflow?: boolean;
+    closeLabel?: string;
+    open?: boolean;
 };
 
-export function CanvasSettingsPopover({ label, summary, children, placement = "topLeft", buttonClassName, width = 356, onOpenChange, getPopupContainer, autoAdjustOverflow = true }: SettingsPopoverProps) {
-    const [open, setOpen] = useState(false);
+export function CanvasSettingsPopover({ label, summary, children, placement = "topLeft", buttonClassName, width = 356, onOpenChange, getPopupContainer, autoAdjustOverflow = true, closeLabel = "收起设置", open: controlledOpen }: SettingsPopoverProps) {
+    const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+    const open = controlledOpen ?? uncontrolledOpen;
     const popoverRef = usePopoverAnchorAlign(open);
     const id = useId();
     const theme = canvasThemes[useActiveTheme()];
     const change = (next: boolean) => {
-        setOpen(next);
+        if (controlledOpen === undefined) setUncontrolledOpen(next);
         onOpenChange?.(next);
     };
     return (
@@ -60,6 +63,12 @@ export function CanvasSettingsPopover({ label, summary, children, placement = "t
                         if (event.key === "Escape") change(false);
                     }}
                 >
+                    <div className="canvas-settings-popover-heading">
+                        <span>{label}</span>
+                        <button type="button" className="canvas-settings-popover-close" aria-label={closeLabel} title={closeLabel} onMouseDown={(event) => event.stopPropagation()} onClick={() => change(false)}>
+                            <X aria-hidden="true" />
+                        </button>
+                    </div>
                     {children}
                 </section>
             }

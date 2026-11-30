@@ -175,6 +175,9 @@ test("区域修改与审批把实际原图数传给画质选择器，普通画�
     const popover = source("components/canvas/canvas-image-settings-popover.tsx");
     assert.ok(popover.includes("referenceCounts={referenceCounts}"));
     assert.ok(popover.includes("current.imageResolution"));
+    const settingsPopover = source("components/canvas/canvas-settings-popover.tsx");
+    assert.ok(settingsPopover.includes("canvas-settings-popover-close"));
+    assert.ok(settingsPopover.includes('closeLabel = "收起设置"'));
 });
 
 test("画布连线在静止状态保持可见，不依赖悬停或 Leafer 首帧", () => {

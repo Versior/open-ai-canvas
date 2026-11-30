@@ -20,14 +20,19 @@
 
 .workspace-account-card-identity > .user-group-avatar-ring,
 .workspace-account-card-avatar {
-    border-radius: var(--r-md);
+    border-radius: 50%;
 }
 
 .workspace-account-card-avatar {
     width: var(--space-10);
     height: var(--space-10);
+    overflow: hidden;
     background: var(--user-ink);
     color: var(--user-surface-raised);
+}
+
+.workspace-account-card-avatar img {
+    border-radius: inherit;
 }
 
 .workspace-account-card-avatar svg {

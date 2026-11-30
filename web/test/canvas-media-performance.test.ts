@@ -67,6 +67,11 @@ describe("large canvas media rendering", () => {
         expect(globalStylesSource).not.toMatch(/\[data-canvas-viewport-interacting="true"\]\s+\.canvas-node-shell\s*\{[^}]*content-visibility:\s*hidden/);
     });
 
+    test("canvas image nodes disable the decorative pack animation", () => {
+        const source = readFileSync(resolve(import.meta.dir, "../src/components/canvas/canvas-node-media-content.tsx"), "utf8");
+        expect(source).toContain("disabled\n            label={loading ?? undefined}");
+    });
+
     test("keeps inactive video nodes on a viewport-gated static first frame", () => {
         const inactivePreviewSource = readFileSync(resolve(import.meta.dir, "../src/components/canvas/canvas-node-media-content.tsx"), "utf8").replace(/\r\n/g, "\n");
         expect(canvasNodeContentSource).toContain("if (hasPersistedPreview || !nearViewport || (!node.metadata?.content && !node.metadata?.storageKey) || !updateMetadataRef.current)");

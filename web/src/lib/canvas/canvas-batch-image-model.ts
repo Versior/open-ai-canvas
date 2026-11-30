@@ -1,6 +1,6 @@
 import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
 import { defaultImageParamsForModel, modelCompatibilityError } from "@/lib/model-selection";
-import { hasAvailableChannelModel, resolveModelRequestConfig, selectableModelsByCapability, useConfigStore, type AiConfig } from "@/stores/use-config-store";
+import { hasAvailableChannelModel, normalizeModelOptionValue, resolveModelRequestConfig, selectableModelsByCapability, useConfigStore, type AiConfig } from "@/stores/use-config-store";
 import { imageSettingIssues, preserveImageSettings, type ImageSettings } from "@/lib/media-settings";
 import { imageQualityForTier, imageResolutionUsesQuality, imageSizePresets, imageTierAvailable } from "@/lib/image-size-presets";
 import { initialBatchImageSize } from "@/lib/image-resolution-selection.mjs";
@@ -10,6 +10,7 @@ import type { CanvasBatchInputSnapshot, CanvasNodeData } from "@/types/canvas";
 import { batchImageNeeds, batchImageSettings, freezeStudioSettings, studioOrderKind } from "./commerce-image-edits.mjs";
 
 export type BatchImageNeeds = ReturnType<typeof batchImageNeeds>;
+export type BatchImageSettingsDraft = Pick<AiConfig, "model" | "imageModel" | "imageResolution" | "imageParameters" | "quality" | "size" | "transparentBackground" | "count">;
 
 export function batchImageDefaults(config: AiConfig, model: string, transparent: boolean, source?: ImageSettings) {
     const profile = modelCapabilityConfigFor(config, model).image!;
@@ -51,6 +52,27 @@ export function batchImageModelIssue(config: AiConfig, model: string, needs: Pic
         input: { textCount: 0, imageCount: needs.references, videoCount: 0, audioCount: 0, characterCount: 0 },
         options: needs.transparent ? { transparentBackground: true } : undefined,
     });
+}
+
+/**
+ * Resolve settings already persisted by a function node without reopening the
+ * full batch editor. An undefined result deliberately falls back to the
+ * editor, so incomplete or stale settings remain visible to the user.
+ */
+export function resolveBatchImageSettings(config: AiConfig, needs: BatchImageNeeds, initialSettings?: Partial<BatchImageSettingsDraft>): { settings: BatchImageSettingsDraft; spec: ImageRequestSpec } | undefined {
+    if (!initialSettings || !(initialSettings.model || initialSettings.imageModel)) return;
+    const model = normalizeModelOptionValue(initialSettings.imageModel || initialSettings.model || config.imageModel || config.model, config.channels);
+    if (!model) return;
+    try {
+        const persisted = Object.fromEntries(Object.entries(initialSettings).filter(([, value]) => value !== undefined)) as Partial<BatchImageSettingsDraft>;
+        const settings = { ...batchImageDefaults(config, model, needs.transparent), ...persisted, model, imageModel: model };
+        const generationConfig = { ...config, ...settings, taskWorkflowProvider: "model" as const };
+        if (batchImageModelIssue(generationConfig, model, needs)) return;
+        const review = reviewBatchImageSettings(generationConfig, needs.referenceCounts);
+        return review.spec ? { settings, spec: review.spec } : undefined;
+    } catch {
+        return;
+    }
 }
 
 /** Bound results have no model fallback. Revalidate the exact selection against the live catalog. */

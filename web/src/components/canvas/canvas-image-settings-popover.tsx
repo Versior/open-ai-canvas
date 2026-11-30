@@ -13,6 +13,7 @@ type CanvasImageSettingsPopoverProps = {
     onConfigChange: (key: keyof AiConfig, value: string) => void;
     onMissingConfig?: () => void;
     onOpenChange?: (open: boolean) => void;
+    open?: boolean;
     buttonClassName?: string;
     getPopupContainer?: (triggerNode: HTMLElement) => HTMLElement;
     placement?: CanvasSettingsPlacement;
@@ -40,7 +41,18 @@ export function CanvasImageSettingsPopover({ config, referenceCounts, onConfigCh
     if (!parts.length && !profile.transparentBackground.supported && !profile.parameters?.some((p) => p.enabled !== false)) return null;
     return (
         <CanvasSettingsPopover {...popover} label={t("canvasB.imageSettings.label")} summary={parts.join(" · ") || t("canvasB.imageSettings.background")} width={420}>
-            <ImageSettingsPanel config={config} referenceCounts={referenceCounts} onConfigChange={onConfigChange} theme={theme} showCount={showCount} showTransparent={showTransparent} quickCount={3} className="space-y-3" countLimit={countLimit} />
+            <ImageSettingsPanel
+                config={config}
+                referenceCounts={referenceCounts}
+                onConfigChange={onConfigChange}
+                theme={theme}
+                showTitle={false}
+                showCount={showCount}
+                showTransparent={showTransparent}
+                quickCount={3}
+                className="space-y-3"
+                countLimit={countLimit}
+            />
         </CanvasSettingsPopover>
     );
 }

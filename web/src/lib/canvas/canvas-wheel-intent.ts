@@ -57,6 +57,12 @@ export function canvasWheelIntentTarget(target: Element | null) {
     return target?.closest(CANVAS_WHEEL_INTENT_SELECTOR) ?? null;
 }
 
+/** 选中节点上的普通滚轮用于缩放画布；输入框和弹层仍保留自身滚动。 */
+export function canvasWheelShouldZoomSelectedNode(target: Element | null) {
+    if (!target?.closest("[data-canvas-wheel-zoom='true']")) return false;
+    return !target.closest(`input,textarea,select,[contenteditable]:not([contenteditable='false']),[data-canvas-no-zoom],[data-canvas-wheel-scroll],${CANVAS_WHEEL_POPUP_SELECTOR}`);
+}
+
 /** Node panels are siblings of the viewport; unrelated page controls stay outside. */
 export function canvasWheelBelongsToViewport(target: Element | null, viewport: HTMLElement) {
     if (!target) return false;

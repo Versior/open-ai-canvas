@@ -40,7 +40,6 @@ export function ImageNodeContent(props: CanvasNodeContentProps) {
     const pending = props.node.metadata?.status === "loading";
     const failed = props.node.metadata?.status === "error";
     // 拖拽时的 preview 不会卸载图片，不能因此取消整次开包。离屏结果由开包组件跳过。
-    const packDisabled = props.disableMediaEffects || props.renderLOD === "shell";
     const [unavailableIdentity, setUnavailableIdentity] = useState("");
     const identity = canvasImageIdentity(props.node);
     const onUnavailable = useCallback(() => setUnavailableIdentity(identity), [identity]);
@@ -55,7 +54,8 @@ export function ImageNodeContent(props: CanvasNodeContentProps) {
             taskId={metadata?.taskId}
             succeeded={props.node.metadata?.status === "success"}
             resultUnavailable={hasImage && unavailableIdentity === identity}
-            disabled={packDisabled}
+            // 画布节点保持静态状态卡；开包纸牌动画只用于创作首页和结果画廊。
+            disabled
             label={loading ?? undefined}
         >
             {(active) => {

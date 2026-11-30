@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import { resolveCanvasAppearance, resolveCanvasGridColor, type CanvasAppearance } from "@/lib/canvas/canvas-appearance";
 import { resolveCanvasPointerIntent } from "@/lib/canvas/canvas-selection";
 import { isDiscreteCanvasWheel } from "@/lib/canvas/canvas-wheel";
-import { canvasWheelBelongsToViewport, canvasWheelIntentTarget, createCanvasWheelIntent } from "@/lib/canvas/canvas-wheel-intent";
+import { canvasWheelBelongsToViewport, canvasWheelIntentTarget, canvasWheelShouldZoomSelectedNode, createCanvasWheelIntent } from "@/lib/canvas/canvas-wheel-intent";
 import type { CanvasBackgroundMode } from "@/lib/canvas-theme";
 import { applyCanvasLiveViewport, CANVAS_GRID_BLEED, canvasGridMetrics, setCanvasGestureActive, subscribeCanvasViewportPreview } from "@/lib/canvas/canvas-live-viewport";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
@@ -223,10 +223,11 @@ export function CanvasViewport({
             const absY = Math.abs(deltaY);
             const isPinchZoom = event.ctrlKey || event.metaKey;
             const intentTarget = canvasWheelIntentTarget(target);
+            const selectedNodeZoom = canvasWheelShouldZoomSelectedNode(target);
             const forceCanvas = isPinchZoom || event.shiftKey || absX > absY;
             const wheelOwner = wheelIntentRef.current.resolve(intentTarget, event, performance.now(), forceCanvas);
             if (intentTarget && wheelOwner === "scroll") return;
-            if (!intentTarget && target?.closest(CANVAS_WHEEL_IGNORE_SELECTOR) && !isPinchZoom) {
+            if (!intentTarget && target?.closest(CANVAS_WHEEL_IGNORE_SELECTOR) && !isPinchZoom && !selectedNodeZoom) {
                 // 普通滚动仍留在既有输入、弹层和滚动面板边界内。
                 if (event.shiftKey || absX > absY) event.preventDefault();
                 return;
