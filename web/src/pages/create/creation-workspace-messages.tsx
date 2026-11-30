@@ -2,8 +2,7 @@
 
 import { conversationTimeFormatter, type CreationMessage } from "./creation-types";
 import { creationMessageNeedsResultSync } from "./creation-conversations";
-import { ImagePackNoticeArtwork } from "@/components/image-pack/image-pack-notice-artwork";
-import { ImagePackProgress } from "@/components/image-pack/image-pack-progress";
+import { creationMessageMayHaveExternalVideoResult } from "@/lib/creation-message-recovery";
 import { useAppearanceStore } from "@/stores/use-appearance-store";
 import { AlertCircle, AlertTriangle, CircleStop, CloudOff, Copy, Download, FileText, Film, Image as ImageIcon, ImageOff, Maximize2, Music2, Pencil, RefreshCw, RotateCcw, UserRound, X, type LucideIcon, Blocks } from "lucide-react";
 import { GenerationToolCard, type GenerationToolStatus } from "@/components/ai/generation-tool-card";
@@ -32,11 +31,7 @@ import { Button } from "antd";
 import { CanvasImagePreview } from "@/components/canvas/canvas-image-preview";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { creationResultEntries } from "./creation-result-urls";
-import { ActiveAgentAvatar } from "@/components/canvas/active-agent-avatar";
-import { useActiveAgentPet } from "@/hooks/use-active-agent-pet";
-import "@/components/image-pack/image-pack-reveal.css";
-
-import { CREATION_IMAGE_DRAG_TYPE } from "./creation-reference-drop";
+import { CREATION_IMAGE_DRAG_TYPE, type CreationImageDrag } from "./creation-reference-drop";
 
 const ImagePackReveal = lazy(() => import("@/components/image-pack/image-pack-reveal"));
 
@@ -49,6 +44,8 @@ export function CreationMessageView({
     refreshingResult = false,
     onCreateVariant,
     onEditUserMessage,
+    onUseImageReference,
+    imageReferenceBusy,
     onContinueCanvas,
     openingCanvas,
 }: {
@@ -60,6 +57,8 @@ export function CreationMessageView({
     refreshingResult?: boolean;
     onCreateVariant: () => void;
     onEditUserMessage: (text: string) => void;
+    onUseImageReference: (image: CreationImageDrag) => void;
+    imageReferenceBusy?: boolean;
     onContinueCanvas: (ids?: string[]) => void;
     openingCanvas: boolean;
 }) {
@@ -144,6 +143,8 @@ export function CreationMessageView({
                         onRecoverMedia={onRecoverMedia}
                         refreshingResult={refreshingResult}
                         onCreateVariant={onCreateVariant}
+                        onUseImageReference={onUseImageReference}
+                        imageReferenceBusy={imageReferenceBusy}
                         onContinueCanvas={onContinueCanvas}
                         openingCanvas={openingCanvas}
                         onRevealComplete={markMediaRevealed}
@@ -294,6 +295,8 @@ export function MediaResult({
     onRecoverMedia,
     refreshingResult = false,
     onCreateVariant,
+    onUseImageReference,
+    imageReferenceBusy,
     onContinueCanvas,
     openingCanvas,
     onRevealComplete,
@@ -304,6 +307,8 @@ export function MediaResult({
     onRecoverMedia: () => void;
     refreshingResult?: boolean;
     onCreateVariant: () => void;
+    onUseImageReference: (image: CreationImageDrag) => void;
+    imageReferenceBusy?: boolean;
     onContinueCanvas: (ids?: string[]) => void;
     openingCanvas: boolean;
     onRevealComplete?: () => void;
@@ -536,6 +541,31 @@ export function MediaResult({
                         </a>
                     ))}
                 </div>
+            )}
+            <div className="creation-media-actions">
+                <span>{isVideo ? "视频结果" : `${displayResultUrls.length} 张图片`}</span>
+                {item.mode === "image" && item.status === "done"
+                    ? resultEntries.map(({ key }, index) => (
+                          <Button key={key} type="link" size="small" disabled={imageReferenceBusy} onClick={() => onUseImageReference({ messageId: item.id, resultKey: key })}>
+                              {displayResultUrls.length === 1 ? "用作参考图" : `用作参考图 ${index + 1}`}
+                          </Button>
+                      ))
+                    : null}
+                <Button type="link" size="small" loading={openingCanvas} disabled={!canContinueWithResults} title={canContinueWithResults ? undefined : "素材保存完成后才能转入画布"} onClick={() => onContinueCanvas(resultAssetIds)}>
+                    添加到画布
+                </Button>
+                {displayResultUrls.map((url, index) => (
+                    <a key={`download-${index}`} href={url} download>
+                        {displayResultUrls.length > 1 ? (
+                            `下载 ${index + 1}`
+                        ) : (
+                            <>
+                                <Download />
+                                下载
+                            </>
+                        )}
+                    </a>
+                ))}
             </div>
             {showReveal && revealReady && packetElement && resultsElement ? (
                 <Suspense fallback={null}>
@@ -685,12 +715,13 @@ function CreationMediaFailure({ item, refreshing, onRefresh, onRecoverMedia, onR
         );
     }
     if (creationMessageNeedsResultSync(item)) {
+        const queryUpstream = creationMessageMayHaveExternalVideoResult(item);
         return (
             <CreationMediaNotice
                 tone="warning"
                 icon={CloudOff}
-                title="结果暂未同步"
-                description="作品可能已在后台生成，只是页面没有及时拿到。重新获取不会重新生成，也不会重复扣费。"
+                title={queryUpstream ? "视频结果待取回" : "结果暂未同步"}
+                description={queryUpstream ? "重新获取会查询原视频任务，取回后保存作品并按原订单结算。" : "作品可能已在后台生成，只是页面没有及时拿到。重新获取不会重新生成，也不会重复扣费。"}
                 detail={reason ? `原因：${reason}` : undefined}
                 actions={
                     <>

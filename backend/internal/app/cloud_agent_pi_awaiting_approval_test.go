@@ -35,11 +35,11 @@ func TestCloudAgentPiSessionModelApprovalPause(t *testing.T) {
 	for _, tc := range []struct {
 		name           string
 		invalidPurpose bool
-		incomplete     bool
+		earlyEOF       bool
 	}{
-		{"approval wait is a pause", false, false},
-		{"durable pause survives missing settled frame", false, true},
-		{"unrelated model error remains a failure", true, false},
+		{name: "approval wait is a pause"},
+		{name: "early EOF preserves durable approval", earlyEOF: true},
+		{name: "unrelated model error remains a failure", invalidPurpose: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, db, root := approvalPauseRoot(t)
@@ -81,11 +81,9 @@ func TestCloudAgentPiSessionModelApprovalPause(t *testing.T) {
 					_ = json.NewEncoder(w).Encode(map[string]any{"event": "runtime_error", "message": fmt.Sprint(result["error"])})
 					return
 				}
-				if tc.incomplete {
-					_, _ = fmt.Fprintln(w, `{"event":"approval_wait"}`)
-					return
+				if !tc.earlyEOF {
+					_, _ = fmt.Fprintln(w, `{"event":"settled"}`)
 				}
-				_, _ = fmt.Fprintln(w, `{"event":"settled"}`)
 			}))
 			defer server.Close()
 			t.Setenv("YINGCE_AGENT_URL", server.URL)

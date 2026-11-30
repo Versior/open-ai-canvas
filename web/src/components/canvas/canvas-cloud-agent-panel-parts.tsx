@@ -5,7 +5,7 @@
 
 import type { CanvasTheme } from "@/lib/canvas-theme";
 import { useAppearanceStore } from "@/stores/use-appearance-store";
-import { useEffectiveCanvasAppearance } from "@/stores/use-appearance-preferences-store";
+import { useEffectiveCanvasAppearance, usePersonalAppearancePreferences } from "@/stores/use-appearance-preferences-store";
 import { agentAvatarClipForState, agentAvatarStateForRunStatus, agentCopy, isAgentAvatarBundleManifest, type AgentAvatarBundleManifest } from "@/lib/canvas/agent-appearance";
 import { type CSSProperties, type MouseEvent as ReactMouseEvent, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { usePopoverAnchorAlign } from "@/hooks/use-popover-anchor-align";
@@ -18,16 +18,7 @@ import { cn } from "@/lib/utils";
 import { Live2DAvatar } from "./live2d-avatar";
 import { agentAvatarBundleFileURL, live2DModelURL } from "@/services/api/appearance";
 import { AgentAvatarVideo } from "@/components/canvas/agent-avatar-video";
-import { AgentPetBubble } from "@/components/canvas/agent-pet-bubble";
-import { AgentPetContextMenu, type AgentPetMenuPoint } from "@/components/canvas/agent-pet-context-menu";
-import { AgentPetStoreModal } from "@/components/canvas/agent-pet-picker";
-import { AgentPetSprite, useAgentPetSheetMetrics, type AgentPetAction } from "@/components/canvas/agent-pet-sprite";
-import { useActiveAgentPet } from "@/hooks/use-active-agent-pet";
-import { useAgentPetChatter } from "@/hooks/use-agent-pet-chatter";
-import { useAgentAvatarMotion } from "@/hooks/use-agent-avatar-motion";
-import { AGENT_PET_ASPECT, agentPetLauncherHeight } from "@/lib/canvas/agent-pet";
-import { agentPetSpritesheetURL, type AgentPetRow } from "@/services/api/agent-pets";
-import { useAgentPetPrefsStore } from "@/stores/use-agent-pet-prefs-store";
+import { useThemePack } from "@/themes/use-theme-pack";
 import { AgentOrb, agentOrbStateForAvatar } from "@/components/ui/agent-orb";
 import { ArrowDown, Brain, Check, ChevronDown, Clapperboard, Download, Ellipsis, LoaderCircle, Maximize2, MessageSquarePlus, Minus, PanelRight, PictureInPicture2, Scaling, Settings2, ShieldCheck, X, Sparkles } from "lucide-react";
 import { agentModifierShortcut } from "@/lib/canvas/agent-outbox";
@@ -82,25 +73,10 @@ export const AgentLauncher = memo(function AgentLauncher({
     const appearance = useEffectiveCanvasAppearance();
     const appearanceResolved = useAppearanceStore((state) => state.resolved);
     const appearanceRevision = useAppearanceStore((state) => state.appearance.revision);
-    // 用户选择的形象优先于站点默认形象；图集加载失败时回到默认形象。
-    const { pet: selectedPet, pending: petPending } = useActiveAgentPet();
-    const [failedPetId, setFailedPetId] = useState("");
-    const pet = selectedPet && selectedPet.id !== failedPetId ? selectedPet : null;
-    const [petHovered, setPetHovered] = useState(false);
-    const petSize = useAgentPetPrefsStore((state) => state.size);
-    // 右键菜单（换形象、商店、大小、气泡等）；键盘菜单键 / Shift+F10 也能打开。
-    const launcherRef = useRef<HTMLButtonElement>(null);
-    const [menuPoint, setMenuPoint] = useState<AgentPetMenuPoint | null>(null);
-    const [storeOpen, setStoreOpen] = useState(false);
-    const closeMenu = useCallback((restoreFocus: boolean) => {
-        setMenuPoint(null);
-        if (restoreFocus) launcherRef.current?.focus({ preventScroll: true });
-    }, []);
-    useEffect(() => {
-        if (hidden) setMenuPoint(null);
-    }, [hidden]);
-    const bundleActive = appearance.avatarType === "bundle" && !pet;
-    const live = !pet && appearance.avatarType === "live2d" && Boolean(appearance.live2dResourceId && appearance.live2dEntry);
+    const pack = useThemePack();
+    const { avatar: avatarPreference } = usePersonalAppearancePreferences();
+    const themeCapsule = avatarPreference === "site" && pack?.launcher?.defaultForm === "capsule" && appearance.avatarType === "bundle" && !appearance.avatarBundleResourceId && appearance.avatarAssetScope !== "personal";
+    const live = appearance.avatarType === "live2d" && Boolean(appearance.live2dResourceId && appearance.live2dEntry);
     const avatarState = agentAvatarStateForRunStatus(status);
     const resting = !["queued", "running", "waiting_approval"].includes(avatarState);
     const [petAction, setPetAction] = useState<AgentPetAction>();
@@ -112,7 +88,7 @@ export const AgentLauncher = memo(function AgentLauncher({
     const bundleManifestURL = appearance.avatarBundleResourceId ? agentAvatarBundleFileURL(appearance.avatarBundleResourceId, "avatar.json", assetScope, appearanceRevision) : "/doll/avatar.json";
     const [bundleManifestState, setBundleManifestState] = useState<{ url: string; manifest: AgentAvatarBundleManifest | null } | null>(null);
     useEffect(() => {
-        if (!bundleActive) {
+        if (themeCapsule || appearance.avatarType !== "bundle") {
             setBundleManifestState(null);
             return;
         }
@@ -129,24 +105,18 @@ export const AgentLauncher = memo(function AgentLauncher({
             }
         })();
         return () => controller.abort();
-    }, [bundleActive, bundleManifestURL]);
+    }, [appearance.avatarType, bundleManifestURL, themeCapsule]);
     const currentBundleManifestState = bundleManifestState?.url === bundleManifestURL ? bundleManifestState : null;
     const bundleManifest = currentBundleManifestState?.manifest ?? null;
-    const bundleManifestLoading = bundleActive && currentBundleManifestState === null;
-    const [minimized, setCollapsed] = useState(readAgentLauncherCollapsed);
-    const collapsed = !pet && minimized;
-    const avatarMotion = useAgentAvatarMotion({
-        manifest: bundleManifest,
-        state: avatarState,
-        stateClip: bundleManifest ? agentAvatarClipForState(appearance, avatarState, bundleManifest) : "",
-        idleClip: bundleManifest ? agentAvatarClipForState(appearance, "idle", bundleManifest) : "",
-        paused: Boolean(hidden) || collapsed,
-        reducedMotion,
-        engaged: petHovered,
-    });
-    const clip = avatarMotion.clip;
+    const bundleManifestLoading = !themeCapsule && appearance.avatarType === "bundle" && currentBundleManifestState === null;
+    const clip = bundleManifest ? agentAvatarClipForState(appearance, avatarState, bundleManifest) : "";
     const clipFile = bundleManifest?.clips[clip] || "";
-    const mediaURL = bundleActive && clipFile ? (appearance.avatarBundleResourceId ? agentAvatarBundleFileURL(appearance.avatarBundleResourceId, clipFile, assetScope, appearanceRevision) : `/doll/${encodeURIComponent(clipFile)}`) : "";
+    const mediaURL =
+        !themeCapsule && appearance.avatarType === "bundle" && clipFile
+            ? appearance.avatarBundleResourceId
+                ? agentAvatarBundleFileURL(appearance.avatarBundleResourceId, clipFile, assetScope, appearanceRevision)
+                : `/doll/${encodeURIComponent(clipFile)}`
+            : "";
     const [mediaError, setMediaError] = useState(false);
     const [readyBundleURL, setReadyBundleURL] = useState("");
     useEffect(() => setMediaError(false), [mediaURL]);
@@ -177,39 +147,15 @@ export const AgentLauncher = memo(function AgentLauncher({
     const pathname = workspacePagePath(useLocation().pathname);
     const inCanvasEditor = Boolean(matchPath("/canvas/:id", pathname));
     // 正文距右边缘 20px，额外留出滚动条和拖动热区。
+    const capsule = themeCapsule && !inCanvasEditor && !collapsed && viewport.width >= 640;
+    const compactOrb = themeCapsule && !capsule;
+    const capsuleText = `问${appearance.agentName}`;
     const minRight = matchPath("/admin/channels", pathname) ? 44 : 0;
     // 收起后只留小圆球入口：不加载 Live2D / 动画，也不挡画布。位置以右下角为锚点，收起展开不跳位。
     const keepsAvatarSize = largeAvatar && !collapsed;
-    const avatarHeight = pet ? agentPetLauncherHeight(petSize, appearance.avatarHeight, viewport, inCanvasEditor) : resolveAgentLauncherAvatarHeight(appearance.avatarHeight, aspectRatio, viewport, inCanvasEditor);
-    const height = collapsed ? AGENT_LAUNCHER_COLLAPSED_SIZE : keepsAvatarSize ? avatarHeight : 76;
-    const width = collapsed ? AGENT_LAUNCHER_COLLAPSED_SIZE : keepsAvatarSize ? Math.round(height * aspectRatio) : 76;
-    const { position, dragging, handlers } = useAgentLauncherPosition(onOpen, width, height, { allowDock: Boolean(pet), inCanvasEditor, minRight });
-    const [peeking, setPeeking] = useState(false);
-    useEffect(() => {
-        setPeeking(false);
-        if (!pet || !position.dock || hidden || reducedMotion || dragging) return;
-        let timer: number;
-        const schedule = () => {
-            timer = window.setTimeout(
-                () => {
-                    if (!document.hidden) {
-                        setPeeking(true);
-                    }
-                    timer = window.setTimeout(() => {
-                        setPeeking(false);
-                        schedule();
-                    }, 2400);
-                },
-                18000 + Math.random() * 12000,
-            );
-        };
-        schedule();
-        return () => window.clearTimeout(timer);
-    }, [pet?.id, position.dock, hidden, reducedMotion, dragging]);
-    const peekSide = pet && !dragging && !approvalPending ? position.dock : undefined;
-    const peekEngaged = petHovered || peeking;
-    // 通用图集没有侧身探头帧。保留完整形象，靠边时只用视线互动，避免裁脸和整图倾斜。
-    const displayPosition = { right: position.dock ? (position.dock === "right" ? 8 : viewport.width - width - 8) : position.right, bottom: position.bottom };
+    const height = capsule ? 40 : compactOrb ? 48 : collapsed ? AGENT_LAUNCHER_COLLAPSED_SIZE : keepsAvatarSize ? resolveAgentLauncherAvatarHeight(appearance.avatarHeight, aspectRatio, viewport, inCanvasEditor) : 76;
+    const width = capsule ? Math.min(180, 52 + Array.from(capsuleText).length * 14) : compactOrb ? 48 : collapsed ? AGENT_LAUNCHER_COLLAPSED_SIZE : keepsAvatarSize ? Math.round(height * aspectRatio) : 76;
+    const { position, dragging, handlers } = useAgentLauncherPosition(onOpen, width, height, inCanvasEditor, minRight);
     const { onClick, onKeyDown, onDoubleClick, ...pointerHandlers } = handlers;
     // 大形象的外框大多是透明像素：外框不接收指针，只有身体热区可点、可拖，透明处的点击落到下面的页面。
     // 键盘聚焦与激活仍在按钮上；小圆球和默认 76px 入口整块可点。
@@ -240,6 +186,8 @@ export const AgentLauncher = memo(function AgentLauncher({
                     "canvas-agent-launcher fixed z-[var(--z-panel-floating)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current/35",
                     dragging && "is-dragging",
                     collapsed && "is-collapsed",
+                    capsule && "is-capsule",
+                    compactOrb && "is-orb",
                     avatarLoading && "is-loading",
                     reducedMotion && "is-reduced-motion",
                     bodyHitOnly && "is-body-hit",
@@ -268,7 +216,12 @@ export const AgentLauncher = memo(function AgentLauncher({
             >
                 {hitInset && !pet ? <span className="canvas-agent-launcher-hit" aria-hidden="true" style={{ inset: `${hitInset.top * 100}% ${hitInset.side * 100}% ${hitInset.bottom * 100}%` }} {...pointerHandlers} {...petHoverHandlers} /> : null}
                 {showBuiltinPoster ? <img src="/doll/mascot-idle.webp" className="canvas-agent-launcher-poster" alt="" aria-hidden="true" draggable={false} width={320} height={288} /> : null}
-                {collapsed ? (
+                {capsule ? (
+                    <>
+                        <AgentOrb state={agentOrbStateForAvatar(avatarState)} size={22} />
+                        <span className="canvas-agent-launcher-capsule-text">{capsuleText}</span>
+                    </>
+                ) : collapsed || compactOrb ? (
                     <AgentOrb state={agentOrbStateForAvatar(avatarState)} size={30} color="#7164f6" />
                 ) : pet ? (
                     <motion.span className="canvas-agent-pet-pose" data-peek-side={peekSide} animate={{ y: peekSide && peekEngaged && !reducedMotion ? -3 : 0 }} transition={{ duration: reducedMotion || dragging ? 0 : 0.2 }}>
@@ -333,7 +286,7 @@ export const AgentLauncher = memo(function AgentLauncher({
                         <span aria-hidden="true">正在唤醒…</span>
                         <span className="sr-only">正在加载助手形象</span>
                     </span>
-                ) : appearance.launcherLabel && !collapsed && !petShown ? (
+                ) : !themeCapsule && appearance.launcherLabel && !collapsed ? (
                     <span className="canvas-agent-launcher-label">{appearance.launcherLabel}</span>
                 ) : null}
                 {live && live2DError ? (
@@ -744,6 +697,9 @@ export function AgentConversation({
     busy,
     activity = "running",
     nodeCount = null,
+    dramaPageLabel,
+    workspacePageLabel,
+    onChooseSkill,
     onDraftPrompt,
     approval,
     approvalTargetGenerating,
@@ -774,6 +730,9 @@ export function AgentConversation({
     busy: boolean;
     activity?: "submitting" | "queued" | "running" | "stopping";
     nodeCount?: number | null;
+    dramaPageLabel?: string;
+    workspacePageLabel?: string;
+    onChooseSkill?: () => void;
     /** 欢迎页的创作入口只填草稿；历史恢复完成前不提供。 */
     onDraftPrompt?: (prompt: string) => void;
     approval: ApprovalState | null;
@@ -918,39 +877,10 @@ export function AgentConversation({
 
     return (
         <div className="agent-conversation-frame">
-            <div
-                ref={scrollRef}
-                data-agent-conversation
-                tabIndex={0}
-                aria-label="智能体对话记录"
-                className="agent-conversation thin-scrollbar min-h-0 flex-1 overflow-y-auto"
-                onWheel={(event) => {
-                    if (!event.ctrlKey && event.deltaY < 0) followRef.current = false;
-                }}
-                onTouchStart={(event) => {
-                    touchYRef.current = event.touches[0]?.clientY ?? null;
-                }}
-                onTouchMove={(event) => {
-                    const y = event.touches[0]?.clientY;
-                    if (y === undefined) return;
-                    if (touchYRef.current !== null && y > touchYRef.current) followRef.current = false;
-                    touchYRef.current = y;
-                }}
-                onKeyDown={(event) => {
-                    if (event.target instanceof HTMLElement && !event.target.closest("input, textarea, select, [contenteditable=true], [role=slider], [role=combobox]") && ["ArrowUp", "PageUp", "Home"].includes(event.key)) followRef.current = false;
-                }}
-                onPointerDown={(event) => {
-                    const element = event.currentTarget;
-                    const scrollbarWidth = element.offsetWidth - element.clientWidth;
-                    if (event.target === element && event.clientX >= element.getBoundingClientRect().right - Math.max(12, scrollbarWidth)) followRef.current = false;
-                }}
-                onScroll={(event) => {
-                    // 内容伸展、滚动锚定和平滑滚动也会发 scroll；只有用户上翻才暂停跟随。
-                    if (followRef.current) return;
-                    syncScrollPosition(event.currentTarget);
-                }}
-            >
-                {showWelcome && onDraftPrompt ? <AgentWelcome appearance={appearance} nodeCount={nodeCount} installedSkillCount={installedSkillCount} onOpenSkillRecommendations={onOpenSkillRecommendations} onDraftPrompt={onDraftPrompt} /> : null}
+            <div ref={scrollRef} data-agent-conversation className="agent-conversation thin-scrollbar min-h-0 flex-1 overflow-y-auto" onScroll={(event) => syncScrollPosition(event.currentTarget)}>
+                {showWelcome && onDraftPrompt && onChooseSkill ? (
+                    <AgentWelcome appearance={appearance} dramaPageLabel={dramaPageLabel} workspacePageLabel={workspacePageLabel} nodeCount={nodeCount} onChooseSkill={onChooseSkill} onDraftPrompt={onDraftPrompt} />
+                ) : null}
                 <div ref={contentRef} className="agent-conversation-messages">
                     {startIndex > 0 ? (
                         <button type="button" className="agent-load-earlier" onClick={() => setVisibleCount((count) => count + 80)}>
@@ -1264,21 +1194,29 @@ export function ApprovalPreviewItemView({ item, theme, onFocusNode }: { item: Re
                   ? "整理"
                   : item.operation === "create_storyboard"
                     ? "创建分镜"
-                    : item.operation === "edit_storyboard" || item.operation === "update_drama_shot"
-                      ? "修改分镜"
-                      : item.operation === "create_character"
-                        ? "创建角色卡"
-                        : item.operation === "plan_step"
-                          ? "计划"
-                          : item.operation === "adopt_drama_media"
-                            ? "采用到短剧"
-                            : item.operation === "build_board"
-                              ? "搭建看板"
-                              : item.operation === "previs_scene_create"
-                                ? "创建场景"
-                                : item.operation === "previs_apply_patch"
-                                  ? "修改场景"
-                                  : "生成";
+                    : item.operation === "page_control"
+                      ? "操作页面"
+                      : item.operation === "update_channel"
+                        ? "修改渠道"
+                        : item.operation === "create_canvas"
+                          ? "新建画布"
+                          : item.operation === "update_drama_settings"
+                            ? "修改制作参数"
+                            : item.operation === "edit_storyboard" || item.operation === "update_drama_shot"
+                              ? "修改分镜"
+                              : item.operation === "create_character"
+                                ? "创建角色卡"
+                                : item.operation === "plan_step"
+                                  ? "计划"
+                                  : item.operation === "adopt_drama_media"
+                                    ? "采用到短剧"
+                                    : item.operation === "build_board"
+                                      ? "搭建看板"
+                                      : item.operation === "previs_scene_create"
+                                        ? "创建场景"
+                                        : item.operation === "previs_apply_patch"
+                                          ? "修改场景"
+                                          : "生成";
     const renderNode = (title: string | undefined, id: string | undefined, typeLabel: string | undefined, role: "source" | "target" | "node") => {
         if (!title) return null;
         const content = (

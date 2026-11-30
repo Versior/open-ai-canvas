@@ -309,8 +309,8 @@ func (plan renderPlan) size() (int, int) {
 }
 
 // buildRenderFFmpegArgs 依据渲染计划生成 ffmpeg 参数（工作目录内相对路径）。
-// 每段固定两个输入：视频源与音频源，末尾 concat 为单路输出；
-// 音频轨片段作为额外输入在拼接后按起点延迟混入。
+// 视频源只读取一次；有音轨的片段复用同一输入，否则按需增加静音输入。
+// 末尾 concat 为单路输出，音频轨片段作为额外输入在拼接后按起点延迟混入。
 func buildRenderFFmpegArgs(plan renderPlan, target string) []string {
 	if len(plan.Segments) == 0 {
 		return nil
@@ -323,28 +323,44 @@ func buildRenderFFmpegArgs(plan renderPlan, target string) []string {
 	}
 	black := fmt.Sprintf("color=c=black:s=%dx%d:r=%d", width, height, renderFPS)
 	silence := fmt.Sprintf("anullsrc=r=%d:cl=stereo", renderSampleRate)
-	// 多段输入各自解码，加上叠图和左右对比会放大默认线程数；两核服务器尤其容易互相争抢。
-	threads := strconv.Itoa(min(runtime.GOMAXPROCS(0), 4))
-	args := []string{"-nostdin", "-y", "-filter_complex_threads", threads}
-	for _, seg := range segments {
+	args := []string{"-nostdin", "-y"}
+	videoInputs := make([]int, len(plan.Segments))
+	audioInputs := make([]int, len(plan.Segments))
+	nextInput := 0
+	for i, seg := range plan.Segments {
 		seconds := fmt.Sprintf("%.3f", float64(seg.DurationMs)/1000)
 		switch {
 		case seg.Kind == "gap" || seg.Source == nil:
-			args = append(args, "-f", "lavfi", "-t", seconds, "-i", black, "-f", "lavfi", "-t", seconds, "-i", silence)
+			videoInputs[i] = nextInput
+			args = append(args, "-f", "lavfi", "-t", seconds, "-i", black)
+			nextInput++
+			audioInputs[i] = nextInput
+			args = append(args, "-f", "lavfi", "-t", seconds, "-i", silence)
+			nextInput++
 		case seg.Kind == "image":
-			args = append(args, "-threads", "1", "-loop", "1", "-t", seconds, "-i", seg.Source.Path, "-f", "lavfi", "-t", seconds, "-i", silence)
+			videoInputs[i] = nextInput
+			args = append(args, "-loop", "1", "-t", seconds, "-i", seg.Source.Path)
+			nextInput++
+			audioInputs[i] = nextInput
+			args = append(args, "-f", "lavfi", "-t", seconds, "-i", silence)
+			nextInput++
 		default:
-			for range 2 {
-				args = append(args, "-threads", "1")
-				// 音频输入复用同一媒体文件；无音轨时改用静音源（见下方滤镜）。
-				if seg.Clip.SourceStartMs > 0 {
-					args = append(args, "-ss", fmt.Sprintf("%.3f", float64(seg.Clip.SourceStartMs)/1000))
-				}
-				args = append(args, "-t", seconds, "-i", seg.Source.Path)
+			videoInputs[i] = nextInput
+			if seg.Clip.SourceStartMs > 0 {
+				args = append(args, "-ss", fmt.Sprintf("%.3f", float64(seg.Clip.SourceStartMs)/1000))
 			}
+			args = append(args, "-t", seconds, "-i", seg.Source.Path)
+			nextInput++
+			if seg.Source.HasAudio && seg.Clip.Volume >= 0 {
+				audioInputs[i] = videoInputs[i]
+				break
+			}
+			audioInputs[i] = nextInput
+			args = append(args, "-f", "lavfi", "-t", seconds, "-i", silence)
+			nextInput++
 		}
 	}
-	overlayBase := len(segments) * 2
+	overlayBase := nextInput
 	overlays := make([]renderSegment, 0, len(plan.AudioOverlays))
 	for _, overlay := range plan.AudioOverlays {
 		if overlay.Source == nil {
@@ -372,37 +388,19 @@ func buildRenderFFmpegArgs(plan renderPlan, target string) []string {
 
 	filters := make([]string, 0, len(plan.Segments)*2+len(overlays)+len(images)*2+4)
 	labels := make([]string, 0, len(plan.Segments)*2)
-	for i, seg := range segments {
-		videoIn, audioIn := 2*i, 2*i+1
+	for i, seg := range plan.Segments {
+		videoIn, audioIn := videoInputs[i], audioInputs[i]
 		videoLabel, audioLabel := fmt.Sprintf("v%d", i), fmt.Sprintf("a%d", i)
 		duration := float64(seg.DurationMs) / 1000
 		// tpad 用最后一帧补足短于片段时长的素材，trim 再裁到精确时长，保证音画时间轴对齐。
 		scale := renderFitFilter(renderSegmentFit(plan.Fit, seg.Source, width, height), width, height)
-		if len(plan.Comparison) > 0 {
-			scale = renderFitFilter(renderFitPad, width, height)
+		filters = append(filters, fmt.Sprintf("[%d:v]fps=%d,%s,setsar=1,format=yuv420p,tpad=stop_mode=clone:stop_duration=%.3f,trim=duration=%.3f,setpts=PTS-STARTPTS%s[%s]", videoIn, renderFPS, scale, duration, duration, renderFadeFilters(seg.Clip, duration), videoLabel))
+		volume := 1.0
+		if seg.Clip.Volume > 0 {
+			volume = seg.Clip.Volume
 		}
-		videoInput := fmt.Sprintf("[%d:v]", videoIn)
-		if i < len(plan.Segments) && plan.ColorLut != nil && plan.ColorLut.Strength > 0 && seg.Source != nil {
-			filters = append(filters,
-				fmt.Sprintf("%sformat=gbrp,split[lut-original%d][lut-input%d]", videoInput, i, i),
-				fmt.Sprintf("[lut-input%d]lut3d=file=timeline-lut.cube:interp=trilinear[lut-graded%d]", i, i),
-				fmt.Sprintf("[lut-original%d][lut-graded%d]blend=all_expr='A*%.9f+B*%.9f'[lut-mixed%d]", i, i, 1-plan.ColorLut.Strength, plan.ColorLut.Strength, i))
-			videoInput = fmt.Sprintf("[lut-mixed%d]", i)
-		}
-		filters = append(filters, fmt.Sprintf("%sfps=%d,%s,setsar=1,tpad=stop_mode=clone:stop_duration=%.3f,trim=duration=%.3f,setpts=PTS-STARTPTS%s[%s]", videoInput, renderFPS, scale, duration, duration, renderFadeFilters(seg.Clip, duration), videoLabel))
-		silent := seg.Source != nil && seg.Kind != "image" && (!seg.Source.HasAudio || seg.Clip.Volume < 0)
-		if silent {
-			silentLabel := fmt.Sprintf("silent%d", i)
-			filters = append(filters, fmt.Sprintf("%s[%s]", silence, silentLabel))
-			filters = append(filters, fmt.Sprintf("[%s]atrim=0:%.3f,asetpts=N/SR/TB[%s]", silentLabel, duration, audioLabel))
-		} else {
-			volume := 1.0
-			if seg.Clip.Volume > 0 {
-				volume = seg.Clip.Volume
-			}
-			filters = append(filters, fmt.Sprintf("[%d:a]aformat=sample_fmts=fltp:sample_rates=%d:channel_layouts=stereo,volume=%.3f,apad,atrim=0:%.3f,asetpts=N/SR/TB[%s]",
-				audioIn, renderSampleRate, volume, duration, audioLabel))
-		}
+		filters = append(filters, fmt.Sprintf("[%d:a]aformat=sample_fmts=fltp:sample_rates=%d:channel_layouts=stereo,volume=%.3f,apad,atrim=0:%.3f,asetpts=N/SR/TB[%s]",
+			audioIn, renderSampleRate, volume, duration, audioLabel))
 		labels = append(labels, videoLabel, audioLabel)
 	}
 	var concatInputs strings.Builder

@@ -135,40 +135,38 @@ func TestCanvasHistoryCompositeKeyMigration(t *testing.T) {
 	}
 }
 
-func TestLUTLibraryMigrationReplacesTargetSeedsWithSourceState(t *testing.T) {
-	var databases []*gorm.DB
-	for _, name := range []string{"source", "target"} {
-		db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), name+".db")), &gorm.Config{})
+func TestDramaSettingsPresetMigration(t *testing.T) {
+	open := func() *gorm.DB {
+		t.Helper()
+		db, err := database.Open(database.Config{Driver: "sqlite", DSN: t.TempDir() + "/presets.db"})
 		if err != nil {
 			t.Fatal(err)
 		}
-		sqlDB, _ := db.DB()
-		t.Cleanup(func() { _ = sqlDB.Close() })
-		if err := database.MigrateSchema(db); err != nil {
+		connection, err := db.DB()
+		if err != nil {
 			t.Fatal(err)
 		}
-		databases = append(databases, db)
+		t.Cleanup(func() { _ = connection.Close() })
+		if err := db.AutoMigrate(&model.DramaSettingsPreset{}); err != nil {
+			t.Fatal(err)
+		}
+		return db
 	}
-	source, target := databases[0], databases[1]
-	if err := source.Where("id = ?", "lut-builtin-clear").Delete(&model.LUTLibraryItem{}).Error; err != nil {
+	source, target := open(), open()
+	preset := model.DramaSettingsPreset{ID: "saved", UserID: "owner", Name: "固定机位", SettingsJSON: `{"aspectRatio":"16:9"}`, BudgetMicrocredits: 12500}
+	if err := source.Create(&preset).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := source.Model(&model.LUTLibraryItem{}).Where("id = ?", "lut-builtin-warm").Updates(map[string]any{"name": "管理员修改", "enabled": false, "version": 2}).Error; err != nil {
-		t.Fatal(err)
+	for _, migration := range migrations() {
+		if migration.name == "drama_settings_presets" {
+			count, err := migration.run(source, target, true)
+			if err != nil || count != 1 {
+				t.Fatalf("settings preset copy: %d rows, %v", count, err)
+			}
+			return
+		}
 	}
-	migration := migrateLUTLibraryTable()
-	if count, err := migration.run(source, target, true); err != nil || count != 5 {
-		t.Fatalf("copy source library over seeds: %d %v", count, err)
-	}
-	if count, err := migration.run(source, target, false); err != nil || count != 5 {
-		t.Fatalf("verify existing migration: %d %v", count, err)
-	}
-	if err := source.Where("1 = 1").Delete(&model.LUTLibraryItem{}).Error; err != nil {
-		t.Fatal(err)
-	}
-	if count, err := migration.run(source, target, true); err != nil || count != 0 {
-		t.Fatalf("empty source must not resurrect target seeds: %d %v", count, err)
-	}
+	t.Fatal("settings preset migration not registered")
 }
 
 func TestMigrationDependencyOrder(t *testing.T) {

@@ -116,6 +116,10 @@ export type ApiCallLog = {
     requestKind: "create" | "poll" | "download" | "upload" | "local_save" | "local_fallback" | "offload" | "register" | "repair" | "";
     billable: boolean;
     apiFormat: string;
+    protocolPluginId?: string;
+    protocolPluginName?: string;
+    protocolPluginVersion?: string;
+    protocolProviderId?: string;
     method: string;
     path: string;
     model: string;
@@ -132,6 +136,8 @@ export type ApiCallLog = {
     mediaCount: number;
     mediaPreviewUrl?: string;
     mediaPreviewKind?: "image" | "video";
+    mediaWidth?: number;
+    mediaHeight?: number;
     videoSeconds: number;
     providerRequestId?: string;
     estimatedCostMicros: number;

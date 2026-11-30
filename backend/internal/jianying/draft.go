@@ -26,31 +26,12 @@ const CoverFile = "draft_cover.jpg"
 // SourceStartUs 处开始取。同一个文件的多段共用一份素材。
 type Clip struct {
 	// FileName 是 materials 目录内的文件名。
-	FileName   string
-	Name       string
-	DurationUs int64
-	Width      int
-	Height     int
-	// 以下字段只在 Draft.Placed 时使用。MaterialDurationUs 是素材文件的总时长（0 表示按片段算）。
-	StartUs            int64
-	SourceStartUs      int64
-	MaterialDurationUs int64
-	// Muted 为 true 时片段静音（原片画面只借画面、声音另配时）。
-	Muted bool
-}
-
-// AudioClip 是音频轨上的一段声音（配音、音乐、原声）。素材可以是音频文件，也可以是视频文件里的声音。
-// Track 相同的片段放在同一条音频轨上。
-type AudioClip struct {
-	FileName           string
-	Name               string
-	Track              string
-	StartUs            int64
-	SourceStartUs      int64
-	DurationUs         int64
-	MaterialDurationUs int64
-	// Volume 是 0–1 的音量，0 按 1 处理。
-	Volume float64
+	FileName         string
+	Name             string
+	SourceDurationUs int64
+	DurationUs       int64
+	Width            int
+	Height           int
 }
 
 // Caption 是字幕轨上的一条文字。
@@ -311,7 +292,7 @@ func Build(d Draft) ([]byte, []byte, error) {
 	var cursor int64
 	fileNames := map[string]bool{}
 	for _, clip := range d.Clips {
-		if clip.DurationUs <= 0 || clip.FileName == "" || SafeName(clip.FileName, "", 160) != clip.FileName || clip.DurationUs > math.MaxInt64-cursor {
+		if clip.DurationUs <= 0 || clip.DurationUs > clip.SourceDurationUs || clip.FileName == "" || SafeName(clip.FileName, "", 160) != clip.FileName || clip.DurationUs > math.MaxInt64-cursor {
 			return nil, nil, fmt.Errorf("视频片段 %q 的时长或文件名无效", clip.Name)
 		}
 		start, sourceStart := cursor, int64(0)
@@ -341,6 +322,14 @@ func Build(d Draft) ([]byte, []byte, error) {
 				"media_path": "", "path": d.MaterialPath(clip.FileName), "type": "video",
 			})
 		}
+		materialID := newUUID()
+		videos = append(videos, map[string]any{
+			"audio_fade": nil, "category_id": "", "category_name": "local", "check_flag": 63487,
+			"crop":       map[string]any{"upper_left_x": 0.0, "upper_left_y": 0.0, "upper_right_x": 1.0, "upper_right_y": 0.0, "lower_left_x": 0.0, "lower_left_y": 1.0, "lower_right_x": 1.0, "lower_right_y": 1.0},
+			"crop_ratio": "free", "crop_scale": 1.0, "duration": clip.SourceDurationUs, "height": height, "width": width,
+			"id": materialID, "local_material_id": "", "material_id": materialID, "material_name": firstNonEmpty(clip.Name, clip.FileName),
+			"media_path": "", "path": d.MaterialPath(clip.FileName), "type": "video",
+		})
 		speed := speedMaterial()
 		speeds = append(speeds, speed)
 		segment := baseSegment(materialID, start, clip.DurationUs, 0, []string{speed["id"].(string)}, clipSettings(0))

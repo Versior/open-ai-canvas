@@ -462,7 +462,7 @@ func (s *Service) readAppearance() (*model.SystemSetting, AppearanceSetting, err
 	if strings.TrimSpace(setting.ValueJSON) == "" || json.Unmarshal(encoded, &storedBrand) != nil || json.Unmarshal(encoded, &value) != nil {
 		return nil, AppearanceSetting{}, errors.New("外观配置格式无效")
 	}
-	migrateLegacyBuiltInAppearance(&value, storedBrand)
+	upgradeStoredLongyingInk(value.SkinThemes, setting.ValueJSON)
 	storedSchemaVersion := value.SchemaVersion
 	value.SchemaVersion = appearanceSchemaVersion
 	value.BrandName = strings.TrimSpace(value.BrandName)

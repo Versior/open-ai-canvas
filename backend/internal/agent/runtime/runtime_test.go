@@ -162,44 +162,18 @@ process.exitCode = 1;
 	}
 }
 
-func TestRunPassesWritableTempDirectory(t *testing.T) {
-	tempRoot := t.TempDir()
-	t.Setenv("TMPDIR", tempRoot)
-	t.Setenv("TEMP", tempRoot)
-	t.Setenv("TMP", tempRoot)
-	fakeRuntime(t, `
-import * as os from "node:os";
-import { access, mkdtemp, rm } from "node:fs/promises";
-import { join, resolve } from "node:path";
-
-const tempRoot = os.tmpdir();
-let dir = "";
-try {
-  dir = await mkdtemp(join(tempRoot, "agent-runtime-test-"));
-  for (const name of ["TMPDIR", "TEMP", "TMP"]) {
-    if (!process.env[name] || resolve(process.env[name]) !== resolve(tempRoot)) {
-      throw new Error(name + " does not point to os.tmpdir()");
-    }
-  }
-  await rm(dir, { recursive: true });
-  try {
-    await access(dir);
-    throw new Error("temporary directory was not removed");
-  } catch (error) {
-    if (error.code !== "ENOENT") throw error;
-  }
-  dir = "";
-  process.stdout.write('{"event":"settled"}\n');
-} catch (error) {
-  if (dir) await rm(dir, { recursive: true, force: true });
-  process.stdout.write(JSON.stringify({ event: "runtime_error", message: String(error.message || error) }) + "\n");
-  process.exitCode = 1;
-}
-`)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	if err := Run(ctx, ProcessRequest{Model: map[string]any{"id": "m"}}, noopBridge()); err != nil {
-		t.Fatal(err)
+func TestRunRequiresSettledBeforeEOF(t *testing.T) {
+	for _, script := range []string{
+		`for await (const chunk of process.stdin) {}`,
+		`console.log('{"event":"progress"}'); process.exitCode = 7;`,
+	} {
+		fakeRuntime(t, script)
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		err := Run(ctx, ProcessRequest{}, noopBridge())
+		cancel()
+		if !errors.Is(err, io.ErrUnexpectedEOF) {
+			t.Fatalf("exit without settled: got %v", err)
+		}
 	}
 }
 
@@ -211,7 +185,7 @@ if (process.env.DATABASE_URL) {
   process.stdout.write(JSON.stringify({ event: "runtime_error", message: "leaked" }) + "\n");
   process.exitCode = 1;
 } else {
-  process.stdout.write('{"event":"settled"}\n');
+  process.stdout.write(JSON.stringify({ event: "settled" }) + "\n");
 }
 `)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

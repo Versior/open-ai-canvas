@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"yingce/backend/internal/model"
+	"yingce/backend/internal/protocol"
 )
 
 type providerError struct {
@@ -76,6 +77,7 @@ func (e providerStatePendingError) Unwrap() error { return e.Cause }
 type providerAnalyticsKey struct{}
 
 type providerAnalyticsContext struct {
+	Protocol              model.APICallProtocol
 	Service               *Service
 	Billing               taskBillingLifecycle
 	UserID                string
@@ -96,6 +98,15 @@ type providerAnalyticsContext struct {
 	ConcurrencyLimit      int
 	GenerationContentJSON string
 	PrivateInstruction    bool
+}
+
+func withProviderProtocol(ctx context.Context, metadata protocol.Metadata) context.Context {
+	analytics, ok := ctx.Value(providerAnalyticsKey{}).(providerAnalyticsContext)
+	if !ok {
+		return ctx
+	}
+	analytics.Protocol = apiCallProtocol(metadata)
+	return context.WithValue(ctx, providerAnalyticsKey{}, analytics)
 }
 
 func withProviderAnalytics(ctx context.Context, service *Service, task model.Task) context.Context {
@@ -137,10 +148,7 @@ func resumedProviderRequestID(ctx context.Context) string {
 }
 
 func withProviderRequestKind(ctx context.Context, requestKind string) context.Context {
-	metadata, ok := ctx.Value(providerAnalyticsKey{}).(providerAnalyticsContext)
-	if !ok {
-		return ctx
-	}
+	metadata, _ := ctx.Value(providerAnalyticsKey{}).(providerAnalyticsContext)
 	metadata.RequestKind = requestKind
 	return context.WithValue(ctx, providerAnalyticsKey{}, metadata)
 }

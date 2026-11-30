@@ -164,91 +164,31 @@ export function InspirationDetailModal({
     );
 }
 
-function InspirationDetailMedia({ item }: { item: CreationInspiration }) {
-    const videoRef = useRef<HTMLVideoElement>(null);
+export function InspirationCover({ image, defer = false }: { image: string; defer?: boolean }) {
+    const imgRef = useRef<HTMLImageElement>(null);
+    const [nearViewport, setNearViewport] = useState(false);
     const [failed, setFailed] = useState(false);
-    const [hovered, setHovered] = useState(false);
-    const [focused, setFocused] = useState(false);
-    const [touchControls, setTouchControls] = useState(false);
-    const [blocked, setBlocked] = useState(false);
-    const [fullscreen, setFullscreen] = useState(false);
-    useEffect(() => {
-        let active = true;
-        const video = videoRef.current;
-        if (video && item.videoUrl) {
-            video.muted = true;
-            video.src = item.videoUrl;
-            video.load();
-            void video.play().catch(() => {
-                if (active) setBlocked(true);
-            });
-        }
-        return () => {
-            active = false;
-            if (!video) return;
-            video.pause();
-            video.removeAttribute("src");
-            video.load();
-        };
-    }, [item.videoUrl]);
-    useEffect(() => {
-        const update = () => setFullscreen(Boolean(videoRef.current && document.fullscreenElement?.contains(videoRef.current)));
-        document.addEventListener("fullscreenchange", update);
-        return () => document.removeEventListener("fullscreenchange", update);
-    }, []);
-    return (
-        <div className="inspiration-detail-cover">
-            {item.mode === "video" && item.videoUrl && !failed ? (
-                <video
-                    ref={videoRef}
-                    poster={item.image}
-                    autoPlay
-                    muted
-                    controls={hovered || focused || touchControls || blocked || fullscreen}
-                    playsInline
-                    preload="auto"
-                    tabIndex={0}
-                    aria-label={item.title}
-                    onPointerEnter={(event) => {
-                        if (event.pointerType === "mouse") setHovered(true);
-                    }}
-                    onPointerLeave={() => setHovered(false)}
-                    onPointerDown={(event) => {
-                        if (event.pointerType !== "mouse") setTouchControls(true);
-                    }}
-                    onFocus={(event) => setFocused(event.currentTarget.matches(":focus-visible"))}
-                    onKeyDown={() => setFocused(true)}
-                    onBlur={() => {
-                        setFocused(false);
-                        setTouchControls(false);
-                    }}
-                    onPlay={() => setBlocked(false)}
-                    onError={() => setFailed(true)}
-                />
-            ) : (
-                <InspirationCover key={item.image} image={item.image} />
-            )}
-            {failed ? (
-                <p className="p-2 text-center text-xs text-foreground/58" role="status">
-                    视频暂时无法加载
-                </p>
-            ) : null}
-            {blocked && !failed ? (
-                <p className="inspiration-detail-playback-status" role="status">
-                    自动播放受限，请点击播放
-                </p>
-            ) : null}
-        </div>
-    );
-}
+    const shouldLoad = !defer || nearViewport || typeof IntersectionObserver === "undefined";
 
-export function InspirationCover({ image, onDimensions }: { image: string; onDimensions?: (width: number, height: number) => void }) {
-    const [failed, setFailed] = useState(false);
-    return failed ? (
-        <MediaPlaceholder failed />
-    ) : (
-        <img src={image} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onLoad={(event) => onDimensions?.(event.currentTarget.naturalWidth, event.currentTarget.naturalHeight)} onError={() => setFailed(true)} />
-    );
+    useEffect(() => {
+        const target = imgRef.current;
+        if (shouldLoad || !target) return;
+        // Assign src near the card so the browser's larger native prefetch window
+        // doesn't request distant covers before the user reaches them.
+        const observer = new IntersectionObserver(
+            (entries) => {
+                if (entries.some((entry) => entry.isIntersecting)) {
+                    setNearViewport(true);
+                    observer.disconnect();
+                }
+            },
+            { rootMargin: "120px 0px" },
+        );
+        observer.observe(target);
+        return () => observer.disconnect();
+    }, [shouldLoad]);
+
+    return failed ? <MediaPlaceholder failed /> : <img ref={imgRef} src={shouldLoad ? image : undefined} alt="" loading={defer ? "lazy" : "eager"} decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(true)} />;
 }
 
 function PromptSection({ label, text, onCopy }: { label: string; text: string; onCopy: (text: string, label: string) => void }) {

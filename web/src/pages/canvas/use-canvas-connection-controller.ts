@@ -13,7 +13,7 @@ import { canvasConnectionError, connectionInputSummary } from "@/lib/canvas/canv
 import { createCanvasConnectionHitIndexCache, resolveCanvasConnectionTarget, type CanvasConnectionDropTarget as ConnectionDropTarget } from "@/lib/canvas/canvas-connection-hit";
 import { CANVAS_WHEEL_POPUP_SELECTOR } from "@/lib/canvas/canvas-wheel-intent";
 import { audioModelForConnectionInput } from "@/lib/model-selection";
-import { attachNodeToStoryboardRow, createCanvasNode, normalizeConnection, storyboardPromptTemplateMetadata, storyboardRowFromHandle, storyboardRowVideoPrompt } from "@/lib/canvas/canvas-project-domain";
+import { attachNodeToStoryboardRow, createCanvasNode, normalizeConnection, storyboardRowMediaDraft } from "@/lib/canvas/canvas-project-domain";
 import { canvasImageNodeDimensions } from "@/lib/canvas/canvas-reference-image-size";
 import { imageNodeSizeFromRatio, inheritCanvasNodeSize } from "@/lib/canvas/canvas-node-size";
 import { createCanvasDrawingFromImage } from "@/lib/canvas/canvas-drawing-storage";
@@ -231,49 +231,103 @@ export function useCanvasConnectionController({
         [config, connectionsRef, message, nodesRef, onBatchCellConnect, setConnections, setContextMenu, setNodes],
     );
 
-    const connectNodes = useCallback(
-        (current: ConnectionHandle, targetNodeId: string, targetHandleId?: string, targetAnchorRatio?: number) => {
-            if (current.nodeId === targetNodeId) return;
-            const connection = normalizeConnection(current.nodeId, targetNodeId, nodesRef.current, current.handleType);
-            if (!connection) {
-                message.warning(translate("canvasPage.connection.configToConfig"));
-                return;
-            }
-            const { fromNodeId, toNodeId } = connection;
-            const fromHandleId = fromNodeId === current.nodeId ? current.handleId : targetHandleId;
-            const toHandleId = toNodeId === current.nodeId ? current.handleId : targetHandleId;
-            const fromAnchorRatio = fromNodeId === current.nodeId ? current.anchorRatio : targetAnchorRatio;
-            const toAnchorRatio = toNodeId === current.nodeId ? current.anchorRatio : targetAnchorRatio;
-            const cell = parseBatchCellHandle(toHandleId);
-            if (cell) {
-                const error = batchCellConnectionError(nodesRef.current, fromNodeId, toNodeId, toHandleId);
-                if (error) message.warning(error);
-                else onBatchCellConnect?.(toNodeId, cell.rowId, cell.columnId, fromNodeId);
-                setContextMenu(null);
-                return;
-            }
-            const policyError = canvasConnectionError(config, nodesRef.current, connectionsRef.current, { fromNodeId, toNodeId });
-            if (policyError) {
-                message.warning(policyError);
-                return;
-            }
-            const exists = connectionsRef.current.find((item) => item.fromNodeId === fromNodeId && item.toNodeId === toNodeId && item.fromHandleId === fromHandleId && item.toHandleId === toHandleId);
-            if (exists) {
-                setConnections((currentConnections) => currentConnections.map((item) => (item.id === exists.id ? { ...item, fromAnchorRatio, toAnchorRatio } : item)));
-            } else {
-                setConnections((currentConnections) => [...currentConnections, { id: `conn-${Date.now()}`, fromNodeId, toNodeId, fromHandleId, toHandleId, fromAnchorRatio, toAnchorRatio }]);
-                setNodes((currentNodes) => attachNodeToStoryboardRow(currentNodes, { fromNodeId, toNodeId, fromHandleId, toHandleId }));
-            }
-            setContextMenu(null);
-        },
-        [config, connectionsRef, message, nodesRef, onBatchCellConnect, setConnections, setContextMenu, setNodes],
-    );
-
-    const createConnectedNode = useCallback(
-        async (type: CanvasCreatableNodeType, pending: PendingConnectionCreate, workflowProvider?: "runninghub") => {
-            const nodeType = type;
-            if (nodeType === CanvasNodeType.Drawing && !isDrawingEngineAvailable(defaultDrawingEngine, tldrawLicenseKey)) {
-                message.error(translate("canvasPage.connection.tldrawLicenseMissing"));
+    const createConnectedNode = useCallback(async (type: CanvasNodeType.Image | CanvasNodeType.Text | CanvasNodeType.Script | CanvasNodeType.BatchTable | CanvasNodeType.Video | CanvasNodeType.Audio | CanvasNodeType.Drawing | CanvasNodeType.Config | CanvasNodeType.MediaConversion, pending: PendingConnectionCreate, workflowProvider?: "runninghub") => {
+        const nodeType = type;
+        if (nodeType === CanvasNodeType.Drawing && !isDrawingEngineAvailable(defaultDrawingEngine, tldrawLicenseKey)) {
+            message.error(translate("canvasPage.connection.tldrawLicenseMissing"));
+            closeConnectionCreateMenu();
+            setConnecting(null);
+            return;
+        }
+        const batchSourceNodeIds = pending.batchSourceNodeIds?.length ? Array.from(new Set(pending.batchSourceNodeIds)) : [];
+        const batchSourceNodes = batchSourceNodeIds
+            .map((nodeId) => nodesRef.current.find((node) => node.id === nodeId))
+            .filter((node): node is CanvasNodeData => Boolean(node));
+        const connectionNode = nodesRef.current.find((node) => node.id === pending.connection.nodeId);
+        const storyboardRows = connectionNode?.type === CanvasNodeType.Script ? connectionNode.metadata?.storyboard?.rows || [] : [];
+        const storyboardRow = !batchSourceNodeIds.length && nodeType === CanvasNodeType.Video ? storyboardRows.find((row) => `row:${row.id}` === pending.connection.handleId) : undefined;
+        const videoDraft = storyboardRow ? storyboardRowMediaDraft(storyboardRow, storyboardRows, "video") : undefined;
+        const sourceNode = pending.connection.handleType === "source" ? connectionNode : undefined;
+        const batchScriptPrompt = batchSourceNodes
+            .filter((node) => node.type === CanvasNodeType.Text)
+            .map((node) => (node.metadata?.content || node.metadata?.prompt || "").trim())
+            .filter(Boolean)
+            .join("\n\n");
+        const scriptPrompt = nodeType === CanvasNodeType.Script
+            ? batchSourceNodeIds.length ? batchScriptPrompt : sourceNode?.type === CanvasNodeType.Text ? (sourceNode.metadata?.content || sourceNode.metadata?.prompt || "").trim() : ""
+            : "";
+        const selectedWorkflowProvider = nodeType === CanvasNodeType.Config
+            ? workflowProvider || (workflowProviderPluginEnabled(runtimeStatuses, "runninghub") ? "runninghub" : undefined)
+            : undefined;
+        if (selectedWorkflowProvider && !workflowProviderPluginEnabled(runtimeStatuses, selectedWorkflowProvider)) {
+            message.error(translate("canvasPage.connection.runningHubDisabled"));
+            closeConnectionCreateMenu();
+            setConnecting(null);
+            return;
+        }
+        const runningHubWorkflow = selectedWorkflowProvider === "runninghub" ? selectRunningHubWorkflow(config) : undefined;
+        const workflowCapability = normalizeRunningHubCapability(runningHubWorkflow?.capability, normalizeRunningHubCapability(config.runningHub.capability));
+        const metadata: CanvasNodeMetadata | undefined = nodeType === CanvasNodeType.Config
+            ? {
+                generationMode: selectedWorkflowProvider ? workflowCapability === "video" ? "video" as const : workflowCapability === "audio" ? "audio" as const : "image" as const : "image" as const,
+                workflowProvider: selectedWorkflowProvider || "model",
+                status: NODE_STATUS_IDLE,
+                ...(selectedWorkflowProvider === "runninghub" ? {
+                    workflowTitle: translate("canvasPage.connection.runningHubWorkflow"),
+                    ...(runningHubWorkflow ? { runningHubWorkflowId: runningHubWorkflow.workflowId, runningHubWorkflowKind: runningHubWorkflow.kind === "app" ? "app" as const : "workflow" as const } : {}),
+                } : {})
+              }
+            : nodeType === CanvasNodeType.Drawing
+            ? { drawingEngine: defaultDrawingEngine }
+            : nodeType === CanvasNodeType.Script && scriptPrompt
+              ? { prompt: scriptPrompt, composerContent: scriptPrompt }
+            : storyboardRow && videoDraft
+              ? { ...videoDraft, composerContent: videoDraft.prompt, generationMode: "video" as const, videoEditOperation: "text_to_video" as const, workflowKind: "shot" as const, workflowTitle: translate("canvasPage.storyboard.shotVideoWorkflow", { shot: storyboardRow.shotNumber }), shotIndex: storyboardRow.shotNumber, seconds: String(storyboardRow.durationSeconds), status: NODE_STATUS_IDLE }
+              : undefined;
+        const sourceNodeForQuickCreate = pending.quick ? nodesRef.current.find((node) => node.id === pending.connection.nodeId) : undefined;
+        const spec = getNodeSpec(nodeType);
+        const anchorY = sourceNodeForQuickCreate ? sourceNodeForQuickCreate.position.y + sourceNodeForQuickCreate.height * (pending.connection.anchorRatio ?? 0.5) : pending.position.y;
+        const position = sourceNodeForQuickCreate
+            ? {
+                  x: pending.connection.handleType === "source"
+                      ? sourceNodeForQuickCreate.position.x + sourceNodeForQuickCreate.width + 96 + spec.width / 2
+                      : sourceNodeForQuickCreate.position.x - 96 - spec.width / 2,
+                  y: anchorY,
+              }
+            : batchSourceNodeIds.length
+              ? pending.position
+              : connectedNodeCenterFromEdgeDrop(pending.position, spec, pending.connection.handleType);
+        const newNode = createCanvasNode(nodeType, position, metadata);
+        // 从图片拖出的新图片节点按来源比例占位；生成时未选尺寸也按这张参考图的比例。
+        const referenceSize = nodeType === CanvasNodeType.Image && !batchSourceNodeIds.length ? canvasImageNodeDimensions(sourceNode) : undefined;
+        const referenceNodeSize = referenceSize ? imageNodeSizeFromRatio(`${referenceSize.width}:${referenceSize.height}`) : null;
+        if (referenceNodeSize) {
+            // 新节点在来源右侧，保持靠近来源的左边缘和垂直中心。
+            newNode.position = { x: newNode.position.x, y: newNode.position.y + newNode.height / 2 - referenceNodeSize.height / 2 };
+            newNode.width = referenceNodeSize.width;
+            newNode.height = referenceNodeSize.height;
+        }
+        if (nodeType === CanvasNodeType.Audio) {
+            const probe = normalizeConnection(pending.connection.nodeId, newNode.id, [...nodesRef.current, newNode], pending.connection.handleType);
+            const input = probe ? connectionInputSummary(newNode.id, [...nodesRef.current, newNode], connectionsRef.current, probe) : undefined;
+            const model = input ? audioModelForConnectionInput(config, input) : audioModelForConnectionInput(config, { textCount: 0, imageCount: 0, videoCount: 0, audioCount: 0, characterCount: 0 });
+            if (model) newNode.metadata = { ...newNode.metadata, model, generationMode: "audio" };
+        }
+        if (nodeType === CanvasNodeType.Config && selectedWorkflowProvider) newNode.title = translate("canvasPage.connection.runningHubWorkflow");
+        if (storyboardRow) newNode.title = translate("canvasPage.storyboard.shotVideoTitle", { shot: storyboardRow.shotNumber });
+        if (batchSourceNodeIds.length && nodeType === CanvasNodeType.Drawing) {
+            message.error(translate("canvasPage.connection.batchNoDrawing"));
+            closeConnectionCreateMenu();
+            setConnecting(null);
+            return;
+        }
+        const batchPlan = batchSourceNodeIds.length
+            ? planBatchConnections({ sourceNodeIds: batchSourceNodeIds, targetNodeId: newNode.id, nodes: [...nodesRef.current, newNode], connections: connectionsRef.current, config, allowCapacityOverflow: true })
+            : null;
+        if (batchPlan) {
+            if (!batchPlan.connections.length) {
+                const detail = batchPlan.skipped.slice(0, 3).map((item) => item.reason).join("；");
+                message.warning(detail ? translate("canvasPage.connection.noConnectionsWithReason", { reason: detail }) : translate("canvasPage.connection.noConnections"));
                 closeConnectionCreateMenu();
                 setConnecting(null);
                 return;

@@ -10,7 +10,7 @@ func TestLoadAgentPoliciesUsesSingleVersionedContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if system.ID != "cloud-agent-system" || system.Version != 23 || media.ID != "cloud-agent-media" || media.Version != system.Version {
+	if system.ID != "cloud-agent-system" || system.Version != 24 || media.ID != "cloud-agent-media" || media.Version != system.Version {
 		t.Fatalf("unexpected policy metadata: system=%+v media=%+v", system, media)
 	}
 	if strings.Contains(system.Text, "id: cloud-agent-system") || !strings.HasPrefix(system.Text, "# Cloud Agent") {
@@ -33,6 +33,8 @@ func TestLoadAgentPoliciesUsesSingleVersionedContract(t *testing.T) {
 		"你是创作助手。",
 		"界面会显示为可点击选项", "必须先定才能继续的创作决策用 `ask_user`",
 		"先调 `drama_get_context`，以其 `readAt` 为准",
+		"`projectWorkflow`", "`segmentIndex` 精读生效全文", "沿用原稿及项目参考", "停在视频草稿和报价之前",
+		"正文完成后必须调用 `drama_project_create`", "默认存草稿", "成功后说明已写入",
 	} {
 		if !strings.Contains(system.Text, phrase) {
 			t.Fatalf("merged system policy lost contract phrase %q", phrase)

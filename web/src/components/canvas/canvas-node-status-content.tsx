@@ -188,10 +188,9 @@ function canvasFailureView(node: CanvasNodeData): CanvasFailureView {
     if (metadata?.generationErrorCode === CONTENT_MODERATION_ERROR_CODE || isContentModerationError(metadata?.errorDetails)) {
         return { kind: "moderation", tone: "error", icon: ShieldAlert, title: "未通过内容审核", description: reason };
     }
-    if (layer && metadata?.layerExtraction?.phase === "background-removal-required") return { kind: "failed", tone: "warning", icon: AlertTriangle, title: "去背景未完成", description: metadata.errorDetails ? reason : "已保留提取原单" };
-    if (metadata?.taskCanRecoverMedia || (layer && imageLayerRecoveryActions(metadata).includes("recover-media")))
-        return { kind: "recover-media", tone: "warning", icon: AlertTriangle, title: "作品保存未完成", description: "作品已生成，重新保存不会重新生成", detail: reason };
-    if (canvasNodeCanResyncTask(metadata, node.id)) {
+    if (metadata?.taskCanRecoverMedia) return { kind: "recover-media", tone: "warning", icon: AlertTriangle, title: "作品保存未完成", description: "作品已生成，重新保存不会重新生成", detail: reason };
+    if (canvasNodeCanResyncTask(metadata, node.type)) {
+        if (node.type === "video" && metadata?.taskStatus === "failed") return { kind: "resync", tone: "warning", icon: CloudOff, title: "视频结果待取回", description: "取回后保存作品，并按原订单结算", detail: reason };
         return metadata?.resourceReloadAvailable
             ? { kind: "resync", tone: "warning", icon: CloudOff, title: "作品载入失败", description: "作品已生成，重新获取不会重新生成", detail: reason }
             : { kind: "resync", tone: "warning", icon: CloudOff, title: "状态同步中断", description: "任务仍在后台进行，重新获取不会重新生成", detail: reason };

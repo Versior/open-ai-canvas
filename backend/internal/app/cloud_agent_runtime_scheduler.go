@@ -24,7 +24,10 @@ import (
 func (s *Service) cloudAgentExecutionOutput(task *model.Task, initial cloudAgentState, run *model.CloudAgentExecution, options ...CloudAgentRunViewOptions) (*CloudAgentRun, error) {
 	state, stateErr := cloudAgentDecode(run)
 	if stateErr != nil {
-		state = cloudAgentFallbackViewState(task.ID, initial)
+		// A terminal failed run must remain readable even if its durable runtime
+		// blob was damaged. Do not invent permissions or approval state; expose
+		// only the identity available from the original task input.
+		state = cloudAgentRuntime{Request: initial.Request, ParentID: initial.ParentID, CreativeAnchor: initial.CreativeAnchor, Skills: initial.Skills, SkillVersions: initial.SkillVersions, SkillHints: initial.SkillHints, Memory: initial.Memory, Profile: initial.Profile, CatalogRevision: initial.CatalogRevision, TaskIDs: []string{task.ID}, Events: []CloudAgentEvent{}}
 	}
 	view := CloudAgentRunViewOptions{}
 	if len(options) > 0 {
@@ -87,10 +90,20 @@ func projectCloudAgentRunView(task *model.Task, initial cloudAgentState, run *mo
 	if cloudAgentRunTerminal(run.Status) {
 		out.Approval = nil
 	}
+	out.PendingPageObservation = cloudAgentPendingPageObservationView(&state)
 	out.Step = state.Step
-	item := cloudAgentRunView{output: out, taskIDs: state.TaskIDs}
-	if run.Status == "running" || run.Status == "queued" {
-		item.activeID = state.ActiveTaskID
+	if state.SkillVersions != nil {
+		count := len(state.SkillVersions)
+		out.ReadableSkillCount = &count
+	}
+	if stateErr == nil && state.ActiveTaskID != "" && (run.Status == "running" || run.Status == "queued") {
+		active, err := s.repo.TaskForUser(task.UserID, state.ActiveTaskID)
+		if err != nil {
+			return nil, err
+		}
+		if active.TextDraft != "" {
+			out.ActiveMessage = map[string]string{"messageId": active.ID, "text": active.TextDraft}
+		}
 	}
 	out.Skills = make([]cloudAgentSkill, 0, len(state.Skills))
 	for _, skill := range state.Skills {
@@ -403,6 +416,17 @@ func (s *Service) advanceCloudAgent(run *model.CloudAgentExecution) (err error) 
 						state.Canonical.Messages = append(state.Canonical.Messages, cloudAgentPlanNudgeMessage(&state, pending[0]))
 						return cloudAgentSave(current, &state)
 					}
+				}
+				if state.Request.ActionContract.RequiredTool != "" && !cloudAgentActionContractSatisfied(&state) && !state.RequiredActionNudged && !cloudAgentStepBudgetExhausted(&state) {
+					state.RequiredActionNudged = true
+					state.Canonical.Messages = append(state.Canonical.Messages, cloudAgentRequiredActionNudge(&state))
+					return cloudAgentSave(current, &state)
+				}
+				if state.Request.ActionContract.RequiredTool != "" && !cloudAgentActionContractSatisfied(&state) {
+					current.Status = "failed"
+					current.FailureMessage = "用户要求的实际操作尚未完成，Agent 未获得真实成功回执"
+					state.event(run.ID, "run_failed", map[string]any{"text": current.FailureMessage, "reason": "required_action_not_completed"})
+					return cloudAgentSave(current, &state)
 				}
 				current.Status = "completed"
 			}

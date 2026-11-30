@@ -120,7 +120,17 @@ STAGE 是一套可自部署的多模态 AI 创作与内容生产系统。它不�
 </tr>
 </table>
 
-### Design the space before generation
+后台还包括用户管理、登录日志、系统公告、提示词模板、存储资源、积分运营、兑换码和支付充值。
+
+### 更多能力
+
+- **时间线剪辑**：片段编排、拆分、修剪、字幕转写和服务端成片导出，支持插件化编辑面板。
+- **世界引擎**：从画布镜头节点打开，提供摆场、姿态、动画、摄影机运镜与时间轴，可输出构图截图、白模视频和深度图。
+- **任务系统**：异步队列、进度与日志、取消和重试，登录后跨设备同步。
+- **存储**：媒体可存放在后端数据目录、阿里云 OSS 或腾讯云 COS。
+- **明暗主题**：工作台支持明暗主题切换。
+- **社区技能**：短剧导演、运镜、分镜、H3 视频提示词和电商出图方法随安装提供。技能页可查看来源、选择 GitHub 子目录，并同步后续版本。[内置技能与更新](docs/content/docs/backend/skill-curation.mdx)
+- **灵感大厅**：沿用现有安装或升级流程即可获得配套内容包，管理员也可以单独更新图库。[灵感内容更新](docs/content/docs/overview/inspiration-content.mdx)
 
 <p align="center">
   <img src="assets/screenshots/3d.png" width="100%" alt="STAGE spatial design and 3D previs">

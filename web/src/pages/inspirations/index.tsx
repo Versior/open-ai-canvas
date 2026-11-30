@@ -673,14 +673,8 @@ export function InspirationCard({
     return (
         <article ref={cardRef} className="inspiration-card">
             <button type="button" className="inspiration-card-open" aria-label={`查看灵感：${item.title}`} aria-haspopup="dialog" onClick={onOpen}>
-                <span ref={coverRef} className="inspiration-card-cover" style={{ aspectRatio: coverRatio }}>
-                    <InspirationCover
-                        key={item.image}
-                        image={item.image}
-                        onDimensions={(width, height) => {
-                            if (width > 0 && height > 0) setCoverRatio(Math.max(4 / 5, Math.min(16 / 9, width / height)));
-                        }}
-                    />
+                <span className="inspiration-card-cover">
+                    <InspirationCover key={item.image} image={item.image} defer />
                     {isFreshInspiration(item, Date.now()) ? <span className="inspiration-card-new">新</span> : null}
                     {item.mode === "video" && item.videoUrl ? (
                         <span className="inspiration-preview-hint" aria-hidden="true">
