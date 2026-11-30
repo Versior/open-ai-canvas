@@ -2,9 +2,16 @@ import type { CanvasDisplayConnection } from "@/types/canvas";
 
 export const CANVAS_HIDE_NODE_CONNECTIONS_STORAGE_KEY = "canvas-hide-node-connections";
 
+const CANVAS_HIDE_NODE_CONNECTIONS_MIGRATION_KEY = "canvas-hide-node-connections-migrated";
+
 export function readCanvasHideNodeConnections() {
     if (typeof window === "undefined") return false;
     try {
+        if (window.localStorage.getItem(CANVAS_HIDE_NODE_CONNECTIONS_MIGRATION_KEY) !== "true") {
+            window.localStorage.removeItem(CANVAS_HIDE_NODE_CONNECTIONS_STORAGE_KEY);
+            window.localStorage.setItem(CANVAS_HIDE_NODE_CONNECTIONS_MIGRATION_KEY, "true");
+            return false;
+        }
         return window.localStorage.getItem(CANVAS_HIDE_NODE_CONNECTIONS_STORAGE_KEY) === "true";
     } catch {
         return false;

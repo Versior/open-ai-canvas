@@ -164,14 +164,14 @@ test("批量确认用实时目录，并从表格边界核对逐行价格和原�
     assert.match(prepare, /assertConfirmedImageRequestSpec\(settings\.spec,/);
 });
 
-test("区域修改与审批把实际原图数传给画质选择器，普通画布节点改用后台默认配置", () => {
+test("区域修改与审批把实际原图数传给画质选择器，普通画布节点保留独立生成配置", () => {
     for (const path of ["canvas-node-region-edit-dialog", "canvas-agent-image-approval-settings"]) {
         assert.match(source(`components/canvas/${path}.tsx`), /referenceCounts=\{\[/, path);
     }
     const promptPanel = source("components/canvas/canvas-node-prompt-panel.tsx");
-    assert.ok(promptPanel.includes("canvas-node-composer-defaults"));
-    assert.equal(promptPanel.includes("<CanvasImageSettingsPopover"), false);
-    assert.equal(promptPanel.includes("<ModelPicker"), false);
+    assert.ok(promptPanel.includes("<CanvasImageSettingsPopover"));
+    assert.ok(promptPanel.includes("<ModelPicker"));
+    assert.ok(promptPanel.includes("onConfigChange={(key, value) => onConfigChange(node.id"));
     const popover = source("components/canvas/canvas-image-settings-popover.tsx");
     assert.ok(popover.includes("referenceCounts={referenceCounts}"));
     assert.ok(popover.includes("current.imageResolution"));

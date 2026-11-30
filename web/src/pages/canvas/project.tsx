@@ -396,6 +396,10 @@ function CanvasViewportPage() {
     }, [hideNodeConnections]);
 
     useEffect(() => {
+        if (!dialogNodeId) setNodeImageSettingsOpen(false);
+    }, [dialogNodeId]);
+
+    useEffect(() => {
         persistCanvasAgentCameraFollow(agentFollowCamera);
     }, [agentFollowCamera]);
 
@@ -2426,6 +2430,10 @@ function CanvasViewportPage() {
                     onNodeMouseDown={handleNodeMouseDown}
                     workspaceMode={workspaceMode}
                     referenceImageSize={canvasReferenceImageDimensions(panelNode.id, nodesRef.current, connectionsRef.current)}
+                    onImageSettingsOpenChange={(open) => {
+                        setNodeImageSettingsOpen(open);
+                        if (open) setToolbarNodeId(null);
+                    }}
                     onListGenerate={(nodeId, listPrompt) => {
                         void handleListGenerate({
                             sourceNodeId: nodeId,

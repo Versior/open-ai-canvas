@@ -1,5 +1,6 @@
 import { mediaSettingIssues } from "@/lib/media-settings";
 import { modelCapabilityConfigFor, videoProfileForOperation } from "@/lib/model-capabilities";
+import { InputNumber } from "antd";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { Tooltip } from "@/components/ui/base/tooltip";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
@@ -7,6 +8,7 @@ import { ArrowUp, FileText, ImagePlus, LayoutList, LoaderCircle, Maximize2, Musi
 import { useTranslation } from "react-i18next";
 import { SegmentedControl } from "@/components/ui/base/segmented-control";
 
+import { ModelPicker } from "@/components/model-picker";
 import { modelOptionName, resolveModelChannel, useEffectiveConfig } from "@/stores/use-config-store";
 import { canonicalGenerationMetadata, nodeGenerationPrompt } from "@/lib/canvas/generation-contract";
 import { PROMPT_EDITOR_VIEWPORT_MARGIN } from "@/lib/canvas/canvas-prompt-editor-size";
@@ -18,12 +20,14 @@ import { modelQuoteDescription, modelQuoteRequest } from "@/lib/model-pricing";
 import { modelCompatibilityError, modelRequestOptions, type ModelRequirements } from "@/lib/model-selection";
 import { canvasVideoFrameIssue, canvasVideoOperation, canvasVideoReferenceMode, usesProjectedVideoReferences, videoMediaMentionIssue, videoReferenceOperation } from "@/lib/canvas/canvas-video-reference-mode";
 import { videoRemakeInputIssue } from "@/lib/canvas/canvas-video-regeneration";
-import { batchQuoteTotal } from "@/lib/generation-batch-limit";
+import { useGenerationBatchLimit, batchQuoteTotal } from "@/lib/generation-batch-limit";
 import { getGenerationCount } from "@/lib/canvas/canvas-project-generation";
 import type { ImageDimensions } from "@/lib/canvas/canvas-reference-image-size";
+import { navigateToSettings } from "@/lib/settings-navigation";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
 import { useUserStore } from "@/stores/use-user-store";
 import { CanvasCameraControlPopover } from "./canvas-camera-control-popover";
+import { CanvasImageSettingsPopover } from "./canvas-image-settings-popover";
 import { CanvasAudioSettingsPopover } from "./canvas-audio-settings-popover";
 import { buildAssetMentionReferences, canvasPromptAssetMentionIds, canvasReferenceDisplayName } from "@/lib/canvas/canvas-resource-references";
 import { splitMentionText } from "./canvas-mention-editable";
@@ -81,6 +85,7 @@ type CanvasNodePromptPanelProps = {
     onUploadRemakeImage?: () => void;
     onClose?: () => void;
     onNodeMouseDown?: (event: ReactPointerEvent, nodeId: string) => void;
+    onImageSettingsOpenChange?: (open: boolean) => void;
     workspaceMode?: CanvasWorkspaceMode;
     onListGenerate?: (nodeId: string, prompt: string) => void;
     /** 第一张上游参考图的尺寸；图片尺寸未由用户选择时按它的比例显示和生成。 */
@@ -120,6 +125,7 @@ export function CanvasNodePromptPanel({
     onUploadRemakeImage,
     onClose,
     onNodeMouseDown,
+    onImageSettingsOpenChange,
     workspaceMode = "professional",
     onListGenerate,
     referenceImageSize,
@@ -131,6 +137,7 @@ export function CanvasNodePromptPanel({
     const theme = canvasThemes[themeName];
     const creditsEnabled = useUserStore((state) => state.features.creditsEnabled);
     // 画布节点选几张等于拆几单，上限按账号同时任务数。
+    const batchLimit = useGenerationBatchLimit();
     const promptOptimizerInstallation = usePluginStore((state) => state.installations.find((item) => item.manifest.id === PROMPT_OPTIMIZER_PLUGIN_ID));
     const promptOptimizerEnabled = usePluginStore((state) => state.pluginStates[PROMPT_OPTIMIZER_PLUGIN_ID]?.effectiveEnabled ?? Boolean(state.installations.find((item) => item.manifest.id === PROMPT_OPTIMIZER_PLUGIN_ID)?.enabled));
     const simpleMode = workspaceMode === "simple";
@@ -378,6 +385,10 @@ export function CanvasNodePromptPanel({
 
     const removeMotionToolMention = () => updatePromptFromCurrent((currentPrompt) => removeToolMentions(currentPrompt, "motion"));
 
+    const changeModel = (model: string) => {
+        if (model !== config.model) onConfigChange(node.id, { model });
+    };
+
     const changeVideoMode = (next: CanvasVideoReferenceMode) => {
         if (next === videoMode && !usesProjectedVideoReferences(node)) return;
         const operation = videoReferenceOperation(
@@ -563,10 +574,21 @@ export function CanvasNodePromptPanel({
             </div>
         ) : (
             <div className="canvas-node-composer-footer">
-                <div className="canvas-node-composer-defaults" title="模型、画质、分辨率和张数由后台模型配置与连线输入决定">
-                    <span className="canvas-node-composer-defaults-dot" aria-hidden="true" />
-                    <span>连接驱动</span>
-                    <span className="canvas-node-composer-defaults-detail">后台默认参数</span>
+                <div className="canvas-node-composer-model">
+                    <ModelPicker
+                        className="canvas-node-composer-model-trigger"
+                        fullWidth
+                        config={config}
+                        value={config.model}
+                        onChange={changeModel}
+                        capability={mode}
+                        requirements={resolvedRequirements}
+                        onMissingConfig={() => navigateToSettings({ continueCreation: true })}
+                        showSelectedPrice={false}
+                        showOptionPrices={creditsEnabled}
+                        variant="creation"
+                        showConfiguredModelName
+                    />
                 </div>
                 <div className="canvas-node-composer-output-tools">
                     {mode === "text" ? (
@@ -593,16 +615,42 @@ export function CanvasNodePromptPanel({
                                     列表
                                 </button>
                             </div>
-                            {node.metadata?.listMode ? (
+                            {!node.metadata?.listMode ? (
+                                <Tooltip title={`文本生成份数（默认 1，可在生成配置中调整）`}>
+                                    <InputNumber
+                                        size="small"
+                                        min={1}
+                                        max={Math.min(15, batchLimit)}
+                                        value={Math.max(1, Math.min(Math.min(15, batchLimit), Math.floor(Math.abs(Number(node.metadata?.textCount) || 1))))}
+                                        onChange={(value) =>
+                                            onConfigChange(node.id, {
+                                                textCount: Math.max(1, Math.min(Math.min(15, batchLimit), Math.floor(Math.abs(Number(value) || 1)))),
+                                            })
+                                        }
+                                        aria-label="文本生成份数"
+                                        className="!w-14 !h-7 [&_.ant-input-number-input]:!text-[var(--fs-tiny)]"
+                                    />
+                                </Tooltip>
+                            ) : (
                                 <span className="text-[var(--fs-label)]" style={{ color: theme.node.muted }}>
                                     行数和列结构由模型判断
                                 </span>
-                            ) : null}
+                            )}
                         </>
                     ) : mode === "image" ? (
-                        // 图片模式下只保留镜头语义；模型、画质、分辨率和张数走后台默认值。
+                        // 图片模式下同时保留镜头语义与模型、画质、分辨率、张数设置。
                         <>
                             <CanvasCameraControlPopover cameraControl={node.metadata?.cameraControl} onCameraControlChange={(options) => onConfigChange(node.id, { cameraControl: options })} theme={theme} compact={!expanded} />
+                            <CanvasImageSettingsPopover
+                                config={config}
+                                referenceCounts={[inputSummary.imageCount + inputSummary.characterCount]}
+                                countLimit={batchLimit}
+                                placement={expanded ? "topRight" : "topLeft"}
+                                buttonClassName="canvas-node-composer-settings-trigger [&>span]:min-w-0 [&_.lucide]:!size-3"
+                                onConfigChange={(key, value) => onConfigChange(node.id, key === "count" ? { count: Number(value) || 1 } : key === "size" ? { size: value, imageSizeSource: "user" } : { [key]: value })}
+                                onMissingConfig={() => navigateToSettings({ continueCreation: true })}
+                                onOpenChange={expanded ? undefined : onImageSettingsOpenChange}
+                            />
                         </>
                     ) : mode === "video" ? (
                         <CanvasVideoSettingsPopover
