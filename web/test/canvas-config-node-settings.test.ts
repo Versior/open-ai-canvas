@@ -42,7 +42,8 @@ test("功能节点参数控件保留原版选择项并使用专用紧凑布局",
     expect(functionSettings).toContain("<CanvasImageSettingsPopover");
     expect(functionSettings).toContain("showCount={showCount}");
     expect(functionSettings).toContain("countLimit={effectiveCountLimit}");
-    expect(functionSettings).toContain("canvas-function-generation-model");
-    expect(functionSettings).toContain("canvas-function-generation-options");
+    expect(functionSettings).toContain("canvas-node-composer-footer");
+    expect(functionSettings).toContain("canvas-node-composer-model");
+    expect(functionSettings).toContain("canvas-node-composer-output-tools");
     expect(functionSettings).not.toContain("ImageProfileControls");
 });
