@@ -148,12 +148,7 @@ export const AgentLauncher = memo(function AgentLauncher({
     });
     const clip = avatarMotion.clip;
     const clipFile = bundleManifest?.clips[clip] || "";
-    const mediaURL =
-        bundleActive && clipFile
-            ? appearance.avatarBundleResourceId
-                ? agentAvatarBundleFileURL(appearance.avatarBundleResourceId, clipFile, assetScope, appearanceRevision)
-                : `/doll/${encodeURIComponent(clipFile)}`
-            : "";
+    const mediaURL = bundleActive && clipFile ? (appearance.avatarBundleResourceId ? agentAvatarBundleFileURL(appearance.avatarBundleResourceId, clipFile, assetScope, appearanceRevision) : `/doll/${encodeURIComponent(clipFile)}`) : "";
     const [mediaError, setMediaError] = useState(false);
     const [readyBundleURL, setReadyBundleURL] = useState("");
     useEffect(() => setMediaError(false), [mediaURL]);
@@ -200,13 +195,16 @@ export const AgentLauncher = memo(function AgentLauncher({
         if (!pet || !position.dock || hidden || reducedMotion || dragging) return;
         let timer: number;
         const schedule = () => {
-            timer = window.setTimeout(() => {
-                if (!document.hidden) setPeeking(true);
-                timer = window.setTimeout(() => {
-                    setPeeking(false);
-                    schedule();
-                }, 2400);
-            }, 18000 + Math.random() * 12000);
+            timer = window.setTimeout(
+                () => {
+                    if (!document.hidden) setPeeking(true);
+                    timer = window.setTimeout(() => {
+                        setPeeking(false);
+                        schedule();
+                    }, 2400);
+                },
+                18000 + Math.random() * 12000,
+            );
         };
         schedule();
         return () => window.clearTimeout(timer);

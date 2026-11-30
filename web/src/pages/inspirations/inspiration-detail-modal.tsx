@@ -39,7 +39,21 @@ function InspirationDetailMedia({ item }: { item: CreationInspiration }) {
     return (
         <div className="inspiration-detail-cover">
             {item.mode === "video" && item.videoUrl && !failed ? (
-                <video ref={videoRef} poster={item.image} autoPlay muted controls={controls} playsInline preload="auto" tabIndex={0} aria-label={item.title} onPointerEnter={() => setControls(true)} onFocus={() => setControls(true)} onPlay={() => setControls(false)} onError={() => setFailed(true)} />
+                <video
+                    ref={videoRef}
+                    poster={item.image}
+                    autoPlay
+                    muted
+                    controls={controls}
+                    playsInline
+                    preload="auto"
+                    tabIndex={0}
+                    aria-label={item.title}
+                    onPointerEnter={() => setControls(true)}
+                    onFocus={() => setControls(true)}
+                    onPlay={() => setControls(false)}
+                    onError={() => setFailed(true)}
+                />
             ) : (
                 <InspirationCover key={item.image} image={item.image} />
             )}

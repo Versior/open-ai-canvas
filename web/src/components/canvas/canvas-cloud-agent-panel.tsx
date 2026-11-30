@@ -270,8 +270,8 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
     const nodeCount = useGlobalAgentStore((state) => state.canvas?.nodeCount ?? 0);
     const references = useGlobalAgentStore((state) => state.canvas?.references ?? EMPTY_REFERENCES);
     const canvasPrefillRequest = useGlobalAgentStore((state) => state.canvas?.prefillRequest ?? state.studio?.prefillRequest ?? null);
-    const studioProductId = useGlobalAgentStore((state) => (state.canvas ? "" : state.studio?.productId ?? ""));
-    const studioProductName = useGlobalAgentStore((state) => (state.canvas ? "" : state.studio?.productName ?? ""));
+    const studioProductId = useGlobalAgentStore((state) => (state.canvas ? "" : (state.studio?.productId ?? "")));
+    const studioProductName = useGlobalAgentStore((state) => (state.canvas ? "" : (state.studio?.productName ?? "")));
     const pageContext = useGlobalAgentStore((state) => (state.canvas || state.studio ? undefined : state.page?.context));
     const pageLabel = useGlobalAgentStore((state) => (state.canvas || state.studio ? "" : state.page?.label || ""));
     const launcherHost = useGlobalAgentStore((state) => !state.canvas && state.page?.launcherHost);
@@ -373,8 +373,6 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
     const conversationSnapshots = useRef(conversations);
     conversationSnapshots.current = conversations;
     const [activeConversationId, setActiveConversationId] = useState(() => nanoid());
-    const selectedHistory = conversations.find((item) => item.id === activeConversationId);
-    const cloudMissing = selectedHistory?.cloudMissing === true;
     const selectedHistory = conversations.find((item) => item.id === activeConversationId);
     const cloudMissing = selectedHistory?.cloudMissing === true;
     const [historyHydrated, setHistoryHydrated] = useState(false);
