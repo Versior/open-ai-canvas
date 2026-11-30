@@ -168,7 +168,8 @@ export const CanvasProjectWorldLayers = memo(function CanvasProjectWorldLayers(p
                         fromBatchScroll={props.batchScrollById?.[from.id]}
                         toBatchScroll={props.batchScrollById?.[to.id]}
                         active={props.selectedConnectionId === connection.id || props.relatedConnectionIds.has(connection.id)}
-                        visualMode="hover-only"
+                        // SVG 是连线的稳定可见兜底层。Leafer 负责高分辨率栅格绘制，但不能让静止连线依赖它是否已完成首帧。
+                        visualMode="full"
                         onSelect={() => props.onConnectionSelect(connection.id)}
                         onContextMenu={(event) => props.onConnectionContextMenu(event, connection.id)}
                     />

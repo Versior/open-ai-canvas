@@ -176,3 +176,9 @@ test("区域修改与审批把实际原图数传给画质选择器，普通画�
     assert.ok(popover.includes("referenceCounts={referenceCounts}"));
     assert.ok(popover.includes("current.imageResolution"));
 });
+
+test("画布连线在静止状态保持可见，不依赖悬停或 Leafer 首帧", () => {
+    const world = source("pages/canvas/canvas-project-world-layers.tsx");
+    assert.match(world, /visualMode="full"/);
+    assert.equal(world.includes('visualMode="hover-only"'), false);
+});
