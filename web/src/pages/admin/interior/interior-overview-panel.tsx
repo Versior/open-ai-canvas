@@ -1,5 +1,5 @@
-import { Alert, Button } from "antd";
-import { BarChart3, BookOpen, ChevronRight } from "lucide-react";
+import { Button } from "antd";
+import { BarChart3, ChevronRight } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Bar, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip as ChartTooltip, XAxis, YAxis } from "recharts";
 import { AdminStatTile, AdminStatusBadge } from "@/pages/admin/components/admin-ui";
@@ -57,24 +57,11 @@ export function InteriorOverviewPanel({ active, onOpenTab, onOpenRecord }: { act
 
     const generations = overview?.generations;
     const projects = overview?.projects;
-    const config = overview?.config;
     const loading = !overview && !error;
     const hasTrend = Boolean(overview?.daily.some((day) => day.total));
-    const missingModels = config ? config.modesWithoutModel.length : 0;
 
     return (
         <div className="itd-admin-overview">
-            <section className="itd-admin-card">
-                <header className="itd-admin-card-head">
-                    <div>
-                        <h2>室内知识库</h2>
-                        <p>建模、方案分析与对话调整按空间、风格和要求检索知识；可维护尺寸、动线、装修与石材资料。</p>
-                    </div>
-                    <Button icon={<BookOpen className="size-4" aria-hidden />} onClick={() => onOpenTab("knowledge")}>
-                        管理知识库
-                    </Button>
-                </header>
-            </section>
             {error ? (
                 <div className="itd-admin-load-error" role="alert">
                     <span>{`读取统计失败：${error}`}</span>
@@ -83,20 +70,6 @@ export function InteriorOverviewPanel({ active, onOpenTab, onOpenRecord }: { act
                     </Button>
                 </div>
             ) : null}
-            {config && !config.siteDefaultModel && missingModels ? (
-                <Alert
-                    type="warning"
-                    showIcon
-                    title="还没有设默认出图模型"
-                    description={`站点默认模型没设，${missingModels} 个开着的出图方式（${config.modesWithoutModel.join("、")}）也没有自己的默认模型。快速出图会用用户当前选的图片模型，效果不稳定；建议在「设置」里选一个默认模型。`}
-                    action={
-                        <Button size="small" onClick={() => onOpenTab("settings")}>
-                            去设置
-                        </Button>
-                    }
-                />
-            ) : null}
-
             <div className="itd-admin-stats">
                 <AdminStatTile label="出图次数" value={generations?.total ?? "—"} detail={generations ? `今天 ${generations.today} · 近 7 天 ${generations.last7Days}` : undefined} />
                 <AdminStatTile
@@ -109,17 +82,11 @@ export function InteriorOverviewPanel({ active, onOpenTab, onOpenRecord }: { act
                 <AdminStatTile label="项目" value={projects?.total ?? "—"} detail={projects ? `我的房子 ${projects.home} · 客户方案 ${projects.client}` : undefined} />
                 <AdminStatTile label="建过项目的人" value={projects?.users ?? "—"} detail="项目数不限时间" />
             </div>
-            <p className="itd-admin-footnote">
-                {`出图次数按任务算，一个风格出一次算一次；统计近 ${overview?.windowDays ?? 30} 天，按 UTC 自然日。`}
-                {overview?.truncated ? " 近 30 天任务太多，只统计了最新的 5000 次。" : ""}
-            </p>
-
             <div className="itd-admin-columns">
                 <section className="itd-admin-card" aria-labelledby="itd-admin-trend-title">
                     <header className="itd-admin-card-head">
                         <div>
                             <h2 id="itd-admin-trend-title">近 14 天</h2>
-                            <p>每天新建的出图任务；折线是其中失败的。</p>
                         </div>
                     </header>
                     {hasTrend ? (
@@ -147,7 +114,6 @@ export function InteriorOverviewPanel({ active, onOpenTab, onOpenRecord }: { act
                     <header className="itd-admin-card-head">
                         <div>
                             <h2 id="itd-admin-modes-title">出图方式</h2>
-                            <p>近 30 天各出图方式的次数，失败多的去看提示词模板和模型。</p>
                         </div>
                         <Button size="small" onClick={() => onOpenTab("modes")}>
                             管理
@@ -162,7 +128,6 @@ export function InteriorOverviewPanel({ active, onOpenTab, onOpenRecord }: { act
                     <header className="itd-admin-card-head">
                         <div>
                             <h2 id="itd-admin-styles-title">热门风格</h2>
-                            <p>前 10 个。</p>
                         </div>
                     </header>
                     <CountList items={overview?.styles || []} empty={loading ? "正在读取…" : "还没有选过风格"} />
@@ -171,7 +136,6 @@ export function InteriorOverviewPanel({ active, onOpenTab, onOpenRecord }: { act
                     <header className="itd-admin-card-head">
                         <div>
                             <h2 id="itd-admin-rooms-title">热门空间</h2>
-                            <p>前 10 个。</p>
                         </div>
                     </header>
                     <CountList items={overview?.rooms || []} empty={loading ? "正在读取…" : "还没有选过空间"} />
@@ -180,7 +144,6 @@ export function InteriorOverviewPanel({ active, onOpenTab, onOpenRecord }: { act
                     <header className="itd-admin-card-head">
                         <div>
                             <h2 id="itd-admin-models-title">用到的模型</h2>
-                            <p>前 10 个。</p>
                         </div>
                     </header>
                     <CountList items={overview?.models || []} empty={loading ? "正在读取…" : "还没有出图"} />
@@ -191,7 +154,6 @@ export function InteriorOverviewPanel({ active, onOpenTab, onOpenRecord }: { act
                 <header className="itd-admin-card-head">
                     <div>
                         <h2 id="itd-admin-failures-title">最近失败</h2>
-                        <p>近 30 天最近 8 次失败的出图，原因不做用户侧改写。</p>
                     </div>
                     <Button size="small" onClick={() => onOpenTab("records")}>
                         全部记录

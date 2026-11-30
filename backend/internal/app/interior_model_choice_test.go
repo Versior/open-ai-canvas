@@ -12,17 +12,28 @@ func TestInteriorBothSurfacesHonorChosenModel(t *testing.T) {
 	invalid := interior.ModelRef{LogicalModelID: "not-allowed", Model: "invalid-model"}
 	for _, surface := range []string{interior.SurfaceQuick, interior.SurfacePro} {
 		t.Run(surface, func(t *testing.T) {
-			got, err := interiorModelChoice(surface, &chosen, &defaultModel, nil, []interior.ModelRef{chosen})
+			got, err := interiorModelChoice(surface, &chosen, &defaultModel, []interior.ModelRef{chosen})
 			if err != nil || !got.Same(chosen) {
 				t.Fatalf("selected model was replaced: got=%+v err=%v", got, err)
 			}
-			if _, err := interiorModelChoice(surface, &invalid, &defaultModel, nil, []interior.ModelRef{chosen}); err == nil {
+			if _, err := interiorModelChoice(surface, &invalid, &defaultModel, []interior.ModelRef{chosen}); err == nil {
 				t.Fatal("unavailable choice silently fell back to a paid default")
 			}
-			got, err = interiorModelChoice(surface, nil, &defaultModel, nil, []interior.ModelRef{chosen})
+			got, err = interiorModelChoice(surface, nil, &defaultModel, []interior.ModelRef{chosen})
 			if err != nil || !got.Same(defaultModel) {
 				t.Fatalf("missing selection should use recommendation: got=%+v err=%v", got, err)
 			}
 		})
+	}
+}
+
+func TestInteriorModelChoiceDoesNotUseSiteDefault(t *testing.T) {
+	allowed := interior.ModelRef{LogicalModelID: "allowed", Model: "allowed-model"}
+	got, err := interiorModelChoice(interior.SurfaceQuick, nil, nil, []interior.ModelRef{allowed})
+	if err != nil || !got.Same(allowed) {
+		t.Fatalf("missing selection should use the first allowed model, got=%+v err=%v", got, err)
+	}
+	if _, err := interiorModelChoice(interior.SurfacePro, nil, nil, nil); err == nil {
+		t.Fatal("missing selection must not silently use a removed site default")
 	}
 }

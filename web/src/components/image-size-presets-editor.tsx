@@ -1,8 +1,7 @@
-import { useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import { Button, Input, InputNumber } from "antd";
 import { Check, Plus } from "lucide-react";
 import { Switch } from "@/components/ui/base/switch";
-import { AppModal } from "@/components/ui/product/app-modal";
 import "./image-size-picker.css";
 import type { ImageCapabilityConfig } from "@/lib/model-capabilities";
 import { DEFAULT_IMAGE_RATIOS, IMAGE_RATIOS, IMAGE_RESOLUTIONS, imageResolutionTiers, imagePresetForRatio, imageResolutionUsesQuality, imageSizeConfigWithPresets, imageSizePresets, imageTierAvailable } from "@/lib/image-size-presets";
@@ -42,31 +41,9 @@ export function ImageDefaultOutput({ profile, disabled, onChange, onClearDefault
             if (ratio && !options.has(ratio)) options.set(ratio, value);
         }
     }
-    const [draft, setDraft] = useState<{ width: string; height: string } | null>(null);
-    const [error, setError] = useState("");
-    const customButton = useRef<HTMLButtonElement>(null);
     const id = useId();
-    const customSelected = Boolean(exact && ![...options.values()].includes(String(current)));
     const select = (value: string) => {
         onChange({ ...size, default: value, values: size.values.length && !size.values.includes(value) ? [...size.values, value] : size.values });
-        setDraft(null);
-    };
-    const apply = () => {
-        if (!draft) return;
-        try {
-            const width = Number(draft.width),
-                height = Number(draft.height);
-            if (!/^\d+$/.test(draft.width) || !/^\d+$/.test(draft.height) || width <= 0 || height <= 0) throw new Error("宽度和高度都必须是正整数");
-            const value = `${width}x${height}`;
-            const mapped = (size.presets ?? presets).filter((p) => p.size === value);
-            // Model-declared sizes remain selectable; generic custom-size limits apply only to new sizes.
-            if (!mapped.length && !size.values.includes(value)) validateImageSize(width, height, !field);
-            if (tier && mapped.length && !mapped.some(inTier)) throw new Error(`此尺寸不属于 ${tier.toUpperCase()} 档，请先切换默认分辨率`);
-            if (field?.maxLength !== undefined && value.length > field.maxLength) throw new Error("尺寸超出协议长度限制");
-            select(value);
-        } catch (reason) {
-            setError(reason instanceof Error ? reason.message : "像素尺寸无效");
-        }
     };
     return (
         <div className="image-size-defaults">
@@ -78,7 +55,6 @@ export function ImageDefaultOutput({ profile, disabled, onChange, onClearDefault
                         disabled={disabled}
                         aria-pressed={current === undefined}
                         onClick={() => {
-                            setDraft(null);
                             onClearDefault();
                         }}
                     >
@@ -90,74 +66,8 @@ export function ImageDefaultOutput({ profile, disabled, onChange, onClearDefault
                         {label === "auto" ? "自动" : label}
                     </button>
                 ))}
-                {pixels && (
-                    <button
-                        ref={customButton}
-                        type="button"
-                        disabled={disabled}
-                        aria-pressed={customSelected}
-                        aria-haspopup="dialog"
-                        aria-expanded={Boolean(draft)}
-                        onClick={() => {
-                            setError("");
-                            setDraft({ width: exact ? String(exact.width) : "", height: exact ? String(exact.height) : "" });
-                        }}
-                    >
-                        自定义尺寸{customSelected && exact && ` · ${exact.width} × ${exact.height}`}
-                    </button>
-                )}
+                {pixels && exact && ![...options.values()].includes(String(current)) ? <span className="image-size-current-exact">{exact.width} × {exact.height}</span> : null}
             </div>
-            {pixels && (
-                <AppModal
-                    open={Boolean(draft)}
-                    title="自定义尺寸"
-                    width={360}
-                    centered
-                    mask={{ closable: false }}
-                    okText="应用尺寸"
-                    cancelText="取消"
-                    okButtonProps={{ disabled }}
-                    onOk={apply}
-                    onCancel={() => setDraft(null)}
-                    afterClose={() => customButton.current?.focus({ preventScroll: true })}
-                >
-                    {draft && (
-                        <div className="image-size-custom-default">
-                            {(
-                                [
-                                    ["width", "宽度"],
-                                    ["height", "高度"],
-                                ] as const
-                            ).map(([key, label]) => (
-                                <label key={key}>
-                                    <span>{label}（px）</span>
-                                    <Input
-                                        inputMode="numeric"
-                                        autoComplete="off"
-                                        disabled={disabled}
-                                        value={draft[key]}
-                                        aria-invalid={Boolean(error)}
-                                        aria-describedby={error ? `${id}-error` : undefined}
-                                        onChange={(event) => {
-                                            setDraft({ ...draft, [key]: event.target.value });
-                                            setError("");
-                                        }}
-                                        onPressEnter={(event) => {
-                                            event.preventDefault();
-                                            if (!event.nativeEvent.isComposing) apply();
-                                        }}
-                                    />
-                                </label>
-                            ))}
-                            {error && (
-                                <p id={`${id}-error`} role="alert" className="image-size-error">
-                                    {error}
-                                </p>
-                            )}
-                        </div>
-                    )}
-                </AppModal>
-            )}
         </div>
     );
 }

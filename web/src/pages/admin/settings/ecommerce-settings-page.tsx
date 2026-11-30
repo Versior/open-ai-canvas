@@ -13,11 +13,10 @@ import { StudioPromptsEditor } from "./studio-prompts-editor";
 import "./ecommerce-settings-page.css";
 
 /** 页签名后面的状态小字；这一组有没保存的修改时加一个圆点。 */
-function tabLabel(name: string, meta: string, changed: boolean): ReactNode {
+function tabLabel(name: string, changed: boolean): ReactNode {
     return (
         <span className="ecm-tab">
             {name}
-            <em>{meta}</em>
             {changed ? (
                 <span className="ecm-tab-dot" title="有未保存修改">
                     <span className="sr-only">有未保存修改</span>
@@ -146,7 +145,7 @@ export default function EcommerceSettingsPage() {
     };
     const capabilityTab = (capability: StudioCapability, value: NonNullable<typeof dossier>) => ({
         key: capability.id,
-        label: tabLabel(capability.name, value.enabled ? "已开启" : "已关闭", saved ? !same(value, ecommerceCapabilitySettings(saved)[capability.id]) : false),
+        label: tabLabel(capability.name, saved ? !same(value, ecommerceCapabilitySettings(saved)[capability.id]) : false),
         children: renderStudioCapabilityPanel({
             capability,
             value,
@@ -159,12 +158,9 @@ export default function EcommerceSettingsPage() {
         }),
     });
     const ready = Boolean(draft && dossier && !loading);
-    const promptCount = Object.keys(draft?.studioPrompts ?? {}).length;
-    const enabledTemplates = draft?.templates.filter((item) => item.enabled).length ?? 0;
     return (
         <AdminPageFrame
             title="电商生图台"
-            description="商品档案与出图策划指令、出图提示词与套图模板；电商 Agent 的模型与知识在「电商 Agent」分组配置"
             scroll
             actions={
                 <>
@@ -215,25 +211,22 @@ export default function EcommerceSettingsPage() {
                             ...(detailPlan ? [capabilityTab(DETAIL_PLAN, detailPlan)] : []),
                             {
                                 key: "prompts",
-                                label: tabLabel("出图提示词", promptCount ? `已改 ${promptCount}` : "内置", !same(draft.studioPrompts, saved.studioPrompts)),
+                                label: tabLabel("出图提示词", !same(draft.studioPrompts, saved.studioPrompts)),
                                 children: (
-                                    <>
-                                        <p className="ecm-intro">生图台出图时每一层提示词的写法：镜头规格、拍摄方式、市场、质感、品类规则和微调标签。改过的条目替换内置写法；商品事实、图上文字和平台硬性要求不在这里改。</p>
-                                        <StudioPromptsEditor
-                                            value={draft.studioPrompts}
-                                            disabled={busy}
-                                            onChange={(studioPrompts) => {
-                                                const next = { ...draft, studioPrompts };
-                                                if (!studioPrompts) delete next.studioPrompts;
-                                                setDraft(next);
-                                            }}
-                                        />
-                                    </>
+                                    <StudioPromptsEditor
+                                        value={draft.studioPrompts}
+                                        disabled={busy}
+                                        onChange={(studioPrompts) => {
+                                            const next = { ...draft, studioPrompts };
+                                            if (!studioPrompts) delete next.studioPrompts;
+                                            setDraft(next);
+                                        }}
+                                    />
                                 ),
                             },
                             {
                                 key: "templates",
-                                label: tabLabel("套图模板", draft.templates.length ? `启用 ${enabledTemplates}` : "未精选", !same(draft.templates, saved.templates)),
+                                label: tabLabel("套图模板", !same(draft.templates, saved.templates)),
                                 children: <EcommerceTemplateEditor templates={draft.templates} disabled={busy} onChange={(templates) => setDraft({ ...draft, templates })} />,
                             },
                         ]}

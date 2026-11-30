@@ -172,7 +172,7 @@ func (s *Service) prepareInteriorGeneration(actor *model.User, req InteriorGener
 		}
 		parameters["quality"] = quality
 	}
-	modelRef, err := interiorModelChoice(surface, req.Model, view.DefaultModel, settings.DefaultModel, view.AllowedModels)
+	modelRef, err := interiorModelChoice(surface, req.Model, view.DefaultModel, view.AllowedModels)
 	if err != nil {
 		return nil, err
 	}
@@ -433,17 +433,13 @@ func interiorCount(requested, modeMax, settingsMax int) (int, error) {
 }
 
 // interiorModelChoice 决定本次使用的模型。
-// 两种模式：用户选择（必须在可选范围内）> 推荐默认模型 > 可选范围里的第一个。
-// 可选范围为空时不限制，是否能用由系统渠道准入决定。
-func interiorModelChoice(surface string, requested, modeDefault, siteDefault *interior.ModelRef, allowed []interior.ModelRef) (interior.ModelRef, error) {
+// 顺序：用户选择（必须在可选范围内）> 模式推荐模型 > 可选范围里的第一个。
+func interiorModelChoice(surface string, requested, modeDefault *interior.ModelRef, allowed []interior.ModelRef) (interior.ModelRef, error) {
 	chosen, err := interior.NormalizeModelRef(requested)
 	if err != nil {
 		return interior.ModelRef{}, BadAuthRequest(err.Error())
 	}
 	configured := modeDefault
-	if configured == nil {
-		configured = siteDefault
-	}
 	permitted := func(ref interior.ModelRef) bool {
 		if len(allowed) == 0 || (configured != nil && configured.Same(ref)) {
 			return true
@@ -467,7 +463,7 @@ func interiorModelChoice(surface string, requested, modeDefault, siteDefault *in
 	if len(allowed) > 0 {
 		return allowed[0], nil
 	}
-	return interior.ModelRef{}, BadAuthRequest("请选择出图模型，或让管理员配置默认模型")
+	return interior.ModelRef{}, BadAuthRequest("请选择出图模型")
 }
 
 // interiorTaskScope 校验任务关联的项目归属；轮次标识只做格式校验，用于页面把结果回填到对应轮次。

@@ -2,7 +2,7 @@ import { Button, Input } from "antd";
 import { Search, Undo2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { compactStudioPrompts, studioPromptGroups, type StudioPromptGroup } from "@/lib/ecommerce-studio/prompt-registry";
-import { AdminEmpty, AdminStatusBadge } from "../components/admin-ui";
+import { AdminEmpty } from "../components/admin-ui";
 
 /** 左侧分组栏的三段：主图镜头、详情页镜头，以及拍摄方式、市场等通用规则。 */
 const SECTIONS = [
@@ -96,7 +96,6 @@ export function StudioPromptsEditor({ value, disabled, onChange }: { value: Reco
                                 <div key={entry.key} className="ecm-prompt">
                                     <div className="ecm-field-head">
                                         <label htmlFor={id}>{entry.label}</label>
-                                        {custom ? <AdminStatusBadge label="已改" tone="info" /> : <span className="ecm-field-count">内置</span>}
                                         {custom ? (
                                             <Button type="text" size="small" icon={<Undo2 className="size-3.5" />} disabled={disabled} onClick={() => patch(entry.key, undefined)}>
                                                 恢复内置

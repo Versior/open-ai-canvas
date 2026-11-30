@@ -105,8 +105,6 @@ export default function InteriorPage() {
 
     const modes = useMemo(() => (catalog ? visibleInteriorModes(catalog, surface) : []), [catalog, surface]);
     const mode = modes.find((item) => item.id === draft.modeId);
-    const siteDefault = catalog?.settings.defaultModel;
-
     const loadCatalog = useCallback(async () => {
         setCatalogError("");
         try {
@@ -127,9 +125,9 @@ export default function InteriorPage() {
     // 模型目录可能比室内设计目录晚到；草稿还没有模型时按推荐规则补上。
     useEffect(() => {
         if (draft.modelValue || !modelOptions.length) return;
-        const next = mode ? interiorInitialModel(config, mode, siteDefault, preferredModel, surface) : preferredModel;
+        const next = mode ? interiorInitialModel(config, mode, preferredModel, surface) : preferredModel;
         if (next) setDraft((value) => (value.modelValue ? value : { ...value, modelValue: next }));
-    }, [config, draft.modelValue, mode, modelOptions.length, preferredModel, siteDefault, surface]);
+    }, [config, draft.modelValue, mode, modelOptions.length, preferredModel, surface]);
 
     useEffect(() => {
         const urls = previewUrls.current;
@@ -166,7 +164,7 @@ export default function InteriorPage() {
                 styleKeys: next.requiresStyle ? value.styleKeys : [],
                 references: hasReference ? value.references : [],
                 count: Math.min(value.count, limit),
-                modelValue: interiorInitialModel(config, next, catalog.settings.defaultModel, value.modelValue || preferredModel, targetSurface),
+                modelValue: interiorInitialModel(config, next, value.modelValue || preferredModel, targetSurface),
             }));
         },
         [catalog, config, preferredModel, surface],
@@ -260,7 +258,7 @@ export default function InteriorPage() {
         if (!requireLogin()) return;
         if (!catalog || !mode || !draft.source || busy) return;
         const professional = useMaterials ? current?.document.professional : undefined;
-        const problem = (professional && renovationProblem(professional)) || interiorDraftProblem(draft, mode, surface, config, siteDefault);
+        const problem = (professional && renovationProblem(professional)) || interiorDraftProblem(draft, mode, surface, config);
         if (problem) {
             setSubmitError(problem);
             return;
@@ -438,7 +436,7 @@ export default function InteriorPage() {
             size: round.size || "auto",
             source: { ...round.source, name: "原图" },
             references: hasReference ? round.references.map((item) => ({ ...item, name: "参考图" })) : [],
-            modelValue: interiorInitialModel(config, target, catalog.settings.defaultModel, value.modelValue || preferredModel, nextSurface),
+            modelValue: interiorInitialModel(config, target, value.modelValue || preferredModel, nextSurface),
         }));
         message.info(styleKey ? "已填好这个风格的设置，确认后点生成" : "已填好这一轮的设置，确认后点生成");
     };

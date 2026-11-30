@@ -1,7 +1,6 @@
 import { Alert, App, Button, Form, InputNumber, Select, Skeleton, Switch, Typography } from "antd";
 import { useCallback, useEffect, useState } from "react";
-import { getAdminInteriorSettings, saveAdminInteriorSettings, type InteriorModelRef, type InteriorSettings, type InteriorSurface } from "@/services/api/interior";
-import { InteriorModelSelect } from "./interior-model-select";
+import { getAdminInteriorSettings, saveAdminInteriorSettings, type InteriorSettings, type InteriorSurface } from "@/services/api/interior";
 
 type SettingsForm = { defaultSurface: InteriorSurface; allowSurfaceSwitch: boolean; maxStylesPerRun: number; maxCountPerStyle: number };
 
@@ -9,20 +8,17 @@ function errorText(error: unknown, fallback: string) {
     return error instanceof Error && error.message ? error.message : fallback;
 }
 
-/** 全局配置：默认交互模式、一次对比几个风格、每个风格出几张，以及没有单独指定时用的出图模型。 */
+/** 全局配置：默认交互模式、一次对比几个风格和每个风格出几张。 */
 export function InteriorSettingsPanel() {
     const { message } = App.useApp();
     const [form] = Form.useForm<SettingsForm>();
     const [loaded, setLoaded] = useState(false);
     const [error, setError] = useState("");
     const [saving, setSaving] = useState(false);
-    const [defaultModel, setDefaultModel] = useState<InteriorModelRef | undefined>();
-
     const reload = useCallback(async () => {
         try {
             const settings = await getAdminInteriorSettings();
             form.setFieldsValue({ defaultSurface: settings.defaultSurface, allowSurfaceSwitch: settings.allowSurfaceSwitch, maxStylesPerRun: settings.maxStylesPerRun, maxCountPerStyle: settings.maxCountPerStyle });
-            setDefaultModel(settings.defaultModel);
             setError("");
         } catch (cause) {
             setError(errorText(cause, "读取室内设计配置失败"));
@@ -36,11 +32,10 @@ export function InteriorSettingsPanel() {
     }, [reload]);
 
     const save = async (values: SettingsForm) => {
-        const input: InteriorSettings = { ...values, ...(defaultModel ? { defaultModel } : {}) };
+        const input: InteriorSettings = { ...values };
         setSaving(true);
         try {
-            const saved = await saveAdminInteriorSettings(input);
-            setDefaultModel(saved.defaultModel);
+            await saveAdminInteriorSettings(input);
             message.success("已保存");
         } catch (cause) {
             message.error(errorText(cause, "保存失败"));
@@ -64,9 +59,6 @@ export function InteriorSettingsPanel() {
                 </Form.Item>
                 <Form.Item name="allowSurfaceSwitch" label="允许用户切换交互模式" valuePropName="checked">
                     <Switch />
-                </Form.Item>
-                <Form.Item label="全局默认出图模型" extra="出图方式没有单独指定模型时使用。快速出图一律用默认模型；都没配置时用用户当前选择的图片模型。">
-                    <InteriorModelSelect value={defaultModel} onChange={setDefaultModel} placeholder="不指定（用用户当前的图片模型）" />
                 </Form.Item>
                 <Form.Item name="maxStylesPerRun" label="一次最多对比几个风格" extra="每个风格单独建一个生成任务，分别计费。">
                     <InputNumber min={1} max={4} />

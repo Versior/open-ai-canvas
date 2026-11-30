@@ -219,7 +219,7 @@ export function InteriorModesPanel() {
                     { title: "面向", key: "audience", width: 110, render: (_, mode) => AUDIENCE_LABEL[mode.audience] },
                     { title: "参数", key: "params", width: 80, render: (_, mode) => `${mode.params.length} 项` },
                     { title: "每风格最多", key: "maxCount", width: 100, render: (_, mode) => `${mode.maxCount} 张` },
-                    { title: "默认模型", key: "model", width: 180, render: (_, mode) => mode.defaultModel?.label || mode.defaultModel?.model || <Typography.Text type="secondary">用全局默认</Typography.Text> },
+                    { title: "推荐模型", key: "model", width: 180, render: (_, mode) => mode.defaultModel?.label || mode.defaultModel?.model || <Typography.Text type="secondary">由用户选择</Typography.Text> },
                     { title: "排序", dataIndex: "sortOrder", width: 70 },
                     {
                         title: "开放",
@@ -323,8 +323,8 @@ export function InteriorModesPanel() {
                         </Form.Item>
                     </div>
                     <div className="itd-admin-grid">
-                        <Form.Item label="默认模型" tooltip="快速出图固定用这个模型；不设置时用「设置」里的全局默认模型">
-                            <InteriorModelSelect value={editing?.defaultModel} onChange={(defaultModel) => setEditing((current) => (current ? { ...current, defaultModel } : current))} placeholder="用全局默认模型" />
+                        <Form.Item label="推荐模型" tooltip="只用于进入页面时预选，用户仍可自行选择图片模型">
+                            <InteriorModelSelect value={editing?.defaultModel} onChange={(defaultModel) => setEditing((current) => (current ? { ...current, defaultModel } : current))} placeholder="不指定推荐模型" />
                         </Form.Item>
                         <Form.Item label="快速 / 专业可选模型">
                             <InteriorModelMultiSelect value={editing?.allowedModels || []} onChange={(allowedModels) => setEditing((current) => (current ? { ...current, allowedModels } : current))} />

@@ -275,6 +275,15 @@ describe("统一图片分辨率与宽高比", () => {
         expect(buttons.every(([button]) => button.includes('disabled=""'))).toBe(true);
     });
 
+    test("管理员只声明模型能力，前台保留用户自定义尺寸入口", () => {
+        const profile = defaultImageCapabilityConfig();
+        const editor = renderToStaticMarkup(<ImageSizePresetsEditor profile={profile} onChange={() => {}} />);
+        const picker = renderToStaticMarkup(<ImageSizePicker profile={{ ...profile, size: { ...profile.size, allowCustom: true } }} size="auto" onChange={() => {}} />);
+        expect(editor).not.toContain('aria-haspopup="dialog"');
+        expect(editor).not.toContain("自定义尺寸");
+        expect(picker).toContain("自定义比例或尺寸");
+    });
+
     test("图片协议尺寸独占整行且先于辅助参数，视频布局不受影响", () => {
         const image = renderToStaticMarkup(<ModelCapabilityEditor capability="image" section="protocol" />);
         expect(image).toContain("admin-image-protocol-grid");

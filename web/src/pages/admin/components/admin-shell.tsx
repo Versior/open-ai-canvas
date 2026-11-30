@@ -131,14 +131,7 @@ const adminNavigation: AdminNavigationGroup[] = [
         label: "创作与扩展",
         items: [
             { path: "/admin/workbench-tools", keywords: "工作台 工具 首页", label: "工作台工具", shortLabel: "工具", icon: <Shapes className="size-4" /> },
-            { path: "/admin/video-replication", keywords: "视频 创作 复刻 导演 策划 热点 平台账号 平台策略", label: "视频创作", shortLabel: "视频", icon: <ScanSearch className="size-4" /> },
-            { path: "/admin/prompt-templates", keywords: "提示词 模板 分镜 prompt", label: "提示词模板", shortLabel: "模板", icon: <MessageSquareText className="size-4" /> },
-            { path: "/admin/pose-library", keywords: "姿势 动作 pose", label: "姿势库", shortLabel: "姿势", icon: <PersonStanding className="size-4" /> },
-            { path: "/admin/lut-library", keywords: "lut 滤镜 调色 cube", label: "LUT 滤镜库", shortLabel: "LUT", icon: <Palette className="size-4" /> },
             { path: "/admin/settings/drawing-engine", keywords: "绘图 画板 引擎", label: "绘图工具", shortLabel: "绘图", icon: <Paintbrush className="size-4" /> },
-            // 电商生图台（/studio）的商品档案指令与套图模板；电商 Agent（/ecommerce）的配置、知识与技能在下面的「电商 Agent」分组。
-            { path: "/admin/settings/ecommerce", keywords: "电商 生图台 商品档案 套图 模板", label: "电商生图台", shortLabel: "生图台", icon: <Package className="size-4" /> },
-            { path: "/admin/settings/studio-models", keywords: "电商 模特库 人物", label: "电商模特库", shortLabel: "模特库", icon: <UserRound className="size-4" /> },
             { path: "/admin/plugins", keywords: "插件 扩展 协议 plugin", label: "插件管理", shortLabel: "插件", icon: <PlugZap className="size-4" /> },
             { path: "/admin/mcp", keywords: "MCP 工具 连接 市场 Agent", label: "MCP 管理", shortLabel: "MCP", icon: <PlugZap className="size-4" /> },
             { path: "/admin/skills", keywords: "技能 skill", label: "技能管理", shortLabel: "技能", icon: <Wand2 className="size-4" /> },
@@ -147,6 +140,29 @@ const adminNavigation: AdminNavigationGroup[] = [
             { path: "/admin/official-assets", keywords: "官方 素材 角色卡 预设 公共资产", label: "官方素材库", shortLabel: "素材", icon: <LibraryBig className="size-4" /> },
             { path: "/admin/official-asset-recommendations", keywords: "素材 推荐 审核 角色卡 退回 发布", label: "素材推荐审核", shortLabel: "审核", icon: <Inbox className="size-4" /> },
         ],
+    },
+    {
+        key: "ecommerce-studio",
+        label: "电商生图台",
+        items: [
+            { path: "/admin/settings/ecommerce", keywords: "电商 生图台 商品档案 套图 模板", label: "商品档案与套图", shortLabel: "商品档案", icon: <Package className="size-4" /> },
+            { path: "/admin/settings/studio-models", keywords: "电商 模特库 人物", label: "电商模特库", shortLabel: "模特库", icon: <UserRound className="size-4" /> },
+        ],
+    },
+    {
+        key: "video-creation",
+        label: "视频创作",
+        items: [
+            { path: "/admin/video-replication", keywords: "视频 创作 复刻 导演 策划 热点 平台账号 平台策略", label: "视频创作", shortLabel: "视频", icon: <ScanSearch className="size-4" /> },
+            { path: "/admin/prompt-templates", keywords: "提示词 模板 分镜 prompt", label: "提示词模板", shortLabel: "模板", icon: <MessageSquareText className="size-4" /> },
+            { path: "/admin/pose-library", keywords: "姿势 动作 pose", label: "姿势库", shortLabel: "姿势", icon: <PersonStanding className="size-4" /> },
+            { path: "/admin/lut-library", keywords: "lut 滤镜 调色 cube", label: "LUT 滤镜库", shortLabel: "LUT", icon: <Palette className="size-4" /> },
+        ],
+    },
+    {
+        key: "agent-styles",
+        label: "智能体样式",
+        items: [{ path: "/admin/settings/agent-styles", keywords: "智能体 样式 形象 宠物 皮肤", label: "样式管理", shortLabel: "样式", icon: <PawPrint className="size-4" /> }],
     },
     {
         key: "ecommerce-agent",
@@ -174,7 +190,6 @@ const adminNavigation: AdminNavigationGroup[] = [
         label: "系统设置",
         items: [
             { path: "/admin/settings/appearance", keywords: "站点 外观 品牌 主题 Logo 皮肤", label: "站点及外观", shortLabel: "外观", icon: <Palette className="size-4" /> },
-            { path: "/admin/settings/agent-styles", keywords: "智能体 样式 形象 宠物 皮肤", label: "智能体样式", shortLabel: "样式", icon: <PawPrint className="size-4" /> },
             { path: "/admin/settings/features", keywords: "功能 开关 开放", label: "功能开放", shortLabel: "功能", icon: <ToggleLeft className="size-4" /> },
             { path: "/admin/settings/access", keywords: "登录 注册 验证码 认证", label: "登录与注册", shortLabel: "注册", icon: <ShieldCheck className="size-4" /> },
             { path: "/admin/settings/email", keywords: "邮件 SMTP 发信 邮箱", label: "邮件服务", shortLabel: "邮件", icon: <Mail className="size-4" /> },

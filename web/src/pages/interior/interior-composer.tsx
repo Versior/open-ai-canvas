@@ -6,7 +6,7 @@ import { ModelPicker } from "@/components/model-picker";
 import { SegmentedControl } from "@/components/ui/base/segmented-control";
 import { cn } from "@/lib/utils";
 import { uploadResourceFile } from "@/services/api/resources";
-import type { InteriorCatalog, InteriorImageRef, InteriorMode, InteriorModelRef, InteriorPreset, InteriorSurface } from "@/services/api/interior";
+import type { InteriorCatalog, InteriorImageRef, InteriorMode, InteriorPreset, InteriorSurface } from "@/services/api/interior";
 import type { AiConfig } from "@/stores/use-config-store";
 import { interiorImageUrl, interiorModelPermitted, interiorModelRef } from "./interior-models";
 import { useInteriorEstimate } from "./use-interior-estimate";
@@ -66,7 +66,7 @@ export function interiorCountLimit(catalog: InteriorCatalog, mode: InteriorMode 
 }
 
 /** 提交前的阻断原因；返回空串表示可以提交。 */
-export function interiorDraftProblem(draft: InteriorDraft, mode: InteriorMode | undefined, surface: InteriorSurface, config: AiConfig, siteDefault?: InteriorModelRef) {
+export function interiorDraftProblem(draft: InteriorDraft, mode: InteriorMode | undefined, surface: InteriorSurface, config: AiConfig) {
     if (!mode) return "请选择出图方式";
     if (!draft.source) return `请上传${mode.slots.find((slot) => slot.key === "source")?.name || "原图"}`;
     if (draft.source.uploading || draft.references.some((item) => item.uploading)) return "图片还在上传";
@@ -78,8 +78,8 @@ export function interiorDraftProblem(draft: InteriorDraft, mode: InteriorMode | 
     if (mode.notesRequired && !draft.notes.trim()) return "请写下要修改的内容";
     {
         const ref = interiorModelRef(config, draft.modelValue);
-        if (!ref && !(mode.defaultModel || siteDefault)) return "请选择出图模型";
-        if (ref && !interiorModelPermitted(mode, siteDefault, ref)) return "所选模型不在这个出图方式的可选范围内";
+        if (!ref) return "请选择出图模型";
+        if (ref && !interiorModelPermitted(mode, ref)) return "所选模型不在这个出图方式的可选范围内";
     }
     return "";
 }
@@ -177,9 +177,8 @@ export function InteriorComposer({ catalog, config, surface, draft, busy, error,
     const showRoom = Boolean(mode && (mode.requiresRoom || mode.requiresStyle));
     const maxStyles = Math.max(1, catalog.settings.maxStylesPerRun || 1);
     const countLimit = interiorCountLimit(catalog, mode);
-    const siteDefault = catalog.settings.defaultModel;
-    const recommended = mode?.defaultModel || siteDefault;
-    const problem = (professional && renovationProblem(professional)) || interiorDraftProblem(draft, mode, surface, config, siteDefault);
+    const recommended = mode?.defaultModel;
+    const problem = (professional && renovationProblem(professional)) || interiorDraftProblem(draft, mode, surface, config);
     const total = (mode?.requiresStyle ? Math.max(1, draft.styleKeys.length) : 1) * draft.count;
     const estimate = useInteriorEstimate(
         !problem && mode && draft.source
@@ -199,7 +198,7 @@ export function InteriorComposer({ catalog, config, surface, draft, busy, error,
               }
             : null,
     );
-    const modelFilter = (value: string) => Boolean(mode) && interiorModelPermitted(mode!, siteDefault, interiorModelRef(config, value));
+    const modelFilter = (value: string) => Boolean(mode) && interiorModelPermitted(mode!, interiorModelRef(config, value));
 
     const toggleStyle = (key: string) => {
         if (draft.styleKeys.includes(key)) onChange({ styleKeys: draft.styleKeys.filter((item) => item !== key) });

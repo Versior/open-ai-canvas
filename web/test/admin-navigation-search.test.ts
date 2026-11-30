@@ -55,3 +55,18 @@ test("合并上游搜索后，二开工作台与智能体样式仍可按功能�
         expect(searchAdminNavigation(actualEntries, query).map((entry) => entry.path)).toContain(path);
     }
 });
+
+test("创作后台按产品分成独立一级分组", () => {
+    const shell = readFileSync(new URL("../src/pages/admin/components/admin-shell.tsx", import.meta.url), "utf8");
+    const group = (key: string, nextKey: string) => shell.slice(shell.indexOf(`key: "${key}"`), shell.indexOf(`key: "${nextKey}"`));
+    const ecommerce = group("ecommerce-studio", "video-creation");
+    const video = group("video-creation", "agent-styles");
+    const agentStyles = group("agent-styles", "ecommerce-agent");
+    expect(ecommerce).toContain('label: "电商生图台"');
+    expect(ecommerce).toContain('path: "/admin/settings/ecommerce"');
+    expect(ecommerce).toContain('path: "/admin/settings/studio-models"');
+    expect(video).toContain('label: "视频创作"');
+    expect(video).toContain('path: "/admin/video-replication"');
+    expect(agentStyles).toContain('label: "智能体样式"');
+    expect(agentStyles).toContain('path: "/admin/settings/agent-styles"');
+});
