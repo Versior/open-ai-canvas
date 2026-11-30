@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 const panel = readFileSync(resolve(import.meta.dir, "../src/components/canvas/canvas-config-node-panel.tsx"), "utf8");
 const batchDialog = readFileSync(resolve(import.meta.dir, "../src/components/canvas/batch-generation-settings-dialog.tsx"), "utf8");
 const functionSettings = readFileSync(resolve(import.meta.dir, "../src/components/canvas/canvas-function-generation-settings.tsx"), "utf8");
+const functionCardStyles = readFileSync(resolve(import.meta.dir, "../src/components/canvas/canvas-function-card.css"), "utf8");
 const functionNodes = [
     "../src/components/canvas/nodes/paired-region-edit-node.tsx",
     "../src/components/canvas/nodes/fashion-batch-node.tsx",
@@ -46,4 +47,10 @@ test("功能节点参数控件保留原版选择项并使用专用紧凑布局",
     expect(functionSettings).toContain("canvas-node-composer-model");
     expect(functionSettings).toContain("canvas-node-composer-output-tools");
     expect(functionSettings).not.toContain("ImageProfileControls");
+});
+
+test("功能节点参数栏固定在节点内容底部", () => {
+    const settingsStyle = functionCardStyles.slice(functionCardStyles.indexOf(".canvas-function-generation-settings {"), functionCardStyles.indexOf(".canvas-function-generation-model {"));
+    expect(settingsStyle).toContain("order: 10");
+    expect(settingsStyle).toContain("margin-top: auto");
 });

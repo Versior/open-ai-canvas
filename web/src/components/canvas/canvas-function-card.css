@@ -172,6 +172,10 @@ html:not(.dark) .canvas-node-shell[data-node-state="idle"]:has(> .canvas-functio
     gap: var(--space-1);
     min-width: 0;
     width: 100%;
+    order: 10;
+    margin-top: auto;
+    padding-top: var(--space-2);
+    border-top: 1px solid var(--border);
 }
 .canvas-function-generation-model {
     min-width: 0;
