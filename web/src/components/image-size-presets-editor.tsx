@@ -66,7 +66,11 @@ export function ImageDefaultOutput({ profile, disabled, onChange, onClearDefault
                         {label === "auto" ? "自动" : label}
                     </button>
                 ))}
-                {pixels && exact && ![...options.values()].includes(String(current)) ? <span className="image-size-current-exact">{exact.width} × {exact.height}</span> : null}
+                {pixels && exact && ![...options.values()].includes(String(current)) ? (
+                    <span className="image-size-current-exact">
+                        {exact.width} × {exact.height}
+                    </span>
+                ) : null}
             </div>
         </div>
     );
