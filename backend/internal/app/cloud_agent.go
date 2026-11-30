@@ -467,6 +467,13 @@ func (s *Service) CreateCloudAgentRun(userID string, req CloudAgentRequest, pare
 		if err := s.authorizeAgentPage(userID, req.PageContext); err != nil {
 			return nil, err
 		}
+		if req.PageContext.Kind == "workspace" {
+			actor, actorErr := agentWorkspaceActor(s.repo, userID)
+			if actorErr != nil {
+				return nil, actorErr
+			}
+			req.WorkspaceAdmin = actor.Role == model.UserRoleAdmin
+		}
 	}
 	// Freeze the preference document for new requests. A retry without an
 	// explicit revision still resolves the current profile before comparing the

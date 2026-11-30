@@ -97,10 +97,10 @@ type Scope struct {
 }
 
 func (p Policy) Allowed(scope Scope) bool {
-	return p.Name != "" && p.capabilityAllowed(scope) && p.workspaceAllowed(scope) && p.modeAllowed(scope) && p.profileAllowed(scope)
+	return p.Name != "" && p.capabilitiesAllowed(scope) && p.workspaceAllowed(scope) && p.modeAllowed(scope) && p.profileAllowed(scope)
 }
 
-func (p Policy) capabilityAllowed(scope Scope) bool {
+func (p Policy) capabilitiesAllowed(scope Scope) bool {
 	return (!p.RequiresCanvas || scope.Canvas) &&
 		(!p.RequiresSkills || scope.Skills) &&
 		(!p.RequiresMemory || scope.Memory) &&

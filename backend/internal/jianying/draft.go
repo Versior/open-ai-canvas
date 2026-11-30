@@ -26,12 +26,13 @@ const CoverFile = "draft_cover.jpg"
 // SourceStartUs 处开始取。同一个文件的多段共用一份素材。
 type Clip struct {
 	// FileName 是 materials 目录内的文件名。
-	FileName         string
-	Name             string
-	DurationUs       int64
+	FileName   string
+	Name       string
+	DurationUs int64
+	Width      int
+	Height     int
+	// SourceDurationUs 是素材文件的总时长；0 只允许由调用方在非时间线导出中显式提供有效值。
 	SourceDurationUs int64
-	Width            int
-	Height           int
 	// 以下字段只在 Draft.Placed 时使用。MaterialDurationUs 是素材文件的总时长（0 表示按片段算）。
 	StartUs            int64
 	SourceStartUs      int64
@@ -312,7 +313,7 @@ func Build(d Draft) ([]byte, []byte, error) {
 	var cursor int64
 	fileNames := map[string]bool{}
 	for _, clip := range d.Clips {
-		if clip.DurationUs <= 0 || clip.DurationUs > clip.SourceDurationUs || clip.FileName == "" || SafeName(clip.FileName, "", 160) != clip.FileName || clip.DurationUs > math.MaxInt64-cursor {
+		if clip.DurationUs <= 0 || clip.SourceDurationUs > 0 && clip.DurationUs > clip.SourceDurationUs || clip.FileName == "" || SafeName(clip.FileName, "", 160) != clip.FileName || clip.DurationUs > math.MaxInt64-cursor {
 			return nil, nil, fmt.Errorf("视频片段 %q 的时长或文件名无效", clip.Name)
 		}
 		start, sourceStart := cursor, int64(0)
@@ -334,10 +335,14 @@ func Build(d Draft) ([]byte, []byte, error) {
 			}
 			materialID = newUUID()
 			videoMaterials[clip.FileName] = materialID
+			materialDuration := clip.MaterialDurationUs
+			if materialDuration <= 0 {
+				materialDuration = clip.SourceDurationUs
+			}
 			videos = append(videos, map[string]any{
 				"audio_fade": nil, "category_id": "", "category_name": "local", "check_flag": 63487,
 				"crop":       map[string]any{"upper_left_x": 0.0, "upper_left_y": 0.0, "upper_right_x": 1.0, "upper_right_y": 0.0, "lower_left_x": 0.0, "lower_left_y": 1.0, "lower_right_x": 1.0, "lower_right_y": 1.0},
-				"crop_ratio": "free", "crop_scale": 1.0, "duration": max(clip.SourceDurationUs, clip.MaterialDurationUs, sourceStart+clip.DurationUs), "height": height, "width": width,
+				"crop_ratio": "free", "crop_scale": 1.0, "duration": max(materialDuration, sourceStart+clip.DurationUs), "height": height, "width": width,
 				"id": materialID, "local_material_id": "", "material_id": materialID, "material_name": firstNonEmpty(clip.Name, clip.FileName),
 				"media_path": "", "path": d.MaterialPath(clip.FileName), "type": "video",
 			})
