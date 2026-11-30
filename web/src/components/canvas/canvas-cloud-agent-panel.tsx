@@ -2790,7 +2790,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                                         ) : null}
                                         {pendingSubmission.current ? <p role="status">上一条消息的结果待确认。请先到任务中心核对，再决定是否重新发送。</p> : null}
                                         <div className="flex gap-2">
-                                            <Button type="primary" disabled={!canSwitchConversation()} onClick={newConversation}>
+                                            <Button type="primary" disabled={!canSwitchConversation()} onClick={() => newConversation()}>
                                                 开始新对话
                                             </Button>
                                             <Button onClick={() => setView("history")}>查看历史对话</Button>
@@ -2811,6 +2811,8 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                                             statusLabel={statusLabel}
                                             statusColor={statusColor}
                                             live={running}
+                                            nodeCount={canvasId ? nodeCount : null}
+                                            studioProductName={studioProductName}
                                             conversationTitle={selectedHistory?.title}
                                             onNew={newConversation}
                                             onHistory={() => setView("history")}

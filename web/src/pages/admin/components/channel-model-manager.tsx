@@ -79,7 +79,6 @@ export function ChannelModelManager({
     const [copyDraft, setCopyDraft] = useState<ChannelModelFormValues | null>(null);
     const [copiedFrom, setCopiedFrom] = useState<string>();
     const [importTarget, setImportTarget] = useState<ChannelModel | null>(null);
-    const [copiedFrom, setCopiedFrom] = useState<string>();
     const [loading, setLoading] = useState(true);
     const [loadError, setLoadError] = useState("");
     const [fetching, setFetching] = useState(false);

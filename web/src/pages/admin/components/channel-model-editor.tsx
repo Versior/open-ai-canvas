@@ -962,9 +962,6 @@ export function ChannelModelEditor({
                                                                         protectedFields.current.add("priceTiers");
                                                                         dirtyRef.current = true;
                                                                         remove(field.name);
-                                                                    }}
-                                                                    onRemove={() => {
-                                                                        remove(field.name);
                                                                         if (fields.length > 1) pages.reveal(Math.min(field.name, fields.length - 2));
                                                                     }}
                                                                 />

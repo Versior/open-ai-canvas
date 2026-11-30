@@ -84,6 +84,13 @@ export function createStoryboardRow(shotNumber: number, patch: Partial<Storyboar
     };
 }
 
+export function storyboardPromptTemplateMetadata(row: StoryboardRow, kind: "image" | "video"): Pick<CanvasNodeMetadata, "promptTemplateOperation" | "promptTemplateVariables"> {
+    const variables = kind === "image" ? row.imagePromptTemplateVariables : row.videoPromptTemplateVariables;
+    return variables
+        ? { promptTemplateOperation: kind === "image" ? PromptTemplateOperation.StoryboardFirstFrame : PromptTemplateOperation.StoryboardVideo, promptTemplateVariables: variables }
+        : { promptTemplateOperation: undefined, promptTemplateVariables: undefined };
+}
+
 const EMPTY_STORYBOARD_SOUND_FIELD = /^(?:[-—/]|无|暂无|无台词|无旁白|无对白|无音效|（无）|\(无\))$/;
 
 function cleanStoryboardSoundField(value: string | undefined) {
@@ -467,6 +474,11 @@ export function attachNodeToStoryboardRow(nodes: CanvasNodeData[], connection: P
             },
         };
     });
+}
+
+export function storyboardRowFromHandle(nodes: CanvasNodeData[], nodeId: string, handleId?: string) {
+    if (!handleId?.startsWith("row:")) return undefined;
+    return nodes.find((node) => node.id === nodeId && node.type === CanvasNodeType.Script)?.metadata?.storyboard?.rows.find((row) => `row:${row.id}` === handleId);
 }
 
 export function expandStoryboardTextMentions(prompt: string, references: CanvasResourceReference[]) {

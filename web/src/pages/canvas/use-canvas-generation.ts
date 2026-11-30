@@ -9,6 +9,7 @@ import { reconcileImageBatchRoot } from "@/lib/canvas/canvas-image-batch-retry";
 import { canvasTaskBindingStatus, isInterruptedCanvasPreparation, markCanvasTaskRecoveryUnconfirmed, resetGenerationTaskMetadata } from "@/lib/canvas/canvas-task-state";
 import { canConsumeImageLayerTask, imageLayerOrder, imageLayerRequestBusy, markImageLayerFailure, observeImageLayerTask, restorePendingImageLayer } from "@/lib/canvas/canvas-image-layer-run.mjs";
 import { isPngTaskChild, isPngTaskStack } from "@/lib/canvas/canvas-transparent-png.mjs";
+import { isRetiredEcommerceNode } from "@/lib/canvas/canvas-retired-nodes";
 import { applyCanvasGenerationTaskNodeEffect, CanvasGenerationDurableAckError, isCanvasGenerationDurableAckError } from "@/services/canvas-generation-consumer";
 import { consumeGenerationTaskNode, ensureCanvasNodeAsset, isGenerationOutputAssetDeletedError, retryCanvasAssetSyncAfterRateLimit, subscribeCanvasProjectAssetLinkFailures } from "@/services/project-asset-sync";
 import { listGenerationTasks, listTaskLogs, queryGenerationTask, recoverMissingVideoResult, subscribeGenerationTasks, waitForGenerationTask, type GenerationTask, type TaskLog } from "@/services/api/task-center";
@@ -445,7 +446,7 @@ export function useCanvasGeneration({ projectId, domainProjectId, projectLoaded,
             const needsDiscovery = (node: CanvasNodeData) => !imageLayerOrder(node.metadata) && !node.metadata?.taskId && !node.metadata?.agentGenerationContinuation?.taskId;
             let projectTasks: GenerationTask[] = [];
             let discoverySucceeded = false;
-            if (needsDiscovery) {
+            if (recoveryNodes.some(needsDiscovery)) {
                 try {
                     projectTasks = (await listGenerationTasks(100, { projectId: startedProjectId }, undefined, signal)).filter((task) => task.projectId === startedProjectId && task.type.startsWith("canvas_"));
                     discoverySucceeded = true;
@@ -569,7 +570,7 @@ export function useCanvasGeneration({ projectId, domainProjectId, projectLoaded,
                     // 成功结果交给 applyGenerationTaskResult 一次性写入，避免先把旧内容标成完成。
                     if (task.status !== "succeeded" && nodesRef.current.some(ownsTask)) bindGenerationTask(node.id, task);
                 };
-                const completed = layer
+                let completed = layer
                     ? await observeImageLayerTask(taskId, projectId, node.id, signal, { read: queryGenerationTask, wait: waitForGenerationTask, nodeId: generationTaskNodeId, update })
                     : await observeSubscribedGenerationTask(taskId, signal, update);
                 if (signal.aborted || !nodesRef.current.some(ownsTask)) return;
