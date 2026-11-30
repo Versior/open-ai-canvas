@@ -116,6 +116,19 @@ html:not(.dark) .canvas-node-shell[data-node-state="idle"]:has(> .canvas-functio
     padding: 0;
     min-width: 0;
 }
+.canvas-function-generation-settings {
+    display: grid;
+    gap: var(--space-3);
+    padding: var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    background: color-mix(in srgb, var(--background) 72%, var(--plate-accent, var(--primary)) 8%);
+}
+.canvas-function-generation-settings-title {
+    color: var(--muted-foreground);
+    font-size: var(--fs-caption);
+    font-weight: 650;
+}
 .studio-controls > label:not(.canvas-function-consent) {
     display: flex;
     align-items: center;

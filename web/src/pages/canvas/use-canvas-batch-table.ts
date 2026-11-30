@@ -6,7 +6,7 @@ import { nanoid } from "nanoid";
 import { MAX_BATCH_REFERENCE_COLUMNS, batchGenerationRows, batchInputColumns, batchReferenceColumns, batchReferenceHandleId, batchTextInputColumns, insertBatchRow, createBatchRowsFromColumns, moveBatchReferenceCell, removeLastBatchReferenceColumn, reorderBatchReferenceColumns } from "@/lib/canvas/canvas-batch-table";
 import { reconcileBatchCellConnections } from "@/lib/canvas/canvas-batch-references";
 import { patchCanvasBatchTableData, prepareCanvasBatchTableGeneration, type CanvasBatchGenerationTarget } from "@/lib/canvas/canvas-batch-table-state";
-import { currentEffectiveConfig, useEffectiveConfig } from "@/stores/use-config-store";
+import { currentEffectiveConfig, useEffectiveConfig, type AiConfig } from "@/stores/use-config-store";
 import { batchImageNeeds } from "@/lib/canvas/commerce-image-edits.mjs";
 import { CanvasNodeType, type CanvasBatchRow, type CanvasBatchTableData, type CanvasConnection, type CanvasGenerationBatchMode, type CanvasNodeData } from "@/types/canvas";
 import type { BatchGenerationSettings } from "@/components/canvas/batch-generation-settings-dialog";
@@ -31,6 +31,7 @@ type PendingBatchGen = {
     needs: ReturnType<typeof batchImageNeeds>;
     tableSnapshot: string;
     requestedRowIds?: string[];
+    initialSettings?: Partial<Pick<AiConfig, "model" | "imageModel" | "imageResolution" | "imageParameters" | "quality" | "size" | "transparentBackground" | "count">>;
 };
 
 export function useCanvasBatchTable({ nodesRef, connectionsRef, assets, setNodes, setConnections, setSelectedNodeIds, enqueueGenerationBatch }: Options) {
@@ -196,7 +197,19 @@ export function useCanvasBatchTable({ nodesRef, connectionsRef, assets, setNodes
         const rows = batchGenerationRows(sourceNode, nodesRef.current, requestedRowIds);
         if (!rows.length) return message.info(translate("canvasPage.batchTable.nothingToSubmit"));
 
-        setBatchGenDialog({ open: true, pending: { nodeId, rows, needs: batchImageNeeds(sourceNode.type, rows), concurrency: table.concurrency, tableSnapshot: JSON.stringify(table), requestedRowIds } });
+        const initialSettings = table.generationSettings || (table.studioOptions
+            ? {
+                  model: table.studioOptions.model,
+                  imageModel: table.studioOptions.imageModel,
+                  imageResolution: table.studioOptions.imageResolution,
+                  imageParameters: table.studioOptions.imageParameters,
+                  quality: table.studioOptions.quality,
+                  size: table.studioOptions.size,
+                  transparentBackground: table.studioOptions.transparentBackground,
+                  count: table.studioOptions.count === undefined ? undefined : String(table.studioOptions.count),
+              }
+            : undefined);
+        setBatchGenDialog({ open: true, pending: { nodeId, rows, needs: batchImageNeeds(sourceNode.type, rows), concurrency: table.concurrency, tableSnapshot: JSON.stringify(table), requestedRowIds, initialSettings } });
     }, [message, nodesRef, connectionsRef]);
 
     const closeBatchGenDialog = useCallback(() => {
@@ -204,8 +217,13 @@ export function useCanvasBatchTable({ nodesRef, connectionsRef, assets, setNodes
     }, []);
 
     const confirmBatchGenDialog = useCallback((settings: BatchGenerationSettings) => {
-        if (batchGenDialog.pending && executeBatchGeneration(batchGenDialog.pending, settings)) closeBatchGenDialog();
-    }, [batchGenDialog.pending, closeBatchGenDialog, executeBatchGeneration]);
+        if (!batchGenDialog.pending) return;
+        if (executeBatchGeneration(batchGenDialog.pending, settings)) {
+            const { spec: _spec, cameraControl: _cameraControl, ...generationSettings } = settings;
+            patchTable(batchGenDialog.pending.nodeId, { generationSettings });
+            closeBatchGenDialog();
+        }
+    }, [batchGenDialog.pending, closeBatchGenDialog, executeBatchGeneration, patchTable]);
 
     return {
         addReferenceColumn,
@@ -225,6 +243,7 @@ export function useCanvasBatchTable({ nodesRef, connectionsRef, assets, setNodes
         batchGenDialogConcurrency: batchGenDialog.pending?.concurrency ?? 1,
         batchGenDialogConfig: effectiveConfig,
         batchGenDialogNeeds: batchGenDialog.pending?.needs,
+        batchGenDialogInitialSettings: batchGenDialog.pending?.initialSettings,
         closeBatchGenDialog,
         confirmBatchGenDialog,
     };

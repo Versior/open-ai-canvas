@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "antd";
 import { AppModal } from "@/components/ui/product/app-modal";
@@ -30,18 +30,24 @@ type BatchGenerationSettingsDialogProps = {
     rowCount: number;
     needs: BatchImageNeeds;
     concurrency: number;
+    initialSettings?: Partial<BatchSettingsDraft>;
     onClose: () => void;
     onConfirm: (settings: BatchGenerationSettings) => void;
 };
 
-export function BatchGenerationSettingsDialog({ open, config, rowCount, needs, concurrency, onClose, onConfirm }: BatchGenerationSettingsDialogProps) {
+export function BatchGenerationSettingsDialog({ open, config, rowCount, needs, concurrency, initialSettings, onClose, onConfirm }: BatchGenerationSettingsDialogProps) {
     const { t } = useTranslation();
     const theme = canvasThemes[useActiveTheme()];
     const issueId = useId();
     const [settings, setSettings] = useState<BatchSettingsDraft>(() => {
         const model = normalizeModelOptionValue(config.imageModel || config.model, config.channels);
-        return batchImageDefaults(config, model, needs.transparent);
+        return { ...batchImageDefaults(config, model, needs.transparent), ...initialSettings, model, imageModel: model };
     });
+    useEffect(() => {
+        if (!open) return;
+        const model = normalizeModelOptionValue(initialSettings?.imageModel || initialSettings?.model || config.imageModel || config.model, config.channels);
+        setSettings({ ...batchImageDefaults(config, model, needs.transparent), ...initialSettings, model, imageModel: model });
+    }, [config, initialSettings, needs.transparent, open]);
     const generationConfig = { ...config, ...settings, taskWorkflowProvider: "model" as const };
     const imageModel = settings.imageModel;
     const modelIssue = (model: string) => batchImageModelIssue(generationConfig, model, needs);
@@ -60,11 +66,11 @@ export function BatchGenerationSettingsDialog({ open, config, rowCount, needs, c
     const [cameraControl, setCameraControl] = useState<CameraControlOptions | undefined>(undefined);
 
     const handleConfigChange = (key: "quality" | "imageResolution" | "imageParameters" | "size" | "transparentBackground" | "count", value: string) => {
-        setSettings((current) => batchImageSettings({ ...current, [key]: value }, current.imageModel, needs.transparent));
+        setSettings((current) => batchImageSettings({ ...current, [key]: value }, current.imageModel, needs.transparent, true));
     };
 
     const handleModelChange = (model: string) => {
-        if (model !== imageModel) setSettings(batchImageDefaults(config, model, needs.transparent));
+        if (model !== imageModel) setSettings({ ...batchImageDefaults(config, model, needs.transparent), count: settings.count });
     };
 
     return (

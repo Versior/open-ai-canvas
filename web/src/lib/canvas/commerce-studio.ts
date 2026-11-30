@@ -37,5 +37,12 @@ export type StudioOptions = {
     y?: number;
     strength?: number;
     extendMode?: "subject" | "mirror";
+    model?: string;
+    imageModel?: string;
+    imageResolution?: string;
+    imageParameters?: string;
+    quality?: string;
+    size?: string;
+    transparentBackground?: string;
 };
 export const needsStudioConsent = (kind: StudioType, inputCount: number) => kind === "studio-try-on" || kind === "studio-recast" || kind === "studio-face-swap" || (kind === "studio-on-model" && inputCount > 1);

@@ -25,7 +25,8 @@ export function batchImageDefaults(config: AiConfig, model: string, transparent:
 export type { ImageRequestSpec } from "@/lib/image-request-size.mjs";
 
 export function reviewBatchImageSettings(config: AiConfig, referenceCounts: readonly number[]): { issue: string; spec?: ImageRequestSpec } {
-    if (!config.model || config.model !== config.imageModel || config.count !== "1") return { issue: "请为每行选择同一个图片型号，每单只生成一张" };
+    const count = Number(config.count);
+    if (!config.model || config.model !== config.imageModel || !Number.isInteger(count) || count < 1 || count > 15) return { issue: "请为每行选择同一个图片型号和有效的生成张数" };
     const profile = modelCapabilityConfigFor(config, config.model).image!;
     const protocol = resolveModelRequestConfig(config, config.model).interfaceType;
     if (!protocol) return { issue: "此型号的图片渠道尚未配置完成" };
@@ -57,7 +58,7 @@ export function confirmedBatchImageConfig(base: AiConfig, output: CanvasNodeData
     const kind = studioOrderKind(output, source);
     if (!kind && !snapshot?.studioSettings) return;
     if (!kind || kind !== source?.type || !snapshot?.studioSettings) throw Error("缺少原功能节点或已确认的订单，请从功能节点重新配置，不会按普通图片生成");
-    const settings = freezeStudioSettings(snapshot.studioSettings);
+    const settings = freezeStudioSettings(snapshot.studioSettings, true);
     const config = { ...base, ...settings, taskWorkflowProvider: "model" as const };
     if (!selectableModelsByCapability(base, "image").includes(settings.model)) throw Error("已确认的图片型号已不可用，未切换到其他型号");
     const { referenceImages, referenceAudios, referenceVideos, characterReferences } = snapshot.context;

@@ -253,13 +253,23 @@ export async function batchImageQuoteTotal(plan, quote, signal) {
 }
 
 /** @template {{ transparentBackground: string }} T @param {T} settings @param {string} model @param {boolean} transparent */
-export function batchImageSettings(settings, model, transparent) {
-    return { ...settings, model, imageModel: model, count: "1", transparentBackground: transparent ? "true" : settings.transparentBackground };
+export function batchImageSettings(settings, model, transparent, preserveCount = false) {
+    return { ...settings, model, imageModel: model, count: preserveCount ? String(Math.max(1, Math.floor(Number(settings.count)) || 1)) : "1", transparentBackground: transparent ? "true" : settings.transparentBackground };
 }
 
 /** Only these public form values may enter the persistent queue, never the channel configuration. */
-export function freezeStudioSettings({ model, imageModel, size, imageResolution, imageParameters = "{}", quality, transparentBackground, count }) {
-    if (!model || model !== imageModel || count !== "1" || ![size, imageResolution, imageParameters, quality].every((v) => typeof v === "string") || !["true", "false"].includes(transparentBackground))
+export function freezeStudioSettings({ model, imageModel, size, imageResolution, imageParameters = "{}", quality, transparentBackground, count }, allowMultiple = false) {
+    const outputCount = Number(count);
+    if (
+        !model ||
+        model !== imageModel ||
+        !Number.isInteger(outputCount) ||
+        outputCount < 1 ||
+        outputCount > 15 ||
+        (!allowMultiple && outputCount !== 1) ||
+        ![size, imageResolution, imageParameters, quality].every((v) => typeof v === "string") ||
+        !["true", "false"].includes(transparentBackground)
+    )
         throw Error("图片订单参数不完整，请重新确认型号、画幅和画质");
     return { model, imageModel, size, imageResolution, imageParameters, quality, transparentBackground, count };
 }
@@ -316,7 +326,15 @@ export function bindStudioOrder(output, graph, refs, config, snapshot, draftCurr
             m?.batchRowId !== rowId
         )
             throw Error("功能节点、草稿或结果连接已变化，请回到原节点核对");
-        if (config.taskWorkflowProvider !== "model" || (m.workflowProvider && m.workflowProvider !== "model") || config.count !== "1" || !config.model || m.model !== config.model || (snapshot && selectedModel !== config.model))
+        const supportsMultipleOutputs = ["multi-model", "pose-variation", "action-variation"].includes(kind);
+        if (
+            config.taskWorkflowProvider !== "model" ||
+            (m.workflowProvider && m.workflowProvider !== "model") ||
+            (!supportsMultipleOutputs && config.count !== "1") ||
+            !config.model ||
+            m.model !== config.model ||
+            (snapshot && selectedModel !== config.model)
+        )
             throw Error("结果型号与已确认的图片订单不一致，未提交任务");
         if ((m.count != null && String(m.count) !== config.count) || ["size", "quality", "imageResolution", "imageParameters", "transparentBackground"].some((key) => config[key] !== undefined && m[key] !== config[key]))
             throw Error("结果参数已变化，请重新确认图片订单");

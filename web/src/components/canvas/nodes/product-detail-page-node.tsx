@@ -7,6 +7,8 @@ import { getActiveUserScope } from "@/lib/user-scope";
 import { exportDetailPage } from "@/services/canvas-detail-page-export";
 import { CanvasFileDownload } from "./canvas-file-download";
 import { CanvasNodeType, type CanvasBatchRow, type CanvasBatchTableData, type CanvasNodeData } from "@/types/canvas";
+import { CanvasFunctionGenerationSettings } from "../canvas-function-generation-settings";
+import { useEffectiveConfig } from "@/stores/use-config-store";
 
 type Props = {
     node: CanvasNodeData;
@@ -42,6 +44,7 @@ export function SharedProductDetailPage({ node }: { node: CanvasNodeData }) {
 }
 
 export function ProductDetailPageNodeContent({ node, inputs, nodeById, readOnly, onPatch, onRow, onGenerate, onRetry }: Props) {
+    const globalConfig = useEffectiveConfig();
     const table = node.metadata?.batchTable;
     const input = inputs.length === 1 && inputs[0].type === CanvasNodeType.Image && inputs[0].metadata?.storageKey ? inputs[0] : undefined;
     const current = detailPageInputMatches(table, input);
@@ -55,6 +58,7 @@ export function ProductDetailPageNodeContent({ node, inputs, nodeById, readOnly,
     const canGenerate = current && !!table?.productLock?.trim() && chosen.length > 0 && chosen.every(({ row }) => row.prompt.trim());
     const ready = rows.flatMap(({ row, screen, output, title }) => (screen.state === "done" && output?.metadata?.storageKey ? [{ id: row.id, title, headline: row.cells?.headline || "", storageKey: output.metadata.storageKey }] : []));
     const complete = current && detailPageSlots.length === ready.length && detailPageSlots.every((slot, i) => ready[i].id === slot.id);
+    const generationSettings = table?.generationSettings || {};
     return (
         <FunctionCard
             tool={node.type}
@@ -83,6 +87,7 @@ export function ProductDetailPageNodeContent({ node, inputs, nodeById, readOnly,
                 )
             }
         >
+            <CanvasFunctionGenerationSettings config={globalConfig} values={generationSettings} referenceCount={1} onChange={(patch) => onPatch?.({ generationSettings: { ...generationSettings, ...patch } })} />
             {!rows.length ? (
                 <>
                     <FunctionSource label="商品原图" alt="详情页商品预览" input={input} empty="请接入一张已保存的商品原图" />

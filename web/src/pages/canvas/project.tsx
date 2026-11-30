@@ -2157,6 +2157,7 @@ function CanvasViewportPage() {
         addReferenceColumn: addBatchReferenceColumn,
         addRow: addBatchRow,
         batchGenDialogConfig,
+        batchGenDialogInitialSettings,
         batchGenDialogNeeds,
         batchGenDialogConcurrency,
         batchGenDialogOpen,
@@ -2506,6 +2507,7 @@ function CanvasViewportPage() {
                     <LocalEditNodeContent
                         node={contentNode}
                         inputs={nodeGraphContext.getInputNodes?.(contentNode.id) || []}
+                        onPatch={(patch) => updateNodeMetadataFromContent(contentNode.id, patch)}
                         onOpen={(binding) => {
                             setLocalEdit(binding);
                             setRegionEditNodeId(contentNode.id);
@@ -2525,6 +2527,7 @@ function CanvasViewportPage() {
                         nodeById={nodeById}
                         onTarget={(id) => updateNodeMetadataFromContent(contentNode.id, { [targetField]: id })}
                         onSubject={(subject) => updateNodeMetadataFromContent(contentNode.id, { transferSubject: subject })}
+                        onPatch={(patch) => updateNodeMetadataFromContent(contentNode.id, patch)}
                         onConnect={(id) => connectNodes({ nodeId: id, handleType: "source" }, contentNode.id)}
                         onPick={(library) => pickCast(contentNode, library)}
                         onOpen={(session) => {
@@ -4139,6 +4142,7 @@ function CanvasViewportPage() {
                                     needs={batchGenDialogNeeds}
                                     rowCount={batchGenDialogRowCount}
                                     concurrency={batchGenDialogConcurrency}
+                                    initialSettings={batchGenDialogInitialSettings}
                                     onClose={closeBatchGenDialog}
                                     onConfirm={confirmBatchGenDialog}
                                 />

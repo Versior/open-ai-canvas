@@ -4,6 +4,9 @@ import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { ChevronDown, Dice5, Image as ImageIcon, LoaderCircle, MessageSquare, Music2, Play, Video, Workflow as WorkflowIcon, AppWindow, SlidersHorizontal } from "lucide-react";
 
 import { Switch } from "@/components/ui/base/switch";
+import { ImageProfileControls } from "@/components/image-settings-panel";
+import { ModelPicker } from "@/components/model-picker";
+import { VideoSettingsPanel } from "@/components/video-settings-panel";
 
 import {
     configuredModelMatchesCapability,
@@ -12,6 +15,7 @@ import {
     normalizeRunningHubCapability,
     resolveModelChannel,
     useEffectiveConfig,
+    resolveModelRequestConfig,
     type AiConfig,
     type RunningHubCapability,
     type RunningHubWorkflow,
@@ -40,7 +44,7 @@ import {
     workflowVideoFieldsFromJson,
     type WorkflowVideoFieldLike,
 } from "@/lib/model-capabilities";
-import { defaultImageParamsForModel, modelCompatibilityError, modelRequestOptions, resolveCompatibleModel, resolveModelGenerationDefaults, type ModelRequirements } from "@/lib/model-selection";
+import { modelCompatibilityError, modelRequestOptions, resolveCompatibleModel, resolveModelGenerationDefaults, type ModelRequirements } from "@/lib/model-selection";
 import { resolveCanvasWorkflowProvider } from "@/lib/canvas/canvas-workflow";
 import { canonicalGenerationMetadata, nodeGenerationPrompt } from "@/lib/canvas/generation-contract";
 import type { CanvasAudioSettingKey } from "./canvas-audio-settings-popover";
@@ -50,6 +54,7 @@ import { usePluginStore } from "@/stores/use-plugin-store";
 import type { CanvasGenerationMode, CanvasNodeData, CanvasNodeMetadata, CanvasVideoEditOperation, CanvasWorkspaceMode } from "@/types/canvas";
 import { Select } from "@/components/ui/base/select";
 import { mediaSettingIssues, resolvedMediaConfig } from "@/lib/media-settings";
+import { useGenerationBatchLimit } from "@/lib/generation-batch-limit";
 
 type CanvasConfigNodePanelProps = {
     node: CanvasNodeData;
@@ -99,6 +104,7 @@ export function CanvasConfigNodePanel({ node, isRunning, inputSummary, onConfigC
     const globalConfig = useEffectiveConfig();
     const runtimeStatuses = usePluginStore((state) => state.runtimeStatuses);
     const theme = canvasThemes[useActiveTheme()];
+    const generationBatchLimit = useGenerationBatchLimit();
     const mode = node.metadata?.generationMode === "video" || node.metadata?.generationMode === "audio" ? node.metadata.generationMode : "image";
     node = { ...node, metadata: canonicalGenerationMetadata(node, mode) };
     const simpleMode = workspaceMode === "simple";
@@ -130,6 +136,8 @@ export function CanvasConfigNodePanel({ node, isRunning, inputSummary, onConfigC
         ),
     };
     const config = buildNodeConfig(globalConfig, node, mode, requirements);
+    const imageProfile = mode === "image" ? modelCapabilityConfigFor(config, config.model).image : undefined;
+    const videoProfile = mode === "video" ? modelCapabilityConfigFor(config, config.model).video : undefined;
     const defaultWorkflowCapability = normalizeRunningHubCapability(globalConfig.runningHub.capability);
     const selectedRunningHubWorkflow = globalConfig.runningHub.workflows.find(
         (item) => item.workflowId.trim() === node.metadata?.runningHubWorkflowId?.trim() && (!node.metadata?.runningHubWorkflowKind || runningHubWorkflowKind(item) === node.metadata.runningHubWorkflowKind),
@@ -304,7 +312,7 @@ export function CanvasConfigNodePanel({ node, isRunning, inputSummary, onConfigC
 
             {simpleMode ? (
                 <div className="rounded-lg px-3 py-2 text-[var(--fs-label)]" style={{ background: theme.node.fill, color: theme.node.muted }}>
-                    将使用当前默认模型与生成参数
+                    默认参数已填入，也可以在下方按节点覆盖
                 </div>
             ) : (
                 <div className="flex min-w-0 flex-col gap-3">
@@ -363,6 +371,45 @@ export function CanvasConfigNodePanel({ node, isRunning, inputSummary, onConfigC
                     </div>
                 </div>
             )}
+
+            {workflowProvider === "model" ? (
+                <div
+                    className="flex min-w-0 flex-col gap-3 rounded-lg border px-3 py-3"
+                    style={{ background: theme.node.fill, borderColor: theme.node.stroke }}
+                    data-canvas-no-zoom
+                    onMouseDown={(event) => event.stopPropagation()}
+                    onPointerDown={(event) => event.stopPropagation()}
+                >
+                    <div className="text-[var(--fs-tiny)] font-semibold" style={{ color: theme.node.muted }}>
+                        模型与输出
+                    </div>
+                    <ModelPicker config={config} value={config.model} capability={mode} requirements={requirements} fullWidth showSelectedPrice={false} onChange={(model) => onConfigChange(node.id, { model })} />
+                    {imageProfile ? (
+                        <ImageProfileControls
+                            key={config.model}
+                            config={config}
+                            profile={imageProfile}
+                            protocol={resolveModelRequestConfig(config, config.model).interfaceType}
+                            referenceCounts={[inputSummary.imageCount + inputSummary.characterCount]}
+                            theme={theme}
+                            showTitle={false}
+                            showSizePreview={false}
+                            countLimit={generationBatchLimit}
+                            className="w-full space-y-3"
+                            onConfigChange={(key, value) => {
+                                if (key === "count") {
+                                    onConfigChange(node.id, { count: Math.max(1, Number(value) || 1) });
+                                } else if (key === "size") {
+                                    onConfigChange(node.id, { size: value, imageSizeSource: "user" });
+                                } else {
+                                    onConfigChange(node.id, { [key]: value } as Partial<CanvasNodeMetadata>);
+                                }
+                            }}
+                        />
+                    ) : null}
+                    {videoProfile ? <VideoSettingsPanel config={config} onConfigChange={(key, value) => onConfigChange(node.id, videoConfigPatch(key, value))} theme={theme} showTitle={false} className="w-full space-y-3" /> : null}
+                </div>
+            ) : null}
 
             {dynamicWorkflowFields.length ? <WorkflowParameterControls fields={dynamicWorkflowFields} node={node} theme={theme} onConfigChange={onConfigChange} /> : null}
 

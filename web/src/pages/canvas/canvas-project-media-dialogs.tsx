@@ -84,23 +84,89 @@ export function CanvasProjectMediaDialogs({
     return (
         <>
             {cropNode?.metadata?.content ? <CanvasNodeCropDialog dataUrl={cropNode.metadata.content} open onClose={onCloseCrop} onConfirm={(crop) => onCrop(cropNode, crop)} /> : null}
-            {annotationNode?.metadata?.content ? <CanvasNodeAnnotationDialog image={{ url: annotationNode.metadata.content, storageKey: annotationNode.metadata.storageKey }} open onClose={onCloseAnnotation} onConfirm={(dataUrl) => { if (typeof dataUrl === "string") onAnnotate(annotationNode, dataUrl); }} /> : null}
-            {annotationEditNode?.metadata?.content ? <CanvasNodeAnnotationDialog image={{ url: annotationEditNode.metadata.content, storageKey: annotationEditNode.metadata.storageKey }} editMode open onClose={onCloseAnnotationEdit} onConfirm={(payload) => { if (typeof payload !== "string") onAnnotationEdit(annotationEditNode, payload); }} /> : null}
-            {regionEditNode && (imageKey || regionEditNode.metadata?.content) ? <CanvasNodeRegionEditDialog image={{ url: regionEditNode.metadata?.content || "", storageKey: imageKey }} pairedEdit={pairedEdit} localEdit={localEdit} localDraft={regionEditNode.metadata?.localEditDraft} checkLocalBinding={checkLocalBinding} onSaveDraft={onSaveLocalDraft} config={{ ...config, model: regionEditNode.metadata?.model || config.model, imageModel: regionEditNode.metadata?.model || config.imageModel, size: regionEditNode.metadata?.size || config.size, quality: regionEditNode.metadata?.quality || config.quality, count: String(regionEditNode.metadata?.count || config.count) }} open onClose={onCloseRegionEdit} onConfirm={(payload) => onRegionEdit(regionEditNode, payload)} /> : null}
+            {annotationNode?.metadata?.content ? (
+                <CanvasNodeAnnotationDialog
+                    image={{ url: annotationNode.metadata.content, storageKey: annotationNode.metadata.storageKey }}
+                    open
+                    onClose={onCloseAnnotation}
+                    onConfirm={(dataUrl) => {
+                        if (typeof dataUrl === "string") onAnnotate(annotationNode, dataUrl);
+                    }}
+                />
+            ) : null}
+            {annotationEditNode?.metadata?.content ? (
+                <CanvasNodeAnnotationDialog
+                    image={{ url: annotationEditNode.metadata.content, storageKey: annotationEditNode.metadata.storageKey }}
+                    editMode
+                    open
+                    onClose={onCloseAnnotationEdit}
+                    onConfirm={(payload) => {
+                        if (typeof payload !== "string") onAnnotationEdit(annotationEditNode, payload);
+                    }}
+                />
+            ) : null}
+            {regionEditNode && (imageKey || regionEditNode.metadata?.content) ? (
+                <CanvasNodeRegionEditDialog
+                    image={{ url: regionEditNode.metadata?.content || "", storageKey: imageKey }}
+                    pairedEdit={pairedEdit}
+                    localEdit={localEdit}
+                    localDraft={regionEditNode.metadata?.localEditDraft}
+                    checkLocalBinding={checkLocalBinding}
+                    onSaveDraft={onSaveLocalDraft}
+                    config={{
+                        ...config,
+                        model: regionEditNode.metadata?.model || config.model,
+                        imageModel: regionEditNode.metadata?.model || config.imageModel,
+                        imageResolution: regionEditNode.metadata?.imageResolution || config.imageResolution,
+                        imageParameters: regionEditNode.metadata?.imageParameters || config.imageParameters,
+                        size: regionEditNode.metadata?.size || config.size,
+                        quality: regionEditNode.metadata?.quality || config.quality,
+                        transparentBackground: regionEditNode.metadata?.transparentBackground || config.transparentBackground,
+                        count: String(regionEditNode.metadata?.count || config.count),
+                    }}
+                    open
+                    onClose={onCloseRegionEdit}
+                    onConfirm={(payload) => onRegionEdit(regionEditNode, payload)}
+                />
+            ) : null}
             {upscaleNode?.metadata?.content ? <CanvasNodeUpscaleDialog dataUrl={upscaleNode.metadata.content} open onClose={onCloseUpscale} onConfirm={(params) => onUpscale(upscaleNode, params)} /> : null}
             {imageEditNode && (imageEditNode.metadata?.storageKey || imageEditNode.metadata?.content) ? (
-                <CanvasOriginalImageDialog key={`${imageEditNode.id}:${imageEditPreset || "edit"}:${imageEditNode.metadata.storageKey || imageEditNode.metadata.content}`} node={imageEditNode} title={imageEditPreset === "remove-background" ? "去除背景" : "图片编辑"} onClose={onCloseImageEdit}>
-                    {url => <CanvasNodeImageEditDialog dataUrl={url} preset={imageEditPreset} config={{ ...config,
-                        imageModel: imageEditNode.metadata?.model || config.imageModel,
-                        size: imageEditNode.metadata?.size ?? config.size,
-                        quality: imageEditNode.metadata?.quality ?? config.quality,
-                        transparentBackground: imageEditNode.metadata?.transparentBackground ?? config.transparentBackground,
-                    }} open onClose={onCloseImageEdit} onConfirm={payload => onImageOperation(imageEditNode, payload)} />}
+                <CanvasOriginalImageDialog
+                    key={`${imageEditNode.id}:${imageEditPreset || "edit"}:${imageEditNode.metadata.storageKey || imageEditNode.metadata.content}`}
+                    node={imageEditNode}
+                    title={imageEditPreset === "remove-background" ? "去除背景" : "图片编辑"}
+                    onClose={onCloseImageEdit}
+                >
+                    {(url) => (
+                        <CanvasNodeImageEditDialog
+                            dataUrl={url}
+                            preset={imageEditPreset}
+                            config={{
+                                ...config,
+                                imageModel: imageEditNode.metadata?.model || config.imageModel,
+                                size: imageEditNode.metadata?.size ?? config.size,
+                                quality: imageEditNode.metadata?.quality ?? config.quality,
+                                transparentBackground: imageEditNode.metadata?.transparentBackground ?? config.transparentBackground,
+                            }}
+                            open
+                            onClose={onCloseImageEdit}
+                            onConfirm={(payload) => onImageOperation(imageEditNode, payload)}
+                        />
+                    )}
                 </CanvasOriginalImageDialog>
             ) : null}
             {layerDecompositionNode && (layerDecompositionNode.metadata?.storageKey || layerDecompositionNode.metadata?.content) ? (
                 <CanvasOriginalImageDialog key={`${layerDecompositionNode.id}:${layerDecompositionNode.metadata.storageKey || layerDecompositionNode.metadata.content}`} node={layerDecompositionNode} title="AI 图层拆分" onClose={onCloseLayerDecomposition}>
-                    {(url) => <CanvasNodeLayerDecompositionDialog dataUrl={url} forPsd={forPsd} config={{ ...config, model: layerDecompositionNode.metadata?.model || config.model, imageModel: layerDecompositionNode.metadata?.model || config.imageModel }} open onClose={onCloseLayerDecomposition} onConfirm={(payload) => onLayerDecomposition(layerDecompositionNode, payload)} />}
+                    {(url) => (
+                        <CanvasNodeLayerDecompositionDialog
+                            dataUrl={url}
+                            forPsd={forPsd}
+                            config={{ ...config, model: layerDecompositionNode.metadata?.model || config.model, imageModel: layerDecompositionNode.metadata?.model || config.imageModel }}
+                            open
+                            onClose={onCloseLayerDecomposition}
+                            onConfirm={(payload) => onLayerDecomposition(layerDecompositionNode, payload)}
+                        />
+                    )}
                 </CanvasOriginalImageDialog>
             ) : null}
             {textEditNode?.metadata?.content ? <CanvasNodeTextEditDialog dataUrl={textEditNode.metadata.content} open onClose={onCloseTextEdit} onDetect={onDetectText} onConfirm={(payload) => onTextEdit(textEditNode, payload)} /> : null}

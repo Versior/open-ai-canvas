@@ -18,6 +18,8 @@ import { orderedStudioInputs, studioLead, studioBindingsCurrent, studioDraft, st
 import { studioNodeExecution } from "@/lib/canvas/commerce-image-edits.mjs";
 import { renderStudioFile } from "@/services/canvas-commerce-studio";
 import type { CanvasBatchTableData, CanvasNodeData } from "@/types/canvas";
+import { CanvasFunctionGenerationSettings } from "../canvas-function-generation-settings";
+import { useEffectiveConfig } from "@/stores/use-config-store";
 
 type Props = {
     kind: Exclude<StudioType, "studio-psd">;
@@ -80,6 +82,7 @@ function Range({ label, value, min, max, unit, onChange }: { label: string; valu
     );
 }
 export function CommerceStudioNode({ kind, node, inputs, nodeById, onConnect, onPick, onPatch, onGenerate, onRetry, onPlace }: Props) {
+    const globalConfig = useEffectiveConfig();
     const tool = studioTools[kind],
         table = node.metadata?.batchTable,
         o = table?.studioOptions ?? {},
@@ -105,6 +108,26 @@ export function CommerceStudioNode({ kind, node, inputs, nodeById, onConnect, on
         angles = kind === "studio-angles";
     const issue = studioInputIssue(kind, ordered, o) || (consent && !frozen && signed !== signature ? "请确认人物及服装的使用权" : "") || (angles && !views.length ? "请选择拍摄角度" : "");
     const set = (patch: Partial<StudioOptions>) => onPatch({ studioOptions: { ...o, ...patch } });
+    const generationSettings = {
+        model: table?.generationSettings?.model || o.model,
+        imageModel: table?.generationSettings?.imageModel || o.imageModel,
+        imageResolution: table?.generationSettings?.imageResolution || o.imageResolution,
+        imageParameters: table?.generationSettings?.imageParameters || o.imageParameters,
+        quality: table?.generationSettings?.quality || o.quality,
+        size: table?.generationSettings?.size || o.size,
+        transparentBackground: table?.generationSettings?.transparentBackground || o.transparentBackground,
+        count: table?.generationSettings?.count ?? (o.count === undefined ? undefined : String(o.count)),
+    };
+    const studioGenerationOptions: Partial<StudioOptions> = {
+        model: generationSettings.model,
+        imageModel: generationSettings.imageModel,
+        imageResolution: generationSettings.imageResolution,
+        imageParameters: generationSettings.imageParameters,
+        quality: generationSettings.quality,
+        size: generationSettings.size,
+        transparentBackground: generationSettings.transparentBackground,
+        count: generationSettings.count === undefined ? undefined : Number(generationSettings.count),
+    };
     const leads = tool.max === 2 || kind === "studio-on-model",
         otherLabel = kind === "studio-scene" ? "场景底图" : kind === "studio-try-on" ? "指定服装" : "新模特参考";
     const second = ordered.find((n) => n !== lead && n.id !== o.poseId);
@@ -143,7 +166,7 @@ export function CommerceStudioNode({ kind, node, inputs, nodeById, onConnect, on
                     ) : (
                         <>
                             <span role="status">{issue || "草稿不扣费"}</span>
-                            <Button type="primary" disabled={locked || !!issue} onClick={() => onPatch(studioDraft(model, ordered, { ...o, consent: signed === signature }))}>
+                            <Button type="primary" disabled={locked || !!issue} onClick={() => onPatch(studioDraft(model, ordered, { ...o, ...studioGenerationOptions, consent: signed === signature }))}>
                                 保存生成草稿
                             </Button>
                         </>
@@ -165,6 +188,18 @@ export function CommerceStudioNode({ kind, node, inputs, nodeById, onConnect, on
             }
         >
             {executionControl}
+            {model && !frozen ? (
+                <CanvasFunctionGenerationSettings
+                    config={globalConfig}
+                    values={generationSettings}
+                    referenceCount={Math.max(1, ordered.length)}
+                    onChange={(patch) => {
+                        const next = { ...generationSettings, ...patch };
+                        const nextStudioOptions: Partial<StudioOptions> = { ...studioGenerationOptions, ...patch, count: patch.count === undefined ? studioGenerationOptions.count : Number(patch.count) };
+                        onPatch({ generationSettings: next, studioOptions: { ...o, ...nextStudioOptions } });
+                    }}
+                />
+            ) : null}
             <FunctionSource label={tool.source} input={lead} alt={`${tool.source}预览`} empty="连接原图，或从画布选择">
                 {leads && ordered.length > 1 && !frozen ? (
                     <select

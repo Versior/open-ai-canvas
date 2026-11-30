@@ -76,7 +76,8 @@ export function prepareCanvasBatchTableGeneration({
     const lastResultSignatureByRowId = new Map<string, string | undefined>();
     const targets: CanvasBatchGenerationTarget[] = [];
     const inputNodes = new Map(nodes.map((node) => [node.id, node]));
-    const selection = freezeStudioSettings(settings);
+    const studioRowsOwnCount = (isStudioModel(sourceNode.type) && ![CanvasNodeType.MultiModel, CanvasNodeType.PoseVariation, CanvasNodeType.ActionVariation].includes(sourceNode.type as CanvasNodeType)) || detail;
+    const selection = freezeStudioSettings(studioRowsOwnCount ? { ...settings, count: "1" } : settings, true);
     const model = selection.model;
     const mergedConfig = { ...config, ...selection, taskWorkflowProvider: "model" as const };
     const needs = batchImageNeeds(sourceNode.type, rows);
@@ -124,7 +125,7 @@ export function prepareCanvasBatchTableGeneration({
             imageParameters: selection.imageParameters,
             quality: mergedConfig.quality,
             transparentBackground: mergedConfig.transparentBackground,
-            count: 1,
+            count: Number(selection.count),
             generationMode: "image" as const,
             generationType: "edit" as const,
             workflowKind: "final" as const,

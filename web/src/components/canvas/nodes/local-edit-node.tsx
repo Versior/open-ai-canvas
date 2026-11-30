@@ -6,9 +6,11 @@ import { FunctionCard } from "./function-card";
 import { isFashionOriginal } from "@/lib/canvas/fashion-batch";
 import { IMAGE_REGION_COLOR } from "@/lib/canvas/image-region-edit";
 import { canRestoreLocalEditDraft, type LocalEditBinding, type LocalEditDraft } from "@/lib/canvas/local-edit";
-import type { CanvasNodeData } from "@/types/canvas";
+import { CanvasFunctionGenerationSettings } from "../canvas-function-generation-settings";
+import { useEffectiveConfig } from "@/stores/use-config-store";
+import type { CanvasNodeData, CanvasNodeMetadata } from "@/types/canvas";
 
-type Props = { node: CanvasNodeData; inputs: CanvasNodeData[]; onOpen: (binding: LocalEditBinding) => void };
+type Props = { node: CanvasNodeData; inputs: CanvasNodeData[]; onOpen: (binding: LocalEditBinding) => void; onPatch?: (patch: Partial<CanvasNodeMetadata>) => void };
 
 function InputGuide() {
     return (
@@ -97,13 +99,24 @@ function SourcePlate({ input, draft }: { input: CanvasNodeData; draft: LocalEdit
     );
 }
 
-export function LocalEditNodeContent({ node, inputs, onOpen }: Props) {
+export function LocalEditNodeContent({ node, inputs, onOpen, onPatch }: Props) {
+    const globalConfig = useEffectiveConfig();
     const input = inputs.length === 1 && isFashionOriginal(inputs[0]) ? inputs[0] : undefined;
     const key = input?.metadata?.storageKey;
     const binding = input && key ? { toolId: node.id, sourceId: input.id, storageKey: key } : undefined;
     const draft = node.metadata?.localEditDraft;
     const saved = binding && draft?.size && canRestoreLocalEditDraft(draft, binding, draft.size) ? draft : null;
     const protectedCount = saved?.regions.filter((r) => r.protect).length ?? 0;
+    const generationSettings = saved?.settings || {
+        model: node.metadata?.model,
+        imageModel: node.metadata?.model,
+        imageResolution: node.metadata?.imageResolution,
+        imageParameters: node.metadata?.imageParameters,
+        quality: node.metadata?.quality,
+        size: node.metadata?.size,
+        transparentBackground: node.metadata?.transparentBackground,
+        count: node.metadata?.count === undefined ? undefined : String(node.metadata.count),
+    };
     return (
         <FunctionCard
             tool={node.type}
@@ -120,6 +133,16 @@ export function LocalEditNodeContent({ node, inputs, onOpen }: Props) {
                 </>
             }
         >
+            <CanvasFunctionGenerationSettings
+                config={globalConfig}
+                values={generationSettings}
+                referenceCount={1}
+                onChange={(patch) => {
+                    if (saved) onPatch?.({ localEditDraft: { ...saved, settings: { ...saved.settings, ...patch } } });
+                    const { count, imageModel: _imageModel, ...rest } = patch;
+                    onPatch?.({ ...rest, ...(patch.model ? { model: patch.model } : {}), ...(count === undefined ? {} : { count: Math.max(1, Number(count) || 1) }) });
+                }}
+            />
             {binding && input ? <SourcePlate key={`${binding.storageKey}:${!!saved}`} input={input} draft={saved} /> : <InputGuide />}
             {saved ? (
                 <div className="local-edit-record">

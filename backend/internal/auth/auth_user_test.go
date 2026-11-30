@@ -54,3 +54,23 @@ func TestPublicAuthUserKeepsLocalUserWithoutIdentity(t *testing.T) {
 		t.Fatalf("PublicAuthUser() = %#v", result)
 	}
 }
+
+func TestPublicAuthUserUsesQQAvatarWhenNoCustomAvatar(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AutoMigrate(&model.User{}, &model.UserIdentity{}); err != nil {
+		t.Fatal(err)
+	}
+	user := model.User{ID: "user-qq", Username: "qq-user", DisplayName: "QQ User", QQ: "12345678", Role: model.UserRoleUser, Status: model.UserStatusActive}
+
+	result, err := (New(repository.New(db), nil, nil)).PublicAuthUser(&user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "https://q1.qlogo.cn/g?b=qq&nk=12345678&s=100"
+	if result.AvatarURL != want {
+		t.Fatalf("PublicAuthUser() avatar URL = %q, want %q", result.AvatarURL, want)
+	}
+}

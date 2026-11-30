@@ -8,6 +8,8 @@ import type { CastLibrary } from "@/lib/canvas/canvas-cast-library";
 import { batchReceiptLabel, batchRowReceipt } from "@/lib/canvas/canvas-batch-receipt";
 import { createFashionBatchDraft, fashionBatchInputsMatch, fashionBatchProblem, isFashionOriginal, MAX_FASHION_VARIANTS, orderedActionSteps } from "@/lib/canvas/fashion-batch";
 import { CanvasNodeType, type CanvasBatchRow, type CanvasBatchTableData, type CanvasNodeData } from "@/types/canvas";
+import { CanvasFunctionGenerationSettings } from "../canvas-function-generation-settings";
+import { useEffectiveConfig } from "@/stores/use-config-store";
 
 type Props = {
     node: CanvasNodeData;
@@ -37,6 +39,7 @@ function ConfirmModelDraft({ disabled, onConfirm }: { disabled: boolean; onConfi
 }
 
 export function FashionBatchNodeContent({ node, inputs, nodeById, onPatch, onRow, onPick, onConnect, onGenerate, onRetry }: Props) {
+    const globalConfig = useEffectiveConfig();
     const pose = node.type === CanvasNodeType.PoseVariation;
     const action = node.type === CanvasNodeType.ActionVariation;
     const fixedPerson = pose || action;
@@ -53,6 +56,7 @@ export function FashionBatchNodeContent({ node, inputs, nodeById, onPatch, onRow
     const current = fashionBatchInputsMatch(kind, table, inputs);
     const rows = (table?.rows || []).map((row) => ({ row, receipt: batchRowReceipt(node, row, nodeById.get(row.outputNodeId || "")) }));
     const chosen = rows.filter(({ row, receipt }) => receipt.state === "draft" && row.enabled);
+    const generationSettings = table?.generationSettings || {};
     return (
         <FunctionCard
             tool={kind}
@@ -78,6 +82,7 @@ export function FashionBatchNodeContent({ node, inputs, nodeById, onPatch, onRow
                 )
             }
         >
+            <CanvasFunctionGenerationSettings config={globalConfig} values={generationSettings} referenceCount={2} onChange={(patch) => onPatch({ generationSettings: { ...generationSettings, ...patch } })} />
             {rows.length ? (
                 <>
                     <FunctionSource label={anchorLabel} input={anchor} alt={`${anchorLabel}预览`} empty="原图已断开" />

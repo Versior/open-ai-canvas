@@ -340,6 +340,8 @@ export type CanvasBatchReferenceColumn = {
     type?: CanvasBatchColumnType;
 };
 export type CanvasBatchTableData = {
+    /** 最近一次在功能节点/批量表中确认的图片生成参数，用于重开后恢复选择。 */
+    generationSettings?: Partial<Pick<AiConfig, "model" | "imageModel" | "imageResolution" | "imageParameters" | "quality" | "size" | "transparentBackground" | "count">>;
     studioInputs?: { id: string; storageKey: string }[];
     studioOptions?: StudioOptions;
     operation: CanvasBatchOperation;

@@ -25,6 +25,8 @@ import { generationErrorMessage } from "@/lib/generation-error";
 import { BATCH_COLUMN_HEADER_HEIGHT, BATCH_ROW_HEIGHT, batchOutputResultPending, batchRowInputChanged, type BatchScroll } from "@/lib/canvas/canvas-batch-references";
 import { batchRenderedRowIndices, batchVisibleRowRange, BATCH_VIRTUAL_ROW_THRESHOLD } from "@/lib/canvas/canvas-batch-window";
 import { sameBatchReferenceNode } from "@/lib/canvas/canvas-batch-row-equality";
+import { CanvasFunctionGenerationSettings } from "./canvas-function-generation-settings";
+import { useEffectiveConfig } from "@/stores/use-config-store";
 
 type ReferenceCell = { rowId: string; columnIndex: number };
 
@@ -78,7 +80,9 @@ function stopScrollbarMouseDown(event: ReactMouseEvent<HTMLDivElement>) {
 }
 
 export function CanvasBatchTableNodeContent({ node, nodes, connections, batch, theme, onPatchTable, onAddRow, onRemoveRow, onUpdateRow, onFillRows, onGenerate, onCreateStoryboard, onRetryItem, onAddReferenceColumn, onRemoveReferenceColumn, onReorderReferenceColumns, onMoveReferenceCell, onUploadReference, onPickReference, onRemoveReference, onScrollChange, onFocusOutput, onConnectStart, onConnectDrop, readOnly = false }: Props) {
+    const globalConfig = useEffectiveConfig();
     const table = node.metadata?.batchTable || { operation: "try_on" as const, concurrency: 10, rows: [] };
+    const generationSettings = table.generationSettings || {};
     const referenceColumns = useMemo(() => batchReferenceColumns(table), [table.referenceColumns]);
     const textColumns = useMemo(() => batchTextColumns(table), [table.textColumns]);
     const globalPrompt = table.globalPrompt || "";
@@ -231,6 +235,7 @@ export function CanvasBatchTableNodeContent({ node, nodes, connections, batch, t
             {!readOnly ? <BatchReferenceHandles columns={referenceColumns} theme={theme} onConnectStart={onConnectStart} onConnectDrop={onConnectDrop} /> : null}
 
             <div className="shrink-0 overflow-hidden rounded-t-[inherit] border-b" style={{ borderColor: theme.node.stroke, background: subtleSurface }}>
+                {!storyboardTable ? <div className="px-3 pt-3"><CanvasFunctionGenerationSettings config={globalConfig} values={generationSettings} referenceCount={Math.max(1, connectedImageCount)} onChange={(patch) => onPatchTable({ generationSettings: { ...generationSettings, ...patch } })} /></div> : null}
                 <div data-canvas-batch-drag className="flex h-11 cursor-grab items-center gap-2 px-3 active:cursor-grabbing">
                     <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden" onPointerDown={(event) => event.stopPropagation()}>
                         {/* 拆解分镜表的下一步是视频脚本；换装、创意生图、电商创作这几种图片任务类型对它没有意义。 */}

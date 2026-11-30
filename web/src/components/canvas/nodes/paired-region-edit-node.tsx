@@ -6,7 +6,9 @@ import { Button } from "antd";
 import { Link2 } from "lucide-react";
 import { isFashionOriginal } from "@/lib/canvas/fashion-batch";
 import { freezePairedEditInputs, pairedEditIssue, pairedTargetField, type PairedEditKind, type PairedEditSession } from "@/lib/canvas/paired-region-edit";
-import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
+import { CanvasNodeType, type CanvasNodeData, type CanvasNodeMetadata } from "@/types/canvas";
+import { CanvasFunctionGenerationSettings } from "../canvas-function-generation-settings";
+import { useEffectiveConfig } from "@/stores/use-config-store";
 
 type Props = {
     kind: PairedEditKind;
@@ -18,9 +20,11 @@ type Props = {
     onConnect: (id: string) => void;
     onPick: (library: CastLibrary) => void;
     onOpen: (session: PairedEditSession) => void;
+    onPatch?: (patch: Partial<CanvasNodeMetadata>) => void;
 };
 
-export function PairedRegionEditNodeContent({ kind, node, inputs, nodeById, onTarget, onSubject, onConnect, onPick, onOpen }: Props) {
+export function PairedRegionEditNodeContent({ kind, node, inputs, nodeById, onTarget, onSubject, onConnect, onPick, onOpen, onPatch }: Props) {
+    const globalConfig = useEffectiveConfig();
     const [confirmedSubject, setConfirmedSubject] = useState<string | null>(null);
     const transfer = kind === CanvasNodeType.ObjectTransfer;
     const subject = transfer ? node.metadata?.transferSubject?.trim() || "" : "";
@@ -31,6 +35,16 @@ export function PairedRegionEditNodeContent({ kind, node, inputs, nodeById, onTa
     const inputIssue = pairedEditIssue(kind, node, inputs, "transparent");
     const aiIssue = pairedEditIssue(kind, node, inputs);
     const selectClass = "w-full rounded-md border border-border bg-background px-2 py-1.5 text-foreground";
+    const generationSettings = {
+        model: node.metadata?.model,
+        imageModel: node.metadata?.model,
+        imageResolution: node.metadata?.imageResolution,
+        imageParameters: node.metadata?.imageParameters,
+        quality: node.metadata?.quality,
+        size: node.metadata?.size,
+        transparentBackground: node.metadata?.transparentBackground,
+        count: node.metadata?.count === undefined ? undefined : String(node.metadata.count),
+    };
     return (
         <FunctionCard
             tool={kind}
@@ -66,6 +80,15 @@ export function PairedRegionEditNodeContent({ kind, node, inputs, nodeById, onTa
                 </>
             }
         >
+            <CanvasFunctionGenerationSettings
+                config={globalConfig}
+                values={generationSettings}
+                referenceCount={2}
+                onChange={(patch) => {
+                    const { count, imageModel: _imageModel, ...rest } = patch;
+                    onPatch?.({ ...rest, ...(count === undefined ? {} : { count: Math.max(1, Number(count) || 1) }), ...(patch.model ? { model: patch.model } : {}) });
+                }}
+            />
             <fieldset className="grid gap-2" disabled={node.metadata?.locked} data-canvas-no-zoom onMouseDown={(e) => e.stopPropagation()}>
                 {!transfer && <CastLibraryButtons node={node} inputs={inputs} onPick={onPick} />}
                 <div className="canvas-function-connect">
