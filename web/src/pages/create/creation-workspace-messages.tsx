@@ -540,32 +540,14 @@ export function MediaResult({
                             )}
                         </a>
                     ))}
+                    {item.mode === "image" && item.status === "done"
+                        ? resultEntries.map(({ key }, index) => (
+                              <Button key={key} type="link" size="small" disabled={imageReferenceBusy} onClick={() => onUseImageReference({ messageId: item.id, resultKey: key })}>
+                                  {displayResultUrls.length === 1 ? "用作参考图" : `用作参考图 ${index + 1}`}
+                              </Button>
+                          ))
+                        : null}
                 </div>
-            )}
-            <div className="creation-media-actions">
-                <span>{isVideo ? "视频结果" : `${displayResultUrls.length} 张图片`}</span>
-                {item.mode === "image" && item.status === "done"
-                    ? resultEntries.map(({ key }, index) => (
-                          <Button key={key} type="link" size="small" disabled={imageReferenceBusy} onClick={() => onUseImageReference({ messageId: item.id, resultKey: key })}>
-                              {displayResultUrls.length === 1 ? "用作参考图" : `用作参考图 ${index + 1}`}
-                          </Button>
-                      ))
-                    : null}
-                <Button type="link" size="small" loading={openingCanvas} disabled={!canContinueWithResults} title={canContinueWithResults ? undefined : "素材保存完成后才能转入画布"} onClick={() => onContinueCanvas(resultAssetIds)}>
-                    添加到画布
-                </Button>
-                {displayResultUrls.map((url, index) => (
-                    <a key={`download-${index}`} href={url} download>
-                        {displayResultUrls.length > 1 ? (
-                            `下载 ${index + 1}`
-                        ) : (
-                            <>
-                                <Download />
-                                下载
-                            </>
-                        )}
-                    </a>
-                ))}
             </div>
             {showReveal && revealReady && packetElement && resultsElement ? (
                 <Suspense fallback={null}>

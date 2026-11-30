@@ -563,7 +563,7 @@ export function useCanvasGeneration({ projectId, domainProjectId, projectLoaded,
             const ownsTask = (item: CanvasNodeData) => item.id === node.id && item.metadata?.taskId === taskId && (!layer || canConsumeImageLayerTask(item.metadata, taskId));
             setNodes((current) => current.map((item) => (ownsTask(item) ? { ...item, metadata: { ...item.metadata, status: NODE_STATUS_LOADING, errorDetails: undefined, resourceReloadAvailable: undefined } } : item)));
             try {
-                let completed = await observeSubscribedGenerationTask(taskId, signal, (task) => {
+                const update = (task: GenerationTask) => {
                     // 成功结果交给 applyGenerationTaskResult 一次性写入，避免先把旧内容标成完成。
                     if (task.status !== "succeeded" && nodesRef.current.some(ownsTask)) bindGenerationTask(node.id, task);
                 };

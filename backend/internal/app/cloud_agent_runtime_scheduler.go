@@ -56,7 +56,7 @@ type cloudAgentRunView struct {
 }
 
 func cloudAgentFallbackViewState(taskID string, initial cloudAgentState) cloudAgentRuntime {
-	return cloudAgentRuntime{Request: initial.Request, ParentID: initial.ParentID, CreativeAnchor: initial.CreativeAnchor, Skills: initial.Skills, SkillReferences: initial.SkillReferences, SkillVersions: initial.SkillVersions, SkillHints: initial.SkillHints, Memory: initial.Memory, Profile: initial.Profile, TaskIDs: []string{taskID}}
+	return cloudAgentRuntime{Request: initial.Request, ParentID: initial.ParentID, CreativeAnchor: initial.CreativeAnchor, Skills: initial.Skills, SkillReferences: initial.SkillReferences, SkillVersions: initial.SkillVersions, SkillHints: initial.SkillHints, Memory: initial.Memory, Profile: initial.Profile, CatalogRevision: initial.CatalogRevision, TaskIDs: []string{taskID}}
 }
 
 func projectCloudAgentRunView(task *model.Task, initial cloudAgentState, run *model.CloudAgentExecution, state *cloudAgentRuntime, events []CloudAgentEvent, count int, view CloudAgentRunViewOptions) cloudAgentRunView {
@@ -87,7 +87,12 @@ func projectCloudAgentRunView(task *model.Task, initial cloudAgentState, run *mo
 	if cloudAgentRunTerminal(run.Status) {
 		out.Approval = nil
 	}
+	out.PendingPageObservation = cloudAgentPendingPageObservationView(state)
 	out.Step = state.Step
+	if state.SkillVersions != nil {
+		readableCount := len(state.SkillVersions)
+		out.ReadableSkillCount = &readableCount
+	}
 	item := cloudAgentRunView{output: out, taskIDs: state.TaskIDs}
 	if run.Status == "running" || run.Status == "queued" {
 		item.activeID = state.ActiveTaskID

@@ -58,18 +58,22 @@ type CloudAgentRequest struct {
 	VisionEnabled bool `json:"visionEnabled,omitempty"`
 	// DramaLinked 决定是否暴露短剧工具：服务端在建 run 时按画布是否关联当前用户的短剧作品推导，
 	// 客户端传入值被覆盖；与 VisionEnabled 一样必须持久化，工具授权每步都从落库状态重建。
-	DramaLinked bool `json:"dramaLinked,omitempty"`
+	DramaLinked    bool `json:"dramaLinked,omitempty"`
+	WorkspaceAdmin bool `json:"workspaceAdmin,omitempty"`
 	// SkillsEnabled / MemoryMode 同样由服务端建 run 时推导并持久化：前者表示本轮可读取已装技能或检索广场参考技能，
 	// 后者是冻结的长期记忆模式（auto/review/off），决定是否暴露技能读取与记忆写入工具。
-	SkillsEnabled bool   `json:"skillsEnabled,omitempty"`
-	MemoryMode    string `json:"memoryMode,omitempty"`
+	SkillsEnabled  bool                     `json:"skillsEnabled,omitempty"`
+	MemoryMode     string                   `json:"memoryMode,omitempty"`
+	ActionContract cloudAgentActionContract `json:"actionContract,omitempty"`
 }
 
 // CloudAgentPageContext 是页面提供给 Agent 的最小资源身份，不携带镜头正文。
 // 正文和版本必须由短剧服务从服务端最新快照读取，避免客户端把过期内容当作事实。
 type CloudAgentPageContext struct {
 	Kind      string `json:"kind"`
-	ProjectID string `json:"projectId"`
+	ProjectID string `json:"projectId,omitempty"`
+	PageID    string `json:"pageId,omitempty"`
+	View      string `json:"view,omitempty"`
 	EpisodeID string `json:"episodeId,omitempty"`
 	ShotID    string `json:"shotId,omitempty"`
 }
@@ -107,30 +111,33 @@ type cloudAgentState struct {
 	Memory          cloudAgentMemorySnapshot  `json:"memory,omitempty"`
 	Profile         cloudAgentProfileSnapshot `json:"profile"`
 	Policy          cloudAgentPolicySnapshot  `json:"policy"`
+	CatalogRevision int64                     `json:"catalogRevision,omitempty"`
 }
 
 type CloudAgentRun struct {
-	PageContext    *CloudAgentPageContext `json:"pageContext,omitempty"`
-	ID             string                 `json:"id"`
-	ConversationID string                 `json:"conversationId"`
-	UserPrompt     string                 `json:"userPrompt"`
-	IdempotencyKey string                 `json:"idempotencyKey"`
-	CanvasID       string                 `json:"canvasId"`
-	ParentID       string                 `json:"parentId,omitempty"`
-	Status         string                 `json:"status"`
-	Revision       int64                  `json:"revision"`
-	CleanupPending bool                   `json:"cleanupPending,omitempty"`
-	FailureMessage string                 `json:"failureMessage,omitempty"`
-	PermissionMode string                 `json:"permissionMode"`
-	Model          string                 `json:"model"`
-	CreatedAt      time.Time              `json:"createdAt"`
-	UpdatedAt      time.Time              `json:"updatedAt"`
-	Events         []CloudAgentEvent      `json:"events,omitempty"`
-	Skills         []cloudAgentSkill      `json:"skills,omitempty"`
-	Approval       *cloudAgentApproval    `json:"approval,omitempty"`
-	SpentCredits   float64                `json:"spentCredits"`
-	Step           int                    `json:"step"`
-	ActiveMessage  map[string]string      `json:"activeMessage,omitempty"`
+	PageContext            *CloudAgentPageContext            `json:"pageContext,omitempty"`
+	PendingPageObservation *CloudAgentPendingPageObservation `json:"pendingPageObservation,omitempty"`
+	ID                     string                            `json:"id"`
+	ConversationID         string                            `json:"conversationId"`
+	UserPrompt             string                            `json:"userPrompt"`
+	IdempotencyKey         string                            `json:"idempotencyKey"`
+	CanvasID               string                            `json:"canvasId"`
+	ParentID               string                            `json:"parentId,omitempty"`
+	Status                 string                            `json:"status"`
+	Revision               int64                             `json:"revision"`
+	CleanupPending         bool                              `json:"cleanupPending,omitempty"`
+	FailureMessage         string                            `json:"failureMessage,omitempty"`
+	PermissionMode         string                            `json:"permissionMode"`
+	Model                  string                            `json:"model"`
+	CreatedAt              time.Time                         `json:"createdAt"`
+	UpdatedAt              time.Time                         `json:"updatedAt"`
+	Events                 []CloudAgentEvent                 `json:"events,omitempty"`
+	Skills                 []cloudAgentSkill                 `json:"skills,omitempty"`
+	ReadableSkillCount     *int                              `json:"readableSkillCount,omitempty"`
+	Approval               *cloudAgentApproval               `json:"approval,omitempty"`
+	SpentCredits           float64                           `json:"spentCredits"`
+	Step                   int                               `json:"step"`
+	ActiveMessage          map[string]string                 `json:"activeMessage,omitempty"`
 	// 事件已全量落库，运行详情只返回一页，因此必须把"这一页在整条日志里的位置"说清楚：
 	// EventSeqBase 是本次返回的首条事件之前已入库的条数（不变量 events[i].seq ==
 	// eventSeqBase + i + 1），EventCount 是该运行累计事件条数，LatestSeq 可直接当作下次
@@ -358,7 +365,7 @@ func cloudAgentCheckpointIdentity(task *model.Task, run *model.CloudAgentExecuti
 	if task.ID != cloudAgentID(task.UserID, state.Request.IdempotencyKey) || task.ProjectID != state.Request.CanvasID {
 		return cloudAgentState{}, kernel.NotFound("Agent 运行不存在")
 	}
-	return cloudAgentState{Version: 1, Request: state.Request, ParentID: state.ParentID, Fingerprint: state.Fingerprint, CreativeAnchor: state.CreativeAnchor, ConfirmationRounds: state.ConfirmationRounds, ConfirmationFingerprints: append([]string(nil), state.ConfirmationFingerprints...), PendingConfirmationFingerprint: state.PendingConfirmationFingerprint, Skills: state.Skills, SkillReferences: state.SkillReferences, SkillVersions: state.SkillVersions, SkillHints: state.SkillHints, Memory: state.Memory, Profile: state.Profile, Policy: state.Policy}, nil
+	return cloudAgentState{Version: 1, Request: state.Request, ParentID: state.ParentID, Fingerprint: state.Fingerprint, CreativeAnchor: state.CreativeAnchor, ConfirmationRounds: state.ConfirmationRounds, ConfirmationFingerprints: append([]string(nil), state.ConfirmationFingerprints...), PendingConfirmationFingerprint: state.PendingConfirmationFingerprint, Skills: state.Skills, SkillReferences: state.SkillReferences, SkillVersions: state.SkillVersions, SkillHints: state.SkillHints, Memory: state.Memory, Profile: state.Profile, Policy: state.Policy, CatalogRevision: state.CatalogRevision}, nil
 }
 
 func cloudAgentTaskTerminal(status model.TaskStatus) bool {
@@ -432,7 +439,8 @@ func (s *Service) CreateCloudAgentRun(userID string, req CloudAgentRequest, pare
 	// Explicit snapshots make an accepted request independently replayable after
 	// profile edits or canvas deletion. Compare the entire frozen request before
 	// bypassing mutable admission checks; a changed model/body still conflicts.
-	req.VisionEnabled, req.DramaLinked, req.SkillsEnabled, req.MemoryMode = false, false, false, ""
+	req.ActionContract = cloudAgentActionContractFor(req.Prompt, req.PageContext)
+	req.VisionEnabled, req.DramaLinked, req.SkillsEnabled, req.WorkspaceAdmin, req.MemoryMode = false, false, false, false, ""
 	explicitProfile := req.ProfileRevision != ""
 	if explicitProfile {
 		if replay, found, err := s.replayCloudAgentRequest(userID, req, parentID); found || err != nil {
@@ -584,7 +592,16 @@ func (s *Service) CreateCloudAgentRun(userID string, req CloudAgentRequest, pare
 	// 看图能力取决于本轮渠道模型自己的合同（text.references.maxImages），在建 run 时定格并
 	// 持久化：工具授权每步都从落库状态重建，运行期间不再变化，客户端传入值被忽略。
 	req.VisionEnabled = s.cloudAgentVisionEnabled(req)
-	req.DramaLinked = cloudAgentCanvasScope(req) && dramaLinkedCanvas(s.repo, canvas)
+	req.WorkspaceAdmin, err = s.skillDomain().IsAdministrator(userID)
+	if err != nil {
+		return nil, err
+	}
+	if cloudAgentCanvasScope(req) {
+		req.DramaLinked, err = dramaLinkedCanvas(s.repo, canvas)
+		if err != nil {
+			return nil, err
+		}
+	}
 	// 技能工具对本轮可见的条件：有已安装的可自动发现技能，或广场里存在可参考的技能
 	// （公开/自建，不安装）。后者让「用户没有预装技能」时仍能检索参考。
 	req.SkillsEnabled = len(skillPool.Versions) > 0
@@ -622,7 +639,11 @@ func (s *Service) CreateCloudAgentRun(userID string, req CloudAgentRequest, pare
 	if err != nil {
 		return nil, err
 	}
-	state := cloudAgentState{Version: 1, Request: req, ParentID: parentID, Fingerprint: fingerprint, CreativeAnchor: creativeAnchor, Plan: inheritedPlan, ConfirmationRounds: inheritedConfirmationRounds, ConfirmationFingerprints: inheritedConfirmationFingerprints, Skills: skillPool.Pinned, SkillReferences: skillReferences, SkillVersions: skillPool.Versions, SkillHints: skillPool.Hints, Memory: memory, Profile: profile, Policy: policy}
+	catalogRevision := int64(0)
+	if canvas != nil {
+		catalogRevision = canvas.Revision
+	}
+	state := cloudAgentState{Version: 1, Request: req, ParentID: parentID, Fingerprint: fingerprint, CreativeAnchor: creativeAnchor, Plan: inheritedPlan, ConfirmationRounds: inheritedConfirmationRounds, ConfirmationFingerprints: inheritedConfirmationFingerprints, Skills: skillPool.Pinned, SkillReferences: skillReferences, SkillVersions: skillPool.Versions, SkillHints: skillPool.Hints, Memory: memory, Profile: profile, Policy: policy, CatalogRevision: catalogRevision}
 	canonical := cloudAgentCanonicalFor(system, history, req.Prompt, req, len(profile.Layers) > 0)
 	if req.PageContext != nil {
 		catalog := map[string]any{"role": "user", "content": cloudAgentPageScopeNotice(nil, req.PageContext), cloudAgentContextSourceKey: "page_context"}
