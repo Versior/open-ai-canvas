@@ -189,7 +189,11 @@ function SkillBrowser() {
         setLoading(true);
         setLoadError("");
         const libraryFilter = isLibraryScope ? (libraryCategoryId === "__uncategorized__" ? { libraryUncategorized: true } : libraryCategoryId !== "all" ? { libraryCategoryId } : {}) : {};
-        listSkills({ page, pageSize, scope, sort, search: debouncedSearch || undefined, tag: !isLibraryScope && tag !== "all" ? tag : undefined, ...libraryFilter, ...(isLibraryScope ? {} : curationQuery(curation, platformCategory)) }, browseSession)
+        listSkills(
+            { page, pageSize, scope, sort, search: debouncedSearch || undefined, tag: !isLibraryScope && tag !== "all" ? tag : undefined, ...libraryFilter, ...(isLibraryScope ? {} : curationQuery(curation, platformCategory)) },
+            undefined,
+            browseSession,
+        )
             .then((result) => {
                 if (cancelled) return;
                 setSkills(result.skills);
@@ -214,7 +218,7 @@ function SkillBrowser() {
     useEffect(() => {
         let cancelled = false;
         const options = user ? scopeOptions : scopeOptions.filter((option) => option.value === "public");
-        void Promise.allSettled(options.map((option) => listSkills({ scope: option.value, page: 1, pageSize: 1 }, browseSession))).then((results) => {
+        void Promise.allSettled(options.map((option) => listSkills({ scope: option.value, page: 1, pageSize: 1 }, undefined, browseSession))).then((results) => {
             if (cancelled) return;
             const next: Partial<Record<SkillScope, number>> = {};
             results.forEach((result, index) => {

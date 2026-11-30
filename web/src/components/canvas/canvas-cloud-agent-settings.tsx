@@ -45,6 +45,8 @@ type AgentSettingsProps = {
     nodeCount: number | null;
     installedSkills: Skill[];
     marketSkills: Skill[];
+    selectedSkillIds?: string[];
+    onSkillToggle?: (id: string) => void;
     skillSearch: string;
     skillsLoading: boolean;
     skillHasMore: boolean;

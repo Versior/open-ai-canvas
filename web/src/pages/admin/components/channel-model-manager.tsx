@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { App, Button, Checkbox, Grid, Input, Space } from "antd";
 import { AdminModal } from "@/pages/admin/ui/overlays";
 import type { ColumnsType } from "antd/es/table";
-import { Copy, Pencil, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
+import { Copy, Pencil, Plus, Power, RefreshCw, Search, Trash2 } from "lucide-react";
 
 import { PaginationBar } from "@/pages/admin/components/admin-ui";
 import { ChannelModelIdentity } from "../channels/channel-model-identity";
@@ -29,6 +29,8 @@ import { AdminBatchBar, AdminDataTable, AdminFilterChip, AdminRowActions, AdminS
 import { ChannelOrderDialog } from "./channel-order-dialog";
 import { ChannelModelCostSummary } from "./channel-model-cost-summary";
 import { ChannelModelIdentityCell } from "./channel-model-identity-cell";
+import { ChannelModelDetailsCell } from "./channel-model-details-cell";
+import { ChannelModelTransferDialog } from "./channel-model-transfer-dialog";
 import { modelGroupName } from "@/lib/model-group-name";
 import { ChannelModelRepriceDialog } from "./channel-model-reprice-dialog";
 import { ChannelModelBatchEditDialog } from "./channel-model-batch-edit-dialog";
@@ -75,6 +77,7 @@ export function ChannelModelManager({
     const [batchEditItems, setBatchEditItems] = useState<ChannelModel[]>([]);
     const [editing, setEditing] = useState<ChannelModel | null>(null);
     const [copyDraft, setCopyDraft] = useState<ChannelModelFormValues | null>(null);
+    const [copiedFrom, setCopiedFrom] = useState<string>();
     const [importTarget, setImportTarget] = useState<ChannelModel | null>(null);
     const [copiedFrom, setCopiedFrom] = useState<string>();
     const [loading, setLoading] = useState(true);
@@ -91,6 +94,12 @@ export function ChannelModelManager({
     const [fetchKeyword, setFetchKeyword] = useState("");
     const [importing, setImporting] = useState(false);
     const [editorOpen, setEditorOpen] = useState(false);
+    const startCopy = (item: ChannelModel) => {
+        setEditing(null);
+        setCopyDraft(null);
+        setCopiedFrom(item.modelKey);
+        setEditorOpen(true);
+    };
     const [localKeyword, setKeyword] = useState("");
     const [localCapability, setCapability] = useState<ChannelModelFilters["capability"]>("all");
     const [localStatus, setStatus] = useState<ChannelModelFilters["status"]>("all");

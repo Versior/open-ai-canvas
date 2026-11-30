@@ -1,5 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { canonicalize } from "json-canonicalize";
 import { Alert, App, Button, Form, Input, Segmented, Select, Switch, Tabs } from "antd";
+import { useAdminContext } from "../admin-context";
 import { useUserStore } from "@/stores/use-user-store";
 import { ModelDisplayNameInput } from "./model-display-name-input";
 import { AdminModal } from "@/pages/admin/ui/overlays";
@@ -21,6 +23,9 @@ import { PriceTierFields } from "./channel-model-price-tier-fields";
 import { TokenPriceRulesSection } from "./channel-model-token-rules";
 import { ChannelModelTagsEditor } from "./channel-model-tags-editor";
 import { ChannelModelPresetPicker } from "./channel-model-preset-picker";
+import { ChannelModelCopyPicker } from "./channel-model-copy-picker";
+import { identifyChannelModelConfiguration } from "./channel-model-identification";
+import type { ChannelModelCatalogItem } from "@/lib/channel-model-catalog";
 import { applyModelMetadataPreset, loadModelMetadataPresets } from "@/lib/model-metadata-presets";
 import { modelGroupName } from "@/lib/model-group-name";
 import { autoConfigureChannelModel, canVerifyStrictRegion, changedChannelModelFormValues, copyChannelModelConfiguration, withoutStrictRegionVerification } from "./channel-model-editor-form";

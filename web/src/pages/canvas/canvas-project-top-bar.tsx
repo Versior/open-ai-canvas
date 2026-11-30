@@ -14,7 +14,7 @@ import { canvasDockStyle } from "@/lib/canvas/canvas-aceternity-style";
 import type { CanvasContextSummary } from "@/lib/canvas/canvas-context-summary";
 import type { CanvasShortDramaProgress } from "@/lib/canvas/canvas-short-drama";
 import { canvasThemes, type CanvasTheme } from "@/lib/canvas-theme";
-import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
+import { useCanvasThemeStore } from "@/stores/canvas/use-canvas-theme-store";
 import { useUserStore } from "@/stores/use-user-store";
 import { CanvasShortcutsModal } from "./canvas-shortcuts-modal";
 
@@ -77,7 +77,7 @@ export function CanvasProjectHeading({
     onOpenSearch,
     projectContext,
 }: CanvasProjectHeadingProps) {
-    const theme = canvasThemes[useActiveTheme()];
+    const theme = canvasThemes[useCanvasThemeStore((state) => state.theme)];
     const titleRef = useRef<HTMLDivElement>(null);
 
     useEffect(() => {

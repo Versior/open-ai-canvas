@@ -200,6 +200,12 @@ export function useCanvasGenerationExecutor({
                     const generationPrompt = options?.inputSnapshot?.context.prompt ?? canvasGenerationInputPrompt(sourceNode, mode, prompt);
                     const isPreparingEmptyImage = mode === "image" && sourceNode?.type === CanvasNodeType.Image && !sourceNode.metadata?.content;
                     const preparationController = startGenerationRequest(nodeId, nodeId, nodeId, options?.controller);
+                    requestController = preparationController;
+                    const ownPreparationMetadata = <T extends object>(metadata: T) => {
+                        preparationOwnersRef.current.set(metadata, preparationController);
+                        return metadata;
+                    };
+                    const finishOwnedPreparation = () => finishGenerationRequest(nodeId, preparationController);
                     setRunningNodeId(nodeId);
 
                     let rawGenerationContext: Awaited<ReturnType<typeof hydrateNodeGenerationContext>>;

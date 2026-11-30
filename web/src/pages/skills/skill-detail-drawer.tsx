@@ -42,6 +42,7 @@ export function SkillDetailModal({
     onSync: (skill: Skill) => void;
 }) {
     const isAdmin = useSkillAdministrationAccess();
+    const libraryAccess = useSkillLibraryAccess();
     const canManage = isAdmin && skill?.isOwner;
     const canSync = isAdmin && skill?.sourceType === "github" && (skill.isOwner || (skill.source === 3 && skill.ownerUid === "yingce-system"));
     const [files, setFiles] = useState<SkillPackageFile[]>([]);

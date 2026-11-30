@@ -32,6 +32,9 @@ import { CanvasImagePreview } from "@/components/canvas/canvas-image-preview";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { creationResultEntries } from "./creation-result-urls";
 import { CREATION_IMAGE_DRAG_TYPE, type CreationImageDrag } from "./creation-reference-drop";
+import { ActiveAgentAvatar } from "@/components/canvas/active-agent-avatar";
+import { useActiveAgentPet } from "@/hooks/use-active-agent-pet";
+import "@/components/image-pack/image-pack-reveal.css";
 
 const ImagePackReveal = lazy(() => import("@/components/image-pack/image-pack-reveal"));
 

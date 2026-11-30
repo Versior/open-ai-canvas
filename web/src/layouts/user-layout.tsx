@@ -31,6 +31,7 @@ export default function UserLayout({ children }: { children: ReactNode }) {
     const canvasEditor = /^\/canvas\/[^/]+(?:\/|$)/.test(workspacePagePath(pathname));
     const productWorkspace = !adminWorkspace && !canvasEditor;
     const userId = useUserStore((state) => state.user?.id);
+    const deleteDialogOpen = useCanvasUiStore((state) => state.deleteProjectIds.length > 0);
     const admin = useUserStore((state) => state.user?.role === "admin");
     const features = useUserStore((state) => state.features);
     const referralAvailable = useUserStore((state) => state.referralAvailable);

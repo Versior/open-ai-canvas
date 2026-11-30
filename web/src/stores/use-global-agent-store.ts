@@ -147,7 +147,6 @@ export const useGlobalAgentStore = create<GlobalAgentStore>()((set, get) => ({
     open: false,
     canvas: null,
     studio: null,
-    studio: null,
     page: null,
     pageActivity: null,
     prefillRequest: null,
@@ -182,12 +181,6 @@ export const useGlobalAgentStore = create<GlobalAgentStore>()((set, get) => ({
             const next = stabilizeCanvasContext(state.canvas, canvas);
             // 返回同一个 state 时 zustand 不通知订阅者。
             return next === state.canvas ? state : { canvas: next };
-        }),
-    setStudio: (studio) =>
-        set((state) => {
-            const previous = state.studio;
-            const same = previous && studio && previous.productId === studio.productId && previous.productName === studio.productName && previous.prefillRequest === studio.prefillRequest;
-            return same || (!previous && !studio) ? state : { studio };
         }),
     setStudio: (studio) =>
         set((state) => {
