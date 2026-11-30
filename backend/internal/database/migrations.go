@@ -15,7 +15,7 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-const CurrentSchemaVersion int64 = 119
+const CurrentSchemaVersion int64 = 129
 
 const baselineSchemaChecksum = "sha256:open-ai-canvas-schema-v1-20260830"
 const schemaMigrationAppliedAtIndexChecksum = "sha256:schema-migrations-applied-at-index-v2-20260830"
@@ -482,14 +482,20 @@ var schemaMigrations = []migration{
 		}
 		return reconcileAgentStorageUsage(tx)
 	}},
-	{version: 111, name: "redeem_batch_limits_and_capability_pools", checksum: "sha256:redeem-batch-limits-and-capability-pools-v111-20261125", apply: migrateRedeemBatchLimitsAndCapabilityPools},
-	{version: 112, name: "drama_cast_category", checksum: "sha256:drama-cast-category-v112", apply: func(tx *gorm.DB) error {
+	{version: 119, name: "redeem_batch_limits_and_capability_pools", checksum: "sha256:redeem-batch-limits-and-capability-pools-v111-20261125", apply: migrateRedeemBatchLimitsAndCapabilityPools},
+	{version: 120, name: "user_qq_avatar", checksum: "sha256:user-qq-avatar-v120-20261130", apply: func(tx *gorm.DB) error {
+		return tx.AutoMigrate(&model.User{})
+	}},
+	{version: 121, name: "oauth_registration_qq", checksum: "sha256:oauth-registration-qq-v121-20261130", apply: func(tx *gorm.DB) error {
+		return tx.AutoMigrate(&model.OAuthState{})
+	}},
+	{version: 122, name: "drama_cast_category", checksum: "sha256:drama-cast-category-v112", apply: func(tx *gorm.DB) error {
 		if !tx.Migrator().HasTable(&model.DramaCast{}) || tx.Migrator().HasColumn(&model.DramaCast{}, "Category") {
 			return nil
 		}
 		return tx.Migrator().AddColumn(&model.DramaCast{}, "Category")
 	}},
-	{version: 113, name: "drama_episode_rewrite_review", checksum: "sha256:drama-episode-rewrite-review-v113", apply: func(tx *gorm.DB) error {
+	{version: 123, name: "drama_episode_rewrite_review", checksum: "sha256:drama-episode-rewrite-review-v113", apply: func(tx *gorm.DB) error {
 		if !tx.Migrator().HasColumn(&model.DramaEpisode{}, "RewriteReviewRequired") {
 			if err := tx.Migrator().AddColumn(&model.DramaEpisode{}, "RewriteReviewRequired"); err != nil {
 				return err
@@ -500,23 +506,23 @@ var schemaMigrations = []migration{
 		}
 		return nil
 	}},
-	{version: 114, name: "api_log_protocol_snapshot", checksum: "sha256:api-log-protocol-snapshot-v114", apply: migrateAPILogProtocol},
-	{version: 115, name: "drama_episode_novel_dialogue_mode", checksum: "sha256:drama-episode-novel-dialogue-mode-v115", apply: func(tx *gorm.DB) error {
+	{version: 124, name: "api_log_protocol_snapshot", checksum: "sha256:api-log-protocol-snapshot-v114", apply: migrateAPILogProtocol},
+	{version: 125, name: "drama_episode_novel_dialogue_mode", checksum: "sha256:drama-episode-novel-dialogue-mode-v115", apply: func(tx *gorm.DB) error {
 		if tx.Migrator().HasColumn(&model.DramaEpisode{}, "NovelDialogueMode") {
 			return nil
 		}
 		return tx.Migrator().AddColumn(&model.DramaEpisode{}, "NovelDialogueMode")
 	}},
-	{version: 116, name: "drama_episode_source_windows", checksum: "sha256:drama-episode-source-windows-v116", apply: func(tx *gorm.DB) error {
+	{version: 126, name: "drama_episode_source_windows", checksum: "sha256:drama-episode-source-windows-v116", apply: func(tx *gorm.DB) error {
 		if tx.Migrator().HasColumn(&model.DramaEpisode{}, "SourceWindowsJSON") {
 			return nil
 		}
 		return tx.Migrator().AddColumn(&model.DramaEpisode{}, "SourceWindowsJSON")
 	}},
-	{version: 117, name: "drama_settings_presets", checksum: "sha256:drama-settings-presets-v117", apply: func(tx *gorm.DB) error {
+	{version: 127, name: "drama_settings_presets", checksum: "sha256:drama-settings-presets-v117", apply: func(tx *gorm.DB) error {
 		return tx.AutoMigrate(&model.DramaSettingsPreset{})
 	}},
-	{version: 118, name: "drama_video_edit_points", checksum: "sha256:drama-video-edit-points-v118", apply: func(tx *gorm.DB) error {
+	{version: 128, name: "drama_video_edit_points", checksum: "sha256:drama-video-edit-points-v118", apply: func(tx *gorm.DB) error {
 		for _, column := range []struct {
 			entity any
 			field  string
@@ -529,7 +535,16 @@ var schemaMigrations = []migration{
 		}
 		return nil
 	}},
-	{version: 119, name: "creative_mcp_market_templates", checksum: "sha256:creative-mcp-market-templates-v119", apply: seedCreativeMCPMarketTemplates},
+	{version: 129, name: "creative_mcp_market_templates", checksum: "sha256:creative-mcp-market-templates-v119", apply: seedCreativeMCPMarketTemplates},
+}
+
+var redeemCapabilityPoolColumns = []struct {
+	entity  any
+	columns []string
+}{
+	{&model.RedeemBatch{}, []string{"one_per_user", "allowed_capability"}},
+	{&model.CreditAccount{}, []string{"image_available_microcredits", "image_reserved_microcredits", "video_available_microcredits", "video_reserved_microcredits"}},
+	{&model.BillingOrder{}, []string{"image_reserved_microcredits", "video_reserved_microcredits", "image_actual_microcredits", "video_actual_microcredits"}},
 }
 
 func migrateRedeemBatchLimitsAndCapabilityPools(tx *gorm.DB) error {
@@ -553,6 +568,20 @@ func migrateRedeemBatchLimitsAndCapabilityPools(tx *gorm.DB) error {
 	}
 	if !tx.Migrator().HasIndex(&model.RedeemCode{}, "idx_redeem_codes_batch_status_user") {
 		return tx.Migrator().CreateIndex(&model.RedeemCode{}, "idx_redeem_codes_batch_status_user")
+	}
+	return nil
+}
+
+func migrateLUTLibrary(tx *gorm.DB) error {
+	if err := tx.AutoMigrate(&model.LUTLibraryItem{}); err != nil {
+		return err
+	}
+	now := time.Now()
+	for i, preset := range lutlibrary.Presets() {
+		item := model.LUTLibraryItem{ID: "lut-builtin-" + preset.ID, Name: preset.Label, Category: "内置预设", Description: preset.Hint, Preset: preset.ID, CubeSize: 17, DefaultStrength: 1, Enabled: true, SortOrder: i * 10, Version: 1, CreatedAt: now, UpdatedAt: now}
+		if err := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "id"}}, DoNothing: true}).Create(&item).Error; err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -1888,6 +1917,14 @@ func normalizeUpstreamMigrations(tx *gorm.DB) (bool, error) {
 		{migration{version: 109, name: "model_protocol_releases", checksum: "sha256:model-protocol-releases-v109"}, 117, "sha256:model-protocol-releases-v109"},
 		{migration{version: 110, name: "cloud_agent_history_archives", checksum: "sha256:cloud-agent-history-archives-v110-20261123"}, 118, "sha256:cloud-agent-history-archives-v110-20261123"},
 		{migration{version: 111, name: "redeem_batch_limits_and_capability_pools", checksum: "sha256:redeem-batch-limits-and-capability-pools-v111-20261125"}, 119, "sha256:redeem-batch-limits-and-capability-pools-v111-20261125"},
+		{migration{version: 112, name: "drama_cast_category", checksum: "sha256:drama-cast-category-v112"}, 122, "sha256:drama-cast-category-v112"},
+		{migration{version: 113, name: "drama_episode_rewrite_review", checksum: "sha256:drama-episode-rewrite-review-v113"}, 123, "sha256:drama-episode-rewrite-review-v113"},
+		{migration{version: 114, name: "api_log_protocol_snapshot", checksum: "sha256:api-log-protocol-snapshot-v114"}, 124, "sha256:api-log-protocol-snapshot-v114"},
+		{migration{version: 115, name: "drama_episode_novel_dialogue_mode", checksum: "sha256:drama-episode-novel-dialogue-mode-v115"}, 125, "sha256:drama-episode-novel-dialogue-mode-v115"},
+		{migration{version: 116, name: "drama_episode_source_windows", checksum: "sha256:drama-episode-source-windows-v116"}, 126, "sha256:drama-episode-source-windows-v116"},
+		{migration{version: 117, name: "drama_settings_presets", checksum: "sha256:drama-settings-presets-v117"}, 127, "sha256:drama-settings-presets-v117"},
+		{migration{version: 118, name: "drama_video_edit_points", checksum: "sha256:drama-video-edit-points-v118"}, 128, "sha256:drama-video-edit-points-v118"},
+		{migration{version: 119, name: "creative_mcp_market_templates", checksum: "sha256:creative-mcp-market-templates-v119"}, 129, "sha256:creative-mcp-market-templates-v119"},
 	}
 	if len(records) > len(upstream) {
 		return false, fmt.Errorf("上游迁移账本在版本 %d 后仍有记录，拒绝自动重排", upstream[len(upstream)-1].version)

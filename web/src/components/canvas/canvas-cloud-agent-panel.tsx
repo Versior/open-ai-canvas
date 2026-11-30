@@ -2701,229 +2701,141 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                                     style={{ color: theme.node.muted }}
                                 >
                                     <MoveDiagonal2 className="size-3" aria-hidden="true" />
-                                </button>
-                            </>
-                        )}
-                        <AnimatePresence mode="wait" initial={false}>
-                            {view === "settings" ? (
-                                <motion.div key="settings" className="flex min-h-0 flex-1" initial={{ opacity: 0, x: 18 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 18 }} transition={{ duration: reducedMotion ? 0 : 0.18 }}>
-                                    <CanvasCloudAgentSettings
-                                        initialSection={settingsSection}
-                                        initialMcpTab={settingsMcpTab}
-                                        theme={theme}
-                                        config={config}
-                                        selectedModel={selectedModel}
-                                        permissionMode={permissionMode}
-                                        contextScope={contextScope}
-                                        nodeCount={canvasId ? nodeCount : null}
-                                        installedSkills={installedSkills}
-                                        marketSkills={marketSkills}
-                                        selectedSkillIds={selectedSkillIds}
-                                        skillSearch={skillSearch}
-                                        skillsLoading={skillsLoading}
-                                        skillHasMore={skillHasMore}
-                                        maxCredits={maxCredits}
-                                        maxGenerationTasks={maxGenerationTasks}
-                                        maxVideoSeconds={maxVideoSeconds}
-                                        onBack={() => setView("chat")}
-                                        onCollapse={onCollapse}
-                                        onModelChange={setModel}
-                                        onPermissionChange={setPermissionMode}
-                                        reasoningMode={reasoningMode}
-                                        onReasoningModeChange={setReasoningMode}
-                                        profileView={profileView}
-                                        profileLoading={profileLoading}
-                                        profileSaving={profileSaving}
-                                        profileError={profileError}
-                                        projectId={domainProjectId}
-                                        canvasId={canvasId}
-                                        onReloadProfile={reloadProfile}
-                                        onSaveProfile={saveProfile}
-                                        onContextToggle={(value) => setContextScope((current) => (current.includes(value) ? current.filter((item) => item !== value) : [...current, value]))}
-                                        onSkillSearch={setSkillSearch}
-                                        onSkillToggle={(id) => setSelectedSkillIds((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]))}
-                                        onSkillInstall={installSkill}
-                                        onSkillAgentModeChange={changeSkillAgentMode}
-                                        onOpenSkillRecommendations={() => setSkillRecommendationsOpen(true)}
-                                        onLoadMoreSkills={loadMoreSkills}
-                                        onMaxCreditsChange={setMaxCredits}
-                                        onMaxGenerationTasksChange={setMaxGenerationTasks}
-                                        onMaxVideoSecondsChange={setMaxVideoSeconds}
-                                    />
-                                </motion.div>
-                            ) : view === "history" ? (
-                                <motion.div key="history" className="flex min-h-0 flex-1" initial={{ opacity: 0, x: 18 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 18 }} transition={{ duration: reducedMotion ? 0 : 0.18 }}>
-                                    <AgentHistory
-                                        conversations={conversations}
-                                        activeConversationId={activeConversationId}
-                                        disabledReason={canSwitchConversation() ? undefined : running || busy ? "本轮结束后可切换对话" : cloudOpeningId ? "正在打开对话…" : "当前对话尚未就绪，暂时无法切换"}
-                                        onBack={() => setView("chat")}
-                                        onNew={newConversation}
-                                        onOpen={(conversation) => void openConversation(conversation)}
-                                        onDelete={deleteConversation}
-                                        loading={cloudHistoryLoading}
-                                        error={cloudHistoryError}
-                                        openingId={cloudOpeningId}
-                                        deletingId={cloudDeletingId}
-                                        onRefresh={() => setCloudRefreshEpoch((value) => value + 1)}
-                                        onCollapse={onCollapse}
-                                    />
-                                </motion.div>
-                            ) : cloudMissing ? (
-                                <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-5" role="region" aria-label="对话恢复">
-                                    <div className="flex items-center justify-between gap-2">
-                                        <strong>这段对话在云端已不可用</strong>
-                                        <Button size="small" onClick={onCollapse}>
-                                            收起
-                                        </Button>
-                                    </div>
-                                    {prompt ? (
-                                        <label className="grid gap-1 text-sm">
-                                            本机保留的草稿
-                                            <textarea className="resize-y rounded border bg-transparent p-2" readOnly value={prompt} />
-                                        </label>
-                                    ) : null}
-                                    {pendingSubmission.current ? <p role="status">上一条消息的结果待确认。请先到任务中心核对，再决定是否重新发送。</p> : null}
-                                    <div className="flex gap-2">
-                                        <Button type="primary" disabled={!canSwitchConversation()} onClick={newConversation}>
-                                            开始新对话
-                                        </Button>
-                                        <Button onClick={() => setView("history")}>查看历史对话</Button>
-                                    </div>
                                 </div>
-                            ) : (
-                                <motion.div
-                                    key="chat"
-                                    className={`flex min-h-0 flex-1 flex-col${pendingQuestion ? " overflow-y-auto overscroll-contain" : ""}`}
-                                    initial={{ opacity: 0, x: -12 }}
-                                    animate={{ opacity: 1, x: 0 }}
-                                    exit={{ opacity: 0, x: -12 }}
-                                    transition={{ duration: reducedMotion ? 0 : 0.18 }}
-                                >
-                                    <AgentHeader
-                                        theme={theme}
-                                        hasMessages={messages.length > 0}
-                                        statusLabel={statusLabel}
-                                        statusColor={statusColor}
-                                        live={running}
-                                        conversationTitle={selectedHistory?.title}
-                                        onNew={newConversation}
-                                        onHistory={() => setView("history")}
-                                        exporting={exporting}
-                                        onExport={() => {
-                                            if (exporting) return;
-                                            setExporting(true);
-                                            void (async () => {
-                                                let snapshot = run;
-                                                let snapshotError: string | undefined;
-                                                if (run?.id) {
-                                                    try {
-                                                        snapshot = (await getAgentRun(run.id, AbortSignal.timeout(15_000))).run;
-                                                    } catch (cause) {
-                                                        snapshotError = cause instanceof Error ? cause.message : String(cause);
-                                                    }
-                                                }
-                                                const text = buildAgentDebugExport({ canvasId, conversationId: activeConversationId, messages, run: snapshot, approval, model: selectedModel, permissionMode, snapshotError });
-                                                saveAs(new Blob([text], { type: "application/json;charset=utf-8" }), `agent-debug-${activeConversationId}-${Date.now()}.json`);
-                                            })()
-                                                .catch((cause) => setMessages((current) => appendAgentError(current, `export-${Date.now()}`, cause, "导出失败")))
-                                                .finally(() => setExporting(false));
-                                        }}
-                                        onSettings={() => {
-                                            setSettingsSection(undefined);
-                                            setView("settings");
-                                        }}
-                                        onResetLayout={panelLayout.reset}
-                                        docked={dock.active}
-                                        onToggleDock={dock.available ? () => setDocked(!dock.active) : undefined}
-                                        onCollapse={onCollapse}
-                                    />
-                                    {cloudHistoryError || (canvasId && !cloudHistoryReady) ? (
-                                        <div role="status" className="flex items-center justify-between gap-2 px-5 py-2 text-xs" style={{ color: theme.node.muted }}>
-                                            <span>{cloudHistoryError ? "云端对话暂时未同步，本机草稿已保留。" : "正在同步此画布的云端对话…"}</span>
-                                            {cloudHistoryError ? (
-                                                <Button size="small" loading={cloudHistoryLoading} onClick={() => setCloudRefreshEpoch((value) => value + 1)}>
-                                                    重新同步
-                                                </Button>
-                                            ) : null}
-                                        </div>
-                                    ) : null}
-                                    {run && connectionStatus !== "connected" ? (
-                                        <div role="status" className="flex items-center justify-between gap-2 px-5 py-2 text-xs" style={{ color: theme.node.muted }}>
-                                            <span>{connectionStatus === "disconnected" ? "连接已断开，服务端任务可能仍在执行；运行记录已保留" : "正在连接并校准运行状态…"}</span>
-                                            {connectionStatus === "disconnected" ? (
-                                                <Button size="small" onClick={() => setConnectionEpoch((value) => value + 1)}>
-                                                    重新连接
-                                                </Button>
-                                            ) : null}
-                                        </div>
-                                    ) : null}
-                                    <AgentConversation
-                                        key={activeConversationId}
-                                        theme={theme}
-                                        messages={messages}
-                                        nodeCount={canvasId ? nodeCount : null}
-                                        dramaPageLabel={pageContext?.kind === "drama" ? pageLabel : undefined}
-                                        workspacePageLabel={pageContext?.kind === "workspace" ? pageLabel : undefined}
-                                        onChooseSkill={() => setSkillsOpen(true)}
-                                        onDraftPrompt={historyHydrated && pendingHydrated && !cloudOpeningId && (!canvasId || cloudHistoryReady) ? draftWelcomePrompt : undefined}
-                                        onFocusNode={onFocusNode}
-                                        onUndo={busy || running || otherAgentRunning ? undefined : (target) => void undoCanvasStep(target)}
-                                        undoStates={undoStates}
-                                        references={conversationReferences}
-                                        busy={busy || running}
-                                        activity={stopping ? "stopping" : busy ? "submitting" : status === "queued" ? "queued" : "running"}
-                                        approval={approval}
-                                        approvalTargetGenerating={approvalTargetGenerating}
-                                        approvalSubmitting={approvalSubmitting}
-                                        approvalBlockedReason={approvalBlockedReason}
-                                        onApprovalReasonChange={(reason) => setApproval((current) => (current ? { ...current, reason } : current))}
-                                        onApprove={(settings) => void submitApproval("approve", settings)}
-                                        onReject={() => void submitApproval("reject")}
-                                        onWithdrawInterjection={running && !otherAgentRunning && connectionStatus === "connected" ? (messageId) => void withdrawInterjection(messageId) : undefined}
-                                        withdrawingInterjectionId={withdrawingInterjectionId}
-                                        onRequeueInterjection={outboxReady && !otherAgentRunning ? requeueInterjection : undefined}
-                                        retryableErrorId={retryableErrorId}
-                                        onRetryRun={retryableErrorId ? () => void retryFailedRun() : undefined}
-                                        retryingRun={retryingRun}
-                                        // ask_user 提问条在输入区上方时不再重复出选项卡片。
-                                        onReplyOption={pendingQuestion ? undefined : (text) => void submit(text)}
-                                        replyOptionsDisabled={
-                                            otherAgentRunning ||
-                                            Boolean(pendingSubmission.current?.request) ||
-                                            Boolean(run && connectionStatus !== "connected") ||
-                                            !historyHydrated ||
-                                            !pendingHydrated ||
-                                            Boolean(canvasId && !cloudHistoryReady) ||
-                                            Boolean(cloudOpeningId) ||
-                                            Boolean(modelRestoreError)
-                                        }
-                                    />
-                                    {canvasCloudConversation && !canvasCloudConversationIsCurrent ? (
-                                        <div role="status" className="flex items-center justify-between gap-2 px-5 py-2 text-xs" style={{ color: theme.node.muted }}>
-                                            <span>此画布有可接续的云端对话。{prompt.trim() ? "未发送内容会保留在原对话。" : "手机、电脑可查看同一进度。"}</span>
-                                            <Button
-                                                size="small"
-                                                loading={cloudOpeningId === canvasCloudConversation.id}
-                                                disabled={busy || running || !pendingHydrated || Boolean(pendingSubmission.current) || Boolean(cloudOpeningId)}
-                                                onClick={() => void openConversation(canvasCloudConversation)}
-                                            >
-                                                接续此画布对话
+                            ) : null}
+                            <AnimatePresence mode="wait" initial={false}>
+                                {view === "settings" ? (
+                                    <motion.div key="settings" className="flex min-h-0 flex-1" initial={{ opacity: 0, x: 18 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 18 }} transition={{ duration: reducedMotion ? 0 : 0.18 }}>
+                                        <CanvasCloudAgentSettings
+                                            initialSection={settingsSection}
+                                            initialMcpTab={settingsMcpTab}
+                                            theme={theme}
+                                            config={config}
+                                            selectedModel={selectedModel}
+                                            permissionMode={permissionMode}
+                                            contextScope={contextScope}
+                                            nodeCount={canvasId ? nodeCount : null}
+                                            installedSkills={installedSkills}
+                                            marketSkills={marketSkills}
+                                            selectedSkillIds={selectedSkillIds}
+                                            skillSearch={skillSearch}
+                                            skillsLoading={skillsLoading}
+                                            skillHasMore={skillHasMore}
+                                            maxCredits={maxCredits}
+                                            maxGenerationTasks={maxGenerationTasks}
+                                            maxVideoSeconds={maxVideoSeconds}
+                                            onBack={() => setView("chat")}
+                                            onCollapse={onCollapse}
+                                            onModelChange={setModel}
+                                            onPermissionChange={setPermissionMode}
+                                            reasoningMode={reasoningMode}
+                                            onReasoningModeChange={setReasoningMode}
+                                            profileView={profileView}
+                                            profileLoading={profileLoading}
+                                            profileSaving={profileSaving}
+                                            profileError={profileError}
+                                            projectId={domainProjectId}
+                                            canvasId={canvasId}
+                                            onReloadProfile={reloadProfile}
+                                            onSaveProfile={saveProfile}
+                                            onContextToggle={(value) => setContextScope((current) => (current.includes(value) ? current.filter((item) => item !== value) : [...current, value]))}
+                                            onSkillSearch={setSkillSearch}
+                                            onSkillToggle={(id) => setSelectedSkillIds((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]))}
+                                            onSkillInstall={installSkill}
+                                            onSkillAgentModeChange={changeSkillAgentMode}
+                                            onOpenSkillRecommendations={() => setSkillRecommendationsOpen(true)}
+                                            onLoadMoreSkills={loadMoreSkills}
+                                            onMaxCreditsChange={setMaxCredits}
+                                            onMaxGenerationTasksChange={setMaxGenerationTasks}
+                                            onMaxVideoSecondsChange={setMaxVideoSeconds}
+                                        />
+                                    </motion.div>
+                                ) : view === "history" ? (
+                                    <motion.div key="history" className="flex min-h-0 flex-1" initial={{ opacity: 0, x: 18 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 18 }} transition={{ duration: reducedMotion ? 0 : 0.18 }}>
+                                        <AgentHistory
+                                            conversations={conversations}
+                                            activeConversationId={activeConversationId}
+                                            disabledReason={canSwitchConversation() ? undefined : running || busy ? "本轮结束后可切换对话" : cloudOpeningId ? "正在打开对话…" : "当前对话尚未就绪，暂时无法切换"}
+                                            onBack={() => setView("chat")}
+                                            onNew={newConversation}
+                                            onOpen={(conversation) => void openConversation(conversation)}
+                                            onDelete={deleteConversation}
+                                            loading={cloudHistoryLoading}
+                                            error={cloudHistoryError}
+                                            openingId={cloudOpeningId}
+                                            deletingId={cloudDeletingId}
+                                            onRefresh={() => setCloudRefreshEpoch((value) => value + 1)}
+                                            onCollapse={onCollapse}
+                                        />
+                                    </motion.div>
+                                ) : cloudMissing ? (
+                                    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-5" role="region" aria-label="对话恢复">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <strong>这段对话在云端已不可用</strong>
+                                            <Button size="small" onClick={onCollapse}>
+                                                收起
                                             </Button>
                                         </div>
-                                    ) : otherAgentRunning ? (
-                                        <div role="status" className="px-5 py-2 text-xs" style={{ color: theme.node.muted }}>
-                                            {canvasAgent?.cleanupPending ? "当前画布的 Agent 正在收尾，完成后即可使用" : "当前画布有正在执行的 Agent 任务，正在同步对话；同步前暂不重复发送"}
+                                        {prompt ? (
+                                            <label className="grid gap-1 text-sm">
+                                                本机保留的草稿
+                                                <textarea className="resize-y rounded border bg-transparent p-2" readOnly value={prompt} />
+                                            </label>
+                                        ) : null}
+                                        {pendingSubmission.current ? <p role="status">上一条消息的结果待确认。请先到任务中心核对，再决定是否重新发送。</p> : null}
+                                        <div className="flex gap-2">
+                                            <Button type="primary" disabled={!canSwitchConversation()} onClick={newConversation}>
+                                                开始新对话
+                                            </Button>
+                                            <Button onClick={() => setView("history")}>查看历史对话</Button>
                                         </div>
-                                    ) : null}
-                                    {planVisible ? (
-                                        <AgentPlanBar
-                                            items={planItems}
+                                    </div>
+                                ) : (
+                                    <motion.div
+                                        key="chat"
+                                        className={`flex min-h-0 flex-1 flex-col${pendingQuestion ? " overflow-y-auto overscroll-contain" : ""}`}
+                                        initial={{ opacity: 0, x: -12 }}
+                                        animate={{ opacity: 1, x: 0 }}
+                                        exit={{ opacity: 0, x: -12 }}
+                                        transition={{ duration: reducedMotion ? 0 : 0.18 }}
+                                    >
+                                        <AgentHeader
                                             theme={theme}
-                                            minimized={planMinimized}
-                                            terminal={planTerminal || Boolean(run && ["completed", "failed", "cancelled", "rejected"].includes(run.status))}
-                                            waitingUser={Boolean(pendingQuestion)}
-                                            onToggle={() => setPlanMinimized((value) => !value)}
+                                            hasMessages={messages.length > 0}
+                                            statusLabel={statusLabel}
+                                            statusColor={statusColor}
+                                            live={running}
+                                            conversationTitle={selectedHistory?.title}
+                                            onNew={newConversation}
+                                            onHistory={() => setView("history")}
+                                            exporting={exporting}
+                                            onExport={() => {
+                                                if (exporting) return;
+                                                setExporting(true);
+                                                void (async () => {
+                                                    let snapshot = run;
+                                                    let snapshotError: string | undefined;
+                                                    if (run?.id) {
+                                                        try {
+                                                            snapshot = (await getAgentRun(run.id, AbortSignal.timeout(15_000))).run;
+                                                        } catch (cause) {
+                                                            snapshotError = cause instanceof Error ? cause.message : String(cause);
+                                                        }
+                                                    }
+                                                    const text = buildAgentDebugExport({ canvasId, conversationId: activeConversationId, messages, run: snapshot, approval, model: selectedModel, permissionMode, snapshotError });
+                                                    saveAs(new Blob([text], { type: "application/json;charset=utf-8" }), `agent-debug-${activeConversationId}-${Date.now()}.json`);
+                                                })()
+                                                    .catch((cause) => setMessages((current) => appendAgentError(current, `export-${Date.now()}`, cause, "导出失败")))
+                                                    .finally(() => setExporting(false));
+                                            }}
+                                            onSettings={() => {
+                                                setSettingsSection(undefined);
+                                                setView("settings");
+                                            }}
+                                            onResetLayout={panelLayout.reset}
+                                            docked={dock.active}
+                                            onToggleDock={dock.available ? () => setDocked(!dock.active) : undefined}
+                                            onCollapse={onCollapse}
                                         />
                                         {cloudHistoryError || (canvasId && !cloudHistoryReady) ? (
                                             <div role="status" className="flex items-center justify-between gap-2 px-5 py-2 text-xs" style={{ color: theme.node.muted }}>
@@ -2949,20 +2861,21 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                                             key={activeConversationId}
                                             theme={theme}
                                             messages={messages}
+                                            nodeCount={canvasId ? nodeCount : null}
+                                            dramaPageLabel={pageContext?.kind === "drama" ? pageLabel : undefined}
+                                            workspacePageLabel={pageContext?.kind === "workspace" ? pageLabel : undefined}
+                                            onChooseSkill={() => setSkillsOpen(true)}
+                                            onDraftPrompt={historyHydrated && pendingHydrated && !cloudOpeningId && (!canvasId || cloudHistoryReady) ? draftWelcomePrompt : undefined}
                                             onFocusNode={onFocusNode}
                                             onUndo={busy || running || otherAgentRunning ? undefined : (target) => void undoCanvasStep(target)}
                                             undoStates={undoStates}
-                                            references={references}
+                                            references={conversationReferences}
                                             busy={busy || running}
                                             activity={stopping ? "stopping" : busy ? "submitting" : status === "queued" ? "queued" : "running"}
                                             approval={approval}
                                             approvalTargetGenerating={approvalTargetGenerating}
-                                            nodeCount={canvasId ? nodeCount : null}
-                                            installedSkillCount={skillCatalogReady ? installedSkills.length : null}
                                             approvalSubmitting={approvalSubmitting}
                                             approvalBlockedReason={approvalBlockedReason}
-                                            onOpenSkillRecommendations={() => setSkillRecommendationsOpen(true)}
-                                            onDraftPrompt={welcomeReady ? (draft) => editPrompt((current) => (current.trim() ? `${current}\n\n${draft}` : draft)) : undefined}
                                             onApprovalReasonChange={(reason) => setApproval((current) => (current ? { ...current, reason } : current))}
                                             onApprove={(settings) => void submitApproval("approve", settings)}
                                             onReject={() => void submitApproval("reject")}
@@ -2970,10 +2883,8 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                                             withdrawingInterjectionId={withdrawingInterjectionId}
                                             onRequeueInterjection={outboxReady && !otherAgentRunning ? requeueInterjection : undefined}
                                             retryableErrorId={retryableErrorId}
-                                            retryableReplyRunId={retryableReplyRunId}
-                                            onRetryRun={retryableErrorId || retryableReplyRunId ? () => void retryLatestRun() : undefined}
+                                            onRetryRun={retryableErrorId ? () => void retryFailedRun() : undefined}
                                             retryingRun={retryingRun}
-                                            config={config}
                                             // ask_user 提问条在输入区上方时不再重复出选项卡片。
                                             onReplyOption={pendingQuestion ? undefined : (text) => void submit(text)}
                                             replyOptionsDisabled={
@@ -2987,49 +2898,31 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                                                 Boolean(modelRestoreError)
                                             }
                                         />
-                                    ) : null}
-                                    {historyHydrated && !pendingHydrated ? (
-                                        <div className="flex items-center gap-2 px-5 py-2 text-xs" role="status">
-                                            <span>提交记录尚未确认，输入保留；画布可继续编辑。</span>
-                                            <Button size="small" onClick={() => setHistoryRestoreAttempt((attempt) => attempt + 1)}>
-                                                重新读取记录
-                                            </Button>
-                                        </div>
-                                    ) : null}
-                                    {modelRestoreError ? (
-                                        <div className="px-5 py-2 text-xs" role="status" style={{ color: theme.node.muted }}>
-                                            {modelRestoreError}
-                                        </div>
-                                    ) : null}
-                                    <AgentChatComposer
-                                        prompt={prompt}
-                                        submitDisabled={composerSubmitDisabled}
-                                        submitMode={composerSubmitMode}
-                                        primaryDisabled={composerSubmitMode === "queue" && outboxIsFull}
-                                        sending={busy}
-                                        running={running}
-                                        placeholder={
-                                            pageContext?.kind === "workspace"
-                                                ? `问问${pageLabel}怎么用，或告诉小影你要做什么…`
-                                                : pageContext?.kind === "drama"
-                                                  ? "问制作进度、比较模型，或打开某集剧本…"
-                                                  : ["说说你的创作想法", canvasId && "@ 引用节点", canUseSkills && "/ 或 、 引用技能"].filter(Boolean).join("，")
-                                        }
-                                        theme={theme}
-                                        onPromptChange={(value) => {
-                                            if (!outboxEdit && !resolveAgentPromptPrefill(value, prefilledSubmissionRef.current)) prefilledSubmissionRef.current = null;
-                                            setPrompt(value);
-                                        }}
-                                        onSubmit={handleComposerSubmit}
-                                        onEscape={handleComposerEscape}
-                                        tray={outboxTray}
-                                        footer={
-                                            <AgentConnectorsBar
-                                                onOpenMCP={(destination) => {
-                                                    setSettingsSection("mcp");
-                                                    setSettingsMcpTab(destination);
-                                                    setView("settings");
-                                                }}
+                                        {canvasCloudConversation && !canvasCloudConversationIsCurrent ? (
+                                            <div role="status" className="flex items-center justify-between gap-2 px-5 py-2 text-xs" style={{ color: theme.node.muted }}>
+                                                <span>此画布有可接续的云端对话。{prompt.trim() ? "未发送内容会保留在原对话。" : "手机、电脑可查看同一进度。"}</span>
+                                                <Button
+                                                    size="small"
+                                                    loading={cloudOpeningId === canvasCloudConversation.id}
+                                                    disabled={busy || running || !pendingHydrated || Boolean(pendingSubmission.current) || Boolean(cloudOpeningId)}
+                                                    onClick={() => void openConversation(canvasCloudConversation)}
+                                                >
+                                                    接续此画布对话
+                                                </Button>
+                                            </div>
+                                        ) : otherAgentRunning ? (
+                                            <div role="status" className="px-5 py-2 text-xs" style={{ color: theme.node.muted }}>
+                                                {canvasAgent?.cleanupPending ? "当前画布的 Agent 正在收尾，完成后即可使用" : "当前画布有正在执行的 Agent 任务，正在同步对话；同步前暂不重复发送"}
+                                            </div>
+                                        ) : null}
+                                        {planVisible ? (
+                                            <AgentPlanBar
+                                                items={planItems}
+                                                theme={theme}
+                                                minimized={planMinimized}
+                                                terminal={planTerminal || Boolean(run && ["completed", "failed", "cancelled", "rejected"].includes(run.status))}
+                                                waitingUser={Boolean(pendingQuestion)}
+                                                onToggle={() => setPlanMinimized((value) => !value)}
                                             />
                                         ) : null}
                                         {mediaBatch && mediaBatch.batchId !== dismissedMediaBatchId && mediaBatch.phase !== "approval" ? (
@@ -3057,11 +2950,6 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                                                 {modelRestoreError}
                                             </div>
                                         ) : null}
-                                        {draftSaveError?.id === activeConversationId ? (
-                                            <div className="px-5 py-2 text-xs" role="alert">
-                                                本机草稿未保存：{draftSaveError.message}
-                                            </div>
-                                        ) : null}
                                         <AgentChatComposer
                                             character={
                                                 <AgentWindowDock>
@@ -3074,11 +2962,17 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                                             primaryDisabled={composerSubmitMode === "queue" && outboxIsFull}
                                             sending={busy}
                                             running={running}
-                                            placeholder={canvasId ? "说说要做什么，@ 引用节点，可粘贴图片" : pageContext ? "说说这个分镜想怎么改，或让小影先读本集镜头" : "说说要做什么…"}
+                                            placeholder={
+                                                pageContext?.kind === "workspace"
+                                                    ? `问问${pageLabel}怎么用，或告诉小影你要做什么…`
+                                                    : pageContext?.kind === "drama"
+                                                      ? "问制作进度、比较模型，或打开某集剧本…"
+                                                      : ["说说你的创作想法", canvasId && "@ 引用节点", canUseSkills && "/ 或 、 引用技能"].filter(Boolean).join("，")
+                                            }
                                             theme={theme}
                                             onPromptChange={(value) => {
                                                 if (!outboxEdit && !resolveAgentPromptPrefill(value, prefilledSubmissionRef.current)) prefilledSubmissionRef.current = null;
-                                                editPrompt(value);
+                                                setPrompt(value);
                                             }}
                                             onSubmit={handleComposerSubmit}
                                             onEscape={handleComposerEscape}
@@ -3109,7 +3003,8 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                                             onLongTextPaste={insertAgentText ? (text) => setLongTextOffer({ text }) : undefined}
                                             onStop={!otherAgentRunning && run?.id && running ? stop : undefined}
                                             stopping={stopping}
-                                            references={references}
+                                            references={conversationReferences}
+                                            slashSkills={installedSkills}
                                             includeAssetLibrary={false}
                                             submitAccessory={
                                                 <ModelPicker
@@ -3139,6 +3034,19 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                                                 />
                                             }
                                         />
+                                        {historyHydrated && !pendingHydrated ? (
+                                            <div className="flex items-center gap-2 px-5 py-2 text-xs" role="status">
+                                                <span>提交记录尚未确认，输入保留；画布可继续编辑。</span>
+                                                <Button size="small" onClick={() => setHistoryRestoreAttempt((attempt) => attempt + 1)}>
+                                                    重新读取记录
+                                                </Button>
+                                            </div>
+                                        ) : null}
+                                        {modelRestoreError ? (
+                                            <div className="px-5 py-2 text-xs" role="status" style={{ color: theme.node.muted }}>
+                                                {modelRestoreError}
+                                            </div>
+                                        ) : null}
                                     </motion.div>
                                 )}
                             </AnimatePresence>
