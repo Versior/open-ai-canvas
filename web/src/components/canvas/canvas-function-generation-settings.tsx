@@ -1,12 +1,9 @@
 import { useMemo } from "react";
 
-import { ImageProfileControls } from "@/components/image-settings-panel";
 import { ModelPicker } from "@/components/model-picker";
-import { canvasThemes } from "@/lib/canvas-theme";
+import { CanvasImageSettingsPopover } from "./canvas-image-settings-popover";
 import { defaultImageParamsForModel } from "@/lib/model-selection";
-import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
-import { resolveModelRequestConfig, type AiConfig } from "@/stores/use-config-store";
-import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
+import type { AiConfig } from "@/stores/use-config-store";
 import { useGenerationBatchLimit } from "@/lib/generation-batch-limit";
 
 export type CanvasFunctionImageSettings = Pick<AiConfig, "model" | "imageModel" | "imageResolution" | "imageParameters" | "quality" | "size" | "transparentBackground" | "count">;
@@ -22,39 +19,43 @@ type Props = {
 };
 
 export function CanvasFunctionGenerationSettings({ config, values = {}, referenceCount, onChange, showCount = true, countLimit, title = "生成设置" }: Props) {
-    const theme = canvasThemes[useActiveTheme()];
     const accountLimit = useGenerationBatchLimit();
     const model = String(values.model || values.imageModel || config.imageModel || config.model || "");
     const settings = useMemo<AiConfig>(() => ({ ...config, ...values, model, imageModel: model, count: String(values.count ?? config.count ?? "1") }), [config, model, values]);
-    const profile = modelCapabilityConfigFor(settings, model).image;
     const effectiveCountLimit = Math.max(1, Math.min(countLimit ?? accountLimit, accountLimit));
+    const updateSetting = (key: keyof AiConfig, value: string) => {
+        if (key === "count") {
+            onChange({ count: String(Math.max(1, Number(value) || 1)) });
+            return;
+        }
+        onChange({ [key]: value } as Partial<CanvasFunctionImageSettings>);
+    };
 
     return (
-        <section className="canvas-function-generation-settings" data-canvas-no-zoom onMouseDown={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()}>
-            <div className="canvas-function-generation-settings-title">{title}</div>
-            <ModelPicker config={settings} value={model} capability="image" fullWidth showSelectedPrice={false} onChange={(nextModel) => onChange({ model: nextModel, imageModel: nextModel, ...defaultImageParamsForModel(config, nextModel) })} />
-            {profile ? (
-                <ImageProfileControls
-                    key={model}
+        <div className="canvas-node-composer-footer min-w-0" data-canvas-no-zoom aria-label={title} onMouseDown={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()}>
+            <div className="canvas-node-composer-model">
+                <ModelPicker
+                    className="canvas-node-composer-model-trigger"
+                    fullWidth
                     config={settings}
-                    profile={profile}
-                    protocol={resolveModelRequestConfig(settings, model).interfaceType}
-                    referenceCounts={[Math.max(0, referenceCount)]}
-                    theme={theme}
-                    showTitle={false}
-                    showCount={showCount}
-                    countLimit={effectiveCountLimit}
-                    showSizePreview={false}
-                    className="w-full space-y-3"
-                    onConfigChange={(key, value) => {
-                        if (key === "count") {
-                            onChange({ count: String(Math.max(1, Number(value) || 1)) });
-                        } else {
-                            onChange({ [key]: value } as Partial<CanvasFunctionImageSettings>);
-                        }
-                    }}
+                    value={model}
+                    capability="image"
+                    showSelectedPrice={false}
+                    showConfiguredModelName
+                    onChange={(nextModel) => onChange({ model: nextModel, imageModel: nextModel, ...defaultImageParamsForModel(config, nextModel) })}
                 />
-            ) : null}
-        </section>
+            </div>
+            <div className="canvas-node-composer-output-tools">
+                <CanvasImageSettingsPopover
+                    config={settings}
+                    referenceCounts={[Math.max(0, referenceCount)]}
+                    countLimit={effectiveCountLimit}
+                    showCount={showCount}
+                    placement="topLeft"
+                    buttonClassName="canvas-node-composer-settings-trigger [&>span]:min-w-0 [&_.lucide]:!size-3"
+                    onConfigChange={updateSetting}
+                />
+            </div>
+        </div>
     );
 }

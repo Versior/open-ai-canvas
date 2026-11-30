@@ -1,6 +1,6 @@
 import { Button } from "antd";
 import { useLayoutEffect, useRef, useState } from "react";
-import { ArrowRight, Link2, Settings2 } from "lucide-react";
+import { ArrowRight, Settings2 } from "lucide-react";
 import { FunctionCard, FunctionSource } from "./function-card";
 import { ProductVariationNodeContent } from "./product-variation-node";
 import { PrintExtractionNodeContent } from "./print-extraction-node";
@@ -11,7 +11,6 @@ import { readCanvasOriginalBlob } from "@/services/canvas-original-image";
 import { CastLibraryButtons } from "./cast-library-buttons";
 import type { CastLibrary } from "@/lib/canvas/canvas-cast-library";
 import { CanvasFileDownload } from "./canvas-file-download";
-import { isFashionOriginal } from "@/lib/canvas/fashion-batch";
 import { batchRowReceipt, batchReceiptLabel } from "@/lib/canvas/canvas-batch-receipt";
 import { isStudioModel, needsStudioConsent, studioFileMode, studioTools, studioViews, type StudioType, type StudioOptions, type StudioView } from "@/lib/canvas/commerce-studio";
 import { orderedStudioInputs, studioLead, studioBindingsCurrent, studioDraft, studioInputIssue } from "@/lib/canvas/commerce-studio-generation";
@@ -26,7 +25,6 @@ type Props = {
     node: CanvasNodeData;
     inputs: CanvasNodeData[];
     nodeById: ReadonlyMap<string, CanvasNodeData>;
-    onConnect: (id: string) => void;
     onPick: (library: CastLibrary) => void;
     onPatch: (patch: Partial<CanvasBatchTableData>) => void;
     onGenerate: (ids: string[]) => void;
@@ -81,7 +79,7 @@ function Range({ label, value, min, max, unit, onChange }: { label: string; valu
         </label>
     );
 }
-export function CommerceStudioNode({ kind, node, inputs, nodeById, onConnect, onPick, onPatch, onGenerate, onRetry, onPlace }: Props) {
+export function CommerceStudioNode({ kind, node, inputs, nodeById, onPick, onPatch, onGenerate, onRetry, onPlace }: Props) {
     const globalConfig = useEffectiveConfig();
     const tool = studioTools[kind],
         table = node.metadata?.batchTable,
@@ -131,7 +129,6 @@ export function CommerceStudioNode({ kind, node, inputs, nodeById, onConnect, on
     const leads = tool.max === 2 || kind === "studio-on-model",
         otherLabel = kind === "studio-scene" ? "场景底图" : kind === "studio-try-on" ? "指定服装" : "新模特参考";
     const second = ordered.find((n) => n !== lead && n.id !== o.poseId);
-    const canConnect = Array.from(nodeById.values()).filter((n) => isFashionOriginal(n) && !inputs.some((v) => v.metadata?.storageKey === n.metadata?.storageKey));
     const current = model && frozen && studioBindingsCurrent(model, table, inputs);
     const receipts = rows.map((row) => ({ row, receipt: batchRowReceipt(node, row, nodeById.get(row.outputNodeId || "")) }));
     const pending = receipts.filter((i) => i.row.enabled && i.receipt.state === "draft").map((i) => i.row.id);
@@ -296,19 +293,11 @@ export function CommerceStudioNode({ kind, node, inputs, nodeById, onConnect, on
                     ))}
                 </ol>
             )}
-            {!frozen && ordered.length < tool.max && (
-                <label className="canvas-function-connect" data-canvas-no-zoom onMouseDown={(e) => e.stopPropagation()}>
-                    <Link2 aria-hidden size={16} />
-                    <select aria-label="从画布连接原图" disabled={locked || !canConnect.length} value="" onChange={(e) => e.target.value && onConnect(e.target.value)}>
-                        <option value="">从画布添加原图</option>
-                        {canConnect.map((n) => (
-                            <option key={n.id} value={n.id}>
-                                {n.title}
-                            </option>
-                        ))}
-                    </select>
-                </label>
-            )}
+            {!frozen && ordered.length < tool.max ? (
+                <div className="text-right text-xs text-muted-foreground">
+                    通过画布连线添加原图 · {ordered.length} / {tool.max}
+                </div>
+            ) : null}
             {frozen ? (
                 <>
                     <ol className="studio-receipts">

@@ -1,12 +1,12 @@
 import { Button } from "antd";
-import { ArrowUp, Images, Link2, Settings2 } from "lucide-react";
+import { ArrowUp, Images, Settings2 } from "lucide-react";
 import { useState } from "react";
 import { CachedResourceImage } from "@/components/cached-resource-image";
 import { FunctionCard, FunctionSource } from "./function-card";
 import { CastLibraryButtons } from "./cast-library-buttons";
 import type { CastLibrary } from "@/lib/canvas/canvas-cast-library";
 import { batchReceiptLabel, batchRowReceipt } from "@/lib/canvas/canvas-batch-receipt";
-import { createFashionBatchDraft, fashionBatchInputsMatch, fashionBatchProblem, isFashionOriginal, MAX_FASHION_VARIANTS, orderedActionSteps } from "@/lib/canvas/fashion-batch";
+import { createFashionBatchDraft, fashionBatchInputsMatch, fashionBatchProblem, MAX_FASHION_VARIANTS, orderedActionSteps } from "@/lib/canvas/fashion-batch";
 import { CanvasNodeType, type CanvasBatchRow, type CanvasBatchTableData, type CanvasNodeData } from "@/types/canvas";
 import { CanvasFunctionGenerationSettings } from "../canvas-function-generation-settings";
 import { useEffectiveConfig } from "@/stores/use-config-store";
@@ -18,7 +18,6 @@ type Props = {
     onPatch: (patch: Partial<CanvasBatchTableData>) => void;
     onRow: (id: string, patch: Partial<CanvasBatchRow>) => void;
     onPick: (library: CastLibrary) => void;
-    onConnect: (sourceId: string) => void;
     onGenerate: (ids: string[]) => void;
     onRetry: (batchId: string, itemId: string) => void;
 };
@@ -38,7 +37,7 @@ function ConfirmModelDraft({ disabled, onConfirm }: { disabled: boolean; onConfi
     );
 }
 
-export function FashionBatchNodeContent({ node, inputs, nodeById, onPatch, onRow, onPick, onConnect, onGenerate, onRetry }: Props) {
+export function FashionBatchNodeContent({ node, inputs, nodeById, onPatch, onRow, onPick, onGenerate, onRetry }: Props) {
     const globalConfig = useEffectiveConfig();
     const pose = node.type === CanvasNodeType.PoseVariation;
     const action = node.type === CanvasNodeType.ActionVariation;
@@ -185,27 +184,8 @@ export function FashionBatchNodeContent({ node, inputs, nodeById, onPatch, onRow
                             </div>
                         )}
                         <CastLibraryButtons node={node} inputs={inputs} onPick={onPick} />
-                        <div className="canvas-function-connect">
-                            <Link2 aria-hidden className="size-4" />
-                            <select
-                                aria-label="从画布连接原图"
-                                data-canvas-no-zoom
-                                onMouseDown={(e) => e.stopPropagation()}
-                                value=""
-                                disabled={locked || inputs.length >= MAX_FASHION_VARIANTS + 1}
-                                onChange={(e) => {
-                                    if (e.target.value) onConnect(e.target.value);
-                                }}
-                            >
-                                <option value="">从画布添加原图</option>
-                                {Array.from(nodeById.values())
-                                    .filter((n) => isFashionOriginal(n) && !inputs.some((input) => input.metadata?.storageKey === n.metadata?.storageKey))
-                                    .map((n) => (
-                                        <option key={n.id} value={n.id}>
-                                            {n.title}
-                                        </option>
-                                    ))}
-                            </select>
+                        <div className="text-right text-xs text-muted-foreground">
+                            通过画布连线添加原图 · {inputs.length} / {MAX_FASHION_VARIANTS + 1}
                         </div>
                     </div>
                     {issue && anchor && (

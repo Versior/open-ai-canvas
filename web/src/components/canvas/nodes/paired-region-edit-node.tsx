@@ -3,8 +3,6 @@ import { FunctionCard, FunctionSource } from "./function-card";
 import { CastLibraryButtons } from "./cast-library-buttons";
 import type { CastLibrary } from "@/lib/canvas/canvas-cast-library";
 import { Button } from "antd";
-import { Link2 } from "lucide-react";
-import { isFashionOriginal } from "@/lib/canvas/fashion-batch";
 import { freezePairedEditInputs, pairedEditIssue, pairedTargetField, type PairedEditKind, type PairedEditSession } from "@/lib/canvas/paired-region-edit";
 import { CanvasNodeType, type CanvasNodeData, type CanvasNodeMetadata } from "@/types/canvas";
 import { CanvasFunctionGenerationSettings } from "../canvas-function-generation-settings";
@@ -14,16 +12,14 @@ type Props = {
     kind: PairedEditKind;
     node: CanvasNodeData;
     inputs: CanvasNodeData[];
-    nodeById: ReadonlyMap<string, CanvasNodeData>;
     onTarget: (id: string) => void;
     onSubject: (subject: string) => void;
-    onConnect: (id: string) => void;
     onPick: (library: CastLibrary) => void;
     onOpen: (session: PairedEditSession) => void;
     onPatch?: (patch: Partial<CanvasNodeMetadata>) => void;
 };
 
-export function PairedRegionEditNodeContent({ kind, node, inputs, nodeById, onTarget, onSubject, onConnect, onPick, onOpen, onPatch }: Props) {
+export function PairedRegionEditNodeContent({ kind, node, inputs, onTarget, onSubject, onPick, onOpen, onPatch }: Props) {
     const globalConfig = useEffectiveConfig();
     const [confirmedSubject, setConfirmedSubject] = useState<string | null>(null);
     const transfer = kind === CanvasNodeType.ObjectTransfer;
@@ -91,20 +87,7 @@ export function PairedRegionEditNodeContent({ kind, node, inputs, nodeById, onTa
             />
             <fieldset className="grid gap-2" disabled={node.metadata?.locked} data-canvas-no-zoom onMouseDown={(e) => e.stopPropagation()}>
                 {!transfer && <CastLibraryButtons node={node} inputs={inputs} onPick={onPick} />}
-                <div className="canvas-function-connect">
-                    <Link2 aria-hidden className="size-4" />
-                    <select aria-label={transfer ? "从画布连接迁移原图" : "从画布连接换装原图"} value="" disabled={inputs.length >= 2} onChange={(e) => e.target.value && onConnect(e.target.value)}>
-                        <option value="">从画布添加原图</option>
-                        {Array.from(nodeById.values())
-                            .filter((n) => isFashionOriginal(n) && !inputs.some((i) => i.metadata?.storageKey === n.metadata?.storageKey))
-                            .map((n) => (
-                                <option key={n.id} value={n.id}>
-                                    {n.title}
-                                </option>
-                            ))}
-                    </select>
-                    <span className="ml-auto text-muted-foreground">{inputs.length} / 2</span>
-                </div>
+                <div className="flex items-center justify-end text-xs text-muted-foreground">已连接 {inputs.length} / 2 张原图</div>
                 <FunctionSource label={transfer ? "目标底图 · 图 1" : "人物原图"} input={target} alt={transfer ? "目标底图预览" : "人物原图预览"}>
                     <select aria-label={transfer ? "目标底图 · 图 1" : "人物原图"} className={selectClass} value={target?.id || ""} onChange={(e) => onTarget(e.target.value)}>
                         <option value="">{transfer ? "选择接收物件的图片" : "选择要试穿的人物"}</option>

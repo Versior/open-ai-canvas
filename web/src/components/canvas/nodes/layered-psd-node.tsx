@@ -1,26 +1,13 @@
 import { Button } from "antd";
-import { Layers3, Link2 } from "lucide-react";
+import { Layers3 } from "lucide-react";
 import { psdInputBinding, psdLayerSnapshot, psdResultRoot } from "@/lib/canvas/layered-psd-plan.mjs";
-import { isFashionOriginal } from "@/lib/canvas/fashion-batch";
 import { studioTools } from "@/lib/canvas/commerce-studio";
 import { exportCanvasLayeredPsd } from "@/services/canvas-layered-psd";
 import type { CanvasConnection, CanvasNodeData, PsdInputBinding } from "@/types/canvas";
 import { CanvasFileDownload } from "./canvas-file-download";
 import { FunctionCard, FunctionSource } from "./function-card";
 
-export function LayeredPsdNode({
-    node,
-    byId,
-    edges,
-    onConnect,
-    onOpen,
-}: {
-    node: CanvasNodeData;
-    byId: ReadonlyMap<string, CanvasNodeData>;
-    edges: CanvasConnection[];
-    onConnect: (id: string) => void;
-    onOpen: (source: CanvasNodeData, binding: PsdInputBinding) => void;
-}) {
+export function LayeredPsdNode({ node, byId, edges, onOpen }: { node: CanvasNodeData; byId: ReadonlyMap<string, CanvasNodeData>; edges: CanvasConnection[]; onOpen: (source: CanvasNodeData, binding: PsdInputBinding) => void }) {
     const input = edges.find((e) => e.toNodeId === node.id);
     const source = input && byId.get(input.fromNodeId);
     const binding = psdInputBinding(node, byId, edges);
@@ -57,21 +44,7 @@ export function LayeredPsdNode({
             }
         >
             <FunctionSource label={tool.source} input={source} alt="待拆原图预览" empty="连接原图，或从画布选择" />
-            {!input && (
-                <label className="canvas-function-connect" data-canvas-no-zoom onMouseDown={(e) => e.stopPropagation()}>
-                    <Link2 aria-hidden size={16} />
-                    <select aria-label="从画布连接原图" value="" disabled={node.metadata?.locked} onChange={(e) => e.target.value && onConnect(e.target.value)}>
-                        <option value="">从画布添加原图</option>
-                        {Array.from(byId.values())
-                            .filter(isFashionOriginal)
-                            .map((n) => (
-                                <option value={n.id} key={n.id}>
-                                    {n.title}
-                                </option>
-                            ))}
-                    </select>
-                </label>
-            )}
+            {!input ? <div className="text-right text-xs text-muted-foreground">通过画布连线添加原图</div> : null}
             <p role="status">{status}</p>
         </FunctionCard>
     );

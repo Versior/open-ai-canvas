@@ -2524,11 +2524,9 @@ function CanvasViewportPage() {
                         kind={contentNode.type}
                         node={contentNode}
                         inputs={inputs}
-                        nodeById={nodeById}
                         onTarget={(id) => updateNodeMetadataFromContent(contentNode.id, { [targetField]: id })}
                         onSubject={(subject) => updateNodeMetadataFromContent(contentNode.id, { transferSubject: subject })}
                         onPatch={(patch) => updateNodeMetadataFromContent(contentNode.id, patch)}
-                        onConnect={(id) => connectNodes({ nodeId: id, handleType: "source" }, contentNode.id)}
                         onPick={(library) => pickCast(contentNode, library)}
                         onOpen={(session) => {
                             setPairedEdit(session);
@@ -2538,7 +2536,7 @@ function CanvasViewportPage() {
                 );
             }
             if (contentNode.type === CanvasNodeType.StudioPsd) {
-                return <LayeredPsdNode node={contentNode} byId={nodeById} edges={connections} onOpen={openLayerDecomposition} onConnect={(id) => connectNodes({ nodeId: id, handleType: "source" }, contentNode.id)} />;
+                return <LayeredPsdNode node={contentNode} byId={nodeById} edges={connections} onOpen={openLayerDecomposition} />;
             }
             if (isStudioType(contentNode.type)) {
                 const id = contentNode.id;
@@ -2549,7 +2547,6 @@ function CanvasViewportPage() {
                         inputs={nodeGraphContext.getUpstreamNodes?.(id) || []}
                         nodeById={nodeById}
                         onPick={(library) => pickCast(contentNode, library)}
-                        onConnect={(sourceId) => connectNodes({ nodeId: sourceId, handleType: "source" }, id)}
                         onPatch={(p) => patchBatchTable(id, p)}
                         onGenerate={(ids) => generateBatchRows(id, ids)}
                         onRetry={(batch, item) => retryFailedBatchItems(id, batch, item)}
@@ -2567,7 +2564,6 @@ function CanvasViewportPage() {
                         onPatch={(patch) => patchBatchTable(id, patch)}
                         onRow={(rowId, patch) => updateBatchRow(id, rowId, patch)}
                         onPick={(library) => pickCast(contentNode, library)}
-                        onConnect={(sourceId) => connectNodes({ nodeId: sourceId, handleType: "source" }, id)}
                         onGenerate={(ids) => generateBatchRows(id, ids)}
                         onRetry={(batchId, itemId) => retryFailedBatchItems(id, batchId, itemId)}
                     />
