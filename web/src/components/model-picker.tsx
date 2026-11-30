@@ -89,6 +89,13 @@ export function ModelPicker({
     const catalogRelevant = usesSystemCatalog && (!options.length || options.some((model) => resolveModelChannel(config, model).scope === "system"));
     const catalogPending = catalogRelevant && Boolean(userId) && catalogStatus !== "ready";
     const catalogMessage = catalogStatus === "loading" ? "正在加载模型…" : catalogStatus === "error" ? (options.length ? "模型列表刷新失败，仍可选择已加载模型。" : "模型列表加载失败，请重试。") : "模型列表尚未加载，请重试。";
+    const catalogRecoveryKey = `${catalogStatus}:${capability || "all"}`;
+    const catalogRecoveryRef = useRef("");
+    useEffect(() => {
+        if (!catalogRelevant || options.length || catalogStatus === "loading" || catalogRecoveryRef.current === catalogRecoveryKey) return;
+        catalogRecoveryRef.current = catalogRecoveryKey;
+        void import("@/lib/user-session").then(({ refreshSystemChannels }) => refreshSystemChannels()).catch(() => {});
+    }, [catalogRelevant, options.length, catalogRecoveryKey, catalogStatus]);
     const retryCatalog = () => {
         // 按需加载，避免静态模型展示也初始化整个用户会话模块。
         void import("@/lib/user-session").then(({ refreshSystemChannels }) => refreshSystemChannels()).catch(() => {});

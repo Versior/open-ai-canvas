@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
-import { applyUserSession, refreshSystemChannels, suspendUserSession } from "../src/lib/user-session";
+import { applyUserSession, refreshSystemChannels, suspendUserSession, systemChannelModelChannels } from "../src/lib/user-session";
 import { setActiveUserScope } from "../src/lib/user-scope";
 import { http } from "../src/services/api/request";
 import type { ModelCatalogResponse } from "../src/services/api/logical-models";
-import { defaultConfig, useConfigStore } from "../src/stores/use-config-store";
+import { defaultConfig, selectableModelsByCapability, useConfigStore } from "../src/stores/use-config-store";
 import { useModelCatalogStore } from "../src/stores/use-model-catalog-store";
 import { useUserStore } from "../src/stores/use-user-store";
 
@@ -130,4 +130,19 @@ test("首次目录仍在加载时修改设置，结果到达不覆盖用户编�
     expect(useConfigStore.getState().config.temperature).toBe(0.37);
     expect(useConfigStore.getState().config.channels.map((item) => item.id)).toEqual(["initial-after-edit"]);
     expect(get.mock.calls.map(([path]) => path).sort()).toEqual(["/public/features", "/public/model-catalog"]);
+});
+
+test("系统目录中的 GPT Image 图片模型进入前台可选列表", () => {
+    const channels = systemChannelModelChannels([
+        {
+            id: "system-images",
+            name: "",
+            displayName: "",
+            models: [
+                { id: "gpt-image-2", modelKey: "gpt-image-2", displayName: "GPT Image 2", icon: "OpenAI", capability: "image", protocol: "openai-image", priceTiers: [{ selector: {}, resolution: "*", videoSeconds: 0, billingMode: "fixed_request", unitPriceMicrocredits: 1, inputTokenPriceMicrocredits: 0, outputTokenPriceMicrocredits: 0, cachedTokenPriceMicrocredits: 0 }], pricingMode: "channel", priceLabel: "", available: true },
+            ],
+        },
+    ]);
+    const config = { ...defaultConfig, channels };
+    expect(selectableModelsByCapability(config, "image")).toEqual(["system-images::gpt-image-2"]);
 });

@@ -37,6 +37,26 @@ export type ChannelModelFormValues = {
 
 export type EditorSection = "identity" | "capabilities" | "pricing";
 
+const autoConfigurationFields = ["displayName", "capability", "protocol", "protocolRelease", "priceTiers", "priceCurrency", "capabilityConfig", "icon"] as const;
+
+function sameFormValue(left: unknown, right: unknown) {
+    if (left === right) return true;
+    try {
+        return canonicalize(left ?? null) === canonicalize(right ?? null);
+    } catch {
+        return false;
+    }
+}
+
+/** 自动识别只返回实际变化的字段，避免输入模型 ID 时整份表单闪回。 */
+export function changedChannelModelFormValues(current: ChannelModelFormValues, next: ChannelModelFormValues): Partial<ChannelModelFormValues> {
+    const patch: Partial<ChannelModelFormValues> = {};
+    for (const field of autoConfigurationFields) {
+        if (!sameFormValue(current[field], next[field])) patch[field] = structuredClone(next[field]) as never;
+    }
+    return patch;
+}
+
 export function withoutStrictRegionVerification(config: ModelCapabilityConfig | undefined) {
     if (!config?.image?.references.strictRegionVerified) return config;
     return { ...config, image: { ...config.image, references: { ...config.image.references, strictRegionVerified: false } } };

@@ -4,9 +4,18 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { ImageSizePresetsEditor } from "../src/components/image-size-presets-editor";
 import { defaultImageCapabilityConfig } from "../src/lib/model-capabilities";
 import { imageParametersForSpec, initializeImageRatioDefaults, projectImageParameters, resolveImageParameters, type ImageParameter } from "../src/lib/image-parameters";
-import { initialChannelModelValues, replaceChannelModelFormValues } from "../src/pages/admin/components/channel-model-editor-form";
+import { changedChannelModelFormValues, initialChannelModelValues, replaceChannelModelFormValues } from "../src/pages/admin/components/channel-model-editor-form";
 
 describe("generic model configuration fixes", () => {
+    test("自动识别只回填变化字段，不清空正在编辑的协议", () => {
+        const draft = initialChannelModelValues(null, []);
+        const next = { ...draft, protocol: "openai-image", capability: "image" as const, capabilityConfig: { version: 1 } };
+        const patch = changedChannelModelFormValues(draft, next);
+        expect(patch).toMatchObject({ protocol: "openai-image", capability: "image", capabilityConfig: { version: 1 } });
+        expect(patch).not.toHaveProperty("modelKey");
+        expect(patch).not.toHaveProperty("providerModelKey");
+    });
+
     test("replacing a draft clears nested fields and undefined capability configuration in the real form store", () => {
         const form = new FormStore(() => {}).getForm();
         const draft = initialChannelModelValues(null, []);

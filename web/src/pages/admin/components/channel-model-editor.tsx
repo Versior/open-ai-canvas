@@ -23,7 +23,7 @@ import { ChannelModelTagsEditor } from "./channel-model-tags-editor";
 import { ChannelModelPresetPicker } from "./channel-model-preset-picker";
 import { applyModelMetadataPreset, loadModelMetadataPresets } from "@/lib/model-metadata-presets";
 import { modelGroupName } from "@/lib/model-group-name";
-import { autoConfigureChannelModel, canVerifyStrictRegion, copyChannelModelConfiguration, withoutStrictRegionVerification } from "./channel-model-editor-form";
+import { autoConfigureChannelModel, canVerifyStrictRegion, changedChannelModelFormValues, copyChannelModelConfiguration, withoutStrictRegionVerification } from "./channel-model-editor-form";
 import { CapabilityTemplatePanel, PricingTemplatePanel } from "./channel-model-template-panels";
 import { priceSelectorIssues } from "./channel-model-templates";
 import { ChannelModelCopyPicker } from "./channel-model-copy-picker";
@@ -127,8 +127,13 @@ export function ChannelModelEditor({
                 .then((presets) => {
                     if (!active) return;
                     if (preserveTemplateCapability.current) protectedFields.current.add("capabilityConfig");
-                    const result = autoConfigureChannelModel(form.getFieldsValue(true), existingModels, protocols, presets, protectedFields.current);
-                    replaceChannelModelFormValues(form, result.values);
+                    const current = form.getFieldsValue(true);
+                    if (normalizeUpstreamModelKey(current.providerModelKey || current.modelKey) !== modelUpstream) return;
+                    const result = autoConfigureChannelModel(current, existingModels, protocols, presets, protectedFields.current);
+                    const patch = changedChannelModelFormValues(current, result.values);
+                    const { capabilityConfig: nextCapabilityConfig, ...flatPatch } = patch;
+                    if (Object.keys(flatPatch).length) form.setFieldsValue(flatPatch);
+                    if ("capabilityConfig" in patch) form.setFieldValue("capabilityConfig", nextCapabilityConfig);
                     setAutoSource(result.source || "未找到可靠匹配，请手动配置参数与价格。");
                 })
                 .catch(() => {
@@ -167,7 +172,6 @@ export function ChannelModelEditor({
         let cancelled = false;
         setProtocolSuggestion(undefined);
         setSuggestionError("");
-        form.setFieldValue("protocol", undefined);
         void getAdminChannelProtocolSuggestion(channel.id, modelUpstream, modelCapability)
             .then((suggestion) => {
                 if (cancelled || explicitProtocol.current || preserveConfiguredProtocol.current) return;
