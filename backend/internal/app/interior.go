@@ -364,6 +364,10 @@ func (s *Service) UpdateInteriorSettings(actor *model.User, input InteriorSettin
 	if err != nil {
 		return nil, err
 	}
+	// defaultModel 已从后台界面下线，但保留旧值兼容旧客户端；生成链路不会读取它。
+	if normalized.DefaultModel == nil {
+		normalized.DefaultModel = before.DefaultModel
+	}
 	encoded, err := json.Marshal(normalized)
 	if err != nil {
 		return nil, err

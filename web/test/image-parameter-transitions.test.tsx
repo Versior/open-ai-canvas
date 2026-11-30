@@ -49,7 +49,7 @@ describe("图片尺寸与分辨率配置顺序", () => {
         doc.body.innerHTML = renderToStaticMarkup(<ImageParameterSizeEditor profile={profile} definition={field} onChange={() => {}} />);
         const group = doc.querySelector('[aria-label="默认输出"]')!;
         expect(group.querySelector('[aria-pressed="true"]')!.textContent).toBe("1:1");
-        expect(group.querySelector('[aria-haspopup="dialog"]')!.textContent).toBe("自定义尺寸");
+        expect(group.querySelector('[aria-haspopup="dialog"]')).toBeNull();
     });
 
     test.each([undefined, "auto"])("不把跟随模型默认和显式自动混为一谈：%s", (value) => {
@@ -80,7 +80,7 @@ describe("图片尺寸与分辨率配置顺序", () => {
         const buttons = [...group.querySelectorAll("button")];
         expect(buttons.map((b) => b.textContent)).not.toContain("1024x1024");
         expect(buttons.filter((b) => b.textContent === "1:1")).toHaveLength(1);
-        expect(buttons.find((b) => b.textContent?.includes("自定义尺寸"))?.getAttribute("aria-pressed")).toBe("true");
+        expect(buttons.find((b) => b.textContent?.includes("自定义尺寸"))).toBeUndefined();
         expect(group.textContent).toContain("1024 × 1024");
         expect(profile).toEqual(before);
     });

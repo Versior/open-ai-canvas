@@ -48,7 +48,6 @@ export function EcommerceTemplateEditor({ templates, disabled, onChange }: { tem
             onOk: () => onChange(templates.filter((item) => item.id !== template.id)),
         });
     const createBlank = () => add({ id: crypto.randomUUID(), name: "新套图模板", flow: "detail", category: "", enabled: false, style: "", source: "自建", shots: [{ title: "商品展示", duty: "展示真实商品的完整外观与核心用途" }] });
-    const enabledCount = templates.filter((item) => item.enabled).length;
     const text = query.trim().toLowerCase();
     const visible = text ? templates.filter((item) => `${item.name} ${item.category}`.toLowerCase().includes(text)) : templates;
     return (
@@ -63,9 +62,6 @@ export function EcommerceTemplateEditor({ templates, disabled, onChange }: { tem
                         { value: "library", label: "内置模板库 1173" },
                     ]}
                 />
-                <p className="ecm-toolbar-note">
-                    {view === "library" ? "内置模板生图台用户随时都能选；常用的加入后台精选后可以改写镜头和视觉规范，启用的精选排在生图台第一个页签。" : `已启用 ${enabledCount} 套，出现在生图台「模板套图」的后台精选里；草稿只在后台可见。`}
-                </p>
                 <div className="ecm-toolbar-actions">
                     {view === "library" ? (
                         <label className="ecm-inline-field">

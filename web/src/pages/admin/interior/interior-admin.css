@@ -95,6 +95,7 @@ textarea.itd-admin-code {
     display: grid;
     grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
     gap: 12px;
+    align-items: start;
 }
 
 .itd-admin-columns.is-three {
@@ -139,13 +140,50 @@ textarea.itd-admin-code {
 
 .itd-admin-empty {
     display: flex;
-    min-height: 96px;
+    min-height: 56px;
     flex: 1;
     align-items: center;
     justify-content: center;
     gap: 8px;
     color: var(--admin-text-muted);
     font-size: 13px;
+}
+
+.itd-admin-model-select {
+    display: grid;
+    gap: 8px;
+    width: 100%;
+}
+
+.itd-admin-model-picker-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.itd-admin-model-picker-row > :first-child {
+    min-width: 0;
+    flex: 1;
+}
+
+.itd-admin-model-clear {
+    flex: 0 0 auto;
+    min-height: 32px;
+    padding: 0 8px;
+    border: 1px solid var(--admin-border);
+    border-radius: var(--admin-radius-sm);
+    background: transparent;
+    color: var(--admin-text-muted);
+    cursor: pointer;
+}
+
+.itd-admin-model-clear:hover {
+    color: var(--admin-text);
+    border-color: var(--admin-border-strong);
+}
+
+.itd-admin-model-select .ant-alert {
+    padding: 8px 10px;
 }
 
 .itd-admin-counts {
