@@ -29,6 +29,7 @@ const React = await import("react");
 const { act } = React;
 const { createRoot } = await import("react-dom/client");
 const { MemoryRouter } = await import("react-router");
+const agentPetsApi = await import("@/services/api/agent-pets");
 const agent = await import("@/services/api/agent");
 const history = await import("@/services/cloud-agent-conversations");
 const awaitImportHistory = await import("@/services/cloud-agent-history");

@@ -522,10 +522,6 @@ func applyImageParameterValues(config *providerConfig, profile *ImageCapabilityC
 			continue
 		}
 		size, resolution := stringValue(values["size"]), stringValue(values["imageResolution"])
-		// Check the submitted pixels before either encoding can turn them into a ratio.
-		if err := validateImagePresetSelection(profile, resolution, size); err != nil {
-			return err
-		}
 		if !field.Accepts(values["size"]) {
 			if pixels := resolveImageTaskSize(profile, config.InterfaceType, size, resolution); field.Encoding == "pixels" && field.Accepts(pixels) {
 				values["size"] = pixels

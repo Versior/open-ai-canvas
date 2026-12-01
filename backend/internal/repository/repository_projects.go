@@ -74,7 +74,7 @@ func (r *Repository) requireActiveTaskProject(userID string, canvasOrProjectID s
 		}
 		if canvas.ProjectID != "" {
 			locked := r.db.Model(&model.Project{}).
-				Where("id = ? AND user_id = ? AND status = ?", canvas.ProjectID, userID, model.ProjectStatusActive).
+				Where("id = ? AND user_id = ? AND (status = ? OR status = '')", canvas.ProjectID, userID, model.ProjectStatusActive).
 				UpdateColumn("revision", gorm.Expr("revision"))
 			if locked.Error != nil {
 				return locked.Error
@@ -86,7 +86,7 @@ func (r *Repository) requireActiveTaskProject(userID string, canvasOrProjectID s
 		return nil
 	}
 	locked := r.db.Model(&model.Project{}).
-		Where("id = ? AND user_id = ? AND status = ?", canvasOrProjectID, userID, model.ProjectStatusActive).
+		Where("id = ? AND user_id = ? AND (status = ? OR status = '')", canvasOrProjectID, userID, model.ProjectStatusActive).
 		UpdateColumn("revision", gorm.Expr("revision"))
 	if locked.Error != nil {
 		return locked.Error

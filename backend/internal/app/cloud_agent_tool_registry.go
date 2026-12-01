@@ -86,8 +86,9 @@ func cloudAgentToolScope(req CloudAgentRequest, profile bool) agenttool.Scope {
 	return agenttool.Scope{
 		Canvas: cloudAgentCanvasScope(req), Skills: req.SkillsEnabled,
 		Vision: req.VisionEnabled, ReadOnly: req.PermissionMode == "read_only", IncludeProfile: profile,
-		Drama:            req.DramaLinked && len(req.ContextScope) > 0,
-		DramaPageContext: boundPage && req.PageContext.Kind == "drama",
+		Drama:            req.DramaLinked && cloudAgentCanvasScope(req),
+		DramaPageContext: boundPage,
+		Studio:           cloudAgentStudioScope(req),
 		// 工作区级工具面向登录用户本身，不应依赖浏览器恰好绑定了某个页面。
 		// 页面控件工具仍由 RequiresWorkspacePageContext 单独收紧，短剧对象工具
 		// 仍由 RequiresDramaPageContext 单独收紧。这样首页、画布外的对话也能
