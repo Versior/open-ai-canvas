@@ -7,18 +7,19 @@ export function resilientPreload(): Plugin {
         enforce: "post",
         transform(code, id) {
             if (id !== "\0vite/preload-helper.js") return;
-            const entry = "function preload(baseModule, deps, importerUrl) {";
+            const entry = /function preload\s*\(\s*baseModule\s*,\s*deps\s*,\s*importerUrl\s*\)\s*\{/;
             const seenCheck = /if\s*\(\s*([A-Za-z_$][\w$]*)\s+in\s+([A-Za-z_$][\w$]*)\s*\)\s*return\s*;?/;
             const cssLoad = /if\s*\(\s*([A-Za-z_$][\w$]*)\s*\)\s*return\s+new Promise\(\(\s*([A-Za-z_$][\w$]*)\s*,\s*([A-Za-z_$][\w$]*)\s*\)\s*=>\s*\{/;
             const cssError = /([A-Za-z_$][\w$]*)\.addEventListener\(\s*["']error["']\s*,\s*\(\)\s*=>\s*([A-Za-z_$][\w$]*)\(\s*(?:\/\*[\s\S]*?\*\/\s*)?(?:new\s+)?Error\(\s*`Unable to preload CSS for \$\{([A-Za-z_$][\w$]*)\}`\s*\)\s*\)\s*\)/;
-            const modernPreloadOnce = /return preloadOnce\(seen, dep\.href, \(\) => \{/;
-            const modernCssError = /rej\(\s*(?:\/\*[\s\S]*?\*\/\s*)?new Error\(\s*`Unable to preload CSS for \$\{dep\}`\s*\)\s*\)/;
-            const modernCssListener = /link\.addEventListener\("error", handleSettle\);/;
+            const modernPreloadOnce = /preloadOnce\s*\(\s*seen\s*,\s*dep\.href\s*,\s*\(\)\s*=>\s*\{/;
+            const modernCssError = /rej\(\s*(?:\/\*[\s\S]*?\*\/\s*)?(?:new\s+)?Error\(\s*`Unable to preload CSS for \$\{dep(?:\.href)?\}`\s*\)\s*\)/;
+            const modernCssListener = /([A-Za-z_$][\w$]*)\.addEventListener\(\s*["']error["']\s*,\s*([A-Za-z_$][\w$]*)\s*\);/;
             const seenMatch = code.match(seenCheck);
             const cssLoadMatch = code.match(cssLoad);
             const cssErrorMatch = code.match(cssError);
-            const modernHelper = code.includes(entry) && code.match(modernPreloadOnce) && code.match(modernCssError) && code.match(modernCssListener);
-            if (!code.includes(entry) || (!modernHelper && (!seenMatch || !cssLoadMatch || !cssErrorMatch))) {
+            const modernCssListenerMatch = code.match(modernCssListener);
+            const modernHelper = code.match(modernPreloadOnce) && code.match(modernCssError);
+            if (!code.match(entry) || (!modernHelper && (!seenMatch || !cssLoadMatch || !cssErrorMatch))) {
                 throw new Error("Vite preload helper changed; update the resource preload adapter");
             }
             let transformed = code.replace(
@@ -29,6 +30,7 @@ export function resilientPreload(): Plugin {
                     "} catch (error) { return handlePreloadError(error); }\n",
             );
             if (modernHelper) {
+                const [, link, handleSettle] = modernCssListenerMatch ?? [];
                 return {
                     code:
                         'import { PageResourceError, warmPreloadResources } from "@/lib/module-preload";\n' +
@@ -36,7 +38,10 @@ export function resilientPreload(): Plugin {
                             .replace(modernCssError, 'rej(new PageResourceError(dep.href, "页面样式加载失败"))')
                             .replace(
                                 modernCssListener,
-                                'link.addEventListener("error", (event) => { delete seen[dep.href]; link.remove(); handleSettle(event); });',
+                                (match) =>
+                                    link && handleSettle
+                                        ? `${link}.addEventListener("error", (event) => { delete seen[dep.href]; ${link}.remove(); ${handleSettle}(event); });`
+                                        : match,
                             ),
                     map: null,
                 };
