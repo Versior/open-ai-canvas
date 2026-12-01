@@ -131,3 +131,14 @@ test("真实 Vite helper 的预热失败沿用可取消的恢复事件，不执�
     await expect(preload(nativeImport, ["./missing.js"])).rejects.toThrow("asset 404");
     expect(imported).toBe(false);
 });
+
+test("Vite CSS 预加载失败只替换拒绝调用，不生成嵌套 rej", () => {
+    const vite = readFileSync(resolve(import.meta.dir, "../node_modules/vite/dist/node/chunks/node.js"), "utf8");
+    const start = vite.indexOf("function preload(baseModule, deps, importerUrl) {");
+    const end = vite.indexOf("\nfunction getPreloadCode", start);
+    const transform = resilientPreload().transform as Function;
+    const transformed = transform(vite.slice(start, end), "\0vite/preload-helper.js").code;
+
+    expect(transformed).toContain('rej(new PageResourceError(dep.href, "页面样式加载失败"))');
+    expect(transformed).not.toContain("rej(/* @__PURE__ */ rej(");
+});

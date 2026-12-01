@@ -12,7 +12,7 @@ export function resilientPreload(): Plugin {
             const cssLoad = /if\s*\(\s*([A-Za-z_$][\w$]*)\s*\)\s*return\s+new Promise\(\(\s*([A-Za-z_$][\w$]*)\s*,\s*([A-Za-z_$][\w$]*)\s*\)\s*=>\s*\{/;
             const cssError = /([A-Za-z_$][\w$]*)\.addEventListener\(\s*["']error["']\s*,\s*\(\)\s*=>\s*([A-Za-z_$][\w$]*)\(\s*(?:\/\*[\s\S]*?\*\/\s*)?(?:new\s+)?Error\(\s*`Unable to preload CSS for \$\{([A-Za-z_$][\w$]*)\}`\s*\)\s*\)\s*\)/;
             const modernPreloadOnce = /return preloadOnce\(seen, dep\.href, \(\) => \{/;
-            const modernCssError = /rej\(\/\* @__PURE__ \*\/ new Error\(`Unable to preload CSS for \$\{dep\}`\)\)/;
+            const modernCssError = /rej\(\s*(?:\/\*[\s\S]*?\*\/\s*)?new Error\(\s*`Unable to preload CSS for \$\{dep\}`\s*\)\s*\)/;
             const modernCssListener = /link\.addEventListener\("error", handleSettle\);/;
             const seenMatch = code.match(seenCheck);
             const cssLoadMatch = code.match(cssLoad);
