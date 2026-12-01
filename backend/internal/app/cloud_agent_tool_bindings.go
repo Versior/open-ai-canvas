@@ -76,6 +76,14 @@ func cloudAgentToolHandlers() map[string]cloudAgentToolHandler {
 	}
 }
 
+func previewAgentChannelUpdateWrite(repo *repository.Repository, userID, _ string, call cloudAgentCall) (cloudAgentApprovalPreview, error) {
+	return previewAgentChannelUpdate(repo, userID, nil, call, nil)
+}
+
+func applyAgentChannelUpdateWrite(repo *repository.Repository, userID, _ string, call cloudAgentCall, _ RuntimePolicySetting, _ ...cloudAgentMutationRecorder) (any, error) {
+	return applyAgentChannelUpdate(repo, userID, nil, call, nil)
+}
+
 func cloudAgentMCPWriteAdapter(_ *repository.Repository, _ string, _ string, _ cloudAgentCall, _ RuntimePolicySetting, _ ...cloudAgentMutationRecorder) (any, error) {
 	return nil, BadAuthRequest("MCP 外部调用必须在检查点事务外执行")
 }
