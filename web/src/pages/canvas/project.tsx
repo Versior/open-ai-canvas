@@ -24,7 +24,6 @@ import { assertCurrentUserSession, captureUserSession, getActiveUserScope } from
 import { getResource, getResourceAccess, resolveResourceAccessURL, resourceFileUrl, resourceIdFromStorageKey, syncResourceToArkPrivateAsset } from "@/services/api/resources";
 import { uploadImage } from "@/services/image-storage";
 import { imageMetadata } from "@/lib/canvas/canvas-generation-task-sync";
-import { findAvailableGenerationGroupPosition } from "@/lib/canvas/canvas-generation-layout";
 import { isCanvasImageSourceNode } from "@/lib/canvas/canvas-image-source";
 import { isRetiredEcommerceNode } from "@/lib/canvas/canvas-retired-nodes";
 import copyToClipboard from "copy-to-clipboard";
@@ -156,8 +155,7 @@ import { cinematicStoryboardColumns, createCanvasNode, getInputSummary, isHidden
 import { buildVideoRemakeDraft } from "@/lib/canvas/canvas-video-remake";
 import { findAvailableGenerationGroupPosition } from "@/lib/canvas/canvas-generation-layout";
 import { COLLAGE_MAX_IMAGES } from "@/lib/canvas/canvas-collage";
-import { IMAGE_NODE_MAX_SIZE } from "@/lib/canvas/canvas-node-size";
-import { atCreationZoom } from "@/lib/canvas/canvas-node-size";
+import { atCreationZoom, IMAGE_NODE_MAX_SIZE } from "@/lib/canvas/canvas-node-size";
 import { bindStoryboardKeyframes, storyboardKeyframeTime, storyboardRowsFromBatchTable } from "@/lib/canvas/canvas-batch-storyboard";
 import { stampCanvasNodeChanges } from "@/lib/canvas/canvas-node-timestamps";
 import { useCanvasContentUpdates } from "./use-canvas-content-updates";
