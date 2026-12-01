@@ -614,7 +614,7 @@ func (s *Service) CreateCloudAgentRun(userID string, req CloudAgentRequest, pare
 	req.MemoryMode = memory.Mode
 	canvasSummary := ""
 	catalogRevision := int64(0)
-	if len(req.ContextScope) != 0 {
+	if cloudAgentCanvasScope(req) {
 		req.DramaLinked, err = dramaLinkedCanvas(s.repo, canvas)
 		if err != nil {
 			return nil, err
