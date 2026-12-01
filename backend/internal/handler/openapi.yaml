@@ -9467,28 +9467,6 @@ components:
           type: string
           minLength: 8
           maxLength: 128
-        pageContext:
-          type: object
-          additionalProperties: false
-          required:
-          - kind
-          - projectId
-          description: 本轮冻结的短剧页面身份。服务端校验项目、集和镜头归属；指定 shotId 时必须同时指定 episodeId。内容通过工具读取，不接收客户端镜头正文。
-          properties:
-            kind:
-              type: string
-              enum:
-              - drama
-            projectId:
-              type: string
-              minLength: 1
-              maxLength: 80
-            episodeId:
-              type: string
-              maxLength: 80
-            shotId:
-              type: string
-              maxLength: 80
     Envelope:
       type: object
       required: [code, msg]

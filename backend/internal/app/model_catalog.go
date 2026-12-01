@@ -266,6 +266,9 @@ func (s *Service) sanitizeChannelModel(cm *model.ChannelModel, channelTransport 
 	if len(channelTransport) > 0 {
 		lookup = channelTransport[0]
 	}
+	if normalized != nil {
+		normalized.restrictStrictRegionToTestedSKU(cm)
+	}
 	strict, crop, regionErr := s.regionEditModes(cm, normalized, lookup)
 	if regionErr != nil && logging.Every("catalog-region:"+cm.ChannelID, 10*time.Minute) {
 		slog.Warn("region editing unavailable for channel model", "modelId", cm.ID, "error", regionErr)

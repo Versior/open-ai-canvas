@@ -150,8 +150,12 @@ func validateImageCapabilityConfig(value *ImageCapabilityConfig) error {
 	if value.Resolution.Supported {
 		defaultTier = value.Resolution.Default
 	}
-	if err := validateImagePresetSelection(value, defaultTier, value.Size.Default); err != nil {
-		return BadAuthRequest("默认图片分辨率与宽高比不在已配置的组合中")
+	// Parameterized pixel fields may intentionally use an exact default that is
+	// not represented by the optional ratio/tier mapping table.
+	if !(value.Parameters != nil && isExactImagePixelSize(value.Size.Default)) {
+		if err := validateImagePresetSelection(value, defaultTier, value.Size.Default); err != nil {
+			return BadAuthRequest("默认图片分辨率与宽高比不在已配置的组合中")
+		}
 	}
 	if !value.TransparentBackground.Supported {
 		value.TransparentBackground.Default = false
@@ -368,6 +372,7 @@ func (s *Service) validateTaskCapability(input map[string]any, strictMediaOwner 
 			if profile == nil || profile.Image == nil {
 				return BadAuthRequest("严格局改缺少已验证的图片模型能力")
 			}
+			profile.restrictStrictRegionToTestedSKU(item)
 			strict, crop, err := s.regionEditModes(item, profile, func() (*ReferenceMediaTransport, error) { return s.channelMediaTransport(channelID) })
 			if err != nil {
 				return err
@@ -625,6 +630,7 @@ func validateImageTask(profile *ImageCapabilityConfig, input canvasGenerationInp
 		if err := validateGPTImage2CustomSize(input.Config.Size); err != nil {
 			return newModelCapabilityArgumentError("size", "unsupported_value", err)
 		}
+		return nil
 	}
 	if profile.Quality.Supported && len(profile.Quality.Values) > 0 && quality != "" && !strings.EqualFold(quality, "auto") && !strings.EqualFold(quality, "any") && !containsCapabilityString(profile.Quality.Values, quality) {
 		return newModelCapabilityArgumentError("quality", "unsupported_value", BadAuthRequest("图片质量不在当前模型支持范围内")).withAllowed(profile.Quality.Values)

@@ -59,7 +59,7 @@ func TestAgentHistoryUpgradeFrom109(t *testing.T) {
 	if freed, err := repo.CompactCloudAgentRun("owner", "old-run"); err != nil || freed == 0 {
 		t.Fatalf("archiving old run: %d, %v", freed, err)
 	}
-	if err := db.Exec(`DELETE FROM schema_migrations WHERE version = 118`).Error; err != nil {
+	if err := db.Exec(`DELETE FROM schema_migrations WHERE version >= 118`).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := database.MigrateSchema(db); err != nil {

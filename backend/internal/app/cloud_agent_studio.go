@@ -217,8 +217,13 @@ func (s *Service) cloudAgentStudioMethodReference(userID string, installed map[s
 	}
 	snapshot, err := s.cloudAgentSkillSnapshot(userID, cloudAgentStudioMethodSkillID, false)
 	if err != nil {
-		slog.Warn("studio method skill unavailable", "error", err)
-		return cloudAgentSkill{}, false
+		if seedErr := s.EnsureBuiltinSkills(); seedErr == nil {
+			snapshot, err = s.cloudAgentSkillSnapshot(userID, cloudAgentStudioMethodSkillID, false)
+		}
+		if err != nil {
+			slog.Warn("studio method skill unavailable", "error", err)
+			return cloudAgentSkill{}, false
+		}
 	}
 	return snapshot, true
 }
