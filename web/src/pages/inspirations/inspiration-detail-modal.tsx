@@ -254,18 +254,30 @@ export function InspirationCover({ image, defer = false, onDimensions }: { image
         }
         const imageElement = imageRef.current;
         if (!imageElement) return;
-        const observer = new IntersectionObserver(([entry]) => {
-            if (!entry?.isIntersecting) return;
-            setLoaded(true);
-            observer.disconnect();
-        }, { rootMargin: "240px" });
+        const observer = new IntersectionObserver(
+            ([entry]) => {
+                if (!entry?.isIntersecting) return;
+                setLoaded(true);
+                observer.disconnect();
+            },
+            { rootMargin: "240px" },
+        );
         observer.observe(imageElement);
         return () => observer.disconnect();
     }, [defer, loaded]);
     return failed ? (
         <MediaPlaceholder failed />
     ) : (
-        <img ref={imageRef} src={defer && !loaded ? undefined : image} alt="" loading={defer ? "lazy" : "eager"} decoding="async" referrerPolicy="no-referrer" onLoad={(event) => onDimensions?.(event.currentTarget.naturalWidth, event.currentTarget.naturalHeight)} onError={() => setFailed(true)} />
+        <img
+            ref={imageRef}
+            src={defer && !loaded ? undefined : image}
+            alt=""
+            loading={defer ? "lazy" : "eager"}
+            decoding="async"
+            referrerPolicy="no-referrer"
+            onLoad={(event) => onDimensions?.(event.currentTarget.naturalWidth, event.currentTarget.naturalHeight)}
+            onError={() => setFailed(true)}
+        />
     );
 }
 
