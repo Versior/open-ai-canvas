@@ -526,6 +526,13 @@ export function MediaResult({
                 )}
                 <div className="creation-media-actions">
                     <span>{isVideo ? "视频结果" : `${displayResultUrls.length} 张图片`}</span>
+                    {item.mode === "image" && item.status === "done"
+                        ? resultEntries.map(({ key }, index) => (
+                              <Button key={key} type="link" size="small" disabled={imageReferenceBusy} onClick={() => onUseImageReference({ messageId: item.id, resultKey: key })}>
+                                  {displayResultUrls.length === 1 ? "用作参考图" : `用作参考图 ${index + 1}`}
+                              </Button>
+                          ))
+                        : null}
                     {!isVideo ? (
                         <Button type="text" size="small" onClick={onCreateVariant}>
                             生成同款

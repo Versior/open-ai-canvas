@@ -27,6 +27,7 @@ for (const [key, value] of Object.entries({
     Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
 const { act } = await import("react");
 const { createRoot } = await import("react-dom/client");
+const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
 const { CreationComposer } = await import("../../src/pages/create/creation-workspace");
 const { CreationMessageView } = await import("../../src/pages/create/creation-workspace-messages");
 const { defaultConfig } = await import("../../src/stores/use-config-store");
@@ -40,27 +41,30 @@ test("用作参考图选择的是同一批结果中点击的图片", async () =>
     const host = document.createElement("div");
     document.body.append(host);
     const root = createRoot(host);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const item: CreationMessage = { id: "done", role: "assistant", mode: "image", status: "done", content: "", createdAt: "2026-11-28T00:00:00Z", resultUrls: ["/first.png", "/second.png"] };
     const noop = () => {};
     const selectedImages: string[] = [];
     try {
         await act(async () =>
             root.render(
-                <CreationMessageView
-                    item={item}
-                    shotNumber={0}
-                    onRetryFailure={noop}
-                    onRefreshResult={noop}
-                    onRecoverMedia={noop}
-                    onCreateVariant={noop}
-                    onEditUserMessage={noop}
-                    onContinueCanvas={noop}
-                    openingCanvas={false}
-                    onUseImageReference={async (image) => {
-                        const attachment = await creationAttachmentFromResult(image, [item], []);
-                        selectedImages.push(attachment.previewUrl);
-                    }}
-                />,
+                <QueryClientProvider client={queryClient}>
+                    <CreationMessageView
+                        item={item}
+                        shotNumber={0}
+                        onRetryFailure={noop}
+                        onRefreshResult={noop}
+                        onRecoverMedia={noop}
+                        onCreateVariant={noop}
+                        onEditUserMessage={noop}
+                        onContinueCanvas={noop}
+                        openingCanvas={false}
+                        onUseImageReference={async (image) => {
+                            const attachment = await creationAttachmentFromResult(image, [item], []);
+                            selectedImages.push(attachment.previewUrl);
+                        }}
+                    />
+                </QueryClientProvider>,
             ),
         );
         const actions = [...host.querySelectorAll("button")].filter((button) => button.textContent?.startsWith("用作参考图"));
@@ -69,6 +73,7 @@ test("用作参考图选择的是同一批结果中点击的图片", async () =>
         expect(selectedImages).toEqual(["/second.png"]);
     } finally {
         await act(async () => root.unmount());
+        queryClient.clear();
         host.remove();
     }
 });
@@ -77,6 +82,7 @@ test("文件与生成图片拖到编辑区均追加；标签替换只消费一�
     const host = document.createElement("div");
     document.body.append(host);
     const root = createRoot(host);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const drops: unknown[] = [],
         replacements: unknown[] = [];
     const noop = () => {};
@@ -142,7 +148,13 @@ test("文件与生成图片拖到编辑区均追加；标签替换只消费一�
     const file = new File(["png"], "reference.png", { type: "image/png" });
     const transfer = { types: ["Files"], files: [file], items: [{ kind: "file", type: "image/png", getAsFile: () => file }], getData: () => "", dropEffect: "none" };
     try {
-        await act(async () => root.render(<CreationComposer {...props} />));
+        await act(async () =>
+            root.render(
+                <QueryClientProvider client={queryClient}>
+                    <CreationComposer {...props} />
+                </QueryClientProvider>,
+            ),
+        );
         const editor = host.querySelector("textarea, [contenteditable]")!;
         expect(await fire(editor, "dragover", transfer)).toBe(true);
         expect(host.textContent).toContain("松开添加参考图");
@@ -152,17 +164,30 @@ test("文件与生成图片拖到编辑区均追加；标签替换只消费一�
         expect(drops[1]).toEqual({ kind: "result", image: { messageId: "done", resultKey: "resource:image" } });
         const attachment = { id: "image", name: "old.png", type: "image/png", dataUrl: "/old.png", previewUrl: "/old.png" };
         const references = buildCreationMentionReferences([], [attachment]);
-        await act(async () => root.render(<CreationComposer {...props} attachments={[attachment]} references={references} prompt={canvasResourceMentionToken(references[0])} />));
+        await act(async () =>
+            root.render(
+                <QueryClientProvider client={queryClient}>
+                    <CreationComposer {...props} attachments={[attachment]} references={references} prompt={canvasResourceMentionToken(references[0])} />
+                </QueryClientProvider>,
+            ),
+        );
         const chip = host.querySelector("[data-mention-reference-id]")!;
         expect(chip).not.toBeNull();
         await fire(chip, "drop", transfer);
         expect(replacements).toHaveLength(1);
         expect(drops).toHaveLength(2);
-        await act(async () => root.render(<CreationComposer {...props} referenceDropBusy />));
+        await act(async () =>
+            root.render(
+                <QueryClientProvider client={queryClient}>
+                    <CreationComposer {...props} referenceDropBusy />
+                </QueryClientProvider>,
+            ),
+        );
         await fire(host.querySelector(".creation-chat-composer")!, "drop", transfer);
         expect(drops).toHaveLength(2);
     } finally {
         await act(async () => root.unmount());
+        queryClient.clear();
         host.remove();
     }
 });

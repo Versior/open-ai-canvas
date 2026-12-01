@@ -324,6 +324,10 @@ export function ChannelModelEditor({
             await form.validateFields(names);
             return form.getFieldsValue(true);
         } catch (error) {
+            if (invalidPrice.current !== null) {
+                pages.reveal(invalidPrice.current);
+                invalidPrice.current = null;
+            }
             const fields = (error as { errorFields?: { name: (string | number)[] }[] }).errorFields;
             if (fields?.length) {
                 focusField(fields[0].name);
@@ -337,6 +341,10 @@ export function ChannelModelEditor({
 
     const save = async () => {
         if (busyRef.current) return;
+        if (protocolSuggestion?.source === "invalid") {
+            message.warning("请检查标记的配置项后重试");
+            return;
+        }
         if (!editing && !draftValues && !fullCopySource) {
             try {
                 if (preserveTemplateCapability.current) protectedFields.current.add("capabilityConfig");
@@ -393,6 +401,11 @@ export function ChannelModelEditor({
             onClose();
             message.success(editing ? "模型配置已更新" : "模型已添加");
         } catch (error) {
+            if (error instanceof PriceTierIssue) {
+                pages.reveal(error.row);
+                message.warning("请检查标记的配置项后重试");
+                return;
+            }
             if (error instanceof ApiError && error.details?.field === "modelKey") {
                 form.setFields([{ name: "modelKey", errors: [error.message] }]);
                 focusField(["modelKey"]);
@@ -924,15 +937,20 @@ export function ChannelModelEditor({
                                                 rules={[
                                                     {
                                                         validator: async (_, value) => {
-                                                            validateChannelModelPrices({
-                                                                capability: form.getFieldValue("capability"),
-                                                                protocol: form.getFieldValue("protocol"),
-                                                                protocolRelease: form.getFieldValue("protocolRelease"),
-                                                                priceTiers: value,
-                                                                capabilityConfig: form.getFieldValue("capabilityConfig"),
-                                                                protocols,
-                                                                referenceVideoBilling: form.getFieldValue("referenceVideoBilling"),
-                                                            });
+                                                            try {
+                                                                validateChannelModelPrices({
+                                                                    capability: form.getFieldValue("capability"),
+                                                                    protocol: form.getFieldValue("protocol"),
+                                                                    protocolRelease: form.getFieldValue("protocolRelease"),
+                                                                    priceTiers: value,
+                                                                    capabilityConfig: form.getFieldValue("capabilityConfig"),
+                                                                    protocols,
+                                                                    referenceVideoBilling: form.getFieldValue("referenceVideoBilling"),
+                                                                });
+                                                            } catch (error) {
+                                                                if (error instanceof PriceTierIssue) invalidPrice.current = error.row;
+                                                                throw error;
+                                                            }
                                                         },
                                                     },
                                                 ]}

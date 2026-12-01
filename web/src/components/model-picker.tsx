@@ -174,8 +174,8 @@ export function ModelPicker({
         if (nextOpen && !options.length && !catalogPending) onMissingConfig?.();
         if (nextOpen) window.dispatchEvent(new CustomEvent("model-picker-open", { detail: pickerId }));
         if (nextOpen) {
-            const groups = getOptionGroups();
-            setActiveGroupKey(groups.find((group) => group.models.some((item) => item.models.includes(current)))?.key ?? null);
+            const optionGroups = getOptionGroups();
+            setActiveGroupKey(optionGroups.find((group) => group.models.some((item) => item.models.includes(current)))?.key ?? null);
         }
         setOpen(nextOpen);
     };

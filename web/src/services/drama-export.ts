@@ -1,56 +1,74 @@
+import { createClientUUID } from "@/lib/client-id";
 import { scopedLocalStorage } from "@/lib/user-scope";
 import { apiBaseURL } from "@/services/api/request";
 import type { JianyingDraftOptions } from "@/services/api/drama-export";
 
-// 短剧导出和时间线导出剪映草稿由后端校验后流式返回 ZIP。用隐藏表单提交到 iframe：大文件交给浏览器下载管理器，
+// 短剧导出由后端校验后流式返回 ZIP。用隐藏表单提交到 iframe：大文件交给浏览器下载管理器，
 // 不在页面内存里拼包；校验失败时 iframe 收到 JSON 信封，读出 msg 交给调用方提示。
 
 const JIANYING_ROOT_KEY = "yingce.drama.jianyingDraftRoot";
 
 function submitArchiveForm(path: string, fields: Array<[string, string]>, onError: (message: string) => void) {
     const frame = document.createElement("iframe");
+    frame.name = `drama-export-${createClientUUID()}`;
+    if (path.includes("/asset-package")) frame.srcdoc = "<!doctype html><html><head></head><body></body></html>";
     frame.hidden = true;
     frame.title = "短剧导出下载";
-    frame.onload = () => {
+    const originPreserving = path.includes("/asset-package");
+    const responseFrame = originPreserving ? document.createElement("iframe") : frame;
+    if (originPreserving) {
+        responseFrame.name = `drama-export-response-${createClientUUID()}`;
+        responseFrame.hidden = true;
+    }
+    responseFrame.onload = () => {
         try {
-            const raw = frame.contentDocument?.body?.textContent;
+            const raw = responseFrame.contentDocument?.body?.textContent;
             if (!raw) return;
             let failure: { code?: number; msg?: string };
             try {
                 failure = JSON.parse(raw);
             } catch {
                 onError("下载收到无法识别的响应，请检查浏览器下载列表后重试");
-                frame.remove();
+                responseFrame.remove();
                 return;
             }
             onError(failure.code ? failure.msg || "导出失败，请重试" : "没有收到 ZIP 附件，请重新检查后重试");
-            frame.remove();
+            responseFrame.remove();
         } catch {
             // 跨域附件响应无法从 iframe 读取；页面不能因此断言下载完成或失败。
         }
     };
     document.body.append(frame);
-    const downloadDocument = frame.contentDocument!;
-    const referrer = downloadDocument.createElement("meta");
-    referrer.name = "referrer";
-    referrer.content = "strict-origin";
-    downloadDocument.head.append(referrer);
-    const form = document.createElement("form");
+    if (responseFrame !== frame) document.body.append(responseFrame);
+    const downloadDocument = originPreserving ? frame.contentDocument : null;
+    if (downloadDocument) {
+        const referrer = downloadDocument.createElement("meta");
+        referrer.name = "referrer";
+        referrer.content = "strict-origin";
+        downloadDocument.head.append(referrer);
+    }
+    const form = (downloadDocument || document).createElement("form");
     form.method = "post";
-    form.action = new URL(`${String(apiBaseURL).replace(/\/+$/, "")}${path}`, document.baseURI).href;
+    const action = `${String(apiBaseURL).replace(/\/+$/, "")}${path}`;
+    form.action = action;
+    form.setAttribute("action", action);
+    if (originPreserving && !form.action) Object.defineProperty(form, "action", { configurable: true, value: new URL(action, document.baseURI).href });
     form.hidden = true;
+    if (originPreserving) form.target = responseFrame.name;
+    if (!originPreserving) form.target = frame.name;
     for (const [name, value] of fields) {
-        const input = document.createElement("input");
+        const input = (downloadDocument || document).createElement("input");
         input.type = "hidden";
         input.name = name;
         input.value = value;
         form.append(input);
     }
-    downloadDocument.body.append(form);
+    (downloadDocument?.body || document.body).append(form);
     try {
         form.submit();
     } catch (error) {
         frame.remove();
+        if (responseFrame !== frame) responseFrame.remove();
         throw error;
     } finally {
         form.remove();
@@ -58,8 +76,8 @@ function submitArchiveForm(path: string, fields: Array<[string, string]>, onErro
     // 关闭弹窗只停止回调，不能移除仍在传输附件的 iframe。
     return {
         stopObserving: () => {
-            frame.onload = null;
-            frame.onerror = null;
+            responseFrame.onload = null;
+            responseFrame.onerror = null;
         },
     };
 }
