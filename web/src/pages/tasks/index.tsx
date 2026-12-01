@@ -1,4 +1,5 @@
 import { CollectionToolbar } from "@/components/layout/collection-toolbar";
+import { agentCommandRef } from "@/lib/agent-page-controls";
 import { App, Button, Form, Input } from "antd";
 import { Switch } from "@/components/ui/base/switch";
 import { SegmentedControl } from "@/components/ui/base/segmented-control";
@@ -362,7 +363,6 @@ export default function TasksPage() {
             setTasks((items) => items.map((item) => (item.id === task.id ? { ...item, ...result.task } : item)));
             setTaskLogs(await listTaskLogs(task.id));
             await syncGenerationTaskToCanvasStore(result.task);
-            window.dispatchEvent(new CustomEvent("wallet:updated"));
             void loadTasks(false);
             if (result.billingSettled) message.success(t("library.tasks.page.upstreamRecoveredSettled"));
             else message.warning(t("library.tasks.page.upstreamRecoveredUnsettled"));

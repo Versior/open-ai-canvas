@@ -36,7 +36,8 @@ import { ActiveAgentAvatar } from "@/components/canvas/active-agent-avatar";
 import { useActiveAgentPet } from "@/hooks/use-active-agent-pet";
 import "@/components/image-pack/image-pack-reveal.css";
 
-import { CREATION_IMAGE_DRAG_TYPE } from "./creation-reference-drop";
+import { CREATION_IMAGE_DRAG_TYPE, type CreationImageDrag } from "./creation-reference-drop";
+import { creationMessageMayHaveExternalVideoResult } from "@/lib/creation-message-recovery";
 
 const ImagePackReveal = lazy(() => import("@/components/image-pack/image-pack-reveal"));
 
@@ -49,6 +50,8 @@ export function CreationMessageView({
     refreshingResult = false,
     onCreateVariant,
     onEditUserMessage,
+    onUseImageReference,
+    imageReferenceBusy,
     onContinueCanvas,
     openingCanvas,
 }: {
@@ -60,6 +63,8 @@ export function CreationMessageView({
     refreshingResult?: boolean;
     onCreateVariant: () => void;
     onEditUserMessage: (text: string) => void;
+    onUseImageReference: (image: CreationImageDrag) => void;
+    imageReferenceBusy?: boolean;
     onContinueCanvas: (ids?: string[]) => void;
     openingCanvas: boolean;
 }) {
@@ -144,6 +149,8 @@ export function CreationMessageView({
                         onRecoverMedia={onRecoverMedia}
                         refreshingResult={refreshingResult}
                         onCreateVariant={onCreateVariant}
+                        onUseImageReference={onUseImageReference}
+                        imageReferenceBusy={imageReferenceBusy}
                         onContinueCanvas={onContinueCanvas}
                         openingCanvas={openingCanvas}
                         onRevealComplete={markMediaRevealed}
@@ -294,6 +301,8 @@ export function MediaResult({
     onRecoverMedia,
     refreshingResult = false,
     onCreateVariant,
+    onUseImageReference,
+    imageReferenceBusy,
     onContinueCanvas,
     openingCanvas,
     onRevealComplete,
@@ -304,6 +313,8 @@ export function MediaResult({
     onRecoverMedia: () => void;
     refreshingResult?: boolean;
     onCreateVariant: () => void;
+    onUseImageReference: (image: CreationImageDrag) => void;
+    imageReferenceBusy?: boolean;
     onContinueCanvas: (ids?: string[]) => void;
     openingCanvas: boolean;
     onRevealComplete?: () => void;
@@ -685,12 +696,13 @@ function CreationMediaFailure({ item, refreshing, onRefresh, onRecoverMedia, onR
         );
     }
     if (creationMessageNeedsResultSync(item)) {
+        const queryUpstream = creationMessageMayHaveExternalVideoResult(item);
         return (
             <CreationMediaNotice
                 tone="warning"
                 icon={CloudOff}
-                title="结果暂未同步"
-                description="作品可能已在后台生成，只是页面没有及时拿到。重新获取不会重新生成，也不会重复扣费。"
+                title={queryUpstream ? "视频结果待取回" : "结果暂未同步"}
+                description={queryUpstream ? "重新获取会查询原视频任务，取回后保存作品并按原订单结算。" : "作品可能已在后台生成，只是页面没有及时拿到。重新获取不会重新生成，也不会重复扣费。"}
                 detail={reason ? `原因：${reason}` : undefined}
                 actions={
                     <>

@@ -15,7 +15,7 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-const CurrentSchemaVersion int64 = 121
+const CurrentSchemaVersion int64 = 122
 
 const baselineSchemaChecksum = "sha256:open-ai-canvas-schema-v1-20260830"
 const schemaMigrationAppliedAtIndexChecksum = "sha256:schema-migrations-applied-at-index-v2-20260830"
@@ -489,6 +489,18 @@ var schemaMigrations = []migration{
 	{version: 121, name: "oauth_registration_qq", checksum: "sha256:oauth-registration-qq-v121-20261130", apply: func(tx *gorm.DB) error {
 		return tx.AutoMigrate(&model.OAuthState{})
 	}},
+	{version: 122, name: "api_log_protocol_snapshot", checksum: "sha256:api-log-protocol-snapshot-v122-20261201", apply: migrateAPILogProtocol},
+}
+
+func migrateAPILogProtocol(tx *gorm.DB) error {
+	for _, column := range []string{"ProtocolPluginID", "ProtocolPluginName", "ProtocolPluginVersion", "ProtocolProviderID"} {
+		if !tx.Migrator().HasColumn(&model.ApiCallLog{}, column) {
+			if err := tx.Migrator().AddColumn(&model.ApiCallLog{}, column); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 var redeemCapabilityPoolColumns = []struct {

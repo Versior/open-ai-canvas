@@ -131,7 +131,7 @@ type cloudAgentRuntime struct {
 	SkillReferences []cloudAgentSkill `json:"skillReferences,omitempty"`
 	// SkillVersions 是本轮可读技能（自动发现 + 固定）的冻结版本；SkillHints / Memory 是每次
 	// 模型请求前重新插入的冻结数据消息。
-	SkillVersions      map[string]string                     `json:"skillVersions,omitempty"`
+	SkillVersions      map[string]string                     `json:"skillVersions,omitzero"`
 	SkillHints         string                                `json:"skillHints,omitempty"`
 	Memory             cloudAgentMemorySnapshot              `json:"memory,omitempty"`
 	Profile            cloudAgentProfileSnapshot             `json:"profile"`
@@ -162,15 +162,18 @@ type cloudAgentRuntime struct {
 	DecisionSettings               map[string]string                       `json:"decisionSettings,omitempty"`
 	DecisionPreparedHashes         map[string]string                       `json:"decisionPreparedHashes,omitempty"`
 	ActionNudged                   bool                                    `json:"actionNudged,omitempty"`
+	RequiredActionNudged           bool                                    `json:"requiredActionNudged,omitempty"`
 	EmptyOutputNudged              int                                     `json:"emptyOutputNudged,omitempty"`
 	InvalidArgumentSteps           int                                     `json:"invalidArgumentSteps,omitempty"`
 	StepSnapshotHash               string                                  `json:"stepSnapshotHash,omitempty"`
+	CatalogRevision                int64                                   `json:"catalogRevision,omitempty"`
 	StoryboardTaskID               string                                  `json:"storyboardTaskId,omitempty"`
 	Plan                           []cloudAgentPlanItem                    `json:"plan,omitempty"`
 	ConfirmationRounds             int                                     `json:"confirmationRounds,omitempty"`
 	ConfirmationFingerprints       []string                                `json:"confirmationFingerprints,omitempty"`
 	PendingConfirmationFingerprint string                                  `json:"pendingConfirmationFingerprint,omitempty"`
 	PendingInterjections           []cloudAgentInterjection                `json:"pendingInterjections,omitempty"`
+	PendingPageObservation         *cloudAgentPageObservation              `json:"pendingPageObservation,omitempty"`
 	PiResumePrompt                 string                                  `json:"piResumePrompt,omitempty"`
 	TransientReferences            map[string]cloudAgentTransientReference `json:"transientReferences,omitempty"`
 	InterjectionIDs                []string                                `json:"interjectionIds,omitempty"`

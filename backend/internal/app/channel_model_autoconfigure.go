@@ -20,7 +20,7 @@ func (s *Service) autoConfigureNewChannelModel(channel *model.ModelChannel, req 
 		if req.Capability != "" && req.Capability != item.Capability {
 			continue
 		}
-		release, err := selectModelRelease(registry, string(item.Protocol), item.ProtocolRelease, false)
+		release, err := selectModelRelease(registry, string(item.Protocol), item.ProtocolRelease)
 		if err != nil {
 			continue
 		}
@@ -109,7 +109,7 @@ func (s *Service) prepareDiscoveredChannelModel(channel *model.ModelChannel, ite
 	if strings.TrimSpace(req.Capability) == "" {
 		return nil
 	}
-	release, err := selectModelRelease(s.protocolRegistry(), req.Protocol, req.ProtocolRelease, true)
+	release, err := selectModelRelease(s.protocolRegistry(), req.Protocol, req.ProtocolRelease)
 	if err != nil {
 		return err
 	}

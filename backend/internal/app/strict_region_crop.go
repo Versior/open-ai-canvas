@@ -44,7 +44,7 @@ func (s *Service) regionEditModes(cm *model.ChannelModel, p *ModelCapabilityConf
 	if p == nil || p.Image == nil || cm.ProtocolRelease == "" || !p.Image.References.StrictRegionVerified && cm.Protocol != model.ChannelInterfaceOpenAIImage {
 		return false, false, nil
 	}
-	release, err := selectModelRelease(s.protocolRegistry(), string(cm.Protocol), cm.ProtocolRelease, false)
+	release, err := selectModelRelease(s.protocolRegistry(), string(cm.Protocol), cm.ProtocolRelease)
 	if err != nil {
 		return false, false, err
 	}

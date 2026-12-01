@@ -677,6 +677,7 @@ export function InspirationCard({
                     <InspirationCover
                         key={item.image}
                         image={item.image}
+                        defer
                         onDimensions={(width, height) => {
                             if (width > 0 && height > 0) setCoverRatio(Math.max(4 / 5, Math.min(16 / 9, width / height)));
                         }}

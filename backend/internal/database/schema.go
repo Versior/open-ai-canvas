@@ -178,6 +178,7 @@ func Models() []any {
 		&model.Result{},
 		&model.UserFeedback{},
 		&model.DramaProduction{},
+		&model.DramaSettingsPreset{},
 		&model.DramaCast{},
 		&model.DramaEpisode{},
 		&model.DramaShot{},

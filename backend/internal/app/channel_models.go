@@ -191,7 +191,7 @@ func (s *Service) SaveAdminChannelModel(actor *model.User, channelID string, id 
 	// 普通编辑未传版本时保留原绑定；导入时空版本是来源明确的「跟随当前版本」。
 	var release protocol.ProviderRelease
 	if req.ConfigurationOnly {
-		release, err = selectModelRelease(s.protocolRegistry(), req.Protocol, req.ProtocolRelease, true)
+		release, err = selectModelRelease(s.protocolRegistry(), req.Protocol, req.ProtocolRelease)
 	} else {
 		release, err = selectEditedModelRelease(s.protocolRegistry(), item, req.Protocol, req.ProtocolRelease)
 	}

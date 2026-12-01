@@ -6,6 +6,7 @@ import { AgentConversation } from "@/components/canvas/canvas-cloud-agent-panel-
 import { AgentChatComposer } from "@/components/canvas/canvas-cloud-agent-chat-ui";
 import { agentPermissionVisual } from "@/components/canvas/canvas-cloud-agent-settings";
 import { canvasThemes } from "@/lib/canvas-theme";
+import { AgentStatusCard, parseAgentStatusCard } from "@/components/canvas/agent-page-trail";
 import { DEFAULT_CANVAS_APPEARANCE, agentCopy } from "@/lib/canvas/agent-appearance";
 
 const noop = () => {};
@@ -74,4 +75,26 @@ test("compact send button preserves empty-draft and sending guards", () => {
         expect(button?.includes('disabled=""')).toBe(disabled);
         expect(button).not.toContain("box-shadow:");
     }
+});
+
+test("状态回复整理成可读的确认卡片并隐藏内部字段", () => {
+    const parsed = parseAgentStatusCard(`已确认的当前状态
+
+第 2 集
+0 段 · 0 镜
+sourceFormat=script
+
+作品进度
+制作暂停 · 12%
+
+制作参数
+单集目标 90 秒
+
+下一步：恢复制作`);
+    expect(parsed?.sections).toHaveLength(3);
+    expect(parsed?.sections[0]?.items).toContain("内容类型：剧本正文");
+    expect(parsed?.after).toContain("下一步：恢复制作");
+    const html = renderToStaticMarkup(<AgentStatusCard data={parsed!} />);
+    for (const label of ["已确认的当前状态", "第 2 集", "作品进度", "制作参数", "内容类型：剧本正文"]) expect(html).toContain(label);
+    expect(html).not.toContain("sourceFormat=script");
 });

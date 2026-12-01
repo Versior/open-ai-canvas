@@ -74,6 +74,7 @@ type Service struct {
 	routeHealthMu            sync.Mutex
 	routeHealthBlocked       map[string]time.Time
 	workers                  *platform.Worker
+	resourceThumbnails       resourceThumbnailWorker
 	updateManager            UpdateManager
 	readCachesOnce           sync.Once
 	concurrencyReadCache     *platform.BoundedReadCache[string, platform.RuntimeTaskPolicy]
@@ -126,7 +127,7 @@ type Service struct {
 	agentPetImportMu    sync.Mutex
 	agentPetImport      *studioModelImportJob
 	// dramaTaskHook 只在测试中替换短剧调度的任务提交，生产路径始终走 CreateTask 准入。
-	dramaTailFrameHook      func(userID, resourceID string) (string, error)
+	dramaTailFrameHook      func(userID, resourceID string, contentDurationMs int64) (string, error)
 	dramaTaskHook           func(userID string, req CreateTaskRequest, timeline *renderProject) (*model.Task, error)
 	socialVideoURLValidator func(string) (*url.URL, error)
 	// 视频解析接口池的出站请求与地址校验；测试里换成本地假接口，生产为空时走 outbound 默认值。
@@ -221,6 +222,7 @@ func (s *Service) StartWorker() {
 	s.taskWorker().start(ctx)
 	s.startResourceDeletionWorker(ctx)
 	s.startResourceOffloadWorker()
+	s.startResourceThumbnailWorker()
 	s.startSkillSyncWorker(ctx)
 	s.startEcommerceSkillSyncWorker(ctx)
 	s.startPaymentWorker(ctx)

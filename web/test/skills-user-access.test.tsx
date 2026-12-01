@@ -1,6 +1,5 @@
-import { afterAll, afterEach, beforeEach, expect, spyOn, test } from "bun:test";
-import { Window } from "happy-dom";
-import type { Skill } from "@/services/api/skills";
+import { expect, test } from "bun:test";
+import { resolve } from "node:path";
 
 const dom = new Window({ url: "https://skills.example.com/skills" });
 const globals = new Map<string, PropertyDescriptor | undefined>();

@@ -143,7 +143,10 @@ test("different display names in one channel create distinct first-level groups"
     ]);
     const groups = groupModelsForPicker({ ...config, channels: extra }, selectableModelsByCapability({ ...config, channels: extra }, "video"));
     expect(groups).toHaveLength(3);
-    expect(groups.map((group) => group.label)).toEqual(["Seedance 2 Mini", "Seedance 2.0 Fast", "Seedance 2.0"]);
+    expect(groups.map((group) => group.label)).toEqual(["Seedance 2 Mini", "Seedance 2.0", "Seedance 2.0 Fast"]);
+    const displayGroupOrder = ["Seedance 2.0 Fast", "Seedance 2 Mini", "Seedance 2.0"];
+    const ordered = { ...config, channels: extra, displayGroupOrder };
+    expect(groupModelsForPicker(ordered, selectableModelsByCapability(ordered, "video")).map((group) => group.label)).toEqual(displayGroupOrder);
     expect(groups.every((group) => group.kind === "product" && group.models.length === 1)).toBe(true);
 });
 
@@ -186,6 +189,7 @@ test("legacy and empty categories use the full target model key; custom categori
     ]);
     const config = normalizeConfigSnapshot({ config: { ...defaultConfig, channels } }).config;
     const groups = groupModelsForPicker(config, selectableModelsByCapability(config, "video"));
-    expect(groups.map((group) => group.label)).toEqual(["gpt-image-2.6-flare", "b", "自定义"]);
-    expect(groups[0].models[0]).toMatchObject({ label: "upstream-a", models: ["upstream::gpt-image-2.6-flare"] });
+    expect(groups.map((group) => group.label)).toEqual(["自定义", "b", "gpt-image-2.6-flare"]);
+    const legacyGroup = groups.find((group) => group.label === "gpt-image-2.6-flare")!;
+    expect(legacyGroup.models[0]).toMatchObject({ label: "upstream-a", models: ["upstream::gpt-image-2.6-flare"] });
 });

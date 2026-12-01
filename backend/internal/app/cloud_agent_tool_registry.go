@@ -78,12 +78,22 @@ func buildCloudAgentRegistry() *agenttool.Registry[cloudAgentToolHandler] {
 }
 
 func cloudAgentToolScope(req CloudAgentRequest, profile bool) agenttool.Scope {
+	boundPage := req.CanvasID == "" && req.PageContext != nil && validateCloudAgentPageContextShape(*req.PageContext) == nil
+	workspacePageID := ""
+	if boundPage && req.PageContext.Kind == "workspace" {
+		workspacePageID = req.PageContext.PageID
+	}
+	canvas := cloudAgentCanvasScope(req)
 	return agenttool.Scope{
-		Canvas: cloudAgentCanvasScope(req), Skills: req.SkillsEnabled,
+		Canvas: canvas, Skills: req.SkillsEnabled,
 		Vision: req.VisionEnabled, ReadOnly: req.PermissionMode == "read_only", IncludeProfile: profile,
-		Drama:            req.DramaLinked && cloudAgentCanvasScope(req),
-		Memory:           req.MemoryMode == model.AgentMemoryDocumentModeAuto || req.MemoryMode == model.AgentMemoryDocumentModeReview,
-		Studio:           cloudAgentStudioScope(req),
-		DramaPageContext: req.CanvasID == "" && req.PageContext != nil && validateCloudAgentPageContextShape(*req.PageContext) == nil,
+		Drama:                req.DramaLinked && canvas,
+		DramaPageContext:     boundPage && req.PageContext.Kind == "drama",
+		Workspace:            true,
+		WorkspacePageID:      workspacePageID,
+		WorkspacePageContext: boundPage && req.PageContext.Kind == "workspace",
+		WorkspaceAdmin:       req.WorkspaceAdmin,
+		Memory:               req.MemoryMode == model.AgentMemoryDocumentModeAuto || req.MemoryMode == model.AgentMemoryDocumentModeReview,
+		Studio:               cloudAgentStudioScope(req),
 	}
 }

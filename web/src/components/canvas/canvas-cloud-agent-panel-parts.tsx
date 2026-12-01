@@ -5,7 +5,7 @@
 
 import type { CanvasTheme } from "@/lib/canvas-theme";
 import { useAppearanceStore } from "@/stores/use-appearance-store";
-import { useEffectiveCanvasAppearance } from "@/stores/use-appearance-preferences-store";
+import { useEffectiveCanvasAppearance, usePersonalAppearancePreferences } from "@/stores/use-appearance-preferences-store";
 import { agentAvatarClipForState, agentAvatarStateForRunStatus, agentCopy, isAgentAvatarBundleManifest, type AgentAvatarBundleManifest } from "@/lib/canvas/agent-appearance";
 import { type CSSProperties, type MouseEvent as ReactMouseEvent, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { usePopoverAnchorAlign } from "@/hooks/use-popover-anchor-align";
@@ -18,6 +18,7 @@ import { cn } from "@/lib/utils";
 import { Live2DAvatar } from "./live2d-avatar";
 import { agentAvatarBundleFileURL, live2DModelURL } from "@/services/api/appearance";
 import { AgentAvatarVideo } from "@/components/canvas/agent-avatar-video";
+import { useThemePack } from "@/themes/use-theme-pack";
 import { AgentPetBubble } from "@/components/canvas/agent-pet-bubble";
 import { AgentPetContextMenu, type AgentPetMenuPoint } from "@/components/canvas/agent-pet-context-menu";
 import { AgentPetStoreModal } from "@/components/canvas/agent-pet-picker";
@@ -82,6 +83,9 @@ export const AgentLauncher = memo(function AgentLauncher({
     const appearance = useEffectiveCanvasAppearance();
     const appearanceResolved = useAppearanceStore((state) => state.resolved);
     const appearanceRevision = useAppearanceStore((state) => state.appearance.revision);
+    const pack = useThemePack();
+    const { avatar: avatarPreference } = usePersonalAppearancePreferences();
+    const themeCapsule = avatarPreference === "site" && pack?.launcher?.defaultForm === "capsule" && appearance.avatarType === "bundle" && !appearance.avatarBundleResourceId && appearance.avatarAssetScope !== "personal";
     // 用户选择的形象优先于站点默认形象；图集加载失败时回到默认形象。
     const { pet: selectedPet, pending: petPending } = useActiveAgentPet();
     const [failedPetId, setFailedPetId] = useState("");
@@ -177,6 +181,9 @@ export const AgentLauncher = memo(function AgentLauncher({
     const pathname = workspacePagePath(useLocation().pathname);
     const inCanvasEditor = Boolean(matchPath("/canvas/:id", pathname));
     // 正文距右边缘 20px，额外留出滚动条和拖动热区。
+    const capsule = themeCapsule && !inCanvasEditor && !collapsed && viewport.width >= 640;
+    const compactOrb = themeCapsule && !capsule;
+    const capsuleText = `问${appearance.agentName}`;
     const minRight = matchPath("/admin/channels", pathname) ? 44 : 0;
     // 收起后只留小圆球入口：不加载 Live2D / 动画，也不挡画布。位置以右下角为锚点，收起展开不跳位。
     const keepsAvatarSize = largeAvatar && !collapsed;
@@ -240,6 +247,8 @@ export const AgentLauncher = memo(function AgentLauncher({
                     "canvas-agent-launcher fixed z-[var(--z-panel-floating)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current/35",
                     dragging && "is-dragging",
                     collapsed && "is-collapsed",
+                    capsule && "is-capsule",
+                    compactOrb && "is-orb",
                     avatarLoading && "is-loading",
                     reducedMotion && "is-reduced-motion",
                     bodyHitOnly && "is-body-hit",
@@ -268,7 +277,12 @@ export const AgentLauncher = memo(function AgentLauncher({
             >
                 {hitInset && !pet ? <span className="canvas-agent-launcher-hit" aria-hidden="true" style={{ inset: `${hitInset.top * 100}% ${hitInset.side * 100}% ${hitInset.bottom * 100}%` }} {...pointerHandlers} {...petHoverHandlers} /> : null}
                 {showBuiltinPoster ? <img src="/doll/mascot-idle.webp" className="canvas-agent-launcher-poster" alt="" aria-hidden="true" draggable={false} width={320} height={288} /> : null}
-                {collapsed ? (
+                {capsule ? (
+                    <>
+                        <AgentOrb state={agentOrbStateForAvatar(avatarState)} size={22} />
+                        <span className="canvas-agent-launcher-capsule-text">{capsuleText}</span>
+                    </>
+                ) : collapsed || compactOrb ? (
                     <AgentOrb state={agentOrbStateForAvatar(avatarState)} size={30} color="#7164f6" />
                 ) : pet ? (
                     <motion.span className="canvas-agent-pet-pose" data-peek-side={peekSide} animate={{ y: peekSide && peekEngaged && !reducedMotion ? -3 : 0 }} transition={{ duration: reducedMotion || dragging ? 0 : 0.2 }}>
@@ -1264,21 +1278,29 @@ export function ApprovalPreviewItemView({ item, theme, onFocusNode }: { item: Re
                   ? "整理"
                   : item.operation === "create_storyboard"
                     ? "创建分镜"
-                    : item.operation === "edit_storyboard" || item.operation === "update_drama_shot"
-                      ? "修改分镜"
-                      : item.operation === "create_character"
-                        ? "创建角色卡"
-                        : item.operation === "plan_step"
-                          ? "计划"
-                          : item.operation === "adopt_drama_media"
-                            ? "采用到短剧"
-                            : item.operation === "build_board"
-                              ? "搭建看板"
-                              : item.operation === "previs_scene_create"
-                                ? "创建场景"
-                                : item.operation === "previs_apply_patch"
-                                  ? "修改场景"
-                                  : "生成";
+                    : item.operation === "page_control"
+                      ? "操作页面"
+                      : item.operation === "update_channel"
+                        ? "修改渠道"
+                        : item.operation === "create_canvas"
+                          ? "新建画布"
+                          : item.operation === "update_drama_settings"
+                            ? "修改制作参数"
+                            : item.operation === "edit_storyboard" || item.operation === "update_drama_shot"
+                              ? "修改分镜"
+                              : item.operation === "create_character"
+                                ? "创建角色卡"
+                                : item.operation === "plan_step"
+                                  ? "计划"
+                                  : item.operation === "adopt_drama_media"
+                                    ? "采用到短剧"
+                                    : item.operation === "build_board"
+                                      ? "搭建看板"
+                                      : item.operation === "previs_scene_create"
+                                        ? "创建场景"
+                                        : item.operation === "previs_apply_patch"
+                                          ? "修改场景"
+                                          : "生成";
     const renderNode = (title: string | undefined, id: string | undefined, typeLabel: string | undefined, role: "source" | "target" | "node") => {
         if (!title) return null;
         const content = (

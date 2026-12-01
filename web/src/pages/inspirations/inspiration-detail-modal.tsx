@@ -242,12 +242,30 @@ function InspirationDetailMedia({ item }: { item: CreationInspiration }) {
     );
 }
 
-export function InspirationCover({ image, onDimensions }: { image: string; onDimensions?: (width: number, height: number) => void }) {
+export function InspirationCover({ image, defer = false, onDimensions }: { image: string; defer?: boolean; onDimensions?: (width: number, height: number) => void }) {
     const [failed, setFailed] = useState(false);
+    const [loaded, setLoaded] = useState(!defer);
+    const imageRef = useRef<HTMLImageElement>(null);
+    useEffect(() => {
+        if (!defer || loaded) return;
+        if (typeof IntersectionObserver === "undefined") {
+            setLoaded(true);
+            return;
+        }
+        const imageElement = imageRef.current;
+        if (!imageElement) return;
+        const observer = new IntersectionObserver(([entry]) => {
+            if (!entry?.isIntersecting) return;
+            setLoaded(true);
+            observer.disconnect();
+        }, { rootMargin: "240px" });
+        observer.observe(imageElement);
+        return () => observer.disconnect();
+    }, [defer, loaded]);
     return failed ? (
         <MediaPlaceholder failed />
     ) : (
-        <img src={image} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onLoad={(event) => onDimensions?.(event.currentTarget.naturalWidth, event.currentTarget.naturalHeight)} onError={() => setFailed(true)} />
+        <img ref={imageRef} src={defer && !loaded ? undefined : image} alt="" loading={defer ? "lazy" : "eager"} decoding="async" referrerPolicy="no-referrer" onLoad={(event) => onDimensions?.(event.currentTarget.naturalWidth, event.currentTarget.naturalHeight)} onError={() => setFailed(true)} />
     );
 }
 

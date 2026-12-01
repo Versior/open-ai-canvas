@@ -294,7 +294,7 @@ SQLite 写事务与 PostgreSQL 行锁串行化同一对话的修订检查；读�
 | `admin_info_edited_at` | 管理员最近一次修改基本信息的时间。非空时内置技能启动同步不覆盖名称、简介、分类、`markdown_url`、`showcase_media_json`、`extra_info`；GitHub 同步保留名称和简介 |
 | `admin_content_edited_at` | 管理员最近一次在后台保存文件并生成新版本的时间。非空时内置技能启动同步不再用内置文件包生成新版本，也不覆盖 `instruction` |
 
-`skills.status` 为 `1` 表示上架、`0` 表示下架，只由后台上下架接口修改；内置技能启动同步和整行保存都不写该列。
+`skills.status` 为 `1` 表示上架，`0` 表示管理员下架，`2` 表示旧版保留。升级时一次性将符合退休清单且未经后台编辑、仍上架的旧内置技能转为 `2`，保留原文件、归属与用户关系。后台可将其上架或下架，后续启动沿用该决定。
 
 ## 文本 Token 缓存写入价（Schema 87）
 
@@ -927,6 +927,8 @@ schema v27 为 `channel_model_price_tiers` 和 `billing_orders` 添加 `cost_con
 `storage_locations.value_json` 中的 Secret Key 和 Session Token 使用后端设置密钥加密。启用 S3 前，关键位置字段和凭据摘要必须与最近一次 Put、Range Get、Delete 连接测试结果一致；历史资源继续按绑定的位置读取和删除，不随当前配置切换。
 
 `resources.upload_key` 保存客户端 `X-Idempotency-Key` 的 SHA-256 摘要。相同用户重复提交同一逻辑上传时复用已有资源；失败重试继续使用原对象路径，避免对象存储已经接收请求但响应丢失时产生第二份物理对象。未提供幂等标识的后台生成资源保持 `NULL`，不参与该唯一约束。
+
+图片首次请求缩略图时，后台按需生成 JPEG，原图和缩略图共用一条 `resources` 记录。版本 41 已有的 `thumbnail_status`、`thumbnail_mime_type`、`thumbnail_size`、`thumbnail_width` 和 `thumbnail_height` 记录生成结果。缩略图与原图位于同一存储位置，对象键为原图键加 `.thumb-v1.jpg`。最后一个物理引用删除后，通过 `resource_deletion_jobs` 清理派生图。本地原图补传至对象存储后会重置缩略图状态，下次访问时在新位置生成。
 
 个人画布中的图片、视频和音频采用 `Asset -> Resource` 所有权约束：前端先提交素材，再提交带 `assetId` 的画布节点或时间线直连媒体；后端保存画布前校验资源属于当前用户、状态为 `ready`、素材存在且引用同一资源。素材更新、全量替换和删除也会反向检查已有画布，不能把仍在使用的资源从素材库中移除或替换成其他资源。登录历史账号时，前端会按资源键补建缺失素材并回写 `assetId`。这项修复复用现有表和 Outbox，不新增结构迁移。
 

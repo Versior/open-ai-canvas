@@ -209,7 +209,7 @@ func TestEcommercePrivateImageErrorsPreserveProviderProgressAndDelivery(t *testi
 	const privateText = "private design instructions"
 	upstream := providerHTTPError{StatusCode: 503, Body: privateText, RetryAfter: time.Second}
 	var pending providerStatePendingError
-	if err := privateEcommerceAnalysisError(detachedProtocolPending("task-1", privateText, 25)); !errors.As(err, &pending) || !pending.Detached || pending.TaskID != "task-1" || pending.PollDelay != 30*time.Second || strings.Contains(pending.Stage, privateText) {
+	if err := privateEcommerceAnalysisError(detachedProtocolPending("task-1", privateText, 25, 0)); !errors.As(err, &pending) || !pending.Detached || pending.TaskID != "task-1" || pending.PollDelay != 30*time.Second || strings.Contains(pending.Stage, privateText) {
 		t.Fatalf("private pending signal was lost or exposed: %#v", err)
 	}
 	var terminal providerTaskTerminalError

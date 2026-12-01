@@ -155,6 +155,7 @@ export default function ImagePackLab() {
                     onRetryFailure={startGeneration}
                     onRefreshResult={noop}
                     onRecoverMedia={noop}
+                    onUseImageReference={noop}
                     onCreateVariant={noop}
                     onContinueCanvas={noop}
                     openingCanvas={false}

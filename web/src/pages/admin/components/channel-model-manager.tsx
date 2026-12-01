@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { App, Button, Checkbox, Grid, Input, Space } from "antd";
+import { App, Button, Checkbox, Grid, Input, Space, Tooltip } from "antd";
 import { AdminModal } from "@/pages/admin/ui/overlays";
-import { AntTooltip as Tooltip } from "@/components/ui/base/tooltip/ant-tooltip";
 import type { ColumnsType } from "antd/es/table";
 import { Copy, Pencil, Plus, RefreshCw, Search, Trash2 } from "lucide-react";
 
@@ -35,6 +34,14 @@ import { ChannelModelBatchEditDialog } from "./channel-model-batch-edit-dialog";
 import { deselectVisibleModels, filterImportModels, normalizeFetchModelKey, selectExistingImportModels, selectVisibleModels } from "./channel-model-import-selection";
 import { opensModelParameters, type ChannelModelFormValues } from "./channel-model-editor-form";
 import { Select } from "@/components/ui/base/select";
+
+const capabilityLabel: Record<ChannelModel["capability"], string> = {
+    "": "待配置",
+    text: "文本",
+    image: "图片",
+    video: "视频",
+    audio: "音频",
+};
 
 export type ChannelModelFilters = {
     keyword: string;
@@ -194,6 +201,7 @@ export function ChannelModelManager({
             const result = await fetchAdminChannelModels(channel.id);
             if (sequence !== fetchSequence.current) return;
             setCatalogDiff(result);
+            if (result.disabled?.length) await reload();
             setCatalogStatus({ models: result.models, readAt: result.readAt, stale: false });
             setFetchPreviewModels(result.models);
             setSelectedFetchModels(
@@ -333,7 +341,7 @@ export function ChannelModelManager({
             width: 90,
             render: (_, item) => (
                 <div className="grid justify-items-start gap-1">
-                    {capabilityLabel(item.capability)}
+                    {capabilityLabel[item.capability]}
                     <AdminStatusBadge label={item.enabled ? "启用" : "停用"} tone={item.enabled ? "success" : "neutral"} />
                 </div>
             ),
@@ -649,9 +657,11 @@ export function ChannelModelManager({
                                 读取时间：{new Date(catalogDiff.readAt).toLocaleString()} · {catalogDiff.firstRead ? "首次读取" : catalogDiff.baselineReset ? "Key 或连接变化，已重新建立基线" : "与上次成功读取比较"}
                             </p>
                             <p>
-                                新增 {catalogDiff.added?.length || 0} · 仍在目录 {catalogDiff.retained?.length || 0} · 本次未返回 {catalogDiff.missing?.length || 0}
+                                新增 {catalogDiff.added?.length || 0} · 仍在目录 {catalogDiff.retained?.length || 0} · 失效／未返回 {catalogDiff.unavailable?.length || 0}
                             </p>
-                            {Boolean(catalogDiff.missing?.length) && <p className="break-words">本次未返回：{catalogDiff.missing.join("、")}。不代表确认下架，已有模型配置和启用状态保留。</p>}
+                            {!!catalogDiff.missing?.length && <p className="break-words">本次未返回：{catalogDiff.missing.join("、")}</p>}
+                            {!!catalogDiff.unavailable?.length && <p className="break-words">已配置但上游未返回：{catalogDiff.unavailable.join("、")}</p>}
+                            {!!catalogDiff.disabled?.length && <p className="break-words">已自动停用：{catalogDiff.disabled.join("、")}</p>}
                             <p className="text-xs text-foreground/50">目录可见不代表能够生成；协议、能力参数及价格仍按本组单独配置。</p>
                         </div>
                     )}
@@ -749,8 +759,4 @@ export function ChannelModelManager({
             )}
         </div>
     );
-}
-
-function capabilityLabel(value: ChannelModel["capability"]) {
-    return { text: "文本", image: "图片", video: "视频", audio: "音频", "": "待配置" }[value];
 }

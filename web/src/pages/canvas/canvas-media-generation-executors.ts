@@ -7,6 +7,7 @@ import { canvasNodeCreationSize, nodeSizeFromRatio } from "@/lib/canvas/canvas-n
 import { nextCanvasVersionLabel } from "@/lib/canvas/canvas-layout";
 import { buildAudioGenerationMetadata, buildVideoGenerationMetadata, generationReferenceUrls, resetGenerationTaskMetadata, runCanvasGenerationTaskToConsumer } from "@/lib/canvas/canvas-project-generation";
 import { canvasGenerationPromptMetadata } from "@/lib/canvas/canvas-generation-submission";
+import { getGenerationResourceNodes } from "@/lib/canvas/canvas-resource-references";
 import { mediaVersionFieldsBeforeReplace } from "@/lib/canvas/canvas-media-versions";
 import { producedModelCandidateForGeneration } from "@/lib/canvas/produced-model";
 import { isDoubaoAudioConfig, isEvoLinkSeedAudioConfig } from "@/lib/audio-generation";
@@ -166,6 +167,7 @@ export async function executeAudioGeneration({
     nodeId,
     sourceNode,
     canvasNodes,
+    canvasConnections,
     prompt,
     effectivePrompt,
     generationConfig,
@@ -213,7 +215,12 @@ export async function executeAudioGeneration({
     setNodes((current) =>
         reuseSourceNode ? current.map((node) => (node.id === nodeId ? { ...node, ...audioNode } : node)) : [...current.map((node) => (node.id === nodeId ? { ...node, metadata: { ...node.metadata, status: NODE_STATUS_SUCCESS } } : node)), audioNode],
     );
-    if (!reuseSourceNode && !isExistingAudioNode) setConnections((current) => [...current, { id: nanoid(), fromNodeId: nodeId, toNodeId: audioId }]);
+    if (!reuseSourceNode) {
+        const inputIds = new Set(getGenerationResourceNodes(nodeId, canvasNodes, canvasConnections).map((node) => node.id));
+        if (!isExistingAudioNode || generationContext.referenceAudios.some((audio) => audio.id === nodeId)) inputIds.add(nodeId);
+        const links = Array.from(inputIds, (fromNodeId) => ({ id: nanoid(), fromNodeId, toNodeId: audioId }));
+        setConnections((current) => [...current, ...links]);
+    }
 
     startGenerationRequest(audioId, nodeId, nodeId, controller);
     try {
@@ -223,10 +230,8 @@ export async function executeAudioGeneration({
                 nodeId: audioId,
                 ...retryContext,
                 mode: "audio",
-                prompt: doubaoAudioPrompt(generationConfig, effectivePrompt, generationContext.referenceAudios.length, generationContext.referenceImages.length),
+                ...canvasAudioTaskInput(generationConfig, effectivePrompt, generationContext),
                 config: generationConfig,
-                referenceImages: generationContext.referenceImages,
-                referenceAudios: generationContext.referenceAudios,
                 signal: controller.signal,
                 expectedUserScope,
                 metadata: {
@@ -247,6 +252,10 @@ export async function executeAudioGeneration({
     } finally {
         finishGenerationRequest(audioId, controller);
     }
+}
+
+export function canvasAudioTaskInput(config: CanvasGenerationExecution["generationConfig"], prompt: string, { referenceAudios, referenceImages }: Pick<CanvasGenerationExecution["generationContext"], "referenceAudios" | "referenceImages">) {
+    return { referenceImages, referenceAudios, prompt: doubaoAudioPrompt(config, prompt, referenceAudios.length, referenceImages.length) };
 }
 
 function doubaoAudioPrompt(config: CanvasGenerationExecution["generationConfig"], prompt: string, audioCount: number, imageCount: number) {

@@ -28,7 +28,7 @@ import { LibTVWorkDetailDialog } from "@/pages/inspiration/work-detail-dialog";
 import { InspirationDetailModal } from "@/pages/inspirations/inspiration-detail-modal";
 import { catalogIdOf, type CreationInspiration } from "@/lib/inspirations/catalog";
 import { fillablePrompt } from "@/lib/inspirations/resolve";
-import { loadGalleryPool } from "@/services/inspiration-catalog";
+import { loadInspirationCatalog } from "@/services/inspiration-catalog";
 import type { CreationMode } from "./creation-types";
 import { createGalleryWheelGesture } from "./creation-gallery-gesture";
 import "./creation-inspiration-tunnel.css";
@@ -122,8 +122,8 @@ export function CreationInspirationTunnel({ mode, enabled, hidden = false, onUse
     useEffect(() => {
         if (!enabled || !useImageFallback) return;
         let alive = true;
-        void loadGalleryPool().then((entries) => {
-            if (alive) setPromptPool(entries);
+        void loadInspirationCatalog().then((catalog) => {
+            if (alive) setPromptPool(catalog.entries);
         });
         return () => {
             alive = false;

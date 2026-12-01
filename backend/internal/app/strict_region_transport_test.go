@@ -111,7 +111,7 @@ func testRegionMultipartDelivery(t *testing.T, edit string, masked, wrongSize bo
 	}
 	s.pluginRuntime = runtime
 	const owner, key, channel = "user", "gpt-image-2", "crop-channel"
-	release, err := selectModelRelease(s.protocolRegistry(), "openai-image", "", true)
+	release, err := selectModelRelease(s.protocolRegistry(), "openai-image", "")
 	if err != nil || release.SHA256 == "" {
 		t.Fatal("no pinned image plugin", err)
 	}

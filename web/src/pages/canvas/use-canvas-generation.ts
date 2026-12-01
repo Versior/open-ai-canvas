@@ -445,9 +445,11 @@ export function useCanvasGeneration({ projectId, domainProjectId, projectLoaded,
             });
             const needsDiscovery = (node: CanvasNodeData) => !imageLayerOrder(node.metadata) && !node.metadata?.taskId && !node.metadata?.agentGenerationContinuation?.taskId;
             let projectTasks: GenerationTask[] = [];
+            let discoverySucceeded = false;
             if (recoveryNodes.some(needsDiscovery)) {
                 try {
                     projectTasks = (await listGenerationTasks(100, { projectId: startedProjectId }, undefined, signal)).filter((task) => task.projectId === startedProjectId && task.type.startsWith("canvas_"));
+                    discoverySucceeded = true;
                 } catch (error) {
                     if (!isCurrentProject() || (error instanceof Error && error.name === "AbortError")) return;
                     // 发现接口失败不影响已有 taskId 的精确恢复，也不是“查无任务”的证据。

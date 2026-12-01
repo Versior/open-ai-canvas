@@ -205,7 +205,7 @@ export const CanvasNode = React.memo(function CanvasNode({
     const statusBadge = generationStatus === "success" ? (generationRevealing ? generationStatus : undefined) : (generationStatus === "loading" || generationStatus === "error") && !statusShownInContent ? generationStatus : undefined;
     const layer = imageLayerOrder(data.metadata);
     const pendingLayer = generationStatus === "idle" && data.metadata?.layerExtraction?.phase === "background-removal-required";
-    const canResyncTask = !layer && canvasNodeCanResyncTask(data.metadata, data.id);
+    const canResyncTask = !layer && canvasNodeCanResyncTask(data.metadata, data.type, data.id);
 
     useEffect(() => {
         const textarea = textareaRef.current;
@@ -804,6 +804,7 @@ function NodeExternalHeader({
 
     return (
         <div
+            data-node-kind={node.metadata?.workflowKind === "character" ? "character" : node.type}
             className="canvas-node-external-header absolute bottom-full left-0 z-[var(--node-z-overlay)] flex h-6 items-center gap-1 overflow-hidden"
             style={
                 {

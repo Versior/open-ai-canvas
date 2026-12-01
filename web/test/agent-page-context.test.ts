@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { agentPageContextKey, isAgentPageContext, sameAgentRequestTarget, type AgentPageContext } from "@/lib/agent-page-context";
+import { agentPageContextKey, dramaAgentDestination, dramaProjectDestination, isAgentPageContext, sameAgentRequestTarget, workspaceAgentDestination, workspaceAgentPage, type AgentPageContext } from "@/lib/agent-page-context";
+import { useUserStore } from "@/stores/use-user-store";
 import { agentOutboxDispatchBlocker, agentOutboxInterjectBlocker, parseAgentOutbox, rebindAgentOutboxItem, type AgentOutbox, type AgentOutboxDispatchContext } from "@/lib/canvas/agent-outbox";
 import { useGlobalAgentStore } from "@/stores/use-global-agent-store";
 
@@ -22,6 +23,16 @@ const queued: AgentOutbox = {
 };
 const ready: AgentOutboxDispatchContext = { ready: true, requestInFlight: false, run: null, connected: true, canvasBusy: false, canvasId: "", canvasReady: true, pageContext: page };
 afterEach(() => useGlobalAgentStore.getState().reset());
+
+test("工作区只使用已登记的目的地和当前账号可进入的页面", () => {
+    const access = { admin: false, features: useUserStore.getState().features };
+    for (const target of [{ pageId: "channels" }, { pageId: "referral" }, { pageId: "teams" }, { pageId: "home", url: "/admin" }, { canvasId: "../other" }, { pageId: "home", setup: true }])
+        expect(workspaceAgentDestination(target, access)).toBeUndefined();
+    expect(workspaceAgentDestination({ pageId: "home" }, access)).toBe("/");
+    expect(workspaceAgentDestination({ canvasId: "oKLKAjtTAxPhtQ36wn5GI" }, access)).toBe("/canvas/oKLKAjtTAxPhtQ36wn5GI");
+    expect(workspaceAgentDestination({ pageId: "channels", setup: true }, { ...access, admin: true })).toBe("/admin/channels?setup=new");
+    expect(workspaceAgentPage("/teams/team-A/wallet", { ...access, admin: true })).toBeUndefined();
+});
 
 describe("当前短剧页面目标", () => {
     test("电商预填和排队保留商品身份，切换商品后暂停发送，显式改绑才恢复", () => {

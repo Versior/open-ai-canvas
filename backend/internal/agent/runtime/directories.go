@@ -46,7 +46,7 @@ func createRunDirectory() (*runDirectory, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || info.Mode().Perm()&0o077 != 0 || !directoryOwnedByCurrentUser(info) {
+	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || !directoryPrivateAndOwned(root, info) {
 		return nil, errors.New("agent temporary root must be a private directory owned by the service")
 	}
 	root, err = filepath.EvalSymlinks(root)
@@ -147,12 +147,12 @@ func sweepRunDirectories(root string, now time.Time) error {
 
 func removeOrphanRunDirectory(path string, now time.Time, ttl time.Duration) error {
 	info, err := os.Lstat(path)
-	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || !directoryOwnedByCurrentUser(info) {
+	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || !directoryOwnedByCurrentUser(path, info) {
 		return err
 	}
 	markerPath := filepath.Join(path, runDirectoryMarker)
 	markerInfo, err := os.Lstat(markerPath)
-	if err != nil || !markerInfo.Mode().IsRegular() || markerInfo.Mode().Perm()&0o077 != 0 || markerInfo.Size() > 1024 {
+	if err != nil || !markerInfo.Mode().IsRegular() || !markerPrivate(path, markerInfo) || markerInfo.Size() > 1024 {
 		return err
 	}
 	raw, err := os.ReadFile(markerPath)

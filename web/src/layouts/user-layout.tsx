@@ -7,11 +7,13 @@ import { useAgentPanelDock } from "@/components/canvas/use-agent-panel-dock";
 import { cn } from "@/lib/utils";
 import { isSpatialWorkbenchPath, workspacePagePath } from "@/lib/workspace-routes";
 import { getWorkspaceAntThemeConfig } from "@/lib/app-theme";
+import { workspaceAgentPage } from "@/lib/agent-page-context";
 import { useGlobalAgentStore } from "@/stores/use-global-agent-store";
 import { useUserStore } from "@/stores/use-user-store";
 import { useCanvasUiStore } from "@/stores/canvas/use-canvas-ui-store";
 import { TeamInvitationCenter } from "@/components/layout/team-invitation-center";
 import { TeamSpaceDirectoryHost } from "@/components/layout/team-space-directory";
+import { AgentPageActivity } from "@/components/layout/agent-page-activity";
 import { getFeatureAvailability } from "@/services/api/auth";
 import "@/styles/workspace-product.css";
 import "@/styles/workspace-menus.css";
@@ -22,7 +24,7 @@ const GlobalAgentPanel = lazy(() => import("@/components/canvas/canvas-cloud-age
 const CanvasDeleteProjectsDialog = lazy(() => import("@/components/canvas/canvas-delete-projects-dialog").then((module) => ({ default: module.CanvasDeleteProjectsDialog })));
 
 export default function UserLayout({ children }: { children: ReactNode }) {
-    const { pathname } = useLocation();
+    const { pathname, search, state: routeState } = useLocation();
     const adminWorkspace = pathname === "/admin" || pathname.startsWith("/admin/");
     const teamWorkspace = pathname.startsWith("/teams/");
     const spatialWorkbench = isSpatialWorkbenchPath(pathname);
@@ -62,8 +64,8 @@ export default function UserLayout({ children }: { children: ReactNode }) {
     useLayoutEffect(() => {
         const leftCanvasEditor = wasCanvasEditorRef.current && !canvasEditor;
         wasCanvasEditorRef.current = canvasEditor;
-        if (leftCanvasEditor && creationWorkspace) useGlobalAgentStore.getState().closeAgent();
-    }, [canvasEditor, creationWorkspace]);
+        if (leftCanvasEditor && creationWorkspace && !routeState?.agentNavigation) useGlobalAgentStore.getState().closeAgent();
+    }, [canvasEditor, creationWorkspace, routeState]);
 
     useLayoutEffect(() => {
         // Ant Design 浮层挂载在 body，必须用路由级标记隔离用户工作台与画布编辑器、运营后台。
@@ -91,14 +93,6 @@ export default function UserLayout({ children }: { children: ReactNode }) {
             </Suspense>
         </ConfigProvider>
     ) : null;
-
-    if (adminWorkspace)
-        return (
-            <>
-                {children}
-                {globalAgent}
-            </>
-        );
 
     return (
         <>

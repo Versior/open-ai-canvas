@@ -92,6 +92,9 @@ func rollbackFixture(t *testing.T) (*Manager, Backup, *rollbackHealthTransport) 
 	if err := os.WriteFile(filepath.Join(binDir, "docker"), []byte(shim), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(binDir, "docker.cmd"), []byte("@echo off\r\n\""+binary+"\" -test.run ^\"^TestRollbackDockerHelper$^\" -- %*\r\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("PATH", binDir)
 	t.Setenv("HOSTUPDATE_TEST_BINARY", binary)
 	t.Setenv("HOSTUPDATE_DOCKER_HELPER", "1")

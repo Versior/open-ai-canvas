@@ -39,6 +39,7 @@ const TONES: Record<AgentPetTone, TonePack> = {
             failed: "出了点小状况，别担心，再试一次～",
             cancelled: "好的，先停下啦～",
             rejected: "好的，我们换个思路～",
+            waiting_user: "",
         },
     },
     kitty: {
@@ -63,6 +64,7 @@ const TONES: Record<AgentPetTone, TonePack> = {
             failed: "呜…失败了喵，再来一次就好～",
             cancelled: "停下来了喵，休息一下～",
             rejected: "不要这个喵？那换一个～",
+            waiting_user: "",
         },
     },
     puppy: {
@@ -87,6 +89,7 @@ const TONES: Record<AgentPetTone, TonePack> = {
             failed: "没成功汪…我们再试一次！",
             cancelled: "收到汪，先停下！",
             rejected: "收到汪！换个方法试试！",
+            waiting_user: "",
         },
     },
     robot: {
@@ -111,6 +114,7 @@ const TONES: Record<AgentPetTone, TonePack> = {
             failed: "执行异常，建议检查后重试。",
             cancelled: "任务已终止。",
             rejected: "已撤回，等待新指令。",
+            waiting_user: "",
         },
     },
     mystic: {
@@ -135,6 +139,7 @@ const TONES: Record<AgentPetTone, TonePack> = {
             failed: "咒语失灵了，换个念法再来。",
             cancelled: "法阵已撤下。",
             rejected: "此路不通，另寻他径。",
+            waiting_user: "",
         },
     },
     sunny: {
@@ -159,6 +164,7 @@ const TONES: Record<AgentPetTone, TonePack> = {
             failed: "跌倒了没关系！马上重来！",
             cancelled: "好嘞，先停一停！",
             rejected: "没问题！换个玩法！",
+            waiting_user: "",
         },
     },
 };
