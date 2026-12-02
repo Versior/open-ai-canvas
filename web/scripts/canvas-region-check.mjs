@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { unzipSync } from "fflate";
-import { checkPairedRegionEdit } from "./canvas-try-on-check.mjs";
+import { checkPairedRegionEdit, interceptStrictRequests } from "./canvas-try-on-check.mjs";
 import { checkTransparentTransfer } from "./canvas-transfer-paste-check.mjs";
 import { checkPrintVector } from "./canvas-print-vector-check.mjs";
 import { checkLocalEdit, checkLocalCatalogDraft } from "./canvas-local-edit-check.mjs";
@@ -17,7 +17,7 @@ import { checkCanvasTheme } from "./canvas-theme-check.mjs";
 import { checkPrintEdges } from "./canvas-print-edge-check.mjs";
 import { checkPrintHandoff } from "./canvas-print-handoff-check.mjs";
 import { addFunctionNode } from "./canvas-function-library.mjs";
-import { checkBatchCellAlignment, checkFunctionCard, checkStudioDirectOrder } from "./canvas-function-card-check.mjs";
+import { checkBatchCellAlignment, checkBatchTableWiring, checkFunctionCard, checkStudioDirectOrder } from "./canvas-function-card-check.mjs";
 import { checkMediaCards } from "./canvas-media-card-check.mjs";
 import { checkPngUtilities } from "./canvas-png-utilities-check.mjs";
 
@@ -300,8 +300,9 @@ async function runChecks() {
             return route.fulfill({ json: { code: 0, msg: "", data } });
         };
     const checkMode = process.argv[3];
-    if (["image-settings", "studio-order", "batch-cell-layout"].includes(checkMode)) {
-        if (checkMode === "batch-cell-layout") await checkBatchCellAlignment({ browser, contextOptions, origin, project, fixture, observe });
+    if (["image-settings", "studio-order", "batch-cell-layout", "batch-table-wiring"].includes(checkMode)) {
+        if (checkMode === "batch-table-wiring") await checkBatchTableWiring({ browser, contextOptions, origin, project, fixture, observe, waitForSave, files, sourceId });
+        else if (checkMode === "batch-cell-layout") await checkBatchCellAlignment({ browser, contextOptions, origin, project, fixture, observe });
         else if (checkMode === "image-settings") await checkImageSettingsMatrix({ browser, contextOptions, origin, project, fixture, observe });
         else await checkStudioDirectOrder({ page, context, origin, project, fixture, waitForSave, sourceId });
         assert.deepEqual(unexpected, []);
@@ -309,11 +310,12 @@ async function runChecks() {
         return;
     }
     const deliveryInputs = { contextOptions, fixture, project, asset, date, mediaOrigin, sourceId, image, observe, accesses, uploadKeys, unexpected, pageErrors, savedId };
-    if (checkMode === "print-delivery" || checkMode === "delivery") {
+    if (["print-delivery", "delivery", "detail-order"].includes(checkMode)) {
         await context.route(/^https?:/, fixture(project));
+        const detailRequests = checkMode === "detail-order" ? (await interceptStrictRequests(context, origin, 1)).tasks : undefined;
         await page.goto(`${origin}/canvas/${project.id}`, { waitUntil: "domcontentloaded" });
         const check = checkMode === "print-delivery" ? checkLocalPrintDelivery : checkFileDelivery;
-        await check({ ...deliveryInputs, page, context });
+        await check({ ...deliveryInputs, page, context, detailRequests });
         assert.deepEqual(unexpected, []);
         assert.deepEqual(pageErrors, []);
         return;
@@ -343,6 +345,10 @@ async function runChecks() {
         await checkActionVariation({ page, context, browser, contextOptions, origin, mediaOrigin, files, project, asset, sourceId, fixture, fashionAssets, waitForSave });
         assert.deepEqual(unexpected, []);
         assert.deepEqual(pageErrors, []);
+        return;
+    }
+    if (checkMode === "fashion-direct") {
+        await checkFashionEntries();
         return;
     }
     if (!checkMode || checkMode === "toolbar") {
@@ -375,7 +381,7 @@ async function runChecks() {
         assert.deepEqual(pageErrors, []);
         return;
     }
-    if (checkMode !== "palette") {
+    if (!["palette", "paired", "transfer"].includes(checkMode)) {
         const cutout = checkMode === "cutout-paste";
         const opaque = cutout || checkMode === "opaque-paste";
         const originals = opaque && process.argv[4] && process.argv[5] ? await Promise.all([readFile(process.argv[4]), readFile(process.argv[5])]) : undefined;
@@ -388,7 +394,7 @@ async function runChecks() {
     context = await browser.newContext(contextOptions);
     page = await context.newPage();
     observe(page);
-    if (checkMode !== "transfer") await checkPalette({ browser, contextOptions, origin, fixture, project, waitForSave });
+    if (!["paired", "transfer"].includes(checkMode)) await checkPalette({ browser, contextOptions, origin, fixture, project, waitForSave });
     assert.deepEqual(unexpected, []);
     if (checkMode === "palette") return;
     for (const kind of checkMode === "transfer" ? ["object-transfer"] : ["object-transfer", "model-try-on"]) {
@@ -424,179 +430,198 @@ async function runChecks() {
     await checkPrintVector({ page, context, origin, mediaOrigin, files, project, asset, fixture, accesses, uploadKeys, waitForSave });
     assert.deepEqual(unexpected, []);
     assert.deepEqual(pageErrors, []);
-    await context.close();
-    context = await browser.newContext(contextOptions);
-    page = await context.newPage();
-    observe(page);
-    // Deliberately add B before A: canvas paint order must not change which portrait a row uses.
-    {
-        const garment = structuredClone(project.nodes[0]);
-        const portrait = (id, title, y) => ({ ...structuredClone(garment), id, title, position: { x: 2200, y }, metadata: { ...garment.metadata, assetId: undefined, storageKey: `resource:${id}` } });
-        const models = [portrait("model-a", "合成模特 A", 0), portrait("model-b", "合成模特 B", 260)];
-        for (const m of models) files.set(m.id, files.get(sourceId));
-        const multi = { ...structuredClone(project), id: "multi-check", nodes: [garment, ...models], connections: [] };
-        const root = () => multi.nodes.find((n) => n.type === "multi-model");
-        const card = () => page.getByRole("region", { name: "一图多模工作区" });
-        const traffic = [];
-        page.on("response", (r) => {
-            const url = new URL(r.url());
-            if (url.origin === origin && url.pathname.startsWith("/api/")) traffic.push(`${r.request().method()} ${url.pathname} ${r.status()}`);
-        });
-        page.on("requestfailed", (req) => {
-            const url = new URL(req.url());
-            if (url.origin === origin && url.pathname.startsWith("/api/")) traffic.push(`${req.method()} ${url.pathname} failed`);
-        });
-        await context.route(/^https?:/, fixture(multi));
-        await page.goto(`${origin}/canvas/${multi.id}`, { waitUntil: "domcontentloaded" });
-        await page.locator('[data-node-id="source"]').click({ position: { x: 18, y: 24 }, timeout: 120000 });
-        await addFunctionNode(page, "一图多模");
-        const anchor = card().getByRole("combobox", { name: "同款服装原图" });
-        assert.equal(await anchor.inputValue(), "source");
-        const pick = card().getByRole("combobox", { name: "从画布连接原图" });
-        const confirm = card().getByRole("checkbox", { name: /我有权使用/ });
-        const plan = card().getByRole("button", { name: "编排模特草稿" });
-        await pick.selectOption("model-b");
-        assert.equal(await plan.isDisabled(), true);
-        await pick.selectOption("model-a");
-        await confirm.check();
-        await anchor.selectOption("model-b");
-        await anchor.selectOption("source");
-        assert.equal(await confirm.isChecked(), false);
-        assert.equal(await plan.isDisabled(), true);
-        await confirm.check();
-        await plan.click();
-        const checks = card().getByRole("list").getByRole("checkbox");
-        await checks.first().uncheck();
-        try {
-            await waitForSave(() => root()?.metadata?.batchTable?.rows?.[0]?.enabled === false, "multi-model draft saved");
-        } catch (error) {
-            await page.keyboard.press("Control+s");
-            const notice = await page
-                .locator(".ant-message-notice-content")
-                .last()
-                .innerText({ timeout: 5000 })
-                .catch(() => "无保存提示");
-            throw new Error(`${error.message}; revision=${multi.revision}; edges=${multi.connections.length}; notice=${notice}; requests=${traffic.join("; ")}; writes=${unexpected}; errors=${pageErrors}`);
-        }
-        for (const id of ["model-a", "model-b"]) {
-            const { metadata } = multi.nodes.find((n) => n.id === id);
-            assert.equal(fashionAssets.get(multi.id).get(metadata.assetId)?.data.storageKey, `resource:${id}`, "each model's repaired asset must exist before saving its node");
-        }
-        assert.deepEqual(
-            root().metadata.batchTable.rows.map((r) => r.inputNodeIds),
-            [
-                ["model-b", "source"],
-                ["model-a", "source"],
-            ],
-        );
-        await page.reload({ waitUntil: "domcontentloaded" });
-        await card()
-            .getByText(/同款服装.*裤装样片/)
-            .waitFor();
-        assert.equal(await checks.nth(0).isChecked(), false);
-        assert.equal(await checks.nth(1).isChecked(), true);
-        await card().getByRole("button", { name: "配置生成 1 张" }).click();
-        const dialog = page.getByRole("dialog", { name: "批量生成设置" });
-        await dialog.getByText(/共 1 个任务/).waitFor();
-        await dialog.getByRole("button", { name: "取消" }).click();
-        await context.close();
-        context = await browser.newContext(contextOptions);
-        const stale = structuredClone(multi);
-        stale.nodes.find((n) => n.id === "model-a").metadata.storageKey = "resource:new-portrait";
-        await context.route(/^https?:/, fixture(stale));
-        page = await context.newPage();
-        observe(page);
-        await page.goto(`${origin}/canvas/${multi.id}`, { waitUntil: "domcontentloaded" });
-        await card()
-            .getByRole("status")
-            .filter({ hasText: /断开或换版/ })
-            .waitFor();
-        assert.equal(await card().getByRole("button", { name: "配置生成 1 张" }).isDisabled(), true);
-        assert.deepEqual(unexpected, []);
-        assert.deepEqual(pageErrors, []);
-        console.log("PASS Chrome: pinned garment, picked B then A, role changes cleared consent, preserved selected row after reopen, opened/cancelled native settings; revised portrait blocked generation, no task write.");
-        await context.close();
-        context = await browser.newContext(contextOptions);
-        page = await context.newPage();
-        observe(page);
-    }
-    // Drive actual card, picker, autosave and model settings. No task endpoint is implemented here.
-    {
-        const poseProject = { ...structuredClone(project), id: "pose-check", nodes: [structuredClone(project.nodes[0])], connections: [] };
-        const card = () => page.getByRole("region", { name: "姿势裂变工作区" });
-        const root = () => poseProject.nodes.find((n) => n.type === "pose-variation");
-        await context.route(/^https?:/, fixture(poseProject));
-        await page.goto(`${origin}/canvas/${poseProject.id}`, { waitUntil: "domcontentloaded" });
-        await page.locator('[data-node-id="source"]').click({ position: { x: 18, y: 24 }, timeout: 120000 });
-        await addFunctionNode(page, "姿势裂变");
-        const subjectPicker = card().getByRole("combobox", { name: "目标模特原图" });
-        assert.equal(await subjectPicker.inputValue(), "source");
-        assert.equal(await card().getByRole("button", { name: "编排姿势草稿" }).isDisabled(), true);
-        const library = page.getByRole("dialog");
-        await card().getByRole("button", { name: "从姿势库选择" }).click();
-        for (const name of ["回望", "侧身"]) await library.getByRole("button", { name: `选择 ${name} 正面`, exact: true }).click();
-        await library.getByRole("button", { name: "连接到姿势节点" }).click();
-        try {
-            await waitForSave(() => root() && poseProject.connections.filter((e) => e.toNodeId === root().id).length === 3, "three saved pose inputs");
-        } catch (error) {
-            throw new Error(
-                `${error.message}; nodes=${poseProject.nodes.map((n) => n.type)}, links=${poseProject.connections.length}, copies=${JSON.stringify(poseCopies)}, writes=${unexpected}, errors=${pageErrors}, card=${await card().allTextContents()}, notices=${await page.locator(".ant-message-notice-content").allTextContents()}`,
+    await checkFashionEntries();
+
+    async function checkFashionEntries() {
+        async function sendSelected(card, tasks, originalKeys) {
+            await card.locator('button[aria-haspopup="listbox"]').click();
+            const models = page.getByRole("listbox");
+            await models.getByRole("button", { name: /回环试穿/ }).click();
+            await models.getByRole("option", { name: /已验双图/ }).click();
+            await card.getByRole("button", { name: "生成 1 张", exact: true }).click();
+            await waitForSave(() => tasks.length === 1, "只向回环接口提交勾选的一行");
+            assert.equal(await page.getByRole("dialog", { name: "批量生成设置" }).count(), 0);
+            const { config, referenceImages } = tasks[0].input;
+            assert.equal(config.model, "try-on-true");
+            assert.deepEqual(
+                referenceImages.map((ref) => ref.storageKey),
+                originalKeys,
             );
         }
-        assert.deepEqual(poseCopies, [["pose-1", "pose-0"]]);
-        const poseId = (key) => poseProject.nodes.find((n) => n.metadata?.storageKey === `resource:${key}`).id;
-        await subjectPicker.selectOption(poseId("pose-0"));
-        await subjectPicker.selectOption("source");
-        await card().getByRole("button", { name: "从姿势库选择" }).click();
-        await library.getByRole("button", { name: "选择 回望 正面", exact: true }).click();
-        await library.getByRole("button", { name: "连接到姿势节点" }).click();
-        await page.getByText("模特和每张姿势图必须使用不同的原件", { exact: true }).waitFor();
-        await page.keyboard.press("Escape");
-        await library.waitFor({ state: "hidden" });
-        await card().getByRole("button", { name: "编排姿势草稿" }).click();
-        const checks = card().getByRole("checkbox");
-        assert.equal(await checks.count(), 2);
-        await checks.first().uncheck();
-        await waitForSave(() => root()?.metadata.batchTable?.rows?.[0]?.enabled === false, "pose checkboxes saved");
-        assert.deepEqual(
-            root().metadata.batchTable.rows.map((r) => r.inputNodeIds),
-            [
-                ["source", poseId("pose-1")],
-                ["source", poseId("pose-0")],
-            ],
-        );
-        assert.equal(poseProject.nodes.length, 4, "reused pose must not leave loose nodes");
-        await page.reload({ waitUntil: "domcontentloaded" });
-        await card()
-            .getByText(/目标模特.*裤装样片/)
-            .waitFor();
-        assert.equal(await checks.first().isChecked(), false);
-        await card().getByRole("button", { name: "配置生成 1 张" }).click();
-        const configDialog = page.getByRole("dialog", { name: "批量生成设置" });
-        await configDialog.getByText(/共 1 个任务/).waitFor();
-        assert.equal(await configDialog.getByRole("button", { name: "开始生成 1 个任务" }).isEnabled(), true);
-        await configDialog.getByRole("button", { name: "取消" }).click();
-        for (const change of ["换版", "断线"]) {
+        await context.close();
+        context = await browser.newContext(contextOptions);
+        page = await context.newPage();
+        observe(page);
+        // Deliberately connect B before A: canvas paint order must not change which portrait a row uses.
+        {
+            const garment = structuredClone(project.nodes[0]);
+            const portrait = (id, title, y) => ({ ...structuredClone(garment), id, title, position: { x: 2200, y }, metadata: { ...garment.metadata, assetId: `${id}-asset`, storageKey: `resource:${id}` } });
+            const models = [portrait("model-a", "合成模特 A", 0), portrait("model-b", "合成模特 B", 260)];
+            const tool = { id: "multi-tool", type: "multi-model", title: "一图多模", position: { x: 570, y: 140 }, width: 388, height: 560, metadata: { batchTable: { operation: "try_on", concurrency: 1, rows: [], multiModel: { garmentId: "source" } } } };
+            const multi = { ...structuredClone(project), id: "multi-check", nodes: [garment, ...models, tool], connections: ["source", "model-b", "model-a"].map((id) => ({ id: `${id}-multi`, fromNodeId: id, toNodeId: tool.id })) };
+            for (const model of models) {
+                files.set(model.id, files.get(sourceId));
+                const key = model.metadata.assetId;
+                fashionAssets.get(multi.id).set(key, { ...structuredClone(asset), id: key, title: model.title, data: { ...asset.data, storageKey: model.metadata.storageKey } });
+            }
+            const root = () => multi.nodes.find((n) => n.type === "multi-model");
+            const card = () => page.getByRole("region", { name: "一图多模工作区" });
+            const traffic = [];
+            page.on("response", (r) => {
+                const url = new URL(r.url());
+                if (url.origin === origin && url.pathname.startsWith("/api/")) traffic.push(`${r.request().method()} ${url.pathname} ${r.status()}`);
+            });
+            page.on("requestfailed", (req) => {
+                const url = new URL(req.url());
+                if (url.origin === origin && url.pathname.startsWith("/api/")) traffic.push(`${req.method()} ${url.pathname} failed`);
+            });
+            await context.route(/^https?:/, fixture(multi));
+            const { tasks } = await interceptStrictRequests(context, origin, 2);
+            await page.goto(`${origin}/canvas/${multi.id}`, { waitUntil: "domcontentloaded" });
+            const anchor = card().getByRole("combobox", { name: "同款服装原图" });
+            assert.equal(await anchor.inputValue(), "source");
+            const confirm = card().getByRole("checkbox", { name: /我有权使用/ });
+            const plan = card().getByRole("button", { name: /^生成(?: \d+ 张)?$/ });
+            assert.equal(await plan.isDisabled(), true);
+            await confirm.check();
+            await anchor.selectOption("model-b");
+            await anchor.selectOption("source");
+            assert.equal(await confirm.isChecked(), false);
+            assert.equal(await plan.isDisabled(), true);
+            await confirm.check();
+            const exclude = card().getByRole("checkbox", { name: "生成 合成模特 B", exact: true });
+            await exclude.uncheck();
+            try {
+                await waitForSave(() => root()?.metadata?.batchTable?.excludedVariantIds?.includes("model-b"), "一图多模应保存提交前勾选");
+            } catch (error) {
+                await page.keyboard.press("Control+s");
+                const notice = await page
+                    .locator(".ant-message-notice-content")
+                    .last()
+                    .innerText({ timeout: 5000 })
+                    .catch(() => "无保存提示");
+                throw new Error(`${error.message}; revision=${multi.revision}; edges=${multi.connections.length}; notice=${notice}; requests=${traffic.join("; ")}; writes=${unexpected}; errors=${pageErrors}`);
+            }
+            assert.equal(root().metadata.batchTable.rows.length, 0);
+            await page.reload({ waitUntil: "domcontentloaded" });
+            await exclude.waitFor();
+            assert.equal(await exclude.isChecked(), false);
+            assert.ok(await card().getByRole("checkbox", { name: "生成 合成模特 A", exact: true }).isChecked());
+            await confirm.check();
+            await sendSelected(card(), tasks, ["resource:model-a", `resource:${sourceId}`]);
+            await waitForSave(() => root()?.metadata?.batchTable?.rows?.length === 2, "发单应保存两行的原件绑定和勾选状态");
+            assert.deepEqual(
+                root().metadata.batchTable.rows.map((r) => r.inputNodeIds),
+                [
+                    ["model-b", "source"],
+                    ["model-a", "source"],
+                ],
+            );
+            assert.deepEqual(
+                root().metadata.batchTable.rows.map((row) => row.enabled),
+                [false, true],
+            );
             await context.close();
             context = await browser.newContext(contextOptions);
-            const stale = structuredClone(poseProject);
-            if (change === "换版") stale.nodes.find((n) => n.id === "source").metadata.storageKey = "resource:replaced";
-            else stale.connections = stale.connections.filter((e) => e.fromNodeId !== poseId("pose-0"));
+            const stale = structuredClone(multi);
+            stale.nodes.find((n) => n.id === "model-a").metadata.storageKey = "resource:new-portrait";
             await context.route(/^https?:/, fixture(stale));
             page = await context.newPage();
             observe(page);
-            await page.goto(`${origin}/canvas/${stale.id}`, { waitUntil: "domcontentloaded" });
+            await page.goto(`${origin}/canvas/${multi.id}`, { waitUntil: "domcontentloaded" });
             await card()
                 .getByRole("status")
                 .filter({ hasText: /断开或换版/ })
                 .waitFor();
-            assert.equal(await card().getByRole("button", { name: "配置生成 1 张" }).isDisabled(), true);
+            const afterRevision = card().getByRole("button", { name: /^生成(?: \d+ 张)?$/ });
+            if (await afterRevision.count()) assert.ok(await afterRevision.isDisabled());
+            assert.deepEqual(unexpected, []);
+            assert.deepEqual(pageErrors, []);
+            console.log("PASS Chrome: one-garment multi-model card required renewed consent after role changes, persisted unchecked B after reopening and sent only A with the garment. A revised original blocked submission.");
+            await context.close();
+            context = await browser.newContext(contextOptions);
+            page = await context.newPage();
+            observe(page);
         }
-        assert.deepEqual(unexpected, []);
-        assert.deepEqual(pageErrors, []);
-        console.log(
-            "PASS Chrome: selected model photo, linked two gallery poses in order, refused duplicate, froze distinct roles, saved and reopened checked rows; native model settings opened/cancelled. Disconnected or revised originals block generation.",
-        );
+        // Drive the pose picker, autosave and direct submission against isolated HTTP fixtures.
+        {
+            const poseProject = { ...structuredClone(project), id: "pose-check", nodes: [structuredClone(project.nodes[0])], connections: [] };
+            const card = () => page.getByRole("region", { name: "姿势裂变工作区" });
+            const root = () => poseProject.nodes.find((n) => n.type === "pose-variation");
+            await context.route(/^https?:/, fixture(poseProject));
+            const { tasks } = await interceptStrictRequests(context, origin, 2);
+            await page.goto(`${origin}/canvas/${poseProject.id}`, { waitUntil: "domcontentloaded" });
+            await page.locator('[data-node-id="source"]').click({ position: { x: 18, y: 24 }, timeout: 120000 });
+            await addFunctionNode(page, "姿势裂变");
+            const subjectPicker = card().getByRole("combobox", { name: "目标模特原图" });
+            assert.equal(await subjectPicker.inputValue(), "source");
+            const generate = card().getByRole("button", { name: /^生成(?: \d+ 张)?$/ });
+            assert.equal(await generate.isDisabled(), true);
+            const library = page.getByRole("dialog");
+            await card().getByRole("button", { name: "从姿势库选择" }).click();
+            for (const name of ["回望", "侧身"]) await library.getByRole("button", { name: `选择 ${name} 正面`, exact: true }).click();
+            await library.getByRole("button", { name: "连接到当前节点" }).click();
+            try {
+                await waitForSave(() => root() && poseProject.connections.filter((e) => e.toNodeId === root().id).length === 3, "three saved pose inputs");
+            } catch (error) {
+                throw new Error(
+                    `${error.message}; nodes=${poseProject.nodes.map((n) => n.type)}, links=${poseProject.connections.length}, copies=${JSON.stringify(poseCopies)}, writes=${unexpected}, errors=${pageErrors}, card=${await card().allTextContents()}, notices=${await page.locator(".ant-message-notice-content").allTextContents()}`,
+                );
+            }
+            assert.deepEqual(poseCopies, [["pose-1", "pose-0"]]);
+            const poseId = (key) => poseProject.nodes.find((n) => n.metadata?.storageKey === `resource:${key}`).id;
+            await subjectPicker.selectOption(poseId("pose-0"));
+            await subjectPicker.selectOption("source");
+            await card().getByRole("button", { name: "从姿势库选择" }).click();
+            await library.getByRole("button", { name: "选择 回望 正面", exact: true }).click();
+            await library.getByRole("button", { name: "连接到当前节点" }).click();
+            await page.getByText("该原件已连接，请勿重复添加", { exact: true }).waitFor();
+            await page.keyboard.press("Escape");
+            await library.waitFor({ state: "hidden" });
+            const checks = card().getByRole("checkbox");
+            assert.equal(await checks.count(), 2);
+            const exclude = card().getByRole("checkbox", { name: /^生成 .*回望/ });
+            await exclude.uncheck();
+            await waitForSave(() => root()?.metadata.batchTable?.excludedVariantIds?.includes(poseId("pose-1")), "姿势裂变应保存提交前勾选");
+            assert.equal(root().metadata.batchTable.rows.length, 0);
+            assert.equal(poseProject.nodes.length, 4, "reused pose must not leave loose nodes");
+            await page.reload({ waitUntil: "domcontentloaded" });
+            await exclude.waitFor();
+            assert.equal(await exclude.isChecked(), false);
+            await sendSelected(card(), tasks, [`resource:${sourceId}`, "resource:pose-0"]);
+            await waitForSave(() => root()?.metadata.batchTable?.rows?.length === 2, "姿势发单后的原件绑定应保存");
+            assert.deepEqual(
+                root().metadata.batchTable.rows.map((r) => r.inputNodeIds),
+                [
+                    ["source", poseId("pose-1")],
+                    ["source", poseId("pose-0")],
+                ],
+            );
+            assert.deepEqual(
+                root().metadata.batchTable.rows.map((row) => row.enabled),
+                [false, true],
+            );
+            for (const change of ["换版", "断线"]) {
+                await context.close();
+                context = await browser.newContext(contextOptions);
+                const stale = structuredClone(poseProject);
+                if (change === "换版") stale.nodes.find((n) => n.id === "source").metadata.storageKey = "resource:replaced";
+                else stale.connections = stale.connections.filter((e) => e.fromNodeId !== poseId("pose-0"));
+                await context.route(/^https?:/, fixture(stale));
+                page = await context.newPage();
+                observe(page);
+                await page.goto(`${origin}/canvas/${stale.id}`, { waitUntil: "domcontentloaded" });
+                await card()
+                    .getByRole("status")
+                    .filter({ hasText: /断开或换版/ })
+                    .waitFor();
+                const afterRevision = card().getByRole("button", { name: /^生成(?: \d+ 张)?$/ });
+                if (await afterRevision.count()) assert.ok(await afterRevision.isDisabled());
+            }
+            assert.deepEqual(unexpected, []);
+            assert.deepEqual(pageErrors, []);
+            console.log("PASS Chrome: picked two gallery poses, refused duplicates, reopened the chosen pose and submitted only its two originals. A disconnected or revised original blocked submission.");
+        }
     }
     await context.close();
     context = await browser.newContext(contextOptions);
@@ -769,7 +794,7 @@ async function checkLocalPrintDelivery({ page, contextOptions, project, fixture,
     assert.deepEqual(unexpected, []);
 }
 
-async function checkFileDelivery({ page, context, contextOptions, fixture, project, asset, date, mediaOrigin, sourceId, image, observe, accesses, uploadKeys, unexpected, pageErrors }) {
+async function checkFileDelivery({ page, context, contextOptions, fixture, project, asset, date, mediaOrigin, sourceId, image, observe, accesses, uploadKeys, unexpected, pageErrors, detailRequests }) {
     await page.locator('[data-node-id="source"]').click({ position: { x: 18, y: 24 } });
     await addFunctionNode(page, "一键详情页");
     const detail = page.getByRole("region", { name: "一键详情页工作区" });
@@ -792,6 +817,29 @@ async function checkFileDelivery({ page, context, contextOptions, fixture, proje
     assert.equal(await headings.first().inputValue(), "实拍展示");
     assert.equal(await detail.getByRole("checkbox").nth(1).isChecked(), false);
     assert.equal(await detail.getByRole("button", { name: "生成 2 屏" }).isEnabled(), true);
+    if (detailRequests) {
+        await detail.locator('button[aria-haspopup="listbox"]').click();
+        const models = page.getByRole("listbox");
+        await models.getByRole("button", { name: /回环试穿/ }).click();
+        await models.getByRole("option", { name: /已验双图/ }).click();
+        await detail.getByRole("button", { name: "生成 2 屏", exact: true }).click();
+        await waitForSave(() => detailRequests.length === 2 && suite()?.metadata.generationBatches?.[0]?.items?.length === 2, "详情页应提交且只提交所选的两屏");
+        assert.equal(await page.getByRole("dialog", { name: "批量生成设置" }).count(), 0);
+        assert.deepEqual(
+            suite().metadata.generationBatches[0].items.map((item) => item.rowId),
+            ["detail-1", "detail-6"],
+        );
+        for (const { input } of detailRequests) {
+            assert.deepEqual([input.config.model, String(input.config.count)], ["try-on-true", "1"]);
+            assert.match(input.prompt, /货号 T1/);
+            assert.deepEqual(
+                input.referenceImages.map((ref) => ref.storageKey),
+                [`resource:${sourceId}`],
+            );
+        }
+        console.log("PASS Chrome: detail page reopened the edited screens and sent only the checked first and last screens without a draft or second model dialog.");
+        return;
+    }
     console.log("PASS Chrome: independent detail node, connected SKU, 3-screen draft, checked facts, editable copy, selected counts and saved draft after reopening.");
 
     // Seed completed task receipts as HTTP fixtures, not model calls. Export must use

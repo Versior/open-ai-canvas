@@ -55,6 +55,145 @@ export async function checkStudioDirectOrder({ page, context, origin, project, f
     console.log("PASS Chrome: a saved hero card generated directly after reload; rapid double click saved one two-image batch with the selected model, size, quality and original. Requests stopped at the loopback task interface.");
 }
 
+export async function checkBatchTableWiring({ browser, contextOptions, observe, origin, project, fixture, waitForSave, files, sourceId }) {
+    const data = { ...structuredClone(project), id: "batch-table-wiring", viewport: { x: 65, y: 100, k: 0.3 } };
+    const original = data.nodes[0];
+    original.position = { x: 170, y: 410 };
+    data.nodes.push({
+        ...original,
+        id: "second",
+        title: "第二张参考图",
+        position: { x: 170, y: 990 },
+        metadata: { ...original.metadata, assetId: undefined, storageKey: "resource:second-reference", generationType: "text", prompt: "普通图片的描述" },
+    });
+    files.set("second-reference", files.get(sourceId));
+    const context = await browser.newContext({ ...contextOptions, viewport: { width: 1920, height: 960 }, reducedMotion: "reduce" });
+    try {
+        const page = await context.newPage();
+        observe(page);
+        await context.route(/^https?:/, fixture(data));
+        const features = { creditsEnabled: true };
+        await context.route(`${origin}/api/auth/session`, (route) => route.fulfill({ json: { code: 0, data: { user: { id: "region-tester", username: "region-tester", role: "user", status: "active" }, features } } }));
+        await context.route(`${origin}/api/features`, (route) => route.fulfill({ json: { code: 0, data: { features } } }));
+        const { tasks, uploads } = await interceptStrictRequests(context, origin, 2);
+        await page.goto(`${origin}/canvas/${data.id}`, { waitUntil: "domcontentloaded" });
+        const rail = page.getByRole("navigation", { name: "画布左侧菜单" });
+        const palette = page.getByRole("region", { name: "创建节点" });
+        const create = rail.getByRole("button", { name: "更多节点", exact: true });
+        await create.click();
+        await palette.getByRole("searchbox").fill("批量创作表");
+        await palette.getByRole("button", { name: "添加批量创作表节点", exact: true }).click();
+        const table = () => data.nodes.find((node) => node.type === "batch-table");
+        await waitForSave(() => table(), "工具栏应保存新建的批量创作表");
+        assert.equal(table().metadata.creationZoom, 0.3);
+        if (await palette.isVisible()) await create.click();
+        const node = page.locator(`[data-node-id="${table().id}"]`);
+        const send = node.getByRole("button", { name: /^生成未完成项/ });
+        assert.ok(await send.isDisabled(), "缺少参考图时不能发单");
+        const labelHeight = await node.getByText("全局提示词", { exact: true }).evaluate((label) => {
+            const range = document.createRange();
+            range.selectNodeContents(label);
+            return range.getBoundingClientRect().height;
+        });
+        assert.ok(labelHeight >= 13, `30% 新建节点文字过小：${labelHeight}px`);
+
+        async function connect(fromId, target) {
+            const source = page.locator(`[data-node-id="${fromId}"]`);
+            await source.hover();
+            const handle = source.getByRole("button", { name: /^输出连接点/ });
+            await target.waitFor();
+            const a = await handle.boundingBox();
+            const b = await target.boundingBox();
+            assert.ok(a && b, `可见的连接点：${fromId}`);
+            const from = { x: a.x + a.width / 2, y: a.y + a.height / 2 };
+            const to = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+            await page.mouse.move(from.x, from.y);
+            const outputHit = await handle.evaluate((el, p) => {
+                const hit = document.elementFromPoint(p.x, p.y);
+                return { reached: el.contains(hit), node: hit?.closest("[data-node-id]")?.getAttribute("data-node-id"), element: hit?.tagName };
+            }, from);
+            assert.ok(outputHit.reached, `输出连接点被遮住：${fromId} ${JSON.stringify({ from, outputHit })}`);
+            await page.mouse.down();
+            try {
+                await page.mouse.move(to.x, to.y, { steps: 12 });
+                const hit = await target.evaluate((el, p) => ({ reached: el.contains(document.elementFromPoint(p.x, p.y)), element: document.elementFromPoint(p.x, p.y)?.outerHTML.slice(0, 170) }), to);
+                assert.ok(hit.reached, `目标连接点被遮住：${JSON.stringify(hit)}`);
+            } finally {
+                await page.mouse.up();
+            }
+        }
+
+        const wire = (from, handle) => data.connections.find((edge) => edge.fromNodeId === from && edge.toNodeId === table().id && edge.toHandleId === handle);
+        const row = () => table().metadata.batchTable.rows[0];
+        await connect("source", node.getByRole("button", { name: "参考图 1连线点", exact: true }));
+        await waitForSave(() => wire("source", "batch-reference:reference-1") && row()?.inputNodeIds[0] === "source", "列端口应保留连线并给第一行继承参考图");
+        const firstRowId = row().id;
+        const cell = node.getByRole("button", { name: "任务 1 · 参考图 2", exact: true });
+        const cellHandle = `batch-cell:${encodeURIComponent(firstRowId)}:reference-2`;
+        await connect("second", cell);
+        try {
+            await waitForSave(() => wire("second", cellHandle) && row().inputNodeIds[1] === "second", "参考格应保存独立连线及来源");
+        } catch (error) {
+            throw new Error(
+                `${error.message} ${JSON.stringify({ refs: row().inputNodeIds, edges: data.connections.map(({ fromNodeId, toHandleId }) => [fromNodeId, toHandleId]), notices: await page.locator(".ant-message-notice-content").allTextContents() })}`,
+                { cause: error },
+            );
+        }
+        assert.deepEqual(row().inputNodeIds.slice(0, 2), ["source", "second"]);
+        assert.deepEqual(row().referenceOverrides, ["reference-2"]);
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await cell.waitFor();
+        await page.locator(`[data-batch-cell-connections="${table().id}"] circle`).waitFor();
+        assert.ok(wire("source", "batch-reference:reference-1") && wire("second", cellHandle));
+        assert.equal(data.connections.length, 2);
+
+        const promptEditor = page.getByRole("textbox", { name: "图片提示词", exact: true });
+        await page.locator('[data-node-id="second"]').click({ position: { x: 20, y: 20 } });
+        await promptEditor.waitFor();
+        assert.equal(await promptEditor.inputValue(), "普通图片的描述");
+        await page.keyboard.press("Escape");
+        const rowPrompt = node.getByRole("textbox", { name: "任务 1 提示词", exact: true });
+        await rowPrompt.click();
+        await rowPrompt.press("ControlOrMeta+a");
+        await page.keyboard.insertText("保留原件比例");
+        await waitForSave(() => row().prompt === "保留原件比例", "键盘修改的行提示词应保存");
+        await node.getByRole("textbox", { name: "全局提示词", exact: true }).fill("保留圆领和袖长");
+        await node.locator('button[aria-haspopup="listbox"]').click();
+        const models = page.getByRole("listbox");
+        await models.getByRole("button", { name: /回环试穿/ }).click();
+        await models.getByRole("option", { name: /已验双图/ }).click();
+        const settings = node.locator(".canvas-generation-settings-trigger");
+        const popup = page.getByRole("region", { name: "图像设置", exact: true });
+        await settings.click();
+        await popup.getByRole("button", { name: "高", exact: true }).click();
+        await popup.getByRole("button", { name: "1:1", exact: true }).click();
+        await page.keyboard.press("Escape");
+        await popup.waitFor({ state: "hidden" });
+        await node.getByText(/^预计 .+ 积分$/).waitFor();
+        assert.deepEqual(tasks, []);
+        await send.click();
+        await waitForSave(() => tasks.length === 1 && row()?.outputNodeId, "配置齐全后应从批量表直接保存一次提交");
+        const { config, prompt, referenceImages } = tasks[0].input;
+        assert.deepEqual([config.model, config.size, config.quality, String(config.count)], ["try-on-true", "1024x1024", "high", "1"]);
+        assert.match(prompt, /保留圆领和袖长/);
+        assert.equal(row().prompt, "保留原件比例");
+        assert.deepEqual(
+            referenceImages.map((image) => image.storageKey),
+            [`resource:${sourceId}`, "resource:second-reference"],
+        );
+        assert.equal(uploads.size, 0);
+        assert.equal(await page.getByRole("dialog", { name: "批量生成设置" }).count(), 0);
+        const output = data.nodes.find((n) => n.id === row().outputNodeId);
+        assert.equal(output?.metadata?.functionResultKind, "batch-table");
+        await node.locator(`[data-batch-row-id="${firstRowId}"] .canvas-batch-thumbnail`).last().click();
+        await page.locator(`[data-node-id="${output.id}"] .canvas-node-shell:is([data-node-state="selected"], [data-node-state="focus"])`).waitFor();
+        await promptEditor.waitFor({ state: "hidden" });
+        console.log(`PASS Chrome: toolbar creation at 30% (${labelHeight}px text), column and cell references survive reload. Ordinary image prompt stays editable. A single direct table request used both originals and the chosen settings after quoting.`);
+    } finally {
+        await context.close();
+    }
+}
+
 export async function checkBatchCellAlignment({ browser, contextOptions, observe, origin, project, fixture }) {
     for (const zoom of [1, 0.3]) {
         const ctx = await browser.newContext(contextOptions);

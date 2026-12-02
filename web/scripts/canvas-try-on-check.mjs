@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { addFunctionNode } from "./canvas-function-library.mjs";
 
 // The host supplies only loopback media and a disposable project. Never forward a task, quote or upload.
 export async function checkPairedRegionEdit({ page, context, origin, mediaOrigin, files, project, asset, sourceId, fixture, fashionAssets, waitForSave }, kind) {
@@ -37,6 +36,9 @@ export async function checkPairedRegionEdit({ page, context, origin, mediaOrigin
         height: 245,
         metadata: { assetId: garmentAsset.id, storageKey: garmentAsset.data.storageKey, content: url, naturalWidth: 67, naturalHeight: 91, manualSize: true },
     });
+    const toolId = `${kind}-tool`;
+    draft.nodes.push({ id: toolId, type: kind, title: transfer ? "万物迁移" : "模特换装", position: { x: 570, y: 140 }, width: 388, height: 580, metadata: { [transfer ? "transferTargetId" : "tryOnPersonId"]: "source" } });
+    draft.connections = ["source", garmentId].map((id) => ({ id: `${id}-paired`, fromNodeId: id, toNodeId: toolId }));
     fashionAssets.set(draft.id, new Map([personAsset, garmentAsset].map((a) => [a.id, a])));
     await context.route(/^https?:/, fixture(draft, personAsset));
     const { uploads, tasks } = await interceptStrictRequests(context, origin, 2);
@@ -104,15 +106,12 @@ async function exercisePairedEdit({ page, origin, files, sourceId, waitForSave, 
     const name = transfer ? "万物迁移" : "模特换装";
     const subject = "右侧的条纹手提包";
     await page.goto(`${origin}/canvas/${draft.id}`, { waitUntil: "domcontentloaded" });
-    await page.locator('[data-node-id="source"]').click({ position: { x: 18, y: 24 }, timeout: 120000 });
-    await addFunctionNode(page, name);
     const card = page.getByRole("region", { name: `${name}工作区` });
     const person = card.getByRole("combobox", { name: transfer ? "目标底图 · 图 1" : "人物原图" });
     const consent = card.getByRole("checkbox", { name: /有权使用这两张原图/ });
     const open = card.getByRole("button", { name: transfer ? "AI 迁移" : "框选换装区域", exact: true });
     assert.equal(await person.inputValue(), "source");
     assert.equal(await open.isDisabled(), true);
-    await card.getByRole("combobox", { name: transfer ? "从画布连接迁移原图" : "从画布连接换装原图" }).selectOption(garmentId);
     if (transfer) {
         await consent.check();
         assert.equal(await open.isDisabled(), true);
@@ -149,9 +148,32 @@ async function exercisePairedEdit({ page, origin, files, sourceId, waitForSave, 
         );
         if (process.env.CANVAS_TRANSFER_PREVIEW) await page.screenshot({ path: process.env.CANVAS_TRANSFER_PREVIEW, animations: "disabled" });
     }
+    const dialog = page.getByRole("dialog", { name: `${name}选区` });
+    const generate = dialog.getByRole("button", { name: "生成", exact: true });
+    async function selectModel(label) {
+        await card.locator('button[aria-haspopup="listbox"]').click();
+        const menu = page.getByRole("listbox");
+        await menu.getByRole("button", { name: /回环试穿/ }).click();
+        await menu.getByRole("option", { name: new RegExp(label) }).click();
+    }
+    await selectModel("未验双图");
     await consent.check();
     await open.click();
-    const dialog = page.getByRole("dialog", { name: `${name}选区` });
+    await dialog.getByText(/未通过严格蒙版实测/).waitFor();
+    assert.ok(await generate.isDisabled());
+    await dialog.getByRole("button", { name: "关闭", exact: true }).click();
+    await dialog.waitFor({ state: "hidden" });
+    assert.deepEqual([uploads.size, tasks.length], [0, 0]);
+    await selectModel("已验双图");
+    const settings = card.locator(".canvas-generation-settings-trigger");
+    const panel = page.locator(".canvas-image-settings-popover");
+    await settings.click();
+    await panel.getByRole("button", { name: "高", exact: true }).click();
+    await panel.getByRole("button", { name: "2", exact: true }).click();
+    await page.keyboard.press("Escape");
+    await panel.waitFor({ state: "hidden" });
+    await consent.check();
+    await open.click();
     const surface = dialog.getByRole("application");
     await dialog.getByRole("img", { name: "待标注图片" }).evaluate((img) => img.decode());
     await dialog.getByRole("img", { name: transfer ? "本次迁移的来源图" : "本次试穿的指定服装" }).evaluate((img) => img.decode());
@@ -183,22 +205,6 @@ async function exercisePairedEdit({ page, origin, files, sourceId, waitForSave, 
     await dialog.getByRole("button", { name: /重做/ }).click();
     await handBox.waitFor();
     assert.equal(await instructions.innerText(), originalPrompt, "保护区不能增加或删改用户的修改要求");
-    const pick = async (label) => {
-        await dialog.locator('button[aria-haspopup="listbox"]').click();
-        const menu = page.getByRole("listbox");
-        await menu.getByRole("button", { name: /回环试穿/ }).click();
-        await menu.getByRole("option", { name: new RegExp(label) }).click();
-    };
-    await pick("未验双图");
-    const generate = dialog.getByRole("button", { name: "生成", exact: true });
-    await dialog
-        .getByRole("status")
-        .filter({ hasText: /未通过严格蒙版实测/ })
-        .waitFor();
-    assert.equal(await generate.isDisabled(), true);
-    await dialog.locator('[contenteditable="true"], textarea').first().press("Control+Enter");
-    assert.deepEqual([uploads.size, tasks.length], [0, 0]);
-    await pick("已验双图");
     await dialog
         .getByRole("status")
         .filter({ hasText: /框外像素/ })
@@ -218,12 +224,6 @@ async function exercisePairedEdit({ page, origin, files, sourceId, waitForSave, 
     await dialog.getByRole("button", { name: "修改区", exact: true }).click();
     for (const [i, field] of ["左", "上", "宽", "高"].entries()) await coords.getByRole("spinbutton", { name: field, exact: true }).fill(String(hand[i]));
     await coords.getByRole("button", { name: "添加修改区" }).click();
-    const settings = dialog.locator(".canvas-generation-settings-trigger");
-    await settings.click();
-    const panel = page.locator(".canvas-image-settings-popover");
-    await panel.getByRole("button", { name: "高", exact: true }).click();
-    await panel.getByRole("button", { name: "2", exact: true }).click();
-    await settings.click();
     assert.equal(await generate.isEnabled(), true);
     await generate.click();
     try {
@@ -266,7 +266,7 @@ async function exercisePairedEdit({ page, origin, files, sourceId, waitForSave, 
         assert.equal(draft.nodes.find((n) => n.id === garmentId).metadata.storageKey, garmentAsset.data.storageKey);
     }
     console.log(
-        `PASS Chrome: ${kind} roles, consent, blocked model, pointer and numeric protected rectangles, undo/redo and fully covered rejection; two intercepted high-quality single-image requests, each mask pixel-exact at 640x360 with ${hand[2] * hand[3]} protected pixels inside the edit area. No provider or bill.`,
+        `PASS Chrome: ${kind} inherited its model, high quality and two-image count from the node; rejected the unverified model and fully covered edit. Each intercepted mask was pixel-exact at 640x360 with ${hand[2] * hand[3]} protected pixels inside the edit area. No provider or bill.`,
     );
 }
 
