@@ -2,7 +2,7 @@ import { Button, Input } from "antd";
 import { Play } from "lucide-react";
 import { FunctionCard, FunctionSource } from "./function-card";
 import { createDetailPageDraft, detailPageInputMatches, detailPageSlots } from "@/lib/canvas/product-detail-page";
-import { batchReceiptLabel, batchRowReceipt } from "@/lib/canvas/canvas-batch-receipt";
+import { batchReceiptLabel, batchRowReceipt, failedBatchRow } from "@/lib/canvas/canvas-batch-receipt";
 import { getActiveUserScope } from "@/lib/user-scope";
 import { exportDetailPage } from "@/services/canvas-detail-page-export";
 import { CanvasFileDownload } from "./canvas-file-download";
@@ -160,6 +160,11 @@ export function ProductDetailPageNodeContent({ node, inputs, nodeById, readOnly,
                                 {screen.state === "retry" && !readOnly && (
                                     <Button size="small" disabled={!row.enabled || !current} onClick={() => onRetry?.(screen.batchId, screen.itemId)}>
                                         重试此屏（原参数）
+                                    </Button>
+                                )}
+                                {!readOnly && failedBatchRow(node, row, nodeById) && (
+                                    <Button size="small" disabled={!current} onClick={() => onGenerate?.([row.id])}>
+                                        更换模型
                                     </Button>
                                 )}
                             </div>

@@ -14,7 +14,7 @@ import {
     type GenerationMediaKind,
     type GenerationPhase,
 } from "@/lib/generation-task-display";
-import { AlertCircle, AlertTriangle, AudioLines, CircleStop, CloudOff, FileText, Film, Image as ImageIcon, RefreshCw, RotateCcw, ShieldAlert, Type, type LucideIcon } from "lucide-react";
+import { AlertCircle, AlertTriangle, AudioLines, CircleStop, CloudOff, FileText, Film, Image as ImageIcon, RefreshCw, RotateCcw, Settings2, ShieldAlert, Type, type LucideIcon } from "lucide-react";
 import { type CSSProperties, type MouseEvent } from "react";
 import { useTaskElapsed } from "@/hooks/use-task-elapsed";
 import { canvasNodeCanResyncTask } from "@/lib/canvas/canvas-task-state";
@@ -24,6 +24,8 @@ import { GenerationPhaseSteps } from "@/components/ai/generation-phase-steps";
 import type { CanvasTheme } from "@/lib/canvas-theme";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
 import type { CanvasNodeContentProps } from "./canvas-node-content";
+import { useCanvasNodeActions } from "./canvas-node-action-context";
+import { isCanvasFunctionImageResult } from "@/lib/canvas/canvas-image-source";
 
 function canvasNodeGenerationKind(type: CanvasNodeData["type"]): GenerationMediaKind {
     if (type === CanvasNodeType.Video) return "video";
@@ -104,7 +106,7 @@ function TaskDetailButton({ node, onOpenTaskDetails }: Pick<CanvasNodeContentPro
     );
 }
 
-export function LoadingContent({ node, theme, onOpenTaskDetails }: Pick<CanvasNodeContentProps, "node" | "theme" | "onOpenTaskDetails">) {
+export function LoadingContent({ node, theme, onOpenTaskDetails, insidePack }: Pick<CanvasNodeContentProps, "node" | "theme" | "onOpenTaskDetails"> & { insidePack?: boolean }) {
     const metadata = node.metadata;
     const taskId = metadata?.taskId;
     const displayTask = {
@@ -127,15 +129,16 @@ export function LoadingContent({ node, theme, onOpenTaskDetails }: Pick<CanvasNo
     const diagnostic = metadata?.errorDetails ? generationErrorMessage(metadata.errorDetails) : "";
     const hint = workflow ? "" : generationPhaseHint(phase, kind, metadata?.taskStage);
     const meta = uncertain ? "" : [progress !== null ? `${progress}%` : "", startedAt ? `已用时 ${elapsed}` : ""].filter(Boolean).join(" · ");
+    const className = insidePack ? "canvas-gen-state" : "canvas-node-state canvas-gen-state";
     if (kind === "image" && !workflow && !metadata?.experimentalLayerPlan && !diagnostic)
         return (
-            <div className="canvas-node-state canvas-gen-state" data-phase={phase} data-saving={phase === "saving" ? generationTaskSavingState(metadata?.taskStage) : undefined} style={canvasGenerationStateStyle(theme)}>
+            <div className={className} data-phase={phase} data-saving={phase === "saving" ? generationTaskSavingState(metadata?.taskStage) : undefined} style={canvasGenerationStateStyle(theme)}>
                 <ImagePackProgress task={{ ...displayTask, progress: progress ?? undefined, createdAt: startedAt }} phase={phase} />
                 <TaskDetailButton node={node} onOpenTaskDetails={onOpenTaskDetails} />
             </div>
         );
     return (
-        <div className="canvas-node-state canvas-gen-state" data-phase={phase} data-saving={phase === "saving" ? generationTaskSavingState(metadata?.taskStage) : undefined} style={canvasGenerationStateStyle(theme)}>
+        <div className={className} data-phase={phase} data-saving={phase === "saving" ? generationTaskSavingState(metadata?.taskStage) : undefined} style={canvasGenerationStateStyle(theme)}>
             <span className="canvas-gen-indicator" aria-hidden="true">
                 {uncertain ? (
                     <AlertTriangle />
@@ -201,6 +204,9 @@ function canvasFailureView(node: CanvasNodeData): CanvasFailureView {
 
 export function ErrorContent({ node, theme, onRetry, onReloadResource, onOpenTaskDetails, layerRecoveryBusy }: Pick<CanvasNodeContentProps, "node" | "theme" | "onRetry" | "onReloadResource" | "onOpenTaskDetails" | "layerRecoveryBusy">) {
     const view = canvasFailureView(node);
+    const { reconfigureGeneration } = useCanvasNodeActions();
+    const functionResult = isCanvasFunctionImageResult(node);
+    const mayReconfigure = view.kind === "failed" && !node.metadata?.locked && node.metadata?.taskStatus !== "cancelled" && functionResult && reconfigureGeneration;
     const Icon = view.icon;
     const runAction = (action?: (node: CanvasNodeData) => void) => (event: MouseEvent) => {
         event.stopPropagation();
@@ -231,10 +237,25 @@ export function ErrorContent({ node, theme, onRetry, onReloadResource, onOpenTas
                                 <RefreshCw aria-hidden="true" />
                                 重新获取
                             </button>
-                            <button {...actionProps} className="canvas-gen-action" onClick={runAction(onRetry)}>
-                                <RotateCcw aria-hidden="true" />
-                                重新生成
+                            {!functionResult && (
+                                <button {...actionProps} className="canvas-gen-action" onClick={runAction(onRetry)}>
+                                    <RotateCcw aria-hidden="true" />
+                                    重新生成
+                                </button>
+                            )}
+                        </>
+                    ) : mayReconfigure ? (
+                        <>
+                            <button {...actionProps} className="canvas-gen-action is-primary" onClick={runAction(reconfigureGeneration)}>
+                                <Settings2 aria-hidden="true" />
+                                更换模型
                             </button>
+                            {node.metadata?.batchSourceNodeId && node.metadata.taskId && onRetry ? (
+                                <button {...actionProps} className="canvas-gen-action" onClick={runAction(onRetry)}>
+                                    <RotateCcw aria-hidden="true" />
+                                    按原参数重试
+                                </button>
+                            ) : null}
                         </>
                     ) : (
                         <button {...actionProps} className="canvas-gen-action is-primary" onClick={runAction(onRetry)}>

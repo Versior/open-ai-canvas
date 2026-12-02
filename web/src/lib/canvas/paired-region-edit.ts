@@ -10,7 +10,7 @@ export function isPairedEditKind(type: CanvasNodeData["type"]): type is PairedEd
 export const pairedTargetField = (kind: PairedEditKind) => (kind === CanvasNodeType.ObjectTransfer ? "transferTargetId" : "tryOnPersonId");
 type Original = { id: string; storageKey: string; title: string; mimeType?: string };
 /** 图 1 是唯一合成底图。会话和授权不写入画布，刷新、复制、重新打开均须重认。 */
-export type PairedEditSession = { kind: PairedEditKind; toolId: string; target: Original; source: Original; subject: string; objectTransferMode?: ObjectTransferMode };
+export type PairedEditSession = { kind: PairedEditKind; toolId: string; target: Original; source: Original; subject: string; boundSubject?: string; objectTransferMode?: ObjectTransferMode };
 
 export function pairedEditIssue(kind: PairedEditKind, tool: CanvasNodeData | undefined, inputs: CanvasNodeData[], mode: ObjectTransferMode = "ai") {
     const transfer = kind === CanvasNodeType.ObjectTransfer;
@@ -45,9 +45,9 @@ export function currentPairedEditInputs(session: PairedEditSession, nodes: Canva
     const source = inputs.find((n) => n.id === session.source.id);
     if (
         edges.length !== 2 ||
-        pairedEditIssue(session.kind, tool, inputs, session.objectTransferMode) ||
+        pairedEditIssue(session.kind, tool, inputs, "transparent") ||
         tool?.metadata?.[pairedTargetField(session.kind)] !== session.target.id ||
-        (session.kind === CanvasNodeType.ObjectTransfer && (tool.metadata.transferSubject?.trim() || "") !== session.subject) ||
+        (session.kind === CanvasNodeType.ObjectTransfer && ((tool.metadata.transferSubject?.trim() || "") !== (session.boundSubject ?? session.subject) || (session.objectTransferMode !== "transparent" && !session.subject.trim()))) ||
         !target ||
         target.metadata?.storageKey !== session.target.storageKey ||
         !source ||

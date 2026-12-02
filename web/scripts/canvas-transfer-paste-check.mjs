@@ -3,25 +3,29 @@ import { addFunctionNode } from "./canvas-function-library.mjs";
 import { decode, encode } from "fast-png";
 
 // Real editor and codecs; the fixture serves original bytes and never forwards a write to a real project or provider.
-export async function checkTransparentTransfer({ page, context, origin, mediaOrigin, files, project, asset, fixture, fashionAssets, accesses, waitForSave }) {
+export async function checkTransparentTransfer({ page, context, origin, mediaOrigin, files, project, asset, fixture, fashionAssets, accesses, waitForSave, opaque, originals: originalFiles }) {
     const draft = { ...structuredClone(project), id: "transfer-paste-check" };
     const originals = new Map();
-    const makeInput = (id, label, w, h, rgba, x) => {
-        const bytes = Buffer.from(encode({ width: w, height: h, channels: 4, data: rgba }));
+    const makeInput = (id, label, bytes, x) => {
+        const { width, height } = decode(bytes);
         files.set(id, bytes);
         const url = `${mediaOrigin}/${id}`,
             storageKey = `resource:${id}`;
-        const saved = { ...structuredClone(asset), id: `${id}-asset`, title: label, coverUrl: url, data: { dataUrl: url, mimeType: "image/png", width: w, height: h, bytes: bytes.length, storageKey } };
+        const saved = { ...structuredClone(asset), id: `${id}-asset`, title: label, coverUrl: url, data: { dataUrl: url, mimeType: "image/png", width, height, bytes: bytes.length, storageKey } };
         originals.set(saved.id, saved);
-        return { ...project.nodes[0], id, title: label, position: { x, y: 140 }, metadata: { assetId: saved.id, content: url, storageKey, naturalWidth: w, naturalHeight: h, manualSize: true } };
+        return { ...project.nodes[0], id, title: label, position: { x, y: 140 }, metadata: { assetId: saved.id, content: url, storageKey, naturalWidth: width, naturalHeight: height, manualSize: true } };
     };
     const w = 160,
         h = 96,
         target = new Uint8Array(w * h * 4),
         source = new Uint8Array(32 * 32 * 4);
     for (let i = 0; i < target.length; i += 4) target.set([19, 173, 81, [0, 7, 255][(i / 4) % 3]], i);
-    for (let y = 1; y < 31; y++) for (let x = 1; x < 31; x++) source.set([220, 40, 80, 255], (y * 32 + x) * 4);
-    draft.nodes = [makeInput("paste-target", "半透明底图", w, h, target, 180), makeInput("paste-source", "透明商品", 32, 32, source, 2200)];
+    if (opaque) source.fill(255);
+    else for (let y = 1; y < 31; y++) for (let x = 1; x < 31; x++) source.set([220, 40, 80, 255], (y * 32 + x) * 4);
+    const [targetBytes, sourceBytes] = originalFiles || [Buffer.from(encode({ width: w, height: h, channels: 4, data: target })), Buffer.from(encode({ width: 32, height: 32, channels: 4, data: source }))];
+    draft.nodes = [makeInput("paste-target", "半透明底图", targetBytes, 180), makeInput("paste-source", opaque ? "带背景的商品照" : "透明商品", sourceBytes, 2200)];
+    draft.nodes.push({ id: "paste-tool", type: "object-transfer", title: "万物迁移", position: { x: 570, y: 140 }, width: 350, height: 575, metadata: { transferTargetId: "paste-target" } });
+    draft.connections = draft.nodes.slice(0, 2).map(({ id }) => ({ id: `${id}-input`, fromNodeId: id, toNodeId: "paste-tool" }));
     fashionAssets.set(draft.id, originals);
     await context.route(/^https?:/, fixture(draft, originals.values().next().value));
     const uploads = [],
@@ -44,7 +48,28 @@ export async function checkTransparentTransfer({ page, context, origin, mediaOri
         files.set("transfer-png", bytes);
         return route.fulfill({ json: { code: 0, data: { resource: { id: "transfer-png", kind: "image", mimeType: "image/png", status: "ready", width: w, height: h, size: bytes.length } } } });
     });
-    const { card, dialog, paste } = await prepareTransparentPaste(page, `${origin}/canvas/${draft.id}`);
+    const { card, dialog, paste } = await prepareTransparentPaste(page, `${origin}/canvas/${draft.id}`, { opaque, connected: true });
+    if (opaque) {
+        const boxes = (scope) => scope.locator(".rgn-box").evaluateAll((items) => items.map((item) => ({ css: item.getAttribute("style"), protect: item.classList.contains("is-protect") })));
+        const selected = await boxes(dialog);
+        assert.equal(selected.length, 2);
+        assert.equal(await paste.isDisabled(), true);
+        const switchMode = dialog.getByRole("button", { name: "切换到 AI 迁移", exact: true });
+        assert.equal(await switchMode.isDisabled(), true);
+        await dialog.getByRole("textbox", { name: "迁移对象" }).fill("米色上衣");
+        await switchMode.click();
+        const ai = page.getByRole("dialog", { name: "万物迁移选区" });
+        await ai.waitFor();
+        assert.deepEqual(await boxes(ai), selected);
+        const prompt = ai.getByRole("textbox", { name: "区域修改要求，可输入 @ 引用区域" });
+        assert.match(await prompt.evaluate((el) => el.value ?? el.textContent), /米色上衣/);
+        await ai.getByRole("button", { name: "关闭", exact: true }).click();
+        assert.equal(await card.getByRole("textbox", { name: "迁移对象" }).inputValue(), "");
+        assert.deepEqual(uploads, []);
+        assert.deepEqual(modelWrites, []);
+        console.log(`PASS Chrome: ${originalFiles ? "original" : "fixture"} PNG with opaque source warned before drawing; switches to AI transfer with both regions intact and no upload, quote or task.`);
+        return;
+    }
     await paste.click();
     const alert = dialog.getByRole("alert");
     await alert.waitFor();
@@ -100,12 +125,14 @@ export async function checkTransparentTransfer({ page, context, origin, mediaOri
     );
 }
 
-export async function prepareTransparentPaste(page, projectUrl) {
+export async function prepareTransparentPaste(page, projectUrl, { opaque = false, connected = false } = {}) {
     await page.goto(projectUrl, { waitUntil: "domcontentloaded" });
-    await page.locator('[data-node-id="paste-target"]').click({ position: { x: 18, y: 24 }, timeout: 120000 });
-    await addFunctionNode(page, "万物迁移");
     const card = page.getByRole("region", { name: "万物迁移工作区" });
-    await card.getByRole("combobox", { name: "从画布连接迁移原图" }).selectOption("paste-source");
+    if (!connected) {
+        await page.locator('[data-node-id="paste-target"]').click({ position: { x: 18, y: 24 }, timeout: 120000 });
+        await addFunctionNode(page, "万物迁移");
+        await card.getByRole("combobox", { name: "从画布连接迁移原图" }).selectOption("paste-source");
+    }
     assert.equal(await card.getByRole("textbox", { name: "迁移对象" }).inputValue(), "");
     await card.getByRole("checkbox").check();
     assert.equal(await card.getByRole("button", { name: "AI 迁移", exact: true }).isDisabled(), true);
@@ -113,6 +140,11 @@ export async function prepareTransparentPaste(page, projectUrl) {
     const dialog = page.getByRole("dialog", { name: "透明素材贴入选区" });
     await dialog.getByRole("img", { name: "待标注图片" }).evaluate((img) => img.decode());
     assert.equal(await dialog.locator('button[aria-haspopup="listbox"], .canvas-generation-settings-trigger').count(), 0);
+    if (opaque)
+        await dialog
+            .getByRole("alert")
+            .filter({ hasText: /图 2 完全不透明/ })
+            .waitFor();
     await dialog.getByText("按像素添加区域", { exact: true }).click();
     const coords = dialog.getByRole("group", { name: "原图像素坐标" });
     const add = async (rect, label) => {

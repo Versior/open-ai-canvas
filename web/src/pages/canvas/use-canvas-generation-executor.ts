@@ -67,6 +67,7 @@ export type CanvasNodeGenerationOptions = {
     context?: { conversationId?: string; messageId?: string };
     retryContext?: { retryOf: string; attemptGroupId: string; clientOperationId: string };
     onTaskUpdate?: (task: GenerationTask) => void;
+    onPreflightFailure?: (message: string) => void;
     skipDuplicateConfirmation?: boolean;
     inputSnapshot?: CanvasBatchInputSnapshot;
 };
@@ -128,6 +129,7 @@ export function useCanvasGenerationExecutor({
                     const failPreflight = (error: unknown) => {
                         const failure = generationFailureMetadata(error, prompt);
                         message.error(failure.errorDetails);
+                        options?.onPreflightFailure?.(failure.errorDetails);
                         if (!options?.waitForTaskCapacity) return;
                         setNodes((current) =>
                             current.map((node) => {

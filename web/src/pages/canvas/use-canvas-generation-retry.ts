@@ -161,15 +161,17 @@ export function useCanvasGenerationRetry({
                       )
                     : undefined;
             const studioRetry = studioRetryRoute(node, source, sourceTask, receipt);
+            const group = nodesRef.current.find((item) => item.id === node.metadata?.batchRootId);
+            const groupedFunctionResult = Boolean(group?.metadata?.batchSourceNodeId);
             if (studioRetry === "requeue" && source && receipt?.state === "retry") {
                 retryFailedBatchItems(source.id, receipt.batchId, receipt.itemId);
                 return;
             }
             if (studioRetry && studioRetry !== "restore") {
-                message.info("请回到原功能节点核对订单、费用和参考图，不会按普通图片重新生成。");
+                message.info("原参数重试需要核对任务费用和原件。可以选择「更换模型」重新配置新单。");
                 return;
             }
-            if (sourceTask && (studioRetry === "restore" || (sourceTask.mediaStage && sourceTask.status !== "cancelled"))) {
+            if (sourceTask && (studioRetry === "restore" || ((sourceTask.canRecoverMedia || sourceTask.mediaStage) && sourceTask.status !== "cancelled"))) {
                 const controller = startGenerationRequest(node.id, node.id, node.id);
                 try {
                     const initialTask = sourceTask.status === "failed" ? await recoverGenerationTaskMedia(sourceTask.id) : sourceTask;
@@ -187,6 +189,10 @@ export function useCanvasGenerationRetry({
                 } finally {
                     finishGenerationRequest(node.id, controller);
                 }
+                return;
+            }
+            if (groupedFunctionResult) {
+                message.info("请在失败图片选择「更换模型」，或在任务详情核对原单。");
                 return;
             }
             if (node.metadata?.strictRegionSourceId) {

@@ -1,4 +1,4 @@
-// Run against an existing static frontend on loopback. Only HTTP fixtures are substituted;
+// Run against the existing frontend on loopback. Only HTTP fixtures are substituted;
 // the router, project, image toolbar, pointer selection and editor are real.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -23,11 +23,11 @@ import { checkPngUtilities } from "./canvas-png-utilities-check.mjs";
 
 const origin = new URL(process.argv[2] || "http://127.0.0.1:3000").origin;
 assert.equal(new URL(origin).hostname, "127.0.0.1");
-// 先看入口 HTML，不让浏览器误加载本地源码开发服务的模块。
 const entry = await fetch(origin, { redirect: "error", signal: AbortSignal.timeout(5000) });
 assert.ok(entry.ok, `预览入口返回 HTTP ${entry.status}`);
 const index = await entry.text();
-assert.ok(!index.includes("/@vite/client") && /<script\b(?=[^>]*\btype=["']module["'])[^>]*\bsrc=["']\/assets\/[^"']+\.js["']/i.test(index), "需要已构建的静态前端；不会从源码开发服务加载画布");
+const vite = index.includes("/@vite/client");
+assert.ok(vite ? process.env.CANVAS_REGION_VITE === "1" : /<script\b(?=[^>]*\btype=["']module["'])[^>]*\bsrc=["']\/assets\/[^"']+\.js["']/i.test(index), "需要现有前端。验证本机 Vite 时请设置 CANVAS_REGION_VITE=1。");
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ? pathToFileURL(resolve(process.env.PLAYWRIGHT_MODULE)).href : "playwright");
 const launchOptions = {
     ...(process.env.CHROME_BIN ? { executablePath: process.env.CHROME_BIN } : { channel: "chrome" }),
@@ -351,10 +351,11 @@ async function runChecks() {
         return;
     }
     if (checkMode !== "palette") {
-        await checkTransparentTransfer({ page, context, origin, mediaOrigin, files, project, asset, fixture, fashionAssets, accesses, waitForSave });
+        const originals = checkMode === "opaque-paste" && process.argv[4] && process.argv[5] ? await Promise.all([readFile(process.argv[4]), readFile(process.argv[5])]) : undefined;
+        await checkTransparentTransfer({ page, context, origin, mediaOrigin, files, project, asset, fixture, fashionAssets, accesses, waitForSave, opaque: checkMode === "opaque-paste", originals });
         assert.deepEqual(unexpected, []);
         assert.deepEqual(pageErrors, []);
-        if (checkMode === "paste") return;
+        if (checkMode === "paste" || checkMode === "opaque-paste") return;
     }
     await context.close();
     context = await browser.newContext(contextOptions);

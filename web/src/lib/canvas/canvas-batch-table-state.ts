@@ -7,15 +7,16 @@ import type { AiConfig } from "@/stores/use-config-store";
 import { CanvasNodeType, type CanvasBatchRow, type CanvasBatchTableData, type CanvasConnection, type CanvasGenerationBatchItem, type CanvasNodeData } from "@/types/canvas";
 import { createCanvasBatchInputSnapshot } from "./canvas-batch-input-snapshot";
 import { batchRowInputSignature } from "./canvas-batch-references";
-import { batchGenerationRows, batchOperationLabel, batchPromptForRow, isBoundImageBatch } from "./canvas-batch-table";
+import { batchGenerationRows, batchOperationLabel, batchPromptForRow, batchRowReady, isBoundImageBatch } from "./canvas-batch-table";
 import { detailPageSlots } from "./product-detail-page";
-import { boundBatchInputsCurrent } from "./canvas-batch-receipt";
+import { boundBatchInputsCurrent, failedBatchRow, type FailedBatchRow } from "./canvas-batch-receipt";
 import { isFashionBatchType } from "./fashion-batch";
 import { isStudioModel, studioTools, studioViews } from "./commerce-studio";
 import { batchImageNeeds, freezePrintInput, freezeStudioSettings } from "./commerce-image-edits.mjs";
 import { batchRowsOwnImageCount, confirmedBatchImageConfig, reviewBatchImageOrder } from "./canvas-batch-image-model";
 import { assertConfirmedImageRequestSpec } from "../image-request-size.mjs";
 import { createCanvasNode } from "./canvas-project-domain";
+import { findAvailableGenerationGroupPosition } from "./canvas-generation-layout";
 import { assertCanvasImageReferenceLimit, resetGenerationTaskMetadata } from "./canvas-project-generation";
 
 export type CanvasBatchGenerationTarget = Pick<CanvasGenerationBatchItem, "rowId" | "nodeId" | "inputSnapshot">;
@@ -46,6 +47,7 @@ export function prepareCanvasBatchTableGeneration({
     config,
     settings,
     assets,
+    replacement,
 }: {
     nodes: CanvasNodeData[];
     connections: CanvasConnection[];
@@ -54,14 +56,22 @@ export function prepareCanvasBatchTableGeneration({
     config: AiConfig;
     settings: BatchGenerationSettings;
     assets: Asset[];
+    replacement?: FailedBatchRow;
 }) {
     const sourceNode = nodes.find((node) => node.id === sourceNodeId);
     const table = sourceNode?.metadata?.batchTable;
     if (!sourceNode || !table || sourceNode.metadata?.locked) throw new Error("批量创作表已变化或锁定，请重新选择");
     const detail = sourceNode.type === CanvasNodeType.ProductDetailPage;
     const bound = isBoundImageBatch(sourceNode.type);
-    if (bound) {
+    if (bound || replacement) {
         if (!boundBatchInputsCurrent(sourceNode, nodes, connections)) throw new Error("原图已断开或换版，请重新核对");
+    }
+    const inputNodes = new Map(nodes.map((node) => [node.id, node]));
+    if (replacement) {
+        const row = table.rows.find((candidate) => candidate.id === replacement.rowId);
+        if (!row || !batchRowReady(row, table, inputNodes) || JSON.stringify(failedBatchRow(sourceNode, row, inputNodes)) !== JSON.stringify(replacement)) throw new Error("原结果或任务状态已变化，请重新打开模型设置");
+        rows = [row];
+    } else if (bound) {
         const current = batchGenerationRows(
             sourceNode,
             nodes,
@@ -76,8 +86,8 @@ export function prepareCanvasBatchTableGeneration({
     const outputByRowId = new Map<string, string>();
     const lastResultSignatureByRowId = new Map<string, string | undefined>();
     const targets: CanvasBatchGenerationTarget[] = [];
-    const inputNodes = new Map(nodes.map((node) => [node.id, node]));
-    const selection = freezeStudioSettings(batchRowsOwnImageCount(sourceNode.type) ? { ...settings, count: "1" } : settings, true);
+    const count = batchRowsOwnImageCount(sourceNode.type) ? "1" : replacement ? String(replacement.count) : settings.count;
+    const selection = freezeStudioSettings({ ...settings, count }, true);
     const model = selection.model;
     const mergedConfig = { ...config, ...selection, taskWorkflowProvider: "model" as const };
     const needs = batchImageNeeds(sourceNode.type, rows);
@@ -95,7 +105,7 @@ export function prepareCanvasBatchTableGeneration({
               : isFashionBatchType(sourceNode.type)
                 ? `${sourceNode.type === CanvasNodeType.PoseVariation ? "姿势" : sourceNode.type === CanvasNodeType.ActionVariation ? "动作关键帧" : "模特"} ${positionIndex + 1}`
                 : `${batchOperationLabel(table.operation)} · ${index + 1}`;
-        const existingIndex = row.outputNodeId ? nextNodes.findIndex((node) => node.id === row.outputNodeId && node.type === CanvasNodeType.Image) : -1;
+        const existingIndex = row.outputNodeId && !replacement?.preserveOutput ? nextNodes.findIndex((node) => node.id === row.outputNodeId && node.type === CanvasNodeType.Image) : -1;
         const existingOutput = existingIndex >= 0 ? nextNodes[existingIndex] : undefined;
         lastResultSignatureByRowId.set(row.id, existingOutput?.metadata?.batchResultInputSignature || row.generatedInputSignature);
         const prompt = batchPromptForRow(table, row).trim();
@@ -139,10 +149,9 @@ export function prepareCanvasBatchTableGeneration({
             batchResultInputSignature: undefined,
             cameraControl: settings.cameraControl,
         };
-        const output =
-            existingIndex >= 0
-                ? { ...nextNodes[existingIndex], metadata }
-                : createCanvasNode(CanvasNodeType.Image, { x: sourceNode.position.x + sourceNode.width + 120 + imageSpec.width / 2, y: sourceNode.position.y + positionIndex * (imageSpec.height + 32) + imageSpec.height / 2 }, metadata);
+        const outputPosition = { x: sourceNode.position.x + sourceNode.width + 120, y: sourceNode.position.y + positionIndex * (imageSpec.height + 32) };
+        const availablePosition = replacement?.preserveOutput ? findAvailableGenerationGroupPosition(nextNodes, outputPosition, imageSpec) : outputPosition;
+        const output = existingIndex >= 0 ? { ...nextNodes[existingIndex], metadata } : createCanvasNode(CanvasNodeType.Image, { x: availablePosition.x + imageSpec.width / 2, y: availablePosition.y + imageSpec.height / 2 }, metadata);
         output.title = title;
         if (existingIndex >= 0) nextNodes[existingIndex] = output;
         else nextNodes.push(output);
@@ -153,7 +162,8 @@ export function prepareCanvasBatchTableGeneration({
         targets.push({ rowId: row.id, nodeId: output.id });
     });
     const sourceIndex = nextNodes.findIndex((node) => node.id === sourceNode.id);
-    const { spec: _spec, ...generationSettings } = settings;
+    const { spec: _spec, ...confirmedSettings } = settings;
+    const generationSettings = replacement ? { ...confirmedSettings, count: table.generationSettings?.count } : confirmedSettings;
     nextNodes[sourceIndex] = {
         ...sourceNode,
         metadata: {

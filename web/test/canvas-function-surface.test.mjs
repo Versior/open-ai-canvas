@@ -160,7 +160,8 @@ test("批量确认用实时目录，并从表格边界核对逐行价格和原�
     const entry = source("pages/canvas/use-canvas-batch-table.ts");
     const prepare = source("lib/canvas/canvas-batch-table-state.ts");
     assert.ok(entry.includes("config: currentEffectiveConfig()"), "不能以打开弹窗时的目录入队");
-    assert.match(prepare, /reviewBatchImageSettings\([^,]+, needs\.referenceCounts\)/);
+    assert.match(prepare, /reviewBatchImageOrder\(mergedConfig, needs\)/);
+    assert.match(source("lib/canvas/canvas-batch-image-model.ts"), /reviewBatchImageSettings\(config, needs\.referenceCounts\)/);
     assert.match(prepare, /assertConfirmedImageRequestSpec\(settings\.spec,/);
 });
 

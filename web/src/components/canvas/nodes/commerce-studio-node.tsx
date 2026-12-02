@@ -11,7 +11,7 @@ import { readCanvasOriginalBlob } from "@/services/canvas-original-image";
 import { CastLibraryButtons } from "./cast-library-buttons";
 import type { CastLibrary } from "@/lib/canvas/canvas-cast-library";
 import { CanvasFileDownload } from "./canvas-file-download";
-import { batchRowReceipt, batchReceiptLabel } from "@/lib/canvas/canvas-batch-receipt";
+import { batchRowReceipt, batchReceiptLabel, failedBatchRow } from "@/lib/canvas/canvas-batch-receipt";
 import { isStudioModel, needsStudioConsent, studioFileMode, studioTools, studioViews, type StudioType, type StudioOptions, type StudioView } from "@/lib/canvas/commerce-studio";
 import { orderedStudioInputs, studioLead, studioBindingsCurrent, studioDraft, studioInputIssue } from "@/lib/canvas/commerce-studio-generation";
 import { requiresTransparentPng, studioNodeExecution } from "@/lib/canvas/commerce-image-edits.mjs";
@@ -305,11 +305,18 @@ export function CommerceStudioNode({ kind, node, inputs, nodeById, onPick, onPat
                             <li key={row.id}>
                                 <span>{angles ? studioViews[views[i]] : `方案 ${i + 1}`}</span>
                                 <span>{batchReceiptLabel[receipt.state]}</span>
-                                {receipt.state === "retry" && (
-                                    <Button size="small" disabled={locked || !current} onClick={() => onRetry(receipt.batchId, receipt.itemId)}>
-                                        按原参数重试
-                                    </Button>
-                                )}
+                                <span className="flex flex-wrap justify-end gap-1">
+                                    {receipt.state === "retry" && (
+                                        <Button size="small" disabled={locked || !current} onClick={() => onRetry(receipt.batchId, receipt.itemId)}>
+                                            按原参数重试
+                                        </Button>
+                                    )}
+                                    {failedBatchRow(node, row, nodeById) && (
+                                        <Button size="small" disabled={!current} onClick={() => onGenerate([row.id])}>
+                                            更换模型
+                                        </Button>
+                                    )}
+                                </span>
                             </li>
                         ))}
                     </ol>

@@ -1,7 +1,7 @@
 import { convertIndexedToRgb, decode, encode, hasPngSignature } from "fast-png";
 import { assertPixelSize, type PixelSize } from "./image-operation-plan";
 import type { ImageEditRegion } from "./image-region-edit";
-import { compositeTransparentTransfer } from "./object-transfer";
+import { assertTransparentTransferSource, compositeTransparentTransfer } from "./object-transfer";
 
 export const MAX_ORIGINAL_BYTES = 40 * 1024 * 1024;
 const MAX_ORIGINAL_PIXELS = 8 * 1024 * 1024;
@@ -119,6 +119,11 @@ async function transferRaster(blob: Blob, role: "目标底图" | "透明来源�
     } catch (error) {
         throw new Error(`${role}：${error instanceof Error ? error.message : "无法读取原图"}`);
     }
+}
+
+export async function checkTransferSource(blob: Blob) {
+    const source = await transferRaster(blob, "透明来源图");
+    assertTransparentTransferSource(source.data, source.size);
 }
 
 function assertUnchangedTransferPixels(before: Uint8ClampedArray, after: Uint8Array, width: number, height: number, regions: readonly ImageEditRegion[]) {

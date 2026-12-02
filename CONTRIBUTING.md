@@ -6,7 +6,7 @@
 
 - 前端：Bun、Vite、React、TypeScript。
 - 后端：Go、Gin、GORM、SQLite。
-- Versior 本机只运行已有产物；不编译源码，也不构建镜像。该约定适用于日常开发、测试和同步上游，见[二开仓库同步](#versior-二开仓库同步)。
+- Versior 本机使用 Vite 热更新前端，复用已有后端和 Agent 产物。正式镜像由 GitHub Actions 构建，见[二开仓库同步](#versior-二开仓库同步)。
 
 不要提交 `.env`、数据库、数据目录、生成产物、编辑器配置或真实 API/OSS 密钥。新增配置项时只在 `.env.example` 中提供无敏感信息的说明。
 

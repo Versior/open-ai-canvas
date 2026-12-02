@@ -5,7 +5,7 @@ import { CachedResourceImage } from "@/components/cached-resource-image";
 import { FunctionCard, FunctionSource } from "./function-card";
 import { CastLibraryButtons } from "./cast-library-buttons";
 import type { CastLibrary } from "@/lib/canvas/canvas-cast-library";
-import { batchReceiptLabel, batchRowReceipt } from "@/lib/canvas/canvas-batch-receipt";
+import { batchReceiptLabel, batchRowReceipt, failedBatchRow } from "@/lib/canvas/canvas-batch-receipt";
 import { createFashionBatchDraft, fashionBatchInputsMatch, fashionBatchProblem, MAX_FASHION_VARIANTS, orderedActionSteps } from "@/lib/canvas/fashion-batch";
 import { CanvasNodeType, type CanvasBatchRow, type CanvasBatchTableData, type CanvasNodeData } from "@/types/canvas";
 import { CanvasFunctionGenerationSettings } from "../canvas-function-generation-settings";
@@ -107,6 +107,11 @@ export function FashionBatchNodeContent({ node, inputs, nodeById, onPatch, onRow
                                 {receipt.state === "retry" && !locked && (
                                     <Button size="small" disabled={!current || !row.enabled} onClick={() => onRetry(receipt.batchId, receipt.itemId)}>
                                         按原参数重试
+                                    </Button>
+                                )}
+                                {failedBatchRow(node, row, nodeById) && (
+                                    <Button size="small" disabled={!current} onClick={() => onGenerate([row.id])}>
+                                        更换模型
                                     </Button>
                                 )}
                             </li>

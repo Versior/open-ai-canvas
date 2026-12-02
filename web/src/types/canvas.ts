@@ -294,6 +294,8 @@ export type CanvasGenerationBatchItem = {
     retryCount: number;
     errorDetails?: string;
     costUncertain?: boolean;
+    /** 调度器在调用生成入口前已确认拦下，服务端没有收到该次提交。 */
+    notSubmitted?: boolean;
     /** 详情页验收的成品版本；后续手动换图不能把别的商品装订进原套图。 */
     resultStorageKey?: string;
     inputSnapshot?: CanvasBatchInputSnapshot;

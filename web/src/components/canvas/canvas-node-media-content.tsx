@@ -47,7 +47,7 @@ export function ImageNodeContent(props: CanvasNodeContentProps) {
     const { id, type, title, metadata } = props.node;
     const displayNode = useMemo(() => ({ id, type, title, metadata }), [id, type, title, metadata]);
     const { renderLOD, batchPreviewNodes, theme, isBatchRoot, batchCount, batchExpanded, batchOpening, batchRecovering, onToggleBatch } = props;
-    const loading = pending ? <LoadingContent node={props.node} theme={props.theme} onOpenTaskDetails={props.onOpenTaskDetails} /> : null;
+    const loadingProps = { node: props.node, theme, onOpenTaskDetails: props.onOpenTaskDetails };
     return (
         <CanvasImagePack
             pending={pending}
@@ -56,13 +56,13 @@ export function ImageNodeContent(props: CanvasNodeContentProps) {
             succeeded={props.node.metadata?.status === "success"}
             resultUnavailable={hasImage && unavailableIdentity === identity}
             disabled={packDisabled}
-            label={loading ?? undefined}
+            label={pending ? <LoadingContent {...loadingProps} insidePack /> : undefined}
         >
             {(active) => {
                 const content = failed ? (
                     <ErrorContent node={props.node} theme={theme} onRetry={props.onRetry} onReloadResource={props.onReloadResource} onOpenTaskDetails={props.onOpenTaskDetails} layerRecoveryBusy={props.layerRecoveryBusy} />
                 ) : pending && !active ? (
-                    loading
+                    <LoadingContent {...loadingProps} />
                 ) : hasImage ? (
                     <CanvasResultImage node={displayNode} onUnavailable={onUnavailable} deferFit={active} {...{ renderLOD, batchPreviewNodes, theme, isBatchRoot, batchCount, batchExpanded, batchOpening, batchRecovering, onToggleBatch }} />
                 ) : pending ? null : (

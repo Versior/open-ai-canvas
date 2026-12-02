@@ -520,8 +520,8 @@ const BatchTableRow = memo(function BatchTableRow({ tableId, row, index, table, 
             </div>
             {!readOnly ? (
                 <div className="flex items-center justify-center gap-1">
-                    <Tooltip title={disabledReason || (completedRow ? "重新生成这一行" : "只生成这一行")}>
-                        <Button type={completedRow ? "text" : "primary"} size="small" className="w-8 px-0" disabled={Boolean(disabledReason)} icon={status.loading ? <LoaderCircle className="size-3.5 animate-spin" /> : <Play className="size-3.5" />} onClick={() => actions.current.onGenerate([row.id])} />
+                    <Tooltip title={disabledReason || (status.tone === "error" ? "更换模型后重新生成" : completedRow ? "重新生成这一行" : "只生成这一行")}>
+                        <Button aria-label={status.tone === "error" ? "更换模型后重新生成" : "生成这一行"} type={completedRow ? "text" : "primary"} size="small" className="w-8 px-0" disabled={Boolean(disabledReason)} icon={status.loading ? <LoaderCircle className="size-3.5 animate-spin" /> : <Play className="size-3.5" />} onClick={() => actions.current.onGenerate([row.id])} />
                     </Tooltip>
                     <Tooltip title="删除这一行"><Button type="text" size="small" className="w-7 px-0 opacity-60 transition-opacity group-hover:opacity-100" danger icon={<Trash2 className="size-3.5" />} onClick={() => actions.current.onRemoveRow(row.id)} /></Tooltip>
                 </div>

@@ -2,6 +2,7 @@ import type { PixelSize } from "@/lib/canvas/image-operation-plan";
 import type { ImageEditRegion } from "@/lib/canvas/image-region-edit";
 import type { PairedEditSession } from "@/lib/canvas/paired-region-edit";
 import type { LocalEditBinding } from "@/lib/canvas/local-edit";
+import type { TransferWorkerReply, TransferWorkerRequest } from "@/lib/canvas/object-transfer.worker";
 import { assertCurrentUserSession, captureUserSession } from "@/lib/user-scope";
 import { resourceFileUrl, resourceStorageKey, uploadResourceFile } from "@/services/api/resources";
 import { readCanvasOriginalBlob } from "@/services/canvas-original-image";
@@ -10,22 +11,37 @@ import { runPngUtility } from "@/services/canvas-png-utility";
 export type TransparentTransferRequest = { operation: "paste"; pairedEdit: PairedEditSession; regions: ImageEditRegion[]; size: PixelSize; submissionId: string; signal: AbortSignal };
 export type LocalPngRequest = TransparentTransferRequest | { operation: "recolor"; localEdit: LocalEditBinding; regions: ImageEditRegion[]; size: PixelSize; color: string; submissionId: string; signal: AbortSignal };
 
-async function compose(target: Blob, source: Blob, { regions, size }: TransparentTransferRequest, signal: AbortSignal) {
+async function readTransferOriginal(image: PairedEditSession["source"], label: string) {
+    try {
+        return await readCanvasOriginalBlob(image.storageKey);
+    } catch (error) {
+        throw new Error(`${label}（${image.title}）：${error instanceof Error ? error.message : "无法读取原图"}`);
+    }
+}
+
+async function runTransferWorker(request: TransferWorkerRequest, signal: AbortSignal) {
     signal.throwIfAborted();
     const worker = new Worker(new URL("../lib/canvas/object-transfer.worker.ts", import.meta.url), { type: "module" });
     let abort: (() => void) | undefined;
     try {
-        return await new Promise<Blob>((resolve, reject) => {
+        return await new Promise<TransferWorkerReply>((resolve, reject) => {
             abort = () => reject(signal.reason);
             signal.addEventListener("abort", abort, { once: true });
             worker.onerror = worker.onmessageerror = () => reject(new Error("本地图片处理器未能完成贴入"));
-            worker.onmessage = ({ data }) => (data.blob instanceof Blob && data.blob.size ? resolve(data.blob) : reject(new Error(data.error || "未生成成品 PNG")));
-            worker.postMessage([target, source, size, regions]);
+            worker.onmessage = ({ data }: MessageEvent<TransferWorkerReply>) => resolve(data);
+            worker.postMessage(request);
         });
     } finally {
         if (abort) signal.removeEventListener("abort", abort);
         worker.terminate();
     }
+}
+
+export async function inspectTransparentPasteSource(image: PairedEditSession["source"], signal: AbortSignal) {
+    const session = captureUserSession();
+    const source = await readTransferOriginal(image, "透明来源图 · 图 2");
+    assertCurrentUserSession(session);
+    return runTransferWorker({ source }, AbortSignal.any([session.signal, signal]));
 }
 
 /** No model dependency or offline-upload fallback: only a ready remote PNG can become a result node. */
@@ -42,9 +58,12 @@ export async function uploadLocalPngResult(request: LocalPngRequest, checkBindin
     if (request.operation === "recolor") {
         blob = await runPngUtility(request.localEdit.storageKey, { kind: "recolor", size: request.size, regions: request.regions, color: request.color }, signal);
     } else {
-        const [target, source] = await Promise.all([request.pairedEdit.target.storageKey, request.pairedEdit.source.storageKey].map(readCanvasOriginalBlob));
+        const [target, source] = await Promise.all([readTransferOriginal(request.pairedEdit.target, "目标底图 · 图 1"), readTransferOriginal(request.pairedEdit.source, "透明来源图 · 图 2")]);
         check();
-        blob = await compose(target, source, request, signal);
+        const result = await runTransferWorker({ source, paste: { target, regions: request.regions, size: request.size } }, signal);
+        if (!result.ok) throw new Error(result.message);
+        if (!result.blob?.size) throw new Error("未生成成品 PNG");
+        blob = result.blob;
     }
     check();
     const { width, height } = request.size;

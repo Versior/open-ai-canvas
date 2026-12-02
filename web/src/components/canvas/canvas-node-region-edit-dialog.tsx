@@ -7,7 +7,7 @@ import { Tooltip } from "@/components/ui/base/tooltip";
 import { ModelPicker } from "@/components/model-picker";
 import { CachedResourceImage } from "@/components/cached-resource-image";
 import type { PairedEditSession } from "@/lib/canvas/paired-region-edit";
-import type { LocalPngRequest } from "@/services/canvas-local-png-result";
+import { inspectTransparentPasteSource, type LocalPngRequest } from "@/services/canvas-local-png-result";
 import { nanoid } from "nanoid";
 import { CanvasNodeType } from "@/types/canvas";
 import { canRestoreLocalEditDraft, createLocalEditDraft, localEditSettings, type LocalEditBinding, type LocalEditDraft } from "@/lib/canvas/local-edit";
@@ -80,6 +80,7 @@ type RegionEditorProps = {
     localDraft?: LocalEditDraft;
     onSaveDraft?: (draft: LocalEditDraft) => Promise<void>;
     onSettingsChange?: (patch: LocalEditDraft["settings"]) => void;
+    onSwitchTransferToAi?: (session: PairedEditSession, subject: string) => void;
     checkLocalBinding?: () => void;
     open: boolean;
     config: AiConfig;
@@ -123,9 +124,10 @@ function focusEditorEnd(container: HTMLElement | null) {
     editable.scrollTop = editable.scrollHeight;
 }
 
-function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSaveDraft, onSettingsChange, checkLocalBinding, onClose, onConfirm }: RegionEditorProps) {
+function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSaveDraft, onSettingsChange, onSwitchTransferToAi, checkLocalBinding, onClose, onConfirm }: RegionEditorProps) {
     const transfer = pairedEdit?.kind === CanvasNodeType.ObjectTransfer;
     const transparentTransfer = transfer && pairedEdit.objectTransferMode === "transparent";
+    const transparentSource = transparentTransfer ? pairedEdit.source : undefined;
     const title = transparentTransfer ? "透明素材贴入" : transfer ? "万物迁移" : pairedEdit ? "模特换装" : localEdit ? "局部修改" : "区域标注";
     const surfaceRef = useRef<HTMLDivElement>(null);
     const editorRef = useRef<HTMLDivElement>(null);
@@ -136,6 +138,8 @@ function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSave
     const thumbnailCache = useRef(new Map<string, string>());
     const [source, setSource] = useState<{ url: string; element: HTMLImageElement; size: PixelSize } | null>(null);
     const [loadError, setLoadError] = useState("");
+    const [transferSourceCheck, setTransferSourceCheck] = useState<Awaited<ReturnType<typeof inspectTransparentPasteSource>>>();
+    const [transferSubject, setTransferSubject] = useState(pairedEdit?.subject || "");
     const [initial] = useState(() => (localEdit && localDraft?.size && canRestoreLocalEditDraft(localDraft, localEdit, localDraft.size) ? localDraft : undefined));
     const [regions, setRegions] = useState<ImageEditRegion[]>(initial?.regions || []);
     const [recolor, setRecolor] = useState(!!initial?.recolor);
@@ -156,6 +160,18 @@ function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSave
     const receipt = useRef({ selection: "", id: "" });
     const [action, setAction] = useState<"save" | "submit" | null>(null);
     useEffect(() => () => pending.current?.abort(), []);
+    useEffect(() => {
+        if (!transparentSource) return;
+        const controller = new AbortController();
+        void inspectTransparentPasteSource(transparentSource, controller.signal)
+            .then((result) => {
+                if (!controller.signal.aborted) setTransferSourceCheck(result);
+            })
+            .catch((failure: unknown) => {
+                if (!controller.signal.aborted) setTransferSourceCheck({ ok: false, message: failure instanceof Error ? failure.message : "无法检查透明来源图 · 图 2", needsCutout: false });
+            });
+        return () => controller.abort();
+    }, [transparentSource]);
     const [editMode, setEditMode] = useState<RegionEditMode>(initial?.editMode ?? "strict");
     const [drawingProtection, setDrawingProtection] = useState(false);
     const [options, setOptions] = useState(() => {
@@ -172,6 +188,17 @@ function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSave
     function chooseModel(model: string) {
         if (model !== settings.model) updateOptions(regionModelOptions(settings, model));
         setError("");
+    }
+    function switchTransferToAi() {
+        const subject = transferSubject.trim();
+        if (!transparentTransfer || !subject || !onSwitchTransferToAi) return;
+        try {
+            onSwitchTransferToAi(pairedEdit, subject);
+            setPrompt(`将${subject}放入选区，匹配底图的光照与透视。`);
+            setError("");
+        } catch (failure) {
+            setError(failure instanceof Error ? failure.message : "无法切换到 AI 迁移");
+        }
     }
     const size = source?.size || null;
     // 云同步会把展示 URL 归一化；同一资源的选区、提示与正在进行的拖动不能随之重置。
@@ -290,7 +317,9 @@ function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSave
             ? "本地换色上限为 1200 万像素，请先裁切原图。"
             : ""
         : transparentTransfer
-          ? transparentTransferIssue(size, orderedRegions)
+          ? transferSourceCheck?.ok
+              ? transparentTransferIssue(size, orderedRegions)
+              : transferSourceCheck?.message || "正在检查透明来源图 · 图 2…"
           : (!cropOffer && modelIssue) || (size ? regionEditIssue(submitMode, imageProfile?.references, size, { pairedKind: pairedEdit?.kind, hasProtection, localEdit: !!localEdit, crop }) : "") || outputSizeIssue;
     const instructionIssue = useModel ? regionInstructionIssue(trimmedPrompt) : "";
     const canSubmit = Boolean(source && editRegions.length && !instructionIssue && !issue);
@@ -693,7 +722,7 @@ function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSave
                                 />
                             )}
                             <div className="rgn-policy" data-blocked={!!issue}>
-                                <p role="status">
+                                <p role={transparentTransfer && transferSourceCheck?.ok === false ? "alert" : "status"}>
                                     {issue ||
                                         (recolor
                                             ? "按选区换色，保留明暗，不自动识别衣物。下载不上传；生成到画布只保存成品，不调用模型。"
@@ -714,6 +743,24 @@ function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSave
                                     )}
                                     {localEdit && issue && <span className="block">选区仍可保存为草稿，不会扣费。</span>}
                                 </p>
+                                {transparentTransfer && transferSourceCheck?.ok === false && transferSourceCheck.needsCutout && onSwitchTransferToAi ? (
+                                    <div className="mt-2 grid gap-2">
+                                        <label className="grid gap-1">
+                                            迁移对象
+                                            <input
+                                                className="w-full rounded-md border border-border bg-background px-2 py-1.5 text-foreground"
+                                                maxLength={120}
+                                                placeholder="例如，图 2 的米色上衣"
+                                                value={transferSubject}
+                                                onChange={(event) => setTransferSubject(event.target.value)}
+                                            />
+                                        </label>
+                                        <Button disabled={!transferSubject.trim()} onClick={switchTransferToAi}>
+                                            切换到 AI 迁移
+                                        </Button>
+                                        <p>保留当前选区。点击生成后才提交模型任务。</p>
+                                    </div>
+                                ) : null}
                                 {missingModel && eligible.length === 1 && (
                                     <button type="button" className="rgn-verified-choice" onClick={() => chooseModel(eligible[0])}>
                                         {cropRedraw ? "选用裁片型号" : "选用已验证型号"}：{configuredModelDisplayName(settings, eligible[0])}

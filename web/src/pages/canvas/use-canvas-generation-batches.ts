@@ -4,7 +4,7 @@ import { App } from "antd";
 import { nanoid } from "nanoid";
 
 import { generationBatchStatus, isGenerationCostUncertainError } from "@/lib/canvas/canvas-generation-batch";
-import { boundBatchInputsCurrent, batchRowReceipt } from "@/lib/canvas/canvas-batch-receipt";
+import { batchGroupItemState, boundBatchInputsCurrent, batchRowReceipt } from "@/lib/canvas/canvas-batch-receipt";
 import { isBoundImageBatch } from "@/lib/canvas/canvas-batch-table";
 import { createCanvasBatchInputSnapshot } from "@/lib/canvas/canvas-batch-input-snapshot";
 import { confirmedBatchImageConfig } from "@/lib/canvas/canvas-batch-image-model";
@@ -157,6 +157,8 @@ export function useCanvasGenerationBatches({ projectId, projectLoaded, nodes, no
                         let patch: Partial<CanvasGenerationBatchItem> | null = null;
                         if (!node) {
                             patch = { status: "failed", errorDetails: translate("canvasPage.batches.targetMissing") };
+                        } else if (batch.mode === "batch_image" && !meta?.taskId && meta?.isBatchRoot && meta.batchChildIds?.length) {
+                            patch = batchGroupItemState(node, nodeById);
                         } else if (meta?.status === "success" && meta.content && !batchOutputResultPending(meta) && (!bound || (meta.taskId && meta.taskStatus === "succeeded" && meta.storageKey))) {
                             patch = { status: "succeeded", taskId: meta.taskId, errorDetails: undefined, costUncertain: false, ...(bound ? { resultStorageKey: meta.storageKey } : {}) };
                         } else if (node.metadata?.status === "error") {
@@ -271,7 +273,7 @@ export function useCanvasGenerationBatches({ projectId, projectLoaded, nodes, no
                         const node = nodeById.get(item.nodeId);
                         if (!node) continue;
                         // 已绑定任务或已有成品的节点交给恢复/对账链路处理，绝不重复提交。
-                        if (node.metadata?.taskId || (node.metadata?.status === "success" && node.metadata.content && !batchOutputResultPending(node.metadata))) continue;
+                        if (node.metadata?.taskId || node.metadata?.batchChildIds?.length || (node.metadata?.status === "success" && node.metadata.content && !batchOutputResultPending(node.metadata))) continue;
                         candidates.push({ batch, item, node });
                         availableSlots -= 1;
                         batchAvailableSlots -= 1;
@@ -287,6 +289,13 @@ export function useCanvasGenerationBatches({ projectId, projectLoaded, nodes, no
                 const key = batchItemKey(batch.id, item.id);
                 if (controllersRef.current.has(key)) continue;
                 const generationMode: CanvasNodeGenerationMode = batch.mode === "storyboard_video" ? "video" : "image";
+                const markNotSubmitted = (errorDetails: string) => {
+                    updateBatch(batch.sourceNodeId, batch.id, (current) => withUpdatedItem(current, item.id, { status: "failed", errorDetails, notSubmitted: true }));
+                };
+                const failBeforeSubmission = (errorDetails: string) => {
+                    markNotSubmitted(errorDetails);
+                    setNodes((current) => current.map((target) => (target.id === node.id && !target.metadata?.taskId ? { ...target, metadata: { ...target.metadata, status: "error", errorDetails } } : target)));
+                };
                 // buildGenerationConfig 在「节点选的模型或渠道已不可用」时会抛错。
                 // 不接住它，异常会冲出整个调度循环——同一轮里排在后面的镜头一个都不提交，
                 // 而且每轮都在同一个镜头上再抛一次，整批永远停摆，用户只看到「点了没反应」。
@@ -294,21 +303,21 @@ export function useCanvasGenerationBatches({ projectId, projectLoaded, nodes, no
                 try {
                     generationConfig = confirmedBatchImageConfig(effectiveConfig, node, nodeById.get(batch.sourceNodeId), item.inputSnapshot) ?? buildGenerationConfig(effectiveConfig, node, generationMode);
                 } catch (error) {
-                    updateBatch(batch.sourceNodeId, batch.id, (current) => withUpdatedItem(current, item.id, { status: "failed", errorDetails: generationErrorMessage(error) }));
+                    failBeforeSubmission(generationErrorMessage(error));
                     continue;
                 }
                 if (!isAiConfigReady(generationConfig, generationConfig.model)) {
-                    updateBatch(batch.sourceNodeId, batch.id, (current) => withUpdatedItem(current, item.id, { status: "failed", errorDetails: translate("canvasPage.batches.modelNotConfigured") }));
+                    failBeforeSubmission(translate("canvasPage.batches.modelNotConfigured"));
                     continue;
                 }
                 const prompt = item.inputSnapshot?.prompt ?? nodeGenerationPrompt(node).trim();
                 if (!prompt) {
-                    updateBatch(batch.sourceNodeId, batch.id, (current) => withUpdatedItem(current, item.id, { status: "failed", errorDetails: translate("canvasPage.batches.promptEmpty") }));
+                    failBeforeSubmission(translate("canvasPage.batches.promptEmpty"));
                     continue;
                 }
                 const controller = new AbortController();
                 controllersRef.current.set(key, controller);
-                updateBatch(batch.sourceNodeId, batch.id, (current) => withUpdatedItem(current, item.id, { status: "submitting", errorDetails: undefined }));
+                updateBatch(batch.sourceNodeId, batch.id, (current) => withUpdatedItem(current, item.id, { status: "submitting", errorDetails: undefined, notSubmitted: undefined }));
                 if (getActiveUserScope() !== batch.userScope) {
                     controller.abort();
                     controllersRef.current.delete(key);
@@ -321,6 +330,7 @@ export function useCanvasGenerationBatches({ projectId, projectLoaded, nodes, no
                     waitForTaskCapacity: true,
                     skipDuplicateConfirmation: true,
                     inputSnapshot: item.inputSnapshot,
+                    onPreflightFailure: markNotSubmitted,
                     retryContext:
                         node.metadata?.retryOf && node.metadata.attemptGroupId && node.metadata.taskClientOperationId
                             ? { retryOf: node.metadata.retryOf, attemptGroupId: node.metadata.attemptGroupId, clientOperationId: node.metadata.taskClientOperationId }
@@ -333,7 +343,7 @@ export function useCanvasGenerationBatches({ projectId, projectLoaded, nodes, no
         } finally {
             schedulingRef.current = false;
         }
-    }, [activeTaskLimit, effectiveConfig, failBatchesOutsideScope, handleGenerateNode, isAiConfigReady, nodesRef, projectId, projectLoaded, reconcileBatches, updateBatch]);
+    }, [activeTaskLimit, effectiveConfig, failBatchesOutsideScope, handleGenerateNode, isAiConfigReady, nodesRef, projectId, projectLoaded, reconcileBatches, setNodes, updateBatch]);
 
     const retryFailedBatchItems = useCallback(
         (sourceNodeId: string, batchId: string, itemId?: string) => {
@@ -352,10 +362,13 @@ export function useCanvasGenerationBatches({ projectId, projectLoaded, nodes, no
                 );
                 return screen.state === "retry" && screen.itemId === item.id && screen.batchId === batchId;
             };
+            const nodeById = new Map(nodesRef.current.map((node) => [node.id, node]));
             const failedItems = batch.items.filter((item) => item.status === "failed" && (!itemId || item.id === itemId));
             if (!failedItems.length) return message.info(translate("canvasPage.batches.nothingToRetry"));
+            if (batch.mode === "batch_image" && failedItems.some((item) => nodeById.get(item.nodeId)?.metadata?.batchChildIds?.length)) {
+                return message.info("请从图片组中的失败卡片更换模型或核对原任务");
+            }
             if (bound && (!itemId || !failedItems.every((item) => eligible(nodesRef.current, item)))) return message.warning("请先核对原任务和费用，不重复提交");
-            const nodeById = new Map(nodesRef.current.map((node) => [node.id, node]));
             const blockedItems = failedItems.filter((item) => {
                 const node = nodeById.get(item.nodeId);
                 return unchangedModeratedPrompt(node?.metadata, item.inputSnapshot?.prompt ?? (node ? nodeGenerationPrompt(node) : ""));

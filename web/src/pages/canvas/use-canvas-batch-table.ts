@@ -1,5 +1,5 @@
 import { translate } from "@/i18n";
-import { useCallback, useState, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { App } from "antd";
 import { nanoid } from "nanoid";
 
@@ -12,10 +12,13 @@ import { CanvasNodeType, type CanvasBatchRow, type CanvasBatchTableData, type Ca
 import type { BatchGenerationSettings } from "@/components/canvas/batch-generation-settings-dialog";
 import type { Asset } from "@/stores/use-asset-store";
 import { isRetiredEcommerceNode } from "@/lib/canvas/canvas-retired-nodes";
-import { boundBatchInputsCurrent } from "@/lib/canvas/canvas-batch-receipt";
+import { boundBatchInputsCurrent, failedBatchRow, type FailedBatchRow } from "@/lib/canvas/canvas-batch-receipt";
 import { batchRowsOwnImageCount, nodeBatchImageSelection, reviewBatchImageOrder } from "@/lib/canvas/canvas-batch-image-model";
+import { queryGenerationTask } from "@/services/api/task-center";
+import { getActiveUserScope } from "@/lib/user-scope";
 
 type Options = {
+    projectId: string;
     nodesRef: { current: CanvasNodeData[] };
     connectionsRef: { current: CanvasConnection[] };
     assets: Asset[];
@@ -33,13 +36,33 @@ type PendingBatchGen = {
     tableSnapshot: string;
     requestedRowIds?: string[];
     initialSettings?: Partial<Pick<AiConfig, "model" | "imageModel" | "imageResolution" | "imageParameters" | "quality" | "size" | "transparentBackground" | "count">>;
+    initialCameraControl?: BatchGenerationSettings["cameraControl"];
+    replacement?: FailedBatchRow;
+    previousBillingUncertain?: boolean;
 };
 
-export function useCanvasBatchTable({ nodesRef, connectionsRef, assets, setNodes, setConnections, setSelectedNodeIds, enqueueGenerationBatch }: Options) {
+async function verifyFailedBatchTasks(replacement: FailedBatchRow, projectId: string) {
+    const tasks = await Promise.all(replacement.tasks.map(async (reference) => {
+        const task = await queryGenerationTask(reference.id);
+        if (!task || task.id !== reference.id || (task.projectId && task.projectId !== projectId) || (task.clientContext?.nodeId && task.clientContext.nodeId !== reference.nodeId)) throw new Error("原任务已变化，请在任务详情核对");
+        if (task.status !== "failed" || task.canRecoverMedia || task.mediaStage || task.stage === "submission_unknown" || task.errorCode === "provider_submission_unknown") throw new Error("请先在任务详情核对原结果或完成恢复");
+        return task;
+    }));
+    return tasks.some((task) => task.billing && ["uncertain", "reserved", "running"].includes(task.billing.status));
+}
+
+function outputNeedsReplacement(output?: CanvasNodeData) {
+    return output?.metadata?.status === "error" || (output?.metadata?.batchFailedCount ?? 0) > 0;
+}
+
+export function useCanvasBatchTable({ projectId, nodesRef, connectionsRef, assets, setNodes, setConnections, setSelectedNodeIds, enqueueGenerationBatch }: Options) {
     const { message } = App.useApp();
     const effectiveConfig = useEffectiveConfig();
 
     const [batchGenDialog, setBatchGenDialog] = useState<{ open: boolean; pending: PendingBatchGen | null }>({ open: false, pending: null });
+    const [batchGenDialogSubmitting, setBatchGenDialogSubmitting] = useState(false);
+    const dialogRequest = useRef(0);
+    const checkingSubmission = useRef(false);
 
     const patchTable = useCallback((nodeId: string, patch: Partial<CanvasBatchTableData>) => {
         const next = nodesRef.current.map((node) => {
@@ -169,15 +192,15 @@ export function useCanvasBatchTable({ nodesRef, connectionsRef, assets, setNodes
                 return false;
             }
 
-            const selectableRowIds = new Set(batchGenerationRows(sourceNode, nodes, pending.requestedRowIds).map((row) => row.id));
-            if (!boundBatchInputsCurrent(sourceNode, nodes, connectionsRef.current) || JSON.stringify(table) !== pending.tableSnapshot || !rows.every((row) => selectableRowIds.has(row.id))) {
+            const selectableRowIds = pending.replacement ? undefined : new Set(batchGenerationRows(sourceNode, nodes, pending.requestedRowIds).map((row) => row.id));
+            if (JSON.stringify(table) !== pending.tableSnapshot || (selectableRowIds && !rows.every((row) => selectableRowIds.has(row.id)))) {
                 message.warning(translate("canvasPage.batchTable.stateChanged"));
                 return;
             }
 
             let prepared: ReturnType<typeof prepareCanvasBatchTableGeneration>;
             try {
-                prepared = prepareCanvasBatchTableGeneration({ nodes, connections: connectionsRef.current, sourceNodeId: nodeId, rows, config: currentEffectiveConfig(), settings, assets });
+                prepared = prepareCanvasBatchTableGeneration({ nodes, connections: connectionsRef.current, sourceNodeId: nodeId, rows, config: currentEffectiveConfig(), settings, assets, replacement: pending.replacement });
             } catch (error) {
                 message.error(error instanceof Error ? error.message : translate("canvasPage.batchTable.snapshotFailed"));
                 return;
@@ -193,7 +216,9 @@ export function useCanvasBatchTable({ nodesRef, connectionsRef, assets, setNodes
     );
 
     const generateRows = useCallback(
-        (nodeId: string, requestedRowIds?: string[], draft?: CanvasBatchTableData) => {
+        (nodeId: string, requestedRowIds?: string[], draft?: CanvasBatchTableData, intent?: "replace") => {
+            if (checkingSubmission.current) return;
+            const request = ++dialogRequest.current;
             const live = nodesRef.current.find((item) => item.id === nodeId);
             // 旧电商创作表已下线：它的行是电商套图方案，不能按普通批量表提交。
             if (!live || live.metadata?.locked || isRetiredEcommerceNode(live) || (draft && live.metadata?.batchTable?.rows.length)) return;
@@ -202,15 +227,28 @@ export function useCanvasBatchTable({ nodesRef, connectionsRef, assets, setNodes
             if (!table) return;
             const nodes = draft ? nodesRef.current.map((node) => (node.id === nodeId ? sourceNode : node)) : nodesRef.current;
             if (!boundBatchInputsCurrent(sourceNode, nodes, connectionsRef.current)) return message.warning("原图或草稿已变化，请重新核对后提交");
-            const rows = batchGenerationRows(sourceNode, nodes, requestedRowIds);
+            const nodeById = new Map(nodes.map((node) => [node.id, node]));
+            const requestedRow = requestedRowIds?.length === 1 ? table.rows.find((row) => row.id === requestedRowIds[0]) : undefined;
+            const replacement = requestedRow && failedBatchRow(sourceNode, requestedRow, nodeById);
+            if (!replacement && (intent === "replace" || outputNeedsReplacement(nodeById.get(requestedRow?.outputNodeId || "")))) return message.warning("请先在结果卡片或任务详情核对原任务状态");
+            const rows = replacement && requestedRow ? [requestedRow] : batchGenerationRows(sourceNode, nodes, requestedRowIds).filter((row) => !outputNeedsReplacement(nodeById.get(row.outputNodeId || "")));
             if (!rows.length) return message.info(translate("canvasPage.batchTable.nothingToSubmit"));
 
             const { count, ...studioOptions } = table.studioOptions ?? {};
             const initialSettings = { ...studioOptions, count: count === undefined ? undefined : String(count), ...table.generationSettings };
             const needs = batchImageNeeds(sourceNode.type, rows);
             const config = currentEffectiveConfig();
-            const settings = nodeBatchImageSelection(config, initialSettings, needs.transparent);
-            const pending = { nodeId, rows, needs, concurrency: table.concurrency, tableSnapshot: JSON.stringify(table), requestedRowIds, initialSettings: settings };
+            const replacementModel = replacement && nodeById.get(replacement.tasks[0]?.nodeId ?? replacement.outputId)?.metadata?.model;
+            const settings = nodeBatchImageSelection(config, replacement ? { ...initialSettings, ...(replacementModel && { model: replacementModel, imageModel: replacementModel }), count: String(replacement.count) } : initialSettings, needs.transparent);
+            const pending = { nodeId, rows, needs, concurrency: table.concurrency, tableSnapshot: JSON.stringify(table), requestedRowIds, initialSettings: settings, initialCameraControl: table.generationSettings?.cameraControl, replacement };
+            if (replacement) {
+                const userScope = getActiveUserScope();
+                return verifyFailedBatchTasks(replacement, projectId).then((previousBillingUncertain) => {
+                    if (dialogRequest.current === request && getActiveUserScope() === userScope) setBatchGenDialog({ open: true, pending: { ...pending, previousBillingUncertain } });
+                }).catch((error) => {
+                    if (dialogRequest.current === request && getActiveUserScope() === userScope) message.error(error instanceof Error ? error.message : "无法核对原任务");
+                });
+            }
             if (table.contentKind === "storyboard") {
                 setBatchGenDialog({ open: true, pending });
                 return;
@@ -220,19 +258,42 @@ export function useCanvasBatchTable({ nodesRef, connectionsRef, assets, setNodes
             if (!review.spec) return message.error(review.issue);
             executeBatchGeneration(pending, { ...settings, spec: review.spec, cameraControl: table.generationSettings?.cameraControl }, nodes);
         },
-        [message, nodesRef, connectionsRef, executeBatchGeneration],
+        [message, nodesRef, connectionsRef, executeBatchGeneration, projectId],
     );
 
     const closeBatchGenDialog = useCallback(() => {
+        ++dialogRequest.current;
         setBatchGenDialog({ open: false, pending: null });
     }, []);
 
     const confirmBatchGenDialog = useCallback(
-        (settings: BatchGenerationSettings) => {
-            if (!batchGenDialog.pending) return;
-            if (executeBatchGeneration(batchGenDialog.pending, settings)) closeBatchGenDialog();
+        async (settings: BatchGenerationSettings) => {
+            const pending = batchGenDialog.pending;
+            if (!pending || checkingSubmission.current) return;
+            if (!pending.replacement) {
+                if (executeBatchGeneration(pending, settings)) closeBatchGenDialog();
+                return;
+            }
+            checkingSubmission.current = true;
+            setBatchGenDialogSubmitting(true);
+            const request = dialogRequest.current;
+            const userScope = getActiveUserScope();
+            try {
+                const previousBillingUncertain = await verifyFailedBatchTasks(pending.replacement, projectId);
+                if (request !== dialogRequest.current || userScope !== getActiveUserScope()) return;
+                if (previousBillingUncertain && !pending.previousBillingUncertain) {
+                    setBatchGenDialog({ open: true, pending: { ...pending, previousBillingUncertain } });
+                    return;
+                }
+                if (executeBatchGeneration(pending, settings)) closeBatchGenDialog();
+            } catch (error) {
+                if (request === dialogRequest.current && userScope === getActiveUserScope()) message.error(error instanceof Error ? error.message : "无法核对原任务");
+            } finally {
+                checkingSubmission.current = false;
+                setBatchGenDialogSubmitting(false);
+            }
         },
-        [batchGenDialog.pending, closeBatchGenDialog, executeBatchGeneration],
+        [batchGenDialog.pending, closeBatchGenDialog, executeBatchGeneration, message, projectId],
     );
 
     return {
@@ -254,6 +315,10 @@ export function useCanvasBatchTable({ nodesRef, connectionsRef, assets, setNodes
         batchGenDialogConfig: effectiveConfig,
         batchGenDialogNeeds: batchGenDialog.pending?.needs,
         batchGenDialogInitialSettings: batchGenDialog.pending?.initialSettings,
+        batchGenDialogInitialCameraControl: batchGenDialog.pending?.initialCameraControl,
+        batchGenDialogReconfiguring: Boolean(batchGenDialog.pending?.replacement),
+        batchGenDialogPreviousBillingUncertain: batchGenDialog.pending?.previousBillingUncertain ?? false,
+        batchGenDialogSubmitting,
         closeBatchGenDialog,
         confirmBatchGenDialog,
     };

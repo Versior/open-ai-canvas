@@ -86,7 +86,8 @@ export function batchImageModelIssue(config: AiConfig, model: string, needs: Pic
 export function confirmedBatchImageConfig(base: AiConfig, output: CanvasNodeData | undefined, source: CanvasNodeData | undefined, snapshot?: CanvasBatchInputSnapshot): AiConfig | undefined {
     const kind = studioOrderKind(output, source);
     if (!kind && !snapshot?.studioSettings) return;
-    if (!kind || kind !== source?.type || !snapshot?.studioSettings) throw Error("缺少原功能节点或已确认的订单，请从功能节点重新配置，不会按普通图片生成");
+    if (!kind || kind !== source?.type) throw Error("无法定位原功能节点，请从功能节点重新连接原图后发起生成");
+    if (!snapshot?.studioSettings || !snapshot.studioSpec) throw Error("原生成参数未随这次操作载入。请在结果卡片选择「更换模型」生成新单");
     const settings = freezeStudioSettings(snapshot.studioSettings, true);
     const config = { ...base, ...settings, taskWorkflowProvider: "model" as const };
     if (!selectableModelsByCapability(base, "image").includes(settings.model)) throw Error("已确认的图片型号已不可用，未切换到其他型号");
