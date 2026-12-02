@@ -9,10 +9,13 @@ export function isCanvasImageSourceNode(node: CanvasNodeData | null | undefined)
 }
 
 /** 功能产出图保存订单参数供恢复，编辑入口在创建它的功能节点。 */
-export function isCanvasFunctionImageResult(node: CanvasNodeData | null | undefined): boolean {
+export function isCanvasFunctionImageResult(node: CanvasNodeData | null | undefined, nodes?: readonly CanvasNodeData[]): boolean {
     if (node?.type !== CanvasNodeType.Image) return false;
     const meta = node.metadata;
-    return Boolean(meta?.functionResultKind || (meta?.batchSourceNodeId && meta.batchRowId) || meta?.transferNodeId || meta?.tryOnNodeId);
+    if (meta?.functionResultKind || (meta?.batchSourceNodeId && meta.batchRowId) || meta?.transferNodeId || meta?.tryOnNodeId) return true;
+    if (meta?.copiedFromNodeId && meta.mimeType === "image/png" && nodes?.some((source) => source.id === meta.copiedFromNodeId && source.type === CanvasNodeType.PrintExtraction)) return true;
+    const root = meta?.batchRootId ? nodes?.find((candidate) => candidate.id === meta.batchRootId) : undefined;
+    return Boolean(root?.metadata?.batchChildIds?.includes(node.id) && isCanvasFunctionImageResult(root));
 }
 
 export function createPortraitTextureNode(source: CanvasNodeData, id: string): CanvasNodeData {

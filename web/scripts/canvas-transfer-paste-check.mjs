@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { addFunctionNode } from "./canvas-function-library.mjs";
 import { decode, encode } from "fast-png";
 
 // Real editor and codecs; the fixture serves original bytes and never forwards a write to a real project or provider.
-export async function checkTransparentTransfer({ page, context, origin, mediaOrigin, files, project, asset, fixture, fashionAssets, accesses, waitForSave, opaque, originals: originalFiles }) {
+export async function checkTransparentTransfer({ page, context, origin, mediaOrigin, files, project, asset, fixture, fashionAssets, accesses, waitForSave, opaque, cutout, originals: originalFiles }) {
     const draft = { ...structuredClone(project), id: "transfer-paste-check" };
     const originals = new Map();
     const makeInput = (id, label, bytes, x) => {
@@ -22,8 +23,12 @@ export async function checkTransparentTransfer({ page, context, origin, mediaOri
     for (let i = 0; i < target.length; i += 4) target.set([19, 173, 81, [0, 7, 255][(i / 4) % 3]], i);
     if (opaque) source.fill(255);
     else for (let y = 1; y < 31; y++) for (let x = 1; x < 31; x++) source.set([220, 40, 80, 255], (y * 32 + x) * 4);
-    const [targetBytes, sourceBytes] = originalFiles || [Buffer.from(encode({ width: w, height: h, channels: 4, data: target })), Buffer.from(encode({ width: 32, height: 32, channels: 4, data: source }))];
+    const [targetBytes, sourceBytes] = originalFiles || [
+        Buffer.from(encode({ width: w, height: h, channels: 4, data: target })),
+        cutout ? await readFile(new URL("../public/commerce/examples/diffuser-white-v1.png", import.meta.url)) : Buffer.from(encode({ width: 32, height: 32, channels: 4, data: source })),
+    ];
     draft.nodes = [makeInput("paste-target", "半透明底图", targetBytes, 180), makeInput("paste-source", opaque ? "带背景的商品照" : "透明商品", sourceBytes, 2200)];
+    const { naturalWidth: width, naturalHeight: height } = draft.nodes[0].metadata;
     draft.nodes.push({ id: "paste-tool", type: "object-transfer", title: "万物迁移", position: { x: 570, y: 140 }, width: 350, height: 575, metadata: { transferTargetId: "paste-target" } });
     draft.connections = draft.nodes.slice(0, 2).map(({ id }) => ({ id: `${id}-input`, fromNodeId: id, toNodeId: "paste-tool" }));
     fashionAssets.set(draft.id, originals);
@@ -39,21 +44,74 @@ export async function checkTransparentTransfer({ page, context, origin, mediaOri
         if (req.method() !== "POST") return route.fallback();
         const form = await new Response(req.postDataBuffer(), { headers: { "Content-Type": req.headers()["content-type"] } }).formData();
         const file = form.get("file");
-        assert.deepEqual([form.get("kind"), form.get("width"), form.get("height"), file.type], ["image", String(w), String(h), "image/png"]);
+        assert.deepEqual([form.get("kind"), form.get("width"), form.get("height"), file.type], ["image", String(width), String(height), "image/png"]);
         const bytes = Buffer.from(await file.arrayBuffer());
         uploads.push(bytes);
         keys.push(req.headers()["x-idempotency-key"]);
-        if (uploads.length === 1) return route.fulfill({ status: 503, json: { code: 503, msg: "成品存储暂不可用" } });
-        if (uploads.length === 2) return route.fulfill({ json: { code: 0, data: { resource: { id: "transfer-png", kind: "image", mimeType: "image/png", status: "pending", width: w, height: h, size: bytes.length } } } });
+        if (!cutout && uploads.length === 1) return route.fulfill({ status: 503, json: { code: 503, msg: "成品存储暂不可用" } });
+        if (!cutout && uploads.length === 2) return route.fulfill({ json: { code: 0, data: { resource: { id: "transfer-png", kind: "image", mimeType: "image/png", status: "pending", width, height, size: bytes.length } } } });
         files.set("transfer-png", bytes);
-        return route.fulfill({ json: { code: 0, data: { resource: { id: "transfer-png", kind: "image", mimeType: "image/png", status: "ready", width: w, height: h, size: bytes.length } } } });
+        return route.fulfill({ json: { code: 0, data: { resource: { id: "transfer-png", kind: "image", mimeType: "image/png", status: "ready", width, height, size: bytes.length } } } });
     });
-    const { card, dialog, paste } = await prepareTransparentPaste(page, `${origin}/canvas/${draft.id}`, { opaque, connected: true });
+    const edit = originalFiles && cutout ? [200, 345, 545, 680] : [16, 16, 32, 32];
+    const protection = originalFiles && cutout ? [360, 570, 90, 90] : [24, 24, 12, 12];
+    const { card, dialog, paste } = await prepareTransparentPaste(page, `${origin}/canvas/${draft.id}`, { opaque, connected: true, edit, protection });
+    const result = () => draft.nodes.find((n) => n.metadata?.storageKey === "resource:transfer-png");
     if (opaque) {
         const boxes = (scope) => scope.locator(".rgn-box").evaluateAll((items) => items.map((item) => ({ css: item.getAttribute("style"), protect: item.classList.contains("is-protect") })));
         const selected = await boxes(dialog);
         assert.equal(selected.length, 2);
         assert.equal(await paste.isDisabled(), true);
+        if (cutout) {
+            const removeBackground = dialog.getByRole("button", { name: "本地去背", exact: true });
+            assert.ok(await removeBackground.isVisible(), "图 2 为不透明 PNG 时，能在选区编辑器里本地去背");
+            await removeBackground.click();
+            const preview = dialog.getByRole("img", { name: "来源图去背预览" });
+            const operationError = dialog.locator(".rgn-error");
+            await preview.or(operationError).waitFor({ timeout: 25000 });
+            assert.equal((await operationError.count()) ? await operationError.textContent() : "", "", "本地去背应生成可见预览");
+            const alpha = await preview.evaluate(async (img) => {
+                await img.decode();
+                const ctx = new OffscreenCanvas(img.naturalWidth, img.naturalHeight).getContext("2d");
+                ctx.drawImage(img, 0, 0);
+                const data = ctx.getImageData(0, 0, img.naturalWidth, img.naturalHeight).data;
+                let clear = 0;
+                let solid = 0;
+                for (let i = 3; i < data.length; i += 4) {
+                    if (!data[i]) clear++;
+                    else if (data[i] === 255) solid++;
+                }
+                return { clear, solid };
+            });
+            assert.ok(alpha.clear > 0 && alpha.solid > 0);
+            assert.deepEqual(await boxes(dialog), selected);
+            assert.deepEqual(uploads, []);
+            assert.deepEqual(modelWrites, []);
+            await paste.click();
+            await waitForSave(() => result()?.metadata.assetId && draft.connections.some((c) => c.fromNodeId === "paste-tool" && c.toNodeId === result().id), "去背贴入的成品和连线必须写入项目");
+            assert.equal(uploads.length, 1);
+            assert.equal(draft.nodes.find((n) => n.id === "paste-source").metadata.storageKey, "resource:paste-source");
+            assert.deepEqual(files.get("paste-source"), sourceBytes);
+            assert.deepEqual(modelWrites, []);
+            const before = decode(targetBytes);
+            const out = decode(uploads[0], { checkCrc: true });
+            assert.deepEqual([out.width, out.height, out.channels], [width, height, 4]);
+            const inRegion = ([left, top, w, h], x, y) => x >= left && x < left + w && y >= top && y < top + h;
+            let changed = 0;
+            for (let y = 0; y < height; y++) {
+                for (let x = 0; x < width; x++) {
+                    const i = 4 * (y * width + x);
+                    if (out.data[i] === before.data[i] && out.data[i + 1] === before.data[i + 1] && out.data[i + 2] === before.data[i + 2] && out.data[i + 3] === before.data[i + 3]) continue;
+                    assert.ok(inRegion(edit, x, y) && !inRegion(protection, x, y), `未允许修改的像素 ${x},${y}`);
+                    changed++;
+                }
+            }
+            assert.ok(changed > 0, "成品必须实际贴入来源主体");
+            console.log(
+                `PASS Chrome: local cutout and paste from ${originalFiles ? "reported originals" : "sample product photo"}; ${alpha.clear} clear preview pixels, ${changed} changed output pixels, zero changes outside the region or in protection, one final PNG upload.`,
+            );
+            return;
+        }
         const switchMode = dialog.getByRole("button", { name: "切换到 AI 迁移", exact: true });
         assert.equal(await switchMode.isDisabled(), true);
         await dialog.getByRole("textbox", { name: "迁移对象" }).fill("米色上衣");
@@ -82,7 +140,6 @@ export async function checkTransparentTransfer({ page, context, origin, mediaOri
         .waitFor();
     assert.equal(draft.nodes.filter((n) => n.metadata?.transferNodeId).length, 0);
     await paste.click();
-    const result = () => draft.nodes.find((n) => n.metadata?.storageKey === "resource:transfer-png");
     await waitForSave(() => result()?.metadata.assetId && draft.connections.some((c) => c.toNodeId === result().id && c.fromNodeId === result().metadata.transferNodeId), "迁移成品、素材和连线必须写入项目");
     assert.equal(draft.nodes.length, 4);
     assert.equal(draft.connections.length, 3);
@@ -125,7 +182,7 @@ export async function checkTransparentTransfer({ page, context, origin, mediaOri
     );
 }
 
-export async function prepareTransparentPaste(page, projectUrl, { opaque = false, connected = false } = {}) {
+export async function prepareTransparentPaste(page, projectUrl, { opaque = false, connected = false, edit = [16, 16, 32, 32], protection = [24, 24, 12, 12] } = {}) {
     await page.goto(projectUrl, { waitUntil: "domcontentloaded" });
     const card = page.getByRole("region", { name: "万物迁移工作区" });
     if (!connected) {
@@ -151,8 +208,8 @@ export async function prepareTransparentPaste(page, projectUrl, { opaque = false
         for (const [i, field] of ["左", "上", "宽", "高"].entries()) await coords.getByRole("spinbutton", { name: field, exact: true }).fill(String(rect[i]));
         await coords.getByRole("button", { name: label }).click();
     };
-    await add([16, 16, 32, 32], "添加修改区");
+    await add(edit, "添加修改区");
     await dialog.getByRole("button", { name: "保护区", exact: true }).click();
-    await add([24, 24, 12, 12], "添加保护区");
+    await add(protection, "添加保护区");
     return { card, dialog, paste: dialog.getByRole("button", { name: "贴入", exact: true }) };
 }

@@ -185,6 +185,10 @@ describe("canvas node toolbar model", () => {
         expect(tools.find((tool) => tool.id === "crop")?.section).toBe("构图与尺寸");
         expect(tools.find((tool) => tool.id === "resize")?.active).toBe(true);
         expect(tools.find((tool) => tool.id === "copyPrompt")?.group).toBe("more");
+        const result = { ...node, metadata: { content: "output.png", prompt: "功能内部提示词", functionResultKind: CanvasNodeType.PrintExtraction } };
+        const resultTools = buildImageToolbarTools(result, {} as never);
+        expect(resultTools.some((tool) => tool.id === "copyPrompt")).toBe(false);
+        expect(resultTools.some((tool) => tool.id === "regionEdit")).toBe(true);
         expect(tools.find((tool) => tool.id === "previs")?.group).toBe("camera");
         expect(tools.find((tool) => tool.id === "previs")?.description).toContain("Agent");
     });

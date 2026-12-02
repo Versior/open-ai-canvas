@@ -5,10 +5,11 @@ import type { LocalEditBinding } from "@/lib/canvas/local-edit";
 import type { TransferWorkerReply, TransferWorkerRequest } from "@/lib/canvas/object-transfer.worker";
 import { assertCurrentUserSession, captureUserSession } from "@/lib/user-scope";
 import { resourceFileUrl, resourceStorageKey, uploadResourceFile } from "@/services/api/resources";
+import { renderStudioFile } from "@/services/canvas-commerce-studio";
 import { readCanvasOriginalBlob } from "@/services/canvas-original-image";
 import { runPngUtility } from "@/services/canvas-png-utility";
 
-export type TransparentTransferRequest = { operation: "paste"; pairedEdit: PairedEditSession; regions: ImageEditRegion[]; size: PixelSize; submissionId: string; signal: AbortSignal };
+export type TransparentTransferRequest = { operation: "paste"; pairedEdit: PairedEditSession; cutout?: Blob; regions: ImageEditRegion[]; size: PixelSize; submissionId: string; signal: AbortSignal };
 export type LocalPngRequest = TransparentTransferRequest | { operation: "recolor"; localEdit: LocalEditBinding; regions: ImageEditRegion[]; size: PixelSize; color: string; submissionId: string; signal: AbortSignal };
 
 async function readTransferOriginal(image: PairedEditSession["source"], label: string) {
@@ -44,6 +45,16 @@ export async function inspectTransparentPasteSource(image: PairedEditSession["so
     return runTransferWorker({ source }, AbortSignal.any([session.signal, signal]));
 }
 
+export async function prepareTransparentPasteSource(image: PairedEditSession["source"], requestSignal: AbortSignal) {
+    const session = captureUserSession();
+    const signal = AbortSignal.any([session.signal, requestSignal]);
+    const { blob } = await renderStudioFile("studio-cutout", [image.storageKey], { execution: "local" }, signal);
+    assertCurrentUserSession(session);
+    const result = await runTransferWorker({ source: blob }, signal);
+    if (!result.ok) throw new Error(result.needsCutout ? "本地去背未得到透明外缘，请换一张透明 PNG 或切换到 AI 迁移。" : result.message);
+    return blob;
+}
+
 /** No model dependency or offline-upload fallback: only a ready remote PNG can become a result node. */
 export async function uploadLocalPngResult(request: LocalPngRequest, checkBinding: () => void) {
     const session = captureUserSession();
@@ -58,7 +69,7 @@ export async function uploadLocalPngResult(request: LocalPngRequest, checkBindin
     if (request.operation === "recolor") {
         blob = await runPngUtility(request.localEdit.storageKey, { kind: "recolor", size: request.size, regions: request.regions, color: request.color }, signal);
     } else {
-        const [target, source] = await Promise.all([readTransferOriginal(request.pairedEdit.target, "目标底图 · 图 1"), readTransferOriginal(request.pairedEdit.source, "透明来源图 · 图 2")]);
+        const [target, source] = await Promise.all([readTransferOriginal(request.pairedEdit.target, "目标底图 · 图 1"), request.cutout ?? readTransferOriginal(request.pairedEdit.source, "透明来源图 · 图 2")]);
         check();
         const result = await runTransferWorker({ source, paste: { target, regions: request.regions, size: request.size } }, signal);
         if (!result.ok) throw new Error(result.message);

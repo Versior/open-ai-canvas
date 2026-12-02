@@ -14,6 +14,7 @@ import { Kbd } from "@/components/ui/base/kbd";
 import { SegmentedControl } from "@/components/ui/base/segmented-control";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { currentMediaVersion, listMediaVersions, MEDIA_VERSION_LIMIT, mediaVersionAdoptBlock, mediaVersionPreviewNode } from "@/lib/canvas/canvas-media-versions";
+import { isCanvasFunctionImageResult } from "@/lib/canvas/canvas-image-source";
 import { formatAbsoluteDateTime, formatRelativeTime } from "@/lib/relative-time";
 import { resolveMediaUrl } from "@/services/file-storage";
 import { currentLocale, translate } from "@/i18n";
@@ -21,6 +22,7 @@ import { CanvasNodeType, type CanvasMediaVersion, type CanvasNodeData } from "@/
 
 type CanvasMediaVersionModalProps = {
     node: CanvasNodeData | null;
+    functionImageResult?: boolean;
     onClose: () => void;
     onAdopt: (nodeId: string, versionId: string) => boolean;
     onDelete: (nodeId: string, versionId: string) => boolean;
@@ -36,21 +38,23 @@ const BLOCK_REASON = {
 } as const;
 
 /** 媒体版本面板：缩略图条悬停即预览，选中后再切换，避免误改节点。 */
-export function CanvasMediaVersionModal({ node, onClose, onAdopt, onDelete, onExtract }: CanvasMediaVersionModalProps) {
+export function CanvasMediaVersionModal({ node, functionImageResult = isCanvasFunctionImageResult(node), onClose, onAdopt, onDelete, onExtract }: CanvasMediaVersionModalProps) {
     const [enlarged, setEnlarged] = useState<{ nodeId: string; version: CanvasMediaVersion } | null>(null);
     const preview = node && enlarged?.nodeId === node.id ? enlarged.version : null;
     useEffect(() => setEnlarged(null), [node?.id]);
     return (
         <>
             <AppModal flush open={Boolean(node)} keyboard={!preview} centered title={null} closable={false} footer={null} width={940} onCancel={preview ? undefined : onClose}>
-                {node ? <MediaVersionPanel key={node.id} node={node} onClose={onClose} onAdopt={onAdopt} onDelete={onDelete} onExtract={onExtract} onPreview={(version) => setEnlarged({ nodeId: node.id, version })} /> : null}
+                {node ? (
+                    <MediaVersionPanel key={node.id} node={node} functionImageResult={functionImageResult} onClose={onClose} onAdopt={onAdopt} onDelete={onDelete} onExtract={onExtract} onPreview={(version) => setEnlarged({ nodeId: node.id, version })} />
+                ) : null}
             </AppModal>
             {preview ? <CanvasImagePreview src={preview.media.content || preview.media.previewContent} storageKey={preview.media.storageKey} alt={`V${preview.number}`} onClose={() => setEnlarged(null)} /> : null}
         </>
     );
 }
 
-function MediaVersionPanel({ node, onClose, onAdopt, onDelete, onExtract, onPreview }: Omit<CanvasMediaVersionModalProps, "node"> & { node: CanvasNodeData; onPreview: (version: CanvasMediaVersion) => void }) {
+function MediaVersionPanel({ node, functionImageResult, onClose, onAdopt, onDelete, onExtract, onPreview }: Omit<CanvasMediaVersionModalProps, "node"> & { node: CanvasNodeData; onPreview: (version: CanvasMediaVersion) => void }) {
     const { t } = useTranslation();
     const versions = useMemo(() => listMediaVersions(node), [node]);
     const current = useMemo(() => currentMediaVersion(node), [node]);
@@ -155,7 +159,7 @@ function MediaVersionPanel({ node, onClose, onAdopt, onDelete, onExtract, onPrev
 
             <div className="grid min-h-0 grid-cols-1 gap-5 overflow-y-auto px-6 md:grid-cols-[minmax(0,1fr)_256px]">
                 <VersionStage node={node} version={previewed} current={current} comparing={comparing} onPreview={onPreview} />
-                <VersionDetails node={node} version={previewed} current={current} />
+                <VersionDetails node={node} version={previewed} current={current} hidePrompt={functionImageResult} />
             </div>
 
             <section className="px-6 pt-5" aria-label={t("canvasB.mediaVersion.allVersions")}>
@@ -345,11 +349,11 @@ function MediaUnavailable() {
     );
 }
 
-function VersionDetails({ node, version, current }: { node: CanvasNodeData; version: CanvasMediaVersion; current?: CanvasMediaVersion }) {
+function VersionDetails({ node, version, current, hidePrompt }: { node: CanvasNodeData; version: CanvasMediaVersion; current?: CanvasMediaVersion; hidePrompt?: boolean }) {
     const { t } = useTranslation();
     const [expanded, setExpanded] = useState(false);
     const [copied, setCopied] = useState(false);
-    const prompt = version.generation?.prompt?.trim() || "";
+    const prompt = hidePrompt ? "" : version.generation?.prompt?.trim() || "";
     const promptDiffers = Boolean(current && version.id !== current.id && prompt && prompt !== (current.generation?.prompt?.trim() || ""));
     const { media, generation } = version;
     const rows: Array<[string, string]> = [];

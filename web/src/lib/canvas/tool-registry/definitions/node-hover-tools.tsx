@@ -74,7 +74,7 @@ function isEditableText(ctx: ToolContext) {
     return isText(ctx) && !isCharacterReference(ctx);
 }
 function canOpenDialog(ctx: ToolContext) {
-    return isEditableText(ctx) || (isImage(ctx) && !isCanvasImageSourceNode(ctx.node) && !isCanvasFunctionImageResult(ctx.node)) || isVideo(ctx);
+    return isEditableText(ctx) || (isImage(ctx) && !isCanvasImageSourceNode(ctx.node) && !(ctx.functionImageResult ?? isCanvasFunctionImageResult(ctx.node))) || isVideo(ctx);
 }
 function simpleMode(ctx: ToolContext) {
     return ctx.workspaceMode === "simple";

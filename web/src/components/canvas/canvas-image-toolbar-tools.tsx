@@ -3,6 +3,7 @@ import { Brush, Camera, Copy, Crop, Eraser, FileText, Globe2, Grid2x2, Layers3, 
 
 import type { CanvasNodeData } from "@/types/canvas";
 import { CANVAS_IMAGE_PRESETS } from "@/lib/canvas/canvas-image-presets";
+import { isCanvasFunctionImageResult } from "@/lib/canvas/canvas-image-source";
 import type { NodeToolbarGroup } from "@/lib/canvas/tool-registry";
 import { translate } from "@/i18n";
 
@@ -269,18 +270,20 @@ const imageToolDefinitions: ImageToolDefinition[] = [
     },
 ];
 
-export function buildImageToolbarTools(node: CanvasNodeData, handlers: ImageToolHandlers) {
-    return imageToolDefinitions.map((tool) => ({
-        id: tool.id,
-        label: translate(tool.label),
-        icon: tool.icon(node),
-        group: tool.group,
-        order: tool.order,
-        section: tool.section ? translate(tool.section) : undefined,
-        description: tool.description ? translate(tool.description) : undefined,
-        active: tool.active?.(node),
-        onClick: () => tool.run(node, handlers),
-    }));
+export function buildImageToolbarTools(node: CanvasNodeData, handlers: ImageToolHandlers, functionImageResult = isCanvasFunctionImageResult(node)) {
+    return imageToolDefinitions
+        .filter((tool) => !functionImageResult || tool.id !== "copyPrompt")
+        .map((tool) => ({
+            id: tool.id,
+            label: translate(tool.label),
+            icon: tool.icon(node),
+            group: tool.group,
+            order: tool.order,
+            section: tool.section ? translate(tool.section) : undefined,
+            description: tool.description ? translate(tool.description) : undefined,
+            active: tool.active?.(node),
+            onClick: () => tool.run(node, handlers),
+        }));
 }
 
 export type NineGridMenuItem = {

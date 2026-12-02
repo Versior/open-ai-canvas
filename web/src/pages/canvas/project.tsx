@@ -1340,7 +1340,7 @@ function CanvasViewportPage() {
                 // 没有工作流配置面板时，媒体节点仍按原逻辑打开自己的面板。
                 setDialogNodeId((current) => {
                     const currentNode = current ? nodesRef.current.find((item) => item.id === current) : undefined;
-                    return currentNode?.type === CanvasNodeType.Config ? current : isCanvasFunctionImageResult(node) ? null : node.id;
+                    return currentNode?.type === CanvasNodeType.Config ? current : isCanvasFunctionImageResult(node, nodesRef.current) ? null : node.id;
                 });
             }
         },
@@ -1369,7 +1369,7 @@ function CanvasViewportPage() {
                 node.type === CanvasNodeType.Drawing ||
                 node.type === CanvasNodeType.Panorama ||
                 node.type === ART_CRITIQUE_NODE_TYPE ||
-                isCanvasFunctionImageResult(node) ||
+                isCanvasFunctionImageResult(node, nodesRef.current) ||
                 (node.metadata?.workflowKind === "character" && (node.metadata.characterAssetId || node.metadata.officialAssetId))
             ) {
                 setDialogNodeId(null);
@@ -2438,7 +2438,7 @@ function CanvasViewportPage() {
     const renderCanvasNodePanel = useCallback(
         (panelNode: CanvasNodeData) => {
             // 已下线的电商节点只显示占位，不打开提示词面板。
-            if (isCanvasFunctionImageResult(panelNode) || isRetiredEcommerceNode(panelNode) || panelNode.type === CanvasNodeType.Script || panelNode.type === CanvasNodeType.Drawing) return null;
+            if (isCanvasFunctionImageResult(panelNode, nodesRef.current) || isRetiredEcommerceNode(panelNode) || panelNode.type === CanvasNodeType.Script || panelNode.type === CanvasNodeType.Drawing) return null;
             const emptyRemakeImage = panelNode.metadata?.videoRemake
                 ? connectionsRef.current
                       .filter((edge) => edge.toNodeId === panelNode.id)
@@ -3607,7 +3607,7 @@ function CanvasViewportPage() {
                             ) : null}
 
                             {dialogNode &&
-                            !isCanvasFunctionImageResult(dialogNode) &&
+                            !isCanvasFunctionImageResult(dialogNode, nodes) &&
                             !isRetiredEcommerceNode(dialogNode) &&
                             !isCanvasImageSourceNode(dialogNode) &&
                             !dialogNode.metadata?.fileUpload &&
@@ -3708,6 +3708,7 @@ function CanvasViewportPage() {
                                 onCreateEditCopy={(node) => duplicateNode(node.id, "linked-copy")}
                                 rotatingImage={rotatingNodeId !== null}
                                 node={isCanvasNodeMoving || deferDragOverlays || nodeImageSettingsOpen || emotionNodeId || angleNodeId ? null : toolbarNode}
+                                functionImageResult={isCanvasFunctionImageResult(toolbarNode, nodes)}
                                 workspaceMode={workspaceMode}
                                 viewport={viewport}
                                 containerRef={containerRef}
@@ -3881,12 +3882,13 @@ function CanvasViewportPage() {
 
                             <input ref={imageInputRef} type="file" accept="image/*,video/*,audio/mpeg,audio/wav,audio/x-wav,.mp3,.wav" className="hidden" onChange={handleImageInputChange} />
 
-                            <CanvasNodeInfoModal node={infoNode} open={Boolean(infoNode)} onClose={() => setInfoNodeId(null)} onMetadataChange={handleConfigNodeChange} />
+                            <CanvasNodeInfoModal node={infoNode} functionImageResult={isCanvasFunctionImageResult(infoNode, nodes)} open={Boolean(infoNode)} onClose={() => setInfoNodeId(null)} onMetadataChange={handleConfigNodeChange} />
 
                             {drama.summary && dramaAdoptNode ? <CanvasDramaAdoptModal node={dramaAdoptNode} nodes={nodes} summary={drama.summary} cast={drama.cast} onClose={drama.closeAdopt} onAdopted={drama.markAdopted} /> : null}
 
                             <CanvasMediaVersionModal
                                 node={mediaVersionNode}
+                                functionImageResult={isCanvasFunctionImageResult(mediaVersionNode, nodes)}
                                 onClose={() => setMediaVersionNodeId(null)}
                                 onAdopt={adoptNodeMediaVersion}
                                 onDelete={deleteNodeMediaVersion}

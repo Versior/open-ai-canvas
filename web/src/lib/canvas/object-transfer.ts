@@ -26,7 +26,7 @@ export function assertTransparentTransferSource(data: Uint8ClampedArray, size: P
         }
     }
     if (!hasVisiblePixel) throw new Error("透明来源图 · 图 2 完全透明，没有可贴入的像素");
-    throw new TransferSourceNeedsCutout(hasTransparency ? "透明来源图 · 图 2 没有透明外缘，请先去除背景或换一张透明 PNG。" : "透明来源图 · 图 2 完全不透明，请先去除背景或换一张透明 PNG。");
+    throw new TransferSourceNeedsCutout(hasTransparency ? "图 2 没有透明外缘。可以先本地去背或换一张透明 PNG。" : "图 2 完全不透明。可以先本地去背或换一张透明 PNG。");
 }
 
 function contains(region: ImageEditRegion, x: number, y: number) {

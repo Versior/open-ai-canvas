@@ -7,7 +7,7 @@ import { Tooltip } from "@/components/ui/base/tooltip";
 import { ModelPicker } from "@/components/model-picker";
 import { CachedResourceImage } from "@/components/cached-resource-image";
 import type { PairedEditSession } from "@/lib/canvas/paired-region-edit";
-import { inspectTransparentPasteSource, type LocalPngRequest } from "@/services/canvas-local-png-result";
+import { inspectTransparentPasteSource, prepareTransparentPasteSource, type LocalPngRequest } from "@/services/canvas-local-png-result";
 import { nanoid } from "nanoid";
 import { CanvasNodeType } from "@/types/canvas";
 import { canRestoreLocalEditDraft, createLocalEditDraft, localEditSettings, type LocalEditBinding, type LocalEditDraft } from "@/lib/canvas/local-edit";
@@ -139,6 +139,8 @@ function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSave
     const [source, setSource] = useState<{ url: string; element: HTMLImageElement; size: PixelSize } | null>(null);
     const [loadError, setLoadError] = useState("");
     const [transferSourceCheck, setTransferSourceCheck] = useState<Awaited<ReturnType<typeof inspectTransparentPasteSource>>>();
+    const [cutout, setCutout] = useState<{ id: string; blob: Blob }>();
+    const [cutoutUrl, setCutoutUrl] = useState<string>();
     const [transferSubject, setTransferSubject] = useState(pairedEdit?.subject || "");
     const [initial] = useState(() => (localEdit && localDraft?.size && canRestoreLocalEditDraft(localDraft, localEdit, localDraft.size) ? localDraft : undefined));
     const [regions, setRegions] = useState<ImageEditRegion[]>(initial?.regions || []);
@@ -158,8 +160,14 @@ function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSave
     const [error, setError] = useState("");
     const pending = useRef<AbortController | null>(null);
     const receipt = useRef({ selection: "", id: "" });
-    const [action, setAction] = useState<"save" | "submit" | null>(null);
+    const [action, setAction] = useState<"save" | "submit" | "cutout" | null>(null);
     useEffect(() => () => pending.current?.abort(), []);
+    useEffect(() => {
+        if (!cutout) return;
+        const url = URL.createObjectURL(cutout.blob);
+        setCutoutUrl(url);
+        return () => URL.revokeObjectURL(url);
+    }, [cutout]);
     useEffect(() => {
         if (!transparentSource) return;
         const controller = new AbortController();
@@ -312,12 +320,13 @@ function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSave
     const protocol = singleCrop ? resolveModelRequestConfig(submitSettings, submitSettings.model).interfaceType : undefined;
     const frame = singleCrop ? strictCropFrame(imageProfile, protocol, submitSettings) : undefined;
     const outputSizeIssue = singleCrop && !frame ? "请在生成设置选择固定画幅；自动尺寸不能用于裁片。" : "";
+    const transferSourceNeedsCutout = transferSourceCheck?.ok === false && transferSourceCheck.needsCutout && !cutout;
     const issue = recolor
         ? size && size.width * size.height > LOCAL_RECOLOR_MAX_PIXELS
             ? "本地换色上限为 1200 万像素，请先裁切原图。"
             : ""
         : transparentTransfer
-          ? transferSourceCheck?.ok
+          ? cutout || transferSourceCheck?.ok
               ? transparentTransferIssue(size, orderedRegions)
               : transferSourceCheck?.message || "正在检查透明来源图 · 图 2…"
           : (!cropOffer && modelIssue) || (size ? regionEditIssue(submitMode, imageProfile?.references, size, { pairedKind: pairedEdit?.kind, hasProtection, localEdit: !!localEdit, crop }) : "") || outputSizeIssue;
@@ -456,7 +465,7 @@ function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSave
         if (!localEdit || !size || !onSaveDraft) throw new Error("当前局改草稿不能保存");
         await onSaveDraft(createLocalEditDraft(localEdit, size, orderedRegions, prompt, draftSettings, recolor ? color : undefined, mode === "crop" ? "crop" : undefined));
     }
-    async function runAction(type: "save" | "submit", perform: (signal: AbortSignal) => Promise<unknown>) {
+    async function runAction(type: NonNullable<typeof action>, perform: (signal: AbortSignal) => Promise<unknown>) {
         if (pending.current) return;
         const request = new AbortController();
         pending.current = request;
@@ -471,16 +480,23 @@ function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSave
             if (!request.signal.aborted) setAction(null);
         }
     }
+    const removeTransferBackground = () =>
+        runAction("cutout", async (signal) => {
+            if (!transparentSource || !transferSourceNeedsCutout) return;
+            const blob = await prepareTransparentPasteSource(transparentSource, signal);
+            signal.throwIfAborted();
+            setCutout({ id: nanoid(), blob });
+        });
     const submit = () =>
         runAction("submit", async (signal) => {
             if (!source || !size) return;
             if (issue) return setError(issue);
             if (!editRegions.length) return setError("请先在图片上添加至少一个修改区");
             if (transparentTransfer || (recolor && localEdit)) {
-                const selection = JSON.stringify([size, orderedRegions, recolor ? color : null]);
+                const selection = JSON.stringify([size, orderedRegions, recolor ? color : null, cutout?.id]);
                 if (receipt.current.selection !== selection) receipt.current = { selection, id: nanoid() };
                 const output = { regions: orderedRegions, size, submissionId: receipt.current.id, signal };
-                if (transparentTransfer) await onConfirm({ ...output, operation: "paste", pairedEdit });
+                if (transparentTransfer) await onConfirm({ ...output, operation: "paste", pairedEdit, cutout: cutout?.blob });
                 else if (localEdit) {
                     await saveDraft();
                     signal.throwIfAborted();
@@ -662,7 +678,7 @@ function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSave
                                 {localEdit
                                     ? "框选修改区。要保留的手、脸或背景，另画保护区。"
                                     : transparentTransfer
-                                      ? "来源图必须已有透明外缘。框选一个迁入位置；保护区中的底图像素不变。"
+                                      ? "在目标底图上框选贴入位置。保护区中的像素会保留。"
                                       : transfer
                                         ? "在目标底图框选迁入位置；要保留的遮挡物可单独设为保护区。"
                                         : pairedEdit
@@ -678,18 +694,31 @@ function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSave
                     <div className="rgn-body" inert={!!action} role="group" aria-label="编辑参数" tabIndex={0} data-canvas-wheel-scroll>
                         <section className="rgn-section">
                             <h3 className="rgn-label">{localEdit ? "修改方式" : pairedEdit ? "来源素材" : "成品保护"}</h3>
-                            {pairedEdit ? (
+                            {transparentTransfer && cutout && cutoutUrl ? (
+                                <div className="rgn-transfer-preview">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <strong>去背预览 · 图 2</strong>
+                                        <Button
+                                            type="text"
+                                            size="small"
+                                            onClick={() => {
+                                                setCutout(undefined);
+                                                setCutoutUrl(undefined);
+                                                setError("");
+                                            }}
+                                        >
+                                            撤销去背
+                                        </Button>
+                                    </div>
+                                    <img src={cutoutUrl} alt="来源图去背预览" />
+                                </div>
+                            ) : pairedEdit ? (
                                 <div className="flex items-center gap-3 rounded-lg border border-border p-2">
                                     <span className="size-14 shrink-0 overflow-hidden rounded-md bg-foreground/5">
-                                        <CachedResourceImage
-                                            storageKey={pairedEdit.source.storageKey}
-                                            variant="thumbnail"
-                                            alt={transparentTransfer ? "本次透明素材来源图" : transfer ? "本次迁移的来源图" : "本次试穿的指定服装"}
-                                            className="size-full object-contain"
-                                        />
+                                        <CachedResourceImage storageKey={pairedEdit.source.storageKey} variant="thumbnail" alt={transfer ? "本次迁移的来源图" : "本次试穿的指定服装"} className="size-full object-contain" />
                                     </span>
                                     <div className="min-w-0 flex-1">
-                                        <strong>{transparentTransfer ? "透明来源图 · 图 2" : transfer ? "来源图 · 图 2" : "指定服装 · 图 2"}</strong>
+                                        <strong>{transfer ? "来源图 · 图 2" : "指定服装 · 图 2"}</strong>
                                         <p className="truncate">{pairedEdit.source.title}</p>
                                     </div>
                                 </div>
@@ -722,12 +751,12 @@ function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSave
                                 />
                             )}
                             <div className="rgn-policy" data-blocked={!!issue}>
-                                <p role={transparentTransfer && transferSourceCheck?.ok === false ? "alert" : "status"}>
+                                <p role={transparentTransfer && !cutout && transferSourceCheck?.ok === false ? "alert" : "status"}>
                                     {issue ||
                                         (recolor
                                             ? "按选区换色，保留明暗，不自动识别衣物。下载不上传；生成到画布只保存成品，不调用模型。"
                                             : transparentTransfer
-                                              ? "只接受已抠好的透明 PNG；本地合成不调用模型、不创建任务、不扣费。"
+                                              ? "点击贴入后生成 PNG，保留两张原图。"
                                               : cropOffer
                                                 ? "暂无已验证的严格蒙版型号。可用裁片重绘，成品的框外与保护区保留原像素。"
                                                 : cropRedraw
@@ -743,7 +772,15 @@ function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSave
                                     )}
                                     {localEdit && issue && <span className="block">选区仍可保存为草稿，不会扣费。</span>}
                                 </p>
-                                {transparentTransfer && transferSourceCheck?.ok === false && transferSourceCheck.needsCutout && onSwitchTransferToAi ? (
+                                {transparentTransfer && transferSourceNeedsCutout && (
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <Button loading={action === "cutout"} onClick={removeTransferBackground}>
+                                            本地去背
+                                        </Button>
+                                        <p>在浏览器里分离整个前景，免费。</p>
+                                    </div>
+                                )}
+                                {transparentTransfer && transferSourceNeedsCutout && onSwitchTransferToAi ? (
                                     <div className="mt-2 grid gap-2">
                                         <label className="grid gap-1">
                                             迁移对象

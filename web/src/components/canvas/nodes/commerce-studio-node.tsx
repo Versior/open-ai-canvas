@@ -122,7 +122,7 @@ export function CommerceStudioNode({ kind, node, inputs, nodeById, onPick, onPat
     const receipts = rows.map((row) => ({ row, receipt: batchRowReceipt(node, row, nodeById.get(row.outputNodeId || "")) }));
     const pending = receipts.filter((i) => i.row.enabled && i.receipt.state === "draft").map((i) => i.row.id);
     const busyInputs = JSON.stringify([node.id, signature, o, locked]);
-    const executionControl = tool.mode === "hybrid" && !frozen && (kind === "studio-mesh" || execution === "local" || !!node.metadata?.printExtraction || !!node.metadata?.productScenes) && (
+    const executionControl = tool.mode === "hybrid" && !frozen && (
         <fieldset className="studio-controls" disabled={locked} data-canvas-no-zoom onMouseDown={(e) => e.stopPropagation()}>
             <label>
                 处理方式

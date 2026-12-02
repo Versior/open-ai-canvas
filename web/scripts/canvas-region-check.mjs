@@ -300,6 +300,16 @@ async function runChecks() {
             return route.fulfill({ json: { code: 0, msg: "", data } });
         };
     const checkMode = process.argv[3];
+    const deliveryInputs = { contextOptions, fixture, project, asset, date, mediaOrigin, sourceId, image, observe, accesses, uploadKeys, unexpected, pageErrors, savedId };
+    if (checkMode === "print-delivery" || checkMode === "delivery") {
+        await context.route(/^https?:/, fixture(project));
+        await page.goto(`${origin}/canvas/${project.id}`, { waitUntil: "domcontentloaded" });
+        const check = checkMode === "print-delivery" ? checkLocalPrintDelivery : checkFileDelivery;
+        await check({ ...deliveryInputs, page, context });
+        assert.deepEqual(unexpected, []);
+        assert.deepEqual(pageErrors, []);
+        return;
+    }
     if (checkMode === "theme") {
         await checkCanvasTheme({ browser, contextOptions, origin, fixture, project });
         assert.deepEqual(unexpected, []);
@@ -358,11 +368,13 @@ async function runChecks() {
         return;
     }
     if (checkMode !== "palette") {
-        const originals = checkMode === "opaque-paste" && process.argv[4] && process.argv[5] ? await Promise.all([readFile(process.argv[4]), readFile(process.argv[5])]) : undefined;
-        await checkTransparentTransfer({ page, context, origin, mediaOrigin, files, project, asset, fixture, fashionAssets, accesses, waitForSave, opaque: checkMode === "opaque-paste", originals });
+        const cutout = checkMode === "cutout-paste";
+        const opaque = cutout || checkMode === "opaque-paste";
+        const originals = opaque && process.argv[4] && process.argv[5] ? await Promise.all([readFile(process.argv[4]), readFile(process.argv[5])]) : undefined;
+        await checkTransparentTransfer({ page, context, origin, mediaOrigin, files, project, asset, fixture, fashionAssets, accesses, waitForSave, opaque, cutout, originals });
         assert.deepEqual(unexpected, []);
         assert.deepEqual(pageErrors, []);
-        if (checkMode === "paste" || checkMode === "opaque-paste") return;
+        if (checkMode === "paste" || opaque) return;
     }
     await context.close();
     context = await browser.newContext(contextOptions);
@@ -678,9 +690,17 @@ async function runChecks() {
     await page.locator(`[data-node-id="${placedId}"]`).waitFor();
     console.log("PASS Chrome: left rail search, keyboard/click, cancel, zoomed drop, undo/redo, save and reopen; no generation or billing write.");
 
+    await checkLocalPrintDelivery({ ...deliveryInputs, page });
+    await checkFileDelivery({ ...deliveryInputs, page, context });
+}
+
+async function checkLocalPrintDelivery({ page, contextOptions, project, fixture, savedId, sourceId, accesses, uploadKeys, unexpected }) {
     await page.locator('[data-node-id="source"]').click({ position: { x: 18, y: 24 } });
     await addFunctionNode(page, "印花提取");
     const print = page.getByRole("region", { name: "印花提取工作区" });
+    const printMode = print.getByRole("combobox", { name: "处理方式" });
+    assert.equal(await printMode.inputValue(), "model");
+    await printMode.selectOption("local");
     await print.getByRole("button", { name: "选择区域" }).click();
     const crop = page.getByRole("dialog", { name: "选择印花区域" });
     await crop.getByRole("button", { name: "1:1", exact: true }).click();
@@ -739,18 +759,20 @@ async function runChecks() {
     console.log("PASS Chrome: original -> cropped print PNG 360x360; 24,500 foreground / 105,100 transparent / 0 wrong pixels; upload failure, retry, same bytes after reopening.");
     await checkPrintHandoff({ browser, contextOptions, origin, project, fixture, savedId, bytes, uploadKeys, waitForSave, unexpected });
     assert.deepEqual(unexpected, []);
+}
+
+async function checkFileDelivery({ page, context, contextOptions, fixture, project, asset, date, mediaOrigin, sourceId, image, observe, accesses, uploadKeys, unexpected, pageErrors }) {
     await page.locator('[data-node-id="source"]').click({ position: { x: 18, y: 24 } });
     await addFunctionNode(page, "一键详情页");
     const detail = page.getByRole("region", { name: "一键详情页工作区" });
-    await detail.getByRole("button", { name: "编排三屏草稿" }).click();
     const facts = detail.getByRole("textbox", { name: "已核实的商品事实" });
-    assert.equal(await detail.getByRole("button", { name: "配置生成 3 屏" }).isDisabled(), true);
+    assert.equal(await detail.getByRole("button", { name: "生成 3 屏" }).isDisabled(), true);
     await facts.fill("货号 T1，授权实拍。未确认材质和售价。");
     const headings = detail.getByRole("textbox", { name: /本地标题/ });
     assert.equal(await headings.count(), 3);
     await headings.first().fill("实拍展示");
     await detail.getByRole("checkbox").nth(1).uncheck();
-    assert.equal(await detail.getByRole("button", { name: "配置生成 2 屏" }).isEnabled(), true);
+    assert.equal(await detail.getByRole("button", { name: "生成 2 屏" }).isEnabled(), true);
     assert.equal(await detail.getByRole("button", { name: "下载详情页 ZIP" }).isDisabled(), true);
     const suite = () => project.nodes.find((n) => n.type === "product-detail-page");
     await waitForSave(
@@ -761,7 +783,7 @@ async function runChecks() {
     await facts.waitFor();
     assert.equal(await headings.first().inputValue(), "实拍展示");
     assert.equal(await detail.getByRole("checkbox").nth(1).isChecked(), false);
-    assert.equal(await detail.getByRole("button", { name: "配置生成 2 屏" }).isEnabled(), true);
+    assert.equal(await detail.getByRole("button", { name: "生成 2 屏" }).isEnabled(), true);
     console.log("PASS Chrome: independent detail node, connected SKU, 3-screen draft, checked facts, editable copy, selected counts and saved draft after reopening.");
 
     // Seed completed task receipts as HTTP fixtures, not model calls. Export must use
@@ -1086,10 +1108,14 @@ async function runChecks() {
     await page.locator('[data-node-id="source"]').click({ position: { x: 18, y: 24 } });
     await addFunctionNode(page, "商品裂变");
     const sceneCard = () => page.getByRole("region", { name: "商品裂变工作区" });
-    for (const label of ["暖砂", "雾蓝"]) await sceneCard().getByRole("checkbox", { name: label }).check();
+    const sceneMode = sceneCard().getByRole("combobox", { name: "处理方式" });
+    assert.equal(await sceneMode.inputValue(), "model");
+    await sceneMode.selectOption("local");
+    for (const label of ["棚拍白", "暖砂", "雾蓝"]) await sceneCard().getByRole("checkbox", { name: label }).check();
     await waitForSave(() => sceneProject.nodes.find((n) => n.type === "product-variation")?.metadata.productScenes.length === 3, "background selections must reach actual save");
     await page.reload({ waitUntil: "domcontentloaded" });
     await sceneCard().getByText("已选 3 个背景 · PNG").waitFor();
+    assert.equal(await sceneMode.inputValue(), "local");
     const [scenesZip] = await Promise.all([page.waitForEvent("download"), sceneCard().getByRole("button", { name: "下载换景 ZIP" }).click()]);
     assert.match(scenesZip.suggestedFilename(), /保真换景\.zip$/);
     const sceneFiles = unzipSync(await readFile(await scenesZip.path()));

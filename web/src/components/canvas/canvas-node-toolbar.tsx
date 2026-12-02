@@ -18,6 +18,7 @@ import { generationErrorMessage } from "@/lib/generation-error";
 import { useCopyText } from "@/hooks/use-copy-text";
 import { producedModelLabel } from "@/lib/canvas/produced-model";
 import { nodeGenerationPrompt } from "@/lib/canvas/generation-contract";
+import { isCanvasFunctionImageResult } from "@/lib/canvas/canvas-image-source";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
 import { useEffectiveConfig } from "@/stores/use-config-store";
 import { CanvasNodeType, type CanvasNodeData, type CanvasNodeMetadata, type CanvasWorkspaceMode, type Position, type ViewportTransform } from "@/types/canvas";
@@ -29,6 +30,7 @@ import { useCanvasNodeResizeMotion } from "./canvas-node-resize-motion";
 
 type CanvasNodeToolbarProps = {
     node: CanvasNodeData | null;
+    functionImageResult?: boolean;
     viewport: ViewportTransform;
     containerRef: RefObject<HTMLDivElement | null>;
     onKeep: (nodeId: string) => void;
@@ -104,6 +106,7 @@ type ToolbarTool = {
 
 export function CanvasNodeToolbar({
     node,
+    functionImageResult = isCanvasFunctionImageResult(node),
     viewport,
     containerRef,
     onKeep,
@@ -287,28 +290,32 @@ export function CanvasNodeToolbar({
         }
         copyText(prompt, "提示词已复制");
     };
-    const imageTools = buildImageToolbarTools(node, {
-        onUpload,
-        onToggleFreeResize,
-        onAnnotate,
-        onAnnotationEdit,
-        onTextEdit,
-        onRegionEdit,
-        onRemoveBackground,
-        onLayerDecomposition,
-        onEmotion,
-        onPortraitTexture,
-        onCrop,
-        onUpscale,
-        onSuperResolve,
-        onAngle,
-        onLighting,
-        onPanorama,
-        onPrevis,
-        onViewImage,
-        onCopyPrompt: copyImagePrompt,
-        onReversePrompt,
-    });
+    const imageTools = buildImageToolbarTools(
+        node,
+        {
+            onUpload,
+            onToggleFreeResize,
+            onAnnotate,
+            onAnnotationEdit,
+            onTextEdit,
+            onRegionEdit,
+            onRemoveBackground,
+            onLayerDecomposition,
+            onEmotion,
+            onPortraitTexture,
+            onCrop,
+            onUpscale,
+            onSuperResolve,
+            onAngle,
+            onLighting,
+            onPanorama,
+            onPrevis,
+            onViewImage,
+            onCopyPrompt: copyImagePrompt,
+            onReversePrompt,
+        },
+        functionImageResult,
+    );
 
     // 构建 ToolContext——供注册表解析工具
     const nodeHoverHandlers = {
@@ -363,6 +370,7 @@ export function CanvasNodeToolbar({
         canRedo: false,
         node,
         nodeMetadata: node.metadata,
+        functionImageResult,
         extractingVideoFrames,
         extractingAudio,
         trimmingVideo,
@@ -733,6 +741,7 @@ function NodeDockMenuButton({
 
 export function CanvasNodeInfoModal({
     node,
+    functionImageResult = isCanvasFunctionImageResult(node),
     open,
     onClose,
     onMetadataChange,
@@ -740,6 +749,7 @@ export function CanvasNodeInfoModal({
     onUnauthorized,
 }: {
     node: CanvasNodeData | null;
+    functionImageResult?: boolean;
     open: boolean;
     onClose: () => void;
     onMetadataChange?: (nodeId: string, metadata: Partial<CanvasNodeMetadata>) => void;
@@ -753,6 +763,7 @@ export function CanvasNodeInfoModal({
     const [assetCategory, setAssetCategory] = useState<CanvasAssetCategory>("other");
     const imageBytes = node?.type === CanvasNodeType.Image ? node.metadata?.bytes || (node.metadata?.content?.startsWith("data:") ? getDataUrlByteSize(node.metadata.content) : 0) : 0;
     const generationRows = node ? nodeGenerationRows(node, producedModelLabel(config, node.metadata?.model), producedModelLabel(config, node.metadata?.producedModel)) : [];
+    const prompt = node && !functionImageResult ? nodeGenerationPrompt(node) : "";
     const batchCount = node?.type === CanvasNodeType.Image ? node.metadata?.batchChildIds?.length || 0 : 0;
     const nodeTypeLabel =
         node?.type === CanvasNodeType.Text
@@ -853,12 +864,12 @@ export function CanvasNodeInfoModal({
                             </section>
                         ) : null}
 
-                        {nodeGenerationPrompt(node) ? (
+                        {prompt ? (
                             <section className="canvas-node-inspector-section">
                                 <div className="canvas-node-inspector-section-heading">
                                     <span>提示词</span>
                                 </div>
-                                <div className="canvas-node-inspector-copy canvas-node-inspector-prompt">{nodeGenerationPrompt(node)}</div>
+                                <div className="canvas-node-inspector-copy canvas-node-inspector-prompt">{prompt}</div>
                             </section>
                         ) : null}
 
