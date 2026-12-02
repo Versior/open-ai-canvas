@@ -95,7 +95,7 @@ export function ChannelModelEditor({
     const busyRef = useRef(false);
     const dirtyRef = useRef(Boolean(draftValues && (editing || copiedFrom)));
     const [fullCopySource, setFullCopySource] = useState(copiedFrom);
-    const copying = Boolean(!editing && (fullCopySource || copiedFrom || (draftValues && (initialValues.capability !== "video" || /-copy(?:-\d+)?$/.test(draftValues.modelKey || "")))));
+    const copying = Boolean(!editing && (fullCopySource || copiedFrom || draftValues?.copyMode === "duplicate"));
     const importing = Boolean(editing && fullCopySource);
     const explicitProtocol = useRef(false);
     const preserveConfiguredProtocol = useRef(Boolean(copiedFrom));

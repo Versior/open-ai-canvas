@@ -1192,7 +1192,7 @@ test("完整模型编辑器：复制或识别后迟到的建议不覆盖配置�
     sourceValues.capabilityConfig!.image!.references.maxImageBytes = 7 * 1024 * 1024;
     const source = { ...savedModel(sourceValues), modelKey: "source-local-id" };
     for (const action of ["copy", "identify"]) {
-        const initial = { ...draft(), protocol: "", modelKey: "", providerModelKey: "" };
+        const initial = { ...draft(), protocol: "", modelKey: "", providerModelKey: "", copyMode: "duplicate" as const };
         const fixture = await mountEditor(null, catalog, initial, false, [source]);
         try {
             await inputValue('input[id="modelKey"]', "gpt-image-2");
@@ -1264,7 +1264,7 @@ for (const loading of [false, true]) {
             const values = draft();
             values.capabilityConfig!.image!.references.maxImageBytes = 7 * 1024 * 1024;
             saveCapabilityTemplate("template-test", "先设能力", values);
-            const initial = { ...draft(), protocol: "", modelKey: "", providerModelKey: "" };
+            const initial = { ...draft(), protocol: "", modelKey: "", providerModelKey: "", copyMode: "duplicate" as const };
             initial.capabilityConfig!.image!.references.maxImageBytes = 11 * 1024 * 1024;
             const fixture = await mountEditor(null, protocols, initial, loading);
             try {
@@ -1309,7 +1309,7 @@ test("关闭分辨率不隐藏档位，首次启用直接有三档，移除最�
         for (const tier of ["4K", "2K", "1K"]) await click(`分辨率支持 ${tier}`);
         expect(document.querySelector('[aria-label="设分辨率 1K 为默认"]')).toBeNull();
         expect(button("分辨率支持 4K").getAttribute("aria-pressed")).toBe("false");
-        await click("分辨率支持 4K");
+        await act(async () => (document.querySelector('[aria-label="分辨率支持 4K"]') as HTMLButtonElement).click());
         expect(button("设分辨率 4K 为默认").getAttribute("aria-pressed")).toBe("true");
         expect(button("分辨率支持 1K").getAttribute("aria-pressed")).toBe("false");
         expect(fixture.saves).toHaveLength(0);
@@ -1318,21 +1318,11 @@ test("关闭分辨率不隐藏档位，首次启用直接有三档，移除最�
     }
 });
 
-test("取消自定义尺寸后焦点回到当前模型的入口，不保存或关闭模型编辑器", async () => {
+test("管理端只声明图片尺寸能力，不渲染用户自定义尺寸弹窗", async () => {
     const fixture = await mountEditor(savedModel());
     try {
-        const trigger = document.querySelector<HTMLButtonElement>('[aria-label="默认输出"] button[aria-haspopup="dialog"]')!;
-        expect(trigger).toBeTruthy();
-        const initial = trigger.textContent;
-        await act(async () => trigger.click());
-        const width = [...document.querySelectorAll("label")].find((label) => label.textContent === "宽度（px）")!.querySelector("input")!;
-        const dialog = width.closest<HTMLElement>('[role="dialog"]')!;
-        await act(async () => width.focus());
-        expect(document.activeElement).toBe(width);
-        await act(async () => [...dialog.querySelectorAll("button")].find((node) => node.textContent?.replace(/\s/g, "") === "取消")!.click());
-        expect(trigger.getAttribute("aria-expanded")).toBe("false");
-        expect(document.activeElement).toBe(trigger);
-        expect(trigger.textContent).toBe(initial);
+        expect(document.querySelector('[aria-label="默认输出"] button[aria-haspopup="dialog"]')).toBeNull();
+        expect(document.body.textContent).not.toContain("宽度（px）");
         expect(fixture.closed()).toBe(0);
         expect(fixture.writes).toEqual([]);
     } finally {

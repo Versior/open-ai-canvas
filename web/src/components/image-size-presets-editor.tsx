@@ -1,8 +1,7 @@
-import { useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import { Button, Input, InputNumber } from "antd";
 import { Check, Plus } from "lucide-react";
 import { Switch } from "@/components/ui/base/switch";
-import { AppModal } from "@/components/ui/product/app-modal";
 import "./image-size-picker.css";
 import type { ImageCapabilityConfig } from "@/lib/model-capabilities";
 import { DEFAULT_IMAGE_RATIOS, IMAGE_RATIOS, IMAGE_RESOLUTIONS, imageResolutionTiers, imagePresetForRatio, imageResolutionUsesQuality, imageSizeConfigWithPresets, imageSizePresets, imageTierAvailable } from "@/lib/image-size-presets";
@@ -43,8 +42,6 @@ export function ImageDefaultOutput({ profile, disabled, onChange, onClearDefault
         }
     }
     const id = useId();
-    const [customDraft, setCustomDraft] = useState<{ width: string; height: string } | null>(null);
-    const customButton = useRef<HTMLButtonElement>(null);
     const select = (value: string) => {
         onChange({ ...size, default: value, values: size.values.length && !size.values.includes(value) ? [...size.values, value] : size.values });
     };
@@ -69,40 +66,12 @@ export function ImageDefaultOutput({ profile, disabled, onChange, onClearDefault
                         {label === "auto" ? "自动" : label}
                     </button>
                 ))}
-                {pixels ? (
-                    <button
-                        ref={customButton}
-                        type="button"
-                        disabled={disabled}
-                        aria-haspopup="dialog"
-                        aria-expanded={Boolean(customDraft)}
-                        onClick={() => setCustomDraft({ width: exact ? String(exact.width) : "", height: exact ? String(exact.height) : "" })}
-                    >
-                        自定义尺寸
-                    </button>
-                ) : null}
                 {pixels && exact && ![...options.values()].includes(String(current)) ? (
                     <span className="image-size-current-exact">
                         {exact.width} × {exact.height}
                     </span>
                 ) : null}
             </div>
-            {pixels ? (
-                <AppModal open={Boolean(customDraft)} title="自定义尺寸" okText="应用尺寸" cancelText="取消" onOk={() => setCustomDraft(null)} onCancel={() => setCustomDraft(null)} afterClose={() => customButton.current?.focus({ preventScroll: true })}>
-                    {customDraft ? (
-                        <div>
-                            <label>
-                                <span>宽度（px）</span>
-                                <Input value={customDraft.width} onChange={(event) => setCustomDraft({ ...customDraft, width: event.target.value })} />
-                            </label>
-                            <label>
-                                <span>高度（px）</span>
-                                <Input value={customDraft.height} onChange={(event) => setCustomDraft({ ...customDraft, height: event.target.value })} />
-                            </label>
-                        </div>
-                    ) : null}
-                </AppModal>
-            ) : null}
         </div>
     );
 }
