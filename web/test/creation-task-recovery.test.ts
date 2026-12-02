@@ -31,7 +31,12 @@ describe("首页创作：页面没跟上 ≠ 生成失败", () => {
         const originalAdapter = apiClient.defaults.adapter;
         const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
         const requests: string[] = [];
-        if (!originalWindow) Object.defineProperty(globalThis, "window", { configurable: true, value: new EventTarget() });
+        const walletEvents = new EventTarget();
+        let walletUpdates = 0;
+        walletEvents.addEventListener("wallet:updated", () => {
+            walletUpdates += 1;
+        });
+        Object.defineProperty(globalThis, "window", { configurable: true, value: walletEvents });
         apiClient.defaults.adapter = async (config) => {
             requests.push(`${config.method} ${config.url}`);
             return { config, status: 200, statusText: "OK", headers: {}, data: { code: 0, data: { task: saved, recovered: true, billingSettled: true, providerStatus: "succeeded" } } };
@@ -44,9 +49,11 @@ describe("首页创作：页面没跟上 ≠ 生成失败", () => {
             const recovery = await recoverMissingVideoResult(failed, signal);
             expect(recovery?.task).toEqual(saved);
             expect(requests).toEqual(["post /tasks/task-1/query-provider"]);
+            expect(walletUpdates).toBe(1);
         } finally {
             apiClient.defaults.adapter = originalAdapter;
-            if (!originalWindow) Reflect.deleteProperty(globalThis, "window");
+            if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow);
+            else Reflect.deleteProperty(globalThis, "window");
         }
     });
 
