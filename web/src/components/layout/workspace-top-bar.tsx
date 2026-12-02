@@ -1,4 +1,4 @@
-import { ChevronRight, Coins, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { Coins, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { Link, useLocation } from "react-router";
 import { useTranslation } from "react-i18next";
 import { currentLocale } from "@/i18n";

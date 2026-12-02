@@ -1,6 +1,6 @@
 ---
 id: cloud-agent-system
-version: 23
+version: 25
 ---
 
 # Cloud Agent 行为合同

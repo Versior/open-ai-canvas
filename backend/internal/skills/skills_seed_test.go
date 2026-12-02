@@ -4,13 +4,16 @@ import (
 	"errors"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"yingce/backend/builtin"
 	"yingce/backend/internal/model"
+	"yingce/backend/internal/repository"
 
+	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
 
