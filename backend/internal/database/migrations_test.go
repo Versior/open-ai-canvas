@@ -163,7 +163,7 @@ func TestMigrateSchemaRecordsAndValidatesVersion(t *testing.T) {
 	}
 }
 
-func TestMigrateSchemaV118PreservesLegacyDramaVideoLengths(t *testing.T) {
+func TestMigrateSchemaV128PreservesLegacyDramaVideoLengths(t *testing.T) {
 	db, err := Open(Config{Driver: "sqlite", DSN: "file:" + t.Name() + "?mode=memory&cache=shared"})
 	if err != nil {
 		t.Fatal(err)
@@ -180,7 +180,7 @@ func TestMigrateSchemaV118PreservesLegacyDramaVideoLengths(t *testing.T) {
 		"ALTER TABLE drama_segments DROP COLUMN prompt_content_duration_ms",
 		"ALTER TABLE drama_segments DROP COLUMN video_content_duration_ms",
 		"ALTER TABLE drama_takes DROP COLUMN content_duration_ms",
-		"DELETE FROM schema_migrations WHERE version = 118",
+		"DELETE FROM schema_migrations WHERE version >= 128",
 		"INSERT INTO drama_segments (id, video_resource_id, prompt_seconds, video_seconds) VALUES ('segment', 'video', 15, 15)",
 		"INSERT INTO drama_takes (id, owner_id, kind, resource_id, duration_ms) VALUES ('take', 'segment', 'video', 'video', 14940)",
 	} {

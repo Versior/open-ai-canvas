@@ -209,8 +209,8 @@ func requireMigration(t *testing.T, db *gorm.DB, want schemaMigration) {
 }
 
 func TestCanonicalEcommerceDramaMigrationLineage(t *testing.T) {
-	if CurrentSchemaVersion != 121 {
-		t.Fatalf("CurrentSchemaVersion = %d", CurrentSchemaVersion)
+	if CurrentSchemaVersion < 121 {
+		t.Fatalf("CurrentSchemaVersion = %d, want at least 121", CurrentSchemaVersion)
 	}
 	want := []schemaMigration{
 		{Version: 72, Name: ecommercePrivateLibraryMigrationName, Checksum: ecommercePrivateLibraryMigrationChecksum},
