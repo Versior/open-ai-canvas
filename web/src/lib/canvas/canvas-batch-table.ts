@@ -1,4 +1,5 @@
 import { nanoid } from "nanoid";
+import { batchTableContentScale } from "./canvas-panel-layout.mjs";
 import { isFashionBatchType } from "./fashion-batch";
 import { isStudioModel } from "./commerce-studio";
 
@@ -154,6 +155,10 @@ export function batchReferenceColumnId(handleId?: string) {
     return handleId?.startsWith(BATCH_REFERENCE_HANDLE_PREFIX) ? handleId.slice(BATCH_REFERENCE_HANDLE_PREFIX.length) : undefined;
 }
 
+export function batchReferenceHandleOffset(index: number) {
+    return BATCH_REFERENCE_HANDLE_TOP + index * BATCH_REFERENCE_HANDLE_GAP;
+}
+
 export function batchReferenceHandleY(node: CanvasNodeData, handleId?: string) {
     if (node.type !== "batch-table") return undefined;
     if (node.metadata?.ecommerceFlowId) return undefined;
@@ -161,17 +166,18 @@ export function batchReferenceHandleY(node: CanvasNodeData, handleId?: string) {
     const columns = batchReferenceColumns(node.metadata?.batchTable);
     const index = columnId ? columns.findIndex((column) => column.id === columnId) : 0;
     if (index < 0) return undefined;
-    return node.position.y + BATCH_REFERENCE_HANDLE_TOP + index * BATCH_REFERENCE_HANDLE_GAP;
+    return node.position.y + batchReferenceHandleOffset(index) * batchTableContentScale(node);
 }
 
 export function batchReferenceHandleAtY(node: CanvasNodeData, worldY: number, hitRadius = 18) {
     if (node.type !== "batch-table") return undefined;
     if (node.metadata?.ecommerceFlowId) return undefined;
     const columns = batchReferenceColumns(node.metadata?.batchTable);
+    const scale = batchTableContentScale(node);
     let nearestIndex = -1;
     let nearestDistance = Number.POSITIVE_INFINITY;
     columns.forEach((_, index) => {
-        const distance = Math.abs(worldY - (node.position.y + BATCH_REFERENCE_HANDLE_TOP + index * BATCH_REFERENCE_HANDLE_GAP));
+        const distance = Math.abs(worldY - (node.position.y + batchReferenceHandleOffset(index) * scale));
         if (distance < nearestDistance) {
             nearestDistance = distance;
             nearestIndex = index;

@@ -1,4 +1,4 @@
-import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
 import { Button, Switch } from "antd";
 import { AntTooltip as Tooltip } from "@/components/ui/base/tooltip/ant-tooltip";
 import { Film, Image as ImageIcon, LoaderCircle, Maximize2, Minus, Play, Plus, Rows3, Trash2, Upload } from "lucide-react";
@@ -7,13 +7,12 @@ import { CachedResourceImage } from "@/components/cached-resource-image";
 import { CanvasResourceMentionTextarea } from "@/components/canvas/canvas-resource-mention-textarea";
 import { AppModal } from "@/components/ui/product/app-modal";
 import {
-    BATCH_REFERENCE_HANDLE_GAP,
-    BATCH_REFERENCE_HANDLE_TOP,
     MAX_BATCH_REFERENCE_COLUMNS,
     MIN_BATCH_REFERENCE_COLUMNS,
     batchPromptForRow,
     batchReferenceColumns,
     batchReferenceHandleId,
+    batchReferenceHandleOffset,
     batchReferenceMentionToken,
     batchTextColumns,
     batchRowReady as rowReady,
@@ -22,9 +21,10 @@ import type { CanvasResourceReference } from "@/lib/canvas/canvas-resource-refer
 import type { CanvasTheme } from "@/lib/canvas-theme";
 import type { CanvasBatchOperation, CanvasBatchRow, CanvasBatchTableData, CanvasConnection, CanvasGenerationBatch, CanvasGenerationBatchItem, CanvasNodeData } from "@/types/canvas";
 import { generationErrorMessage } from "@/lib/generation-error";
-import { BATCH_COLUMN_HEADER_HEIGHT, BATCH_ROW_HEIGHT, batchOutputResultPending, batchRowInputChanged, type BatchScroll } from "@/lib/canvas/canvas-batch-references";
+import { BATCH_COLUMN_HEADER_HEIGHT, BATCH_ROW_HEIGHT, BATCH_TABLE_HEADER_HEIGHT, batchOutputResultPending, batchRowInputChanged, type BatchScroll } from "@/lib/canvas/canvas-batch-references";
 import { batchRenderedRowIndices, batchVisibleRowRange, BATCH_VIRTUAL_ROW_THRESHOLD } from "@/lib/canvas/canvas-batch-window";
 import { sameBatchReferenceNode } from "@/lib/canvas/canvas-batch-row-equality";
+import { batchTableContentScale } from "@/lib/canvas/canvas-panel-layout.mjs";
 import { CanvasFunctionGenerationSettings } from "./canvas-function-generation-settings";
 import { useEffectiveConfig } from "@/stores/use-config-store";
 
@@ -103,7 +103,8 @@ export function CanvasBatchTableNodeContent({ node, nodes, connections, batch, t
     const suppressClickRef = useRef(false);
     const scrollRef = useRef<HTMLDivElement>(null);
     const scrollFrameRef = useRef<number | null>(null);
-    const [visibleRange, setVisibleRange] = useState(() => batchVisibleRowRange(table.rows.length, 0, node.height - 121));
+    const contentScale = batchTableContentScale(node);
+    const [visibleRange, setVisibleRange] = useState(() => batchVisibleRowRange(table.rows.length, 0, node.height / contentScale - BATCH_TABLE_HEADER_HEIGHT));
     const [focusedRowId, setFocusedRowId] = useState<string | null>(null);
     const rowCountRef = useRef(table.rows.length);
     rowCountRef.current = table.rows.length;
@@ -231,7 +232,13 @@ export function CanvasBatchTableNodeContent({ node, nodes, connections, batch, t
     });
 
     return (
-        <div data-canvas-batch-table data-canvas-no-zoom data-canvas-wheel-scroll className="relative flex h-full w-full flex-col overflow-visible text-xs" style={{ color: theme.node.text }}>
+        <div
+            data-canvas-batch-table
+            data-canvas-no-zoom
+            data-canvas-wheel-scroll
+            className="canvas-function-surface absolute left-0 top-0 flex flex-col overflow-visible text-xs"
+            style={{ "--canvas-function-scale": contentScale, color: theme.node.text } as CSSProperties}
+        >
             {!readOnly ? <BatchReferenceHandles columns={referenceColumns} theme={theme} onConnectStart={onConnectStart} onConnectDrop={onConnectDrop} /> : null}
 
             <div className="shrink-0 overflow-hidden rounded-t-[inherit] border-b" style={{ borderColor: theme.node.stroke, background: subtleSurface }}>
@@ -547,7 +554,7 @@ function BatchReferenceHandle({ column, index, theme, commonStyle, onConnectStar
     }, []);
     return (
         <Tooltip title={`${column.label} · 按列填充：一张图供各行共用，多张图按顺序分配；也可直接连到目标格`} placement="left">
-            <button type="button" data-icon-only aria-label={`${column.label}连线点`} className="group absolute z-[var(--node-z-handle)] grid place-items-center rounded-full outline-none" style={{ ...commonStyle, top: BATCH_REFERENCE_HANDLE_TOP + index * BATCH_REFERENCE_HANDLE_GAP, cursor: "crosshair" }} onPointerEnter={(event) => { setHovered(true); update(event); }} onPointerMove={update} onPointerLeave={reset} onPointerDown={(event) => { event.stopPropagation(); onConnectStart(event, handleId); }} onPointerUp={(event) => { event.stopPropagation(); onConnectDrop?.(event, handleId); }}>
+            <button type="button" data-icon-only aria-label={`${column.label}连线点`} className="group absolute z-[var(--node-z-handle)] grid place-items-center rounded-full outline-none" style={{ ...commonStyle, top: batchReferenceHandleOffset(index), cursor: "crosshair" }} onPointerEnter={(event) => { setHovered(true); update(event); }} onPointerMove={update} onPointerLeave={reset} onPointerDown={(event) => { event.stopPropagation(); onConnectStart(event, handleId); }} onPointerUp={(event) => { event.stopPropagation(); onConnectDrop?.(event, handleId); }}>
                 <span className="grid size-[18px] place-items-center rounded-full border text-[var(--fs-label)] font-semibold shadow-sm transition-transform duration-150 group-hover:brightness-110 group-focus-visible:ring-2 group-focus-visible:ring-current" style={{ transform: `translate(${offset.x}px, ${offset.y}px) scale(${hovered ? 1.06 : 1})`, background: theme.node.panel, borderColor: theme.accent.primary, color: theme.accent.primary }}>{index + 1}</span>
             </button>
         </Tooltip>

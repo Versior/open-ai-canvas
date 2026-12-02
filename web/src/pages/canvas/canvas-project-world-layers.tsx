@@ -11,7 +11,7 @@ import type { CanvasNodeContentProps } from "@/components/canvas/canvas-node-con
 import { useCanvasVisualNode } from "@/components/canvas/canvas-node-resize-motion";
 import type { CanvasConnectionApproach } from "@/lib/canvas/canvas-connection-tilt";
 import type { CanvasBatchConnectionPreview } from "@/lib/canvas/canvas-batch-connection";
-import { batchCellAnchor, BATCH_COLUMN_HEADER_HEIGHT, BATCH_TABLE_HEADER_HEIGHT, parseBatchCellHandle, type BatchScroll } from "@/lib/canvas/canvas-batch-references";
+import { batchCellAnchor, batchTableRowsTop, parseBatchCellHandle, type BatchScroll } from "@/lib/canvas/canvas-batch-references";
 import { sortCanvasNodesByStackOrder, type CanvasNodeStackOrder } from "@/lib/canvas/canvas-node-stack-order";
 import type { CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
 import { isFrameNode } from "@/lib/canvas/canvas-frame";
@@ -286,8 +286,8 @@ const BatchConnectionTails = memo(function BatchConnectionTails(props: CanvasPro
             {Array.from(groups, ([tableId, items]) => {
                 const node = props.nodeById.get(tableId);
                 if (!node) return null;
-                const top = node.position.y + BATCH_TABLE_HEADER_HEIGHT + BATCH_COLUMN_HEADER_HEIGHT;
-                const height = Math.max(0, node.height - BATCH_TABLE_HEADER_HEIGHT - BATCH_COLUMN_HEADER_HEIGHT);
+                const top = batchTableRowsTop(node);
+                const height = Math.max(0, node.position.y + node.height - top);
                 const scroll = props.batchScrollById?.[tableId];
                 return (
                     <svg

@@ -1,11 +1,13 @@
 import type { CanvasBatchRow, CanvasBatchTableData, CanvasConnection, CanvasNodeData, CanvasNodeMetadata } from "@/types/canvas";
 import { batchInputColumns, batchPromptForRow, batchReferenceColumns, createBatchRow } from "./canvas-batch-table";
 import { canvasBatchInputToken } from "./canvas-batch-input-signature";
+import { batchTableContentScale } from "./canvas-panel-layout.mjs";
 
 export const BATCH_CELL_PREFIX = "batch-cell:";
 export const BATCH_TABLE_HEADER_HEIGHT = 121;
 export const BATCH_COLUMN_HEADER_HEIGHT = 36;
 export const BATCH_ROW_HEIGHT = 122;
+const BATCH_ROWS_OFFSET = BATCH_TABLE_HEADER_HEIGHT + BATCH_COLUMN_HEADER_HEIGHT;
 export type BatchScroll = { top: number; left: number };
 export type BatchReferenceEdit = { rowId: string; columnId: string; sourceId: string; expectedSourceId: string };
 
@@ -31,6 +33,11 @@ function batchIndexes(table: CanvasBatchTableData) {
     }
     return indexes;
 }
+
+export function batchTableRowsTop(node: CanvasNodeData) {
+    return node.position.y + BATCH_ROWS_OFFSET * batchTableContentScale(node);
+}
+
 export function batchCellAnchor(node: CanvasNodeData, handle: string | undefined, scroll: BatchScroll = { top: 0, left: 0 }) {
     const cell = parseBatchCellHandle(handle);
     const table = node.metadata?.batchTable;
@@ -39,11 +46,12 @@ export function batchCellAnchor(node: CanvasNodeData, handle: string | undefined
     const rowIndex = indexes.rows.get(cell.rowId);
     const columnIndex = indexes.columns.get(cell.columnId);
     if (rowIndex === undefined || columnIndex === undefined) return undefined;
+    const scale = batchTableContentScale(node);
     const rawX = 12 + 64 + columnIndex * 88 + 12 - scroll.left;
-    const rawY = BATCH_TABLE_HEADER_HEIGHT + BATCH_COLUMN_HEADER_HEIGHT + rowIndex * BATCH_ROW_HEIGHT + BATCH_ROW_HEIGHT / 2 - scroll.top;
-    const x = Math.max(4, Math.min(node.width - 8, rawX));
-    const y = Math.max(BATCH_TABLE_HEADER_HEIGHT + BATCH_COLUMN_HEADER_HEIGHT + 4, Math.min(node.height - 8, rawY));
-    return { x: node.position.x + x, y: node.position.y + y, clipped: x !== rawX || y !== rawY, label: `任务 ${rowIndex + 1} · 参考图 ${columnIndex + 1}` };
+    const rawY = BATCH_ROWS_OFFSET + (rowIndex + 0.5) * BATCH_ROW_HEIGHT - scroll.top;
+    const x = Math.max(4, Math.min(node.width / scale - 8, rawX));
+    const y = Math.max(BATCH_ROWS_OFFSET + 4, Math.min(node.height / scale - 8, rawY));
+    return { x: node.position.x + x * scale, y: node.position.y + y * scale, clipped: x !== rawX || y !== rawY, label: `任务 ${rowIndex + 1} · 参考图 ${columnIndex + 1}` };
 }
 
 /** Column inputs update references in place, never reconstruct user/AI task rows. */

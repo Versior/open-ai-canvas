@@ -1,9 +1,19 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { canvasPanelBase, canvasPanelScale, storyboardLayout, storyboardHandleAtY, storyboardHandleY, storyboardRowTop } from "../src/lib/canvas/canvas-panel-layout.mjs";
+import { batchTableContentScale, canvasPanelBase, canvasPanelScale, storyboardLayout, storyboardHandleAtY, storyboardHandleY, storyboardRowTop } from "../src/lib/canvas/canvas-panel-layout.mjs";
 
 const rows = Array.from({ length: 12 }, (_, i) => ({ id: `${i + 1}` }));
 const script = (width, height, creationZoom = 1) => ({ type: "script", width, height, position: { x: 30, y: 70 }, metadata: { creationZoom, storyboard: { rows } } });
+
+test("批量创作表在创建时的画布倍率下保持可读字号", () => {
+    for (const creationZoom of [0.3, 1, 1.6]) {
+        const node = { type: "batch-table", width: 1280 / creationZoom, height: 560 / creationZoom, metadata: { creationZoom } };
+        const scale = batchTableContentScale(node);
+        assert.ok(Math.abs(11 * scale * creationZoom - 11) < 1e-9);
+        assert.equal(batchTableContentScale({ ...node, width: node.width + 500 }), scale);
+    }
+    assert.equal(batchTableContentScale({ type: "batch-table" }), 1);
+});
 
 test("分镜屏幕上每个可见端口，滚动后仍能反算回同一行；上下留白不能连到最后一行", () => {
     for (const [w, h, zoom] of [
