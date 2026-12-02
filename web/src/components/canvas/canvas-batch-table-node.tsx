@@ -120,22 +120,26 @@ export function CanvasBatchTableNodeContent({ node, nodes, connections, batch, t
     const renderedIndices = batchRenderedRowIndices(table.rows.length, visibleRange, table.rows.findIndex(row => row.id === focusedRowId));
     const onScrollChangeRef = useRef(onScrollChange);
     useLayoutEffect(() => { onScrollChangeRef.current = onScrollChange; });
+    const publishScroll = useCallback(() => {
+        const scroll = scrollRef.current;
+        if (!scroll) return;
+        updateVisibleRange();
+        onScrollChangeRef.current?.({ top: scroll.scrollTop, left: scroll.scrollLeft, headerHeight: scroll.offsetTop });
+    }, [updateVisibleRange]);
     const reportScroll = useCallback(() => {
         if (scrollFrameRef.current !== null) return;
         scrollFrameRef.current = requestAnimationFrame(() => {
             scrollFrameRef.current = null;
-            const scroll = scrollRef.current;
-            if (scroll) { updateVisibleRange(); onScrollChangeRef.current?.({ top: scroll.scrollTop, left: scroll.scrollLeft }); }
+            publishScroll();
         });
-    }, [updateVisibleRange]);
+    }, [publishScroll]);
     useLayoutEffect(() => {
         const scroll = scrollRef.current;
-        if (scroll) onScrollChangeRef.current?.({ top: scroll.scrollTop, left: scroll.scrollLeft });
-        updateVisibleRange();
+        publishScroll();
         const resize = new ResizeObserver(reportScroll);
         if (scroll) resize.observe(scroll);
         return () => { resize.disconnect(); if (scrollFrameRef.current !== null) cancelAnimationFrame(scrollFrameRef.current); scrollFrameRef.current = null; };
-    }, [node.id, reportScroll, updateVisibleRange]);
+    }, [node.id, reportScroll, publishScroll]);
     useLayoutEffect(updateVisibleRange, [table.rows.length, updateVisibleRange]);
     const pendingAddedRowRef = useRef<string | void>(undefined);
     const [editingRowId, setEditingRowId] = useState<string | null>(null);

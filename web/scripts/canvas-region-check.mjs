@@ -12,12 +12,12 @@ import { checkPrintVector } from "./canvas-print-vector-check.mjs";
 import { checkLocalEdit, checkLocalCatalogDraft } from "./canvas-local-edit-check.mjs";
 import { checkImageToolbar } from "./canvas-toolbar-region-check.mjs";
 import { checkActionVariation } from "./canvas-action-variation-check.mjs";
-import { checkCreationZoom, checkFunctionOverview, checkPalette } from "./canvas-palette-check.mjs";
+import { checkCreationZoom, checkFunctionOverview, checkImageSettingsMatrix, checkPalette } from "./canvas-palette-check.mjs";
 import { checkCanvasTheme } from "./canvas-theme-check.mjs";
 import { checkPrintEdges } from "./canvas-print-edge-check.mjs";
 import { checkPrintHandoff } from "./canvas-print-handoff-check.mjs";
 import { addFunctionNode } from "./canvas-function-library.mjs";
-import { checkFunctionCard } from "./canvas-function-card-check.mjs";
+import { checkBatchCellAlignment, checkFunctionCard, checkStudioDirectOrder } from "./canvas-function-card-check.mjs";
 import { checkMediaCards } from "./canvas-media-card-check.mjs";
 import { checkPngUtilities } from "./canvas-png-utilities-check.mjs";
 
@@ -300,6 +300,14 @@ async function runChecks() {
             return route.fulfill({ json: { code: 0, msg: "", data } });
         };
     const checkMode = process.argv[3];
+    if (["image-settings", "studio-order", "batch-cell-layout"].includes(checkMode)) {
+        if (checkMode === "batch-cell-layout") await checkBatchCellAlignment({ browser, contextOptions, origin, project, fixture, observe });
+        else if (checkMode === "image-settings") await checkImageSettingsMatrix({ browser, contextOptions, origin, project, fixture, observe });
+        else await checkStudioDirectOrder({ page, context, origin, project, fixture, waitForSave, sourceId });
+        assert.deepEqual(unexpected, []);
+        assert.deepEqual(pageErrors, []);
+        return;
+    }
     const deliveryInputs = { contextOptions, fixture, project, asset, date, mediaOrigin, sourceId, image, observe, accesses, uploadKeys, unexpected, pageErrors, savedId };
     if (checkMode === "print-delivery" || checkMode === "delivery") {
         await context.route(/^https?:/, fixture(project));

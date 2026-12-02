@@ -2658,7 +2658,11 @@ function CanvasViewportPage() {
                         readOnly={Boolean(contentNode.metadata?.locked)}
                         onPickReference={(rowId, columnIndex) => batchReferences.pick(contentNode.id, rowId, columnIndex)}
                         onRemoveReference={(rowId, columnIndex) => batchReferences.remove(contentNode.id, rowId, columnIndex)}
-                        onScrollChange={(scroll) => setBatchScrollById((previous) => (previous[contentNode.id]?.top === scroll.top && previous[contentNode.id]?.left === scroll.left ? previous : { ...previous, [contentNode.id]: scroll }))}
+                        onScrollChange={(scroll) =>
+                            setBatchScrollById((previous) =>
+                                previous[contentNode.id]?.top === scroll.top && previous[contentNode.id]?.left === scroll.left && previous[contentNode.id]?.headerHeight === scroll.headerHeight ? previous : { ...previous, [contentNode.id]: scroll },
+                            )
+                        }
                         onMoveReferenceCell={(sourceRowId, sourceColumnIndex, targetRowId, targetColumnIndex) => void batchReferences.move(contentNode.id, sourceRowId, sourceColumnIndex, targetRowId, targetColumnIndex)}
                         onUploadReference={(rowId, columnIndex, file) => {
                             batchReferences.upload(contentNode.id, rowId, columnIndex, file);

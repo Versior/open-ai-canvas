@@ -1,5 +1,126 @@
 import assert from "node:assert/strict";
 import { addFunctionNode, functionGroups, functionLibrary } from "./canvas-function-library.mjs";
+import { interceptStrictRequests } from "./canvas-try-on-check.mjs";
+
+export async function checkStudioDirectOrder({ page, context, origin, project, fixture, waitForSave, sourceId }) {
+    const draft = { ...structuredClone(project), id: "studio-direct-order" };
+    const id = "hero";
+    draft.nodes.push({ id, type: "studio-hero", title: "卖点主图", position: { x: 570, y: 110 }, width: 380, height: 560, metadata: {} });
+    draft.connections = [{ id: "hero-input", fromNodeId: "source", toNodeId: id }];
+    await context.route(/^https?:/, fixture(draft));
+    const { tasks, uploads } = await interceptStrictRequests(context, origin, 1);
+    await page.goto(`${origin}/canvas/${draft.id}`, { waitUntil: "domcontentloaded" });
+    const card = page.getByRole("region", { name: "卖点主图工作区" });
+    const brief = card.getByRole("textbox", { name: "已核实的卖点" });
+    await brief.waitFor();
+    const guide = page.getByRole("button", { name: "关闭模型配置引导", exact: true });
+    if (await guide.isVisible()) await guide.click();
+    assert.equal(await card.getByRole("button", { name: "生成 1 张", exact: true }).isDisabled(), true);
+    await brief.fill("棉质短袖，圆领");
+    await card.locator('button[aria-haspopup="listbox"]').click();
+    const menu = page.getByRole("listbox");
+    await menu.getByRole("button", { name: /回环试穿/ }).click();
+    await menu.getByRole("option", { name: /已验双图/ }).click();
+    const settings = card.locator(".canvas-generation-settings-trigger");
+    const popup = page.getByRole("region", { name: "图像设置", exact: true });
+    await settings.click();
+    await popup.getByRole("button", { name: "2", exact: true }).click();
+    await popup.getByRole("button", { name: "高", exact: true }).click();
+    await popup.getByRole("button", { name: "1:1", exact: true }).click();
+    await page.keyboard.press("Escape");
+    await popup.waitFor({ state: "hidden" });
+
+    const order = () => draft.nodes.find((n) => n.id === id)?.metadata;
+    await waitForSave(() => Number(order()?.batchTable?.generationSettings?.count) === 2, "选定张数应保存到节点");
+    await page.reload({ waitUntil: "domcontentloaded" });
+    assert.equal(await brief.inputValue(), "棉质短袖，圆领");
+    await card.getByRole("button", { name: "生成 2 张", exact: true }).dblclick();
+    await waitForSave(() => tasks.length >= 2, "卖点主图应直接向任务接口提交两张图");
+    await waitForSave(() => order()?.generationBatches?.length > 0, "提交应保存批次快照");
+    assert.equal(await page.getByRole("dialog", { name: "批量生成设置" }).count(), 0);
+    assert.equal(order().generationBatches.length, 1);
+    assert.equal(order().generationBatches[0].items.length, 2);
+    assert.equal(tasks.length, 2);
+    for (const task of tasks) {
+        assert.deepEqual([task.type, task.projectId], ["canvas_image", draft.id]);
+        const { config, referenceImages, prompt } = task.input;
+        assert.deepEqual([config.channelId, config.model, config.size, config.quality, String(config.count)], ["local-try-on", "try-on-true", "1024x1024", "high", "1"]);
+        assert.match(prompt, /棉质短袖，圆领/);
+        assert.deepEqual(
+            referenceImages.map((ref) => ref.storageKey),
+            [`resource:${sourceId}`],
+        );
+    }
+    assert.equal(uploads.size, 0);
+    console.log("PASS Chrome: a saved hero card generated directly after reload; rapid double click saved one two-image batch with the selected model, size, quality and original. Requests stopped at the loopback task interface.");
+}
+
+export async function checkBatchCellAlignment({ browser, contextOptions, observe, origin, project, fixture }) {
+    for (const zoom of [1, 0.3]) {
+        const ctx = await browser.newContext(contextOptions);
+        try {
+            const data = { ...structuredClone(project), id: `batch-anchors-${zoom}`, viewport: { x: 135, y: 145, k: zoom } };
+            const rows = Array.from({ length: 7 }, (_, index) => ({ id: `row-${index}`, enabled: true, prompt: "配图", inputNodeIds: index === 1 ? ["source"] : [], referenceOverrides: index === 1 ? ["reference-1"] : [] }));
+            data.nodes.push({
+                id: "table",
+                type: "batch-table",
+                title: "批量创作表",
+                position: { x: 340 / zoom, y: 30 / zoom },
+                width: 1280 / zoom,
+                height: 560 / zoom,
+                metadata: { creationZoom: zoom, batchTable: { operation: "creative", concurrency: 1, referenceMode: "cells", rows } },
+            });
+            data.connections = [{ id: "cell-link", fromNodeId: "source", fromHandleId: "output", toNodeId: "table", toHandleId: "batch-cell:row-1:reference-1", relation: "batch-input" }];
+            await ctx.route(/^https?:/, fixture(data));
+            const page = await ctx.newPage();
+            observe(page);
+            await page.goto(`${origin}/canvas/${data.id}`, { waitUntil: "domcontentloaded" });
+            const table = page.locator('[data-node-id="table"]');
+            const endpoint = page.locator('[data-batch-cell-connections="table"] circle');
+            await endpoint.waitFor();
+            const fontHeight = await table.locator('label[for="batch-global-prompt-table"]').evaluate((el) => {
+                const range = document.createRange();
+                range.selectNodeContents(el);
+                return range.getBoundingClientRect().height;
+            });
+            assert.ok(fontHeight >= 13, `全局提示词字号过小 ${zoom}: ${fontHeight}px`);
+            const offsets = () =>
+                endpoint.evaluate(async (el) => {
+                    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                    const point = el.getBoundingClientRect();
+                    const row = document.querySelector('[data-node-id="table"] [data-batch-row-id="row-1"]').getBoundingClientRect();
+                    const scroll = document.querySelector('[data-node-id="table"] [data-batch-scroll]').getBoundingClientRect();
+                    return { row: point.top + point.height / 2 - (row.top + row.height / 2), clip: el.ownerSVGElement.getBoundingClientRect().top - (scroll.top + 36) };
+                });
+            const before = await offsets();
+            assert.ok(Math.abs(before.row) < 2 && Math.abs(before.clip) < 2, `参考格连线与行中心或滚动区域错位 ${zoom}: ${JSON.stringify(before)}`);
+            await table.locator("[data-batch-scroll]").evaluate((el) => (el.scrollTop = 70));
+            await page.waitForFunction(
+                () => {
+                    const el = document.querySelector('[data-batch-cell-connections="table"] circle');
+                    const row = document.querySelector('[data-node-id="table"] [data-batch-row-id="row-1"]');
+                    if (!el || !row) return false;
+                    const a = el.getBoundingClientRect();
+                    const b = row.getBoundingClientRect();
+                    return Math.abs(a.top + a.height / 2 - (b.top + b.height / 2)) < 2;
+                },
+                undefined,
+                { timeout: 3500 },
+            );
+            const after = await offsets();
+            assert.ok(Math.abs(after.clip) < 2);
+            const body = table.locator("[data-batch-scroll]");
+            const originalHeader = await body.evaluate((el) => el.offsetTop);
+            await table.getByRole("switch", { name: "启用任务 2" }).click();
+            await page.waitForFunction((height) => document.querySelector('[data-node-id="table"] [data-batch-scroll]')?.offsetTop < height, originalHeader, { timeout: 3500 });
+            const resized = await offsets();
+            assert.ok(Math.abs(resized.row) < 2 && Math.abs(resized.clip) < 2, `生成设置高度变化时参考格连线也必须对齐 ${JSON.stringify(resized)}`);
+            console.log(`PASS Chrome: batch-cell alignment after scroll and a header resize at ${zoom * 100}% zoom: ${JSON.stringify({ before, after, resized, fontHeight })}`);
+        } finally {
+            await ctx.close();
+        }
+    }
+}
 
 export async function checkFunctionCard({ page, context, browser, contextOptions, observe, origin, project, fixture, waitForSave, layoutOnly }) {
     await withProject(

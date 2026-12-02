@@ -286,9 +286,9 @@ const BatchConnectionTails = memo(function BatchConnectionTails(props: CanvasPro
             {Array.from(groups, ([tableId, items]) => {
                 const node = props.nodeById.get(tableId);
                 if (!node) return null;
-                const top = batchTableRowsTop(node);
-                const height = Math.max(0, node.position.y + node.height - top);
                 const scroll = props.batchScrollById?.[tableId];
+                const top = batchTableRowsTop(node, scroll);
+                const height = Math.max(0, node.position.y + node.height - top);
                 return (
                     <svg
                         key={tableId}

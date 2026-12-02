@@ -7,8 +7,7 @@ export const BATCH_CELL_PREFIX = "batch-cell:";
 export const BATCH_TABLE_HEADER_HEIGHT = 121;
 export const BATCH_COLUMN_HEADER_HEIGHT = 36;
 export const BATCH_ROW_HEIGHT = 122;
-const BATCH_ROWS_OFFSET = BATCH_TABLE_HEADER_HEIGHT + BATCH_COLUMN_HEADER_HEIGHT;
-export type BatchScroll = { top: number; left: number };
+export type BatchScroll = { top: number; left: number; headerHeight?: number };
 export type BatchReferenceEdit = { rowId: string; columnId: string; sourceId: string; expectedSourceId: string };
 
 export function batchCellHandle(rowId: string, columnId: string) {
@@ -34,8 +33,8 @@ function batchIndexes(table: CanvasBatchTableData) {
     return indexes;
 }
 
-export function batchTableRowsTop(node: CanvasNodeData) {
-    return node.position.y + BATCH_ROWS_OFFSET * batchTableContentScale(node);
+export function batchTableRowsTop(node: CanvasNodeData, scroll?: BatchScroll) {
+    return node.position.y + ((scroll?.headerHeight ?? BATCH_TABLE_HEADER_HEIGHT) + BATCH_COLUMN_HEADER_HEIGHT) * batchTableContentScale(node);
 }
 
 export function batchCellAnchor(node: CanvasNodeData, handle: string | undefined, scroll: BatchScroll = { top: 0, left: 0 }) {
@@ -48,10 +47,11 @@ export function batchCellAnchor(node: CanvasNodeData, handle: string | undefined
     if (rowIndex === undefined || columnIndex === undefined) return undefined;
     const scale = batchTableContentScale(node);
     const rawX = 12 + 64 + columnIndex * 88 + 12 - scroll.left;
-    const rawY = BATCH_ROWS_OFFSET + (rowIndex + 0.5) * BATCH_ROW_HEIGHT - scroll.top;
+    const rowsTop = batchTableRowsTop(node, scroll);
+    const rawY = rowsTop + ((rowIndex + 0.5) * BATCH_ROW_HEIGHT - scroll.top) * scale;
     const x = Math.max(4, Math.min(node.width / scale - 8, rawX));
-    const y = Math.max(BATCH_ROWS_OFFSET + 4, Math.min(node.height / scale - 8, rawY));
-    return { x: node.position.x + x * scale, y: node.position.y + y * scale, clipped: x !== rawX || y !== rawY, label: `任务 ${rowIndex + 1} · 参考图 ${columnIndex + 1}` };
+    const y = Math.max(rowsTop + 4 * scale, Math.min(node.position.y + node.height - 8 * scale, rawY));
+    return { x: node.position.x + x * scale, y, clipped: x !== rawX || y !== rawY, label: `任务 ${rowIndex + 1} · 参考图 ${columnIndex + 1}` };
 }
 
 /** Column inputs update references in place, never reconstruct user/AI task rows. */

@@ -1,6 +1,102 @@
 import assert from "node:assert/strict";
 import { addFunctionNode, functionGroups } from "./canvas-function-library.mjs";
 
+export async function checkImageSettingsMatrix({ browser, contextOptions, origin, project, fixture, observe }) {
+    let scrolled = false;
+    const placements = new Set();
+    for (const [zoom, width, height, theme, y] of [
+        [0.3, 1440, 900, "light", 90],
+        [1, 1440, 900, "dark", 145],
+        [0.3, 350, 440, "dark", 88],
+        [1, 350, 550, "light", -236],
+    ]) {
+        const ctx = await browser.newContext({ ...contextOptions, viewport: { width, height }, reducedMotion: "reduce" });
+        try {
+            await ctx.addInitScript((theme) => localStorage.setItem("yingce:theme_store", JSON.stringify({ state: { theme }, version: 0 })), theme);
+            const data = {
+                ...structuredClone(project),
+                id: `settings-${zoom}-${width}`,
+                viewport: { x: 14, y: 90, k: zoom },
+                connections: [],
+                nodes: [{ id: "studio", type: "studio-detail", title: "服装工艺细节", position: { x: width < 400 ? 4 : 210, y }, width: 380, height: 530, metadata: {} }],
+            };
+            await ctx.route(/^https?:/, fixture(data));
+            const page = await ctx.newPage();
+            observe(page);
+            await page.goto(`${origin}/canvas/${data.id}`, { waitUntil: "domcontentloaded" });
+            const settings = page.getByRole("region", { name: "服装工艺细节工作区" }).locator(".canvas-generation-settings-trigger");
+            const popup = page.getByRole("region", { name: "图像设置", exact: true });
+            await settings.waitFor();
+            const guide = page.getByRole("button", { name: "关闭模型配置引导", exact: true });
+            if (await guide.isVisible()) await guide.click();
+            assert.equal(await page.evaluate(() => document.documentElement.classList.contains("dark")), theme === "dark");
+            const view = page.locator("[data-canvas-viewport]");
+            const committedZoom = () => view.evaluate((el) => Number(el.style.getPropertyValue("--canvas-committed-scale")));
+            assert.equal(await committedZoom(), zoom);
+            await settings.click();
+            await popup.waitFor();
+            const p = await popup.evaluate(async (el) => {
+                await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                const panel = el.closest(".ant-popover");
+                await Promise.allSettled(panel.getAnimations().map((animation) => animation.finished));
+                const box = panel.getBoundingClientRect();
+                const anchor = document.querySelector(`[aria-controls="${el.id}"]`).getBoundingClientRect();
+                const toolbarBottom = document.querySelector(".canvas-topbar")?.getBoundingClientRect().bottom ?? 0;
+                return {
+                    x: box.left,
+                    y: box.top,
+                    right: box.right,
+                    bottom: box.bottom,
+                    width: box.width,
+                    toolbarBottom,
+                    placement: box.bottom <= anchor.top + 1 ? "above" : box.top >= anchor.bottom - 1 ? "below" : "overlap",
+                    overflow: el.scrollHeight - el.clientHeight,
+                };
+            });
+            assert.ok(p.width <= Math.min(360, width - 24) + 1 && p.x >= -1 && p.right <= width + 1 && p.y >= p.toolbarBottom - 1 && p.bottom <= height + 1 && p.placement !== "overlap", JSON.stringify({ zoom, width, height, theme, ...p }));
+            placements.add(p.placement);
+            if (p.overflow > 2) {
+                const originalAnchor = await settings.boundingBox();
+                await popup.hover();
+                await page.mouse.wheel(0, 150);
+                await page.waitForFunction((id) => document.getElementById(id)?.scrollTop > 0, await popup.getAttribute("id"), { timeout: 3000 });
+                assert.equal(await committedZoom(), zoom);
+                assert.deepEqual(await settings.boundingBox(), originalAnchor);
+                scrolled = true;
+            }
+            await page.keyboard.press("Escape");
+            await popup.waitFor({ state: "hidden" });
+            assert.ok(await settings.evaluate((element) => element === document.activeElement));
+            await settings.click();
+            await popup.waitFor();
+            const blank = await view.evaluate((el) => {
+                const rect = el.getBoundingClientRect();
+                for (const vertical of [0.8, 0.35, 0.55, 0.16, 0.94]) {
+                    for (const horizontal of [0.75, 0.45, 0.92, 0.1, 0.98, 0.02]) {
+                        const point = { x: rect.left + rect.width * horizontal, y: rect.top + rect.height * vertical };
+                        const hit = document.elementFromPoint(point.x, point.y);
+                        if (hit && el.contains(hit) && !hit.closest("[data-node-id], [data-canvas-no-zoom], button, .ant-popover")) return point;
+                    }
+                }
+                return null;
+            });
+            assert.ok(blank, `no accessible blank canvas at ${width}×${height}, ${zoom}`);
+            await page.mouse.move(blank.x, blank.y);
+            await page.mouse.down();
+            try {
+                await popup.waitFor({ state: "hidden", timeout: 2500 });
+            } finally {
+                await page.mouse.up();
+            }
+            console.log(`PASS Chrome: ${zoom * 100}% ${theme} ${width}×${height}, ${Math.round(p.width)} px popup opens ${p.placement}, scroll overflow ${p.overflow}, Escape and pointerdown dismiss.`);
+        } finally {
+            await ctx.close();
+        }
+    }
+    assert.deepEqual([...placements].sort(), ["above", "below"]);
+    assert.ok(scrolled, "the matrix must exercise a real parameter scroll");
+}
+
 // A real saved viewport: no pointer enters a node before its resting appearance is checked.
 export async function checkFunctionOverview({ browser, contextOptions, origin, project, fixture }) {
     for (const touch of [false, true]) {

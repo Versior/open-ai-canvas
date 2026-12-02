@@ -100,8 +100,10 @@ export const ConnectionPath = React.memo(
         previous.toScrollTop === next.toScrollTop &&
         previous.fromBatchScroll?.top === next.fromBatchScroll?.top &&
         previous.fromBatchScroll?.left === next.fromBatchScroll?.left &&
+        previous.fromBatchScroll?.headerHeight === next.fromBatchScroll?.headerHeight &&
         previous.toBatchScroll?.top === next.toBatchScroll?.top &&
-        previous.toBatchScroll?.left === next.toBatchScroll?.left,
+        previous.toBatchScroll?.left === next.toBatchScroll?.left &&
+        previous.toBatchScroll?.headerHeight === next.toBatchScroll?.headerHeight,
 );
 
 const BEAM_LAYERS = [0.35, 0.6, 0.9, 1.2, CANVAS_CONNECTION_STROKE_WIDTH, 1.65, 1.9, 2.1].map((width, index) => ({
