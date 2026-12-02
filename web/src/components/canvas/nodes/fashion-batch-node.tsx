@@ -1,6 +1,6 @@
 import { Button } from "antd";
-import { ArrowUp, Images, Settings2 } from "lucide-react";
-import { useState } from "react";
+import { ArrowUp, Images, Play } from "lucide-react";
+import { useLayoutEffect, useState } from "react";
 import { CachedResourceImage } from "@/components/cached-resource-image";
 import { FunctionCard, FunctionSource } from "./function-card";
 import { CastLibraryButtons } from "./cast-library-buttons";
@@ -9,6 +9,7 @@ import { batchReceiptLabel, batchRowReceipt } from "@/lib/canvas/canvas-batch-re
 import { createFashionBatchDraft, fashionBatchInputsMatch, fashionBatchProblem, MAX_FASHION_VARIANTS, orderedActionSteps } from "@/lib/canvas/fashion-batch";
 import { CanvasNodeType, type CanvasBatchRow, type CanvasBatchTableData, type CanvasNodeData } from "@/types/canvas";
 import { CanvasFunctionGenerationSettings } from "../canvas-function-generation-settings";
+import { nodeBatchImageSelection } from "@/lib/canvas/canvas-batch-image-model";
 import { useEffectiveConfig } from "@/stores/use-config-store";
 
 type Props = {
@@ -18,24 +19,9 @@ type Props = {
     onPatch: (patch: Partial<CanvasBatchTableData>) => void;
     onRow: (id: string, patch: Partial<CanvasBatchRow>) => void;
     onPick: (library: CastLibrary) => void;
-    onGenerate: (ids: string[]) => void;
+    onGenerate: (ids?: string[], draft?: CanvasBatchTableData) => void;
     onRetry: (batchId: string, itemId: string) => void;
 };
-
-function ConfirmModelDraft({ disabled, onConfirm }: { disabled: boolean; onConfirm: () => void }) {
-    const [checked, setChecked] = useState(false);
-    return (
-        <>
-            <label className="canvas-function-consent">
-                <input type="checkbox" className="mt-0.5 accent-primary" checked={checked} disabled={disabled} onChange={(e) => setChecked(e.target.checked)} />
-                我有权使用所选服装和模特图。
-            </label>
-            <Button type="primary" disabled={disabled || !checked} onClick={onConfirm}>
-                编排模特草稿
-            </Button>
-        </>
-    );
-}
 
 export function FashionBatchNodeContent({ node, inputs, nodeById, onPatch, onRow, onPick, onGenerate, onRetry }: Props) {
     const globalConfig = useEffectiveConfig();
@@ -55,33 +41,45 @@ export function FashionBatchNodeContent({ node, inputs, nodeById, onPatch, onRow
     const current = fashionBatchInputsMatch(kind, table, inputs);
     const rows = (table?.rows || []).map((row) => ({ row, receipt: batchRowReceipt(node, row, nodeById.get(row.outputNodeId || "")) }));
     const chosen = rows.filter(({ row, receipt }) => receipt.state === "draft" && row.enabled);
-    const generationSettings = table?.generationSettings || {};
+    const generationSettings = table?.generationSettings;
+    const { count } = nodeBatchImageSelection(globalConfig, generationSettings);
+    const [excluded, setExcluded] = useState<Record<string, boolean>>({});
+    const [confirmed, setConfirmed] = useState(false);
+    const inputVersions = JSON.stringify([anchor?.id, ...inputs.map((n) => [n.id, n.metadata?.storageKey])]);
+    useLayoutEffect(() => setConfirmed(false), [inputVersions]);
+    const enabledVariants = variants.filter((variant) => !excluded[variant.id]);
+    const taskRows = rows.length ? chosen.length : enabledVariants.length;
+    const canGenerate = rows.length ? current : Boolean(anchor && !issue && (fixedPerson || confirmed));
+    const generate = () => {
+        if (rows.length) return onGenerate(chosen.map(({ row }) => row.id));
+        if (!anchor || !canGenerate) return;
+        const draft = createFashionBatchDraft(kind, anchor, variants, confirmed);
+        onGenerate(undefined, { ...draft, rows: draft.rows.map((row, index) => ({ ...row, enabled: !excluded[variants[index].id] })) });
+    };
     return (
         <FunctionCard
             tool={kind}
             title={title}
             detail={action ? "同一人物，每个动作一张关键帧" : pose ? "同一模特，每个姿势一张图" : "同一件服装，每位模特一张图"}
             actions={
-                rows.length ? (
-                    !locked && (
-                        <Button type="primary" icon={<Settings2 className="size-4" />} disabled={!current || !chosen.length} onClick={() => onGenerate(chosen.map(({ row }) => row.id))}>
-                            配置生成 {chosen.length} 张
-                        </Button>
-                    )
-                ) : fixedPerson ? (
-                    <Button type="primary" disabled={locked || !!issue} onClick={() => anchor && !issue && onPatch(createFashionBatchDraft(kind, anchor, variants))}>
-                        {action ? "编排动作关键帧" : "编排姿势草稿"}
+                !locked &&
+                (!rows.length || taskRows > 0) && (
+                    <Button type="primary" icon={<Play className="size-4" />} disabled={!canGenerate || !taskRows} onClick={generate}>
+                        {taskRows > 0 ? `生成 ${taskRows * (Number(count) || 1)} 张` : "生成"}
                     </Button>
-                ) : (
-                    <ConfirmModelDraft
-                        key={JSON.stringify([anchor?.id, ...inputs.map((n) => [n.id, n.metadata?.storageKey])])}
-                        disabled={locked || !!issue}
-                        onConfirm={() => anchor && !issue && onPatch(createFashionBatchDraft(kind, anchor, variants, true))}
-                    />
                 )
             }
         >
-            <CanvasFunctionGenerationSettings config={globalConfig} values={generationSettings} referenceCount={2} onChange={(patch) => onPatch({ generationSettings: { ...generationSettings, ...patch } })} />
+            <CanvasFunctionGenerationSettings
+                config={globalConfig}
+                values={generationSettings}
+                referenceCount={2}
+                orderReferenceCounts={canGenerate ? Array(taskRows).fill(2) : undefined}
+                disabled={locked}
+                cameraControl={generationSettings?.cameraControl}
+                onCameraControlChange={(cameraControl) => onPatch({ generationSettings: { cameraControl } })}
+                onChange={(patch) => onPatch({ generationSettings: patch })}
+            />
             {rows.length ? (
                 <>
                     <FunctionSource label={anchorLabel} input={anchor} alt={`${anchorLabel}预览`} empty="原图已断开" />
@@ -153,6 +151,14 @@ export function FashionBatchNodeContent({ node, inputs, nodeById, onPatch, onRow
                             <ul className="grid gap-1 text-muted-foreground">
                                 {variants.map((variant, i) => (
                                     <li key={variant.id} className="flex items-center gap-2">
+                                        <input
+                                            type="checkbox"
+                                            aria-label={`生成 ${variant.title}`}
+                                            className="accent-primary"
+                                            disabled={locked}
+                                            checked={!excluded[variant.id]}
+                                            onChange={(event) => setExcluded({ ...excluded, [variant.id]: !event.target.checked })}
+                                        />
                                         <span className="canvas-function-variant-thumb">
                                             <CachedResourceImage storageKey={variant.metadata?.storageKey} src={variant.metadata?.content} variant="thumbnail" alt="" draggable={false} className="size-full object-contain" />
                                         </span>
@@ -188,6 +194,12 @@ export function FashionBatchNodeContent({ node, inputs, nodeById, onPatch, onRow
                             通过画布连线添加原图 · {inputs.length} / {MAX_FASHION_VARIANTS + 1}
                         </div>
                     </div>
+                    {!fixedPerson && (
+                        <label className="canvas-function-consent">
+                            <input type="checkbox" className="mt-0.5 accent-primary" checked={confirmed} disabled={locked || !!issue} onChange={(event) => setConfirmed(event.target.checked)} />
+                            我有权使用所选服装和模特图。
+                        </label>
+                    )}
                     {issue && anchor && (
                         <p role="status" className="text-muted-foreground">
                             {issue}

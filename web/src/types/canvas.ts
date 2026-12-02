@@ -342,7 +342,7 @@ export type CanvasBatchReferenceColumn = {
 };
 export type CanvasBatchTableData = {
     /** 最近一次在功能节点/批量表中确认的图片生成参数，用于重开后恢复选择。 */
-    generationSettings?: Partial<Pick<AiConfig, "model" | "imageModel" | "imageResolution" | "imageParameters" | "quality" | "size" | "transparentBackground" | "count">>;
+    generationSettings?: Partial<Pick<AiConfig, "model" | "imageModel" | "imageResolution" | "imageParameters" | "quality" | "size" | "transparentBackground" | "count">> & { cameraControl?: CameraControlOptions };
     studioInputs?: { id: string; storageKey: string }[];
     studioOptions?: StudioOptions;
     operation: CanvasBatchOperation;
@@ -816,6 +816,8 @@ export type CanvasNodeMetadata = {
     generationBatches?: CanvasGenerationBatch[];
     batchTable?: CanvasBatchTableData;
     batchSourceNodeId?: string;
+    /** 创建此结果图的画布功能。普通引用连线不会改变图片的来源。 */
+    functionResultKind?: CanvasNodeTypeId;
     batchRowId?: string;
     printInput?: PrintInput;
     batchOperation?: CanvasBatchOperation;

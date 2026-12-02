@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { batchImageDefaults, reviewBatchImageSettings, confirmedBatchImageConfig } from "@/lib/canvas/canvas-batch-image-model";
+import { batchImageDefaults, nodeBatchImageSelection, reviewBatchImageSettings, confirmedBatchImageConfig } from "@/lib/canvas/canvas-batch-image-model";
 import { defaultModelCapabilityConfig } from "@/lib/model-capabilities";
 import { modelRequestOptions } from "@/lib/model-selection";
 import { createModelChannel, defaultConfig } from "@/stores/use-config-store";
@@ -23,6 +23,15 @@ test("new studio settings prefer 1K only when the exact selected channel support
     const config = fixture();
     expect(batchImageDefaults(config, "a::detail", false)).toMatchObject({ model: "a::detail", size: "1:1", imageResolution: "2K" });
     expect(batchImageDefaults(config, "b::detail", false)).toMatchObject({ model: "b::detail", size: "3:4", imageResolution: "1K", count: "1" });
+});
+
+test("empty saved fields preserve a usable default and saved values keep the exact channel", () => {
+    const config = fixture();
+    const defaults = nodeBatchImageSelection(config, { model: undefined, count: undefined, imageParameters: undefined });
+    expect(defaults).toMatchObject({ model: "a::detail", imageModel: "a::detail", count: "1", imageParameters: "{}" });
+    const selected = nodeBatchImageSelection(config, { model: "b::detail", imageResolution: "2K", size: "3:4", quality: "high", count: "3" });
+    expect(selected).toMatchObject({ model: "b::detail", imageModel: "b::detail", imageResolution: "2K", quality: "high", count: "3" });
+    expect(reviewBatchImageSettings({ ...config, ...selected }, [1]).issue).toBe("");
 });
 
 test("bound batch rows use the confirmed channel and reject changed enum values before fallback", () => {

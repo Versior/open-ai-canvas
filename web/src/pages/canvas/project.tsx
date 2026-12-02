@@ -24,7 +24,7 @@ import { assertCurrentUserSession, captureUserSession, getActiveUserScope } from
 import { getResource, getResourceAccess, resolveResourceAccessURL, resourceFileUrl, resourceIdFromStorageKey, syncResourceToArkPrivateAsset } from "@/services/api/resources";
 import { uploadImage } from "@/services/image-storage";
 import { imageMetadata } from "@/lib/canvas/canvas-generation-task-sync";
-import { isCanvasImageSourceNode } from "@/lib/canvas/canvas-image-source";
+import { isCanvasFunctionImageResult, isCanvasImageSourceNode } from "@/lib/canvas/canvas-image-source";
 import { isRetiredEcommerceNode } from "@/lib/canvas/canvas-retired-nodes";
 import copyToClipboard from "copy-to-clipboard";
 import { saveAs } from "file-saver";
@@ -105,7 +105,7 @@ import { ProductDetailPageNodeContent } from "@/components/canvas/nodes/product-
 import { FashionBatchNodeContent } from "@/components/canvas/nodes/fashion-batch-node";
 import { PairedRegionEditNodeContent } from "@/components/canvas/nodes/paired-region-edit-node";
 import { LocalEditNodeContent } from "@/components/canvas/nodes/local-edit-node";
-import { currentLocalEditInput, type LocalEditBinding } from "@/lib/canvas/local-edit";
+import { currentLocalEditInput, localEditSettings, type LocalEditBinding, type LocalEditDraft } from "@/lib/canvas/local-edit";
 import { isPairedEditKind, pairedTargetField, type PairedEditSession } from "@/lib/canvas/paired-region-edit";
 import { isFashionBatchType } from "@/lib/canvas/fashion-batch";
 import { isStudioType } from "@/lib/canvas/commerce-studio";
@@ -1340,7 +1340,7 @@ function CanvasViewportPage() {
                 // 没有工作流配置面板时，媒体节点仍按原逻辑打开自己的面板。
                 setDialogNodeId((current) => {
                     const currentNode = current ? nodesRef.current.find((item) => item.id === current) : undefined;
-                    return currentNode?.type === CanvasNodeType.Config ? current : node.id;
+                    return currentNode?.type === CanvasNodeType.Config ? current : isCanvasFunctionImageResult(node) ? null : node.id;
                 });
             }
         },
@@ -1369,6 +1369,7 @@ function CanvasViewportPage() {
                 node.type === CanvasNodeType.Drawing ||
                 node.type === CanvasNodeType.Panorama ||
                 node.type === ART_CRITIQUE_NODE_TYPE ||
+                isCanvasFunctionImageResult(node) ||
                 (node.metadata?.workflowKind === "character" && (node.metadata.characterAssetId || node.metadata.officialAssetId))
             ) {
                 setDialogNodeId(null);
@@ -1754,6 +1755,18 @@ function CanvasViewportPage() {
     const updateNodeMetadataFromContent = useCallback(
         (nodeId: string, patch: CanvasNodeMetadata) => {
             updateNodeFromContent(nodeId, (node) => ({ ...node, metadata: { ...node.metadata, ...patch } }));
+        },
+        [updateNodeFromContent],
+    );
+    const updateRegionSettings = useCallback(
+        (nodeId: string, patch: LocalEditDraft["settings"]) => {
+            const settings = localEditSettings(patch);
+            const { count, ...values } = settings;
+            updateNodeFromContent(nodeId, (node) => {
+                if (node.metadata?.locked) return node;
+                const draft = node.metadata?.localEditDraft;
+                return { ...node, metadata: { ...node.metadata, ...values, ...(count === undefined ? {} : { count: Number(count) }), ...(draft ? { localEditDraft: { ...draft, settings: { ...draft.settings, ...settings } } } : {}) } };
+            });
         },
         [updateNodeFromContent],
     );
@@ -2377,10 +2390,21 @@ function CanvasViewportPage() {
         [effectiveConfig, message],
     );
 
+    const retryFunctionOutput = useCallback(
+        (sourceId: string, batchId: string, itemId: string) => {
+            const source = nodesRef.current.find((node) => node.id === sourceId);
+            const item = source?.metadata?.generationBatches?.find((batch) => batch.id === batchId)?.items.find((candidate) => candidate.id === itemId);
+            const output = item && nodesRef.current.find((node) => node.id === item.nodeId);
+            if (!output || output.metadata?.batchSourceNodeId !== sourceId || output.metadata?.batchRowId !== item?.rowId) return message.warning("原订单的结果图已变化，请核对任务详情");
+            void handleRetryNode(output);
+        },
+        [handleRetryNode, message, nodesRef],
+    );
+
     const renderCanvasNodePanel = useCallback(
         (panelNode: CanvasNodeData) => {
             // 已下线的电商节点只显示占位，不打开提示词面板。
-            if (isRetiredEcommerceNode(panelNode) || panelNode.type === CanvasNodeType.Script || panelNode.type === CanvasNodeType.Drawing) return null;
+            if (isCanvasFunctionImageResult(panelNode) || isRetiredEcommerceNode(panelNode) || panelNode.type === CanvasNodeType.Script || panelNode.type === CanvasNodeType.Drawing) return null;
             const emptyRemakeImage = panelNode.metadata?.videoRemake
                 ? connectionsRef.current
                       .filter((edge) => edge.toNodeId === panelNode.id)
@@ -2506,7 +2530,7 @@ function CanvasViewportPage() {
                         onPatch={(patch) => patchBatchTable(contentNode.id, patch)}
                         onRow={(id, patch) => updateBatchRow(contentNode.id, id, patch)}
                         onGenerate={(ids) => generateBatchRows(contentNode.id, ids)}
-                        onRetry={(batchId, itemId) => retryFailedBatchItems(contentNode.id, batchId, itemId)}
+                        onRetry={(batchId, itemId) => retryFunctionOutput(contentNode.id, batchId, itemId)}
                     />
                 );
             }
@@ -2515,7 +2539,7 @@ function CanvasViewportPage() {
                     <LocalEditNodeContent
                         node={contentNode}
                         inputs={nodeGraphContext.getInputNodes?.(contentNode.id) || []}
-                        onPatch={(patch) => updateNodeMetadataFromContent(contentNode.id, patch)}
+                        onSettingsChange={(patch) => updateRegionSettings(contentNode.id, patch)}
                         onOpen={(binding) => {
                             setLocalEdit(binding);
                             setRegionEditNodeId(contentNode.id);
@@ -2534,7 +2558,7 @@ function CanvasViewportPage() {
                         inputs={inputs}
                         onTarget={(id) => updateNodeMetadataFromContent(contentNode.id, { [targetField]: id })}
                         onSubject={(subject) => updateNodeMetadataFromContent(contentNode.id, { transferSubject: subject })}
-                        onPatch={(patch) => updateNodeMetadataFromContent(contentNode.id, patch)}
+                        onSettingsChange={(patch) => updateRegionSettings(contentNode.id, patch)}
                         onPick={(library) => pickCast(contentNode, library)}
                         onOpen={(session) => {
                             setPairedEdit(session);
@@ -2556,8 +2580,8 @@ function CanvasViewportPage() {
                         nodeById={nodeById}
                         onPick={(library) => pickCast(contentNode, library)}
                         onPatch={(p) => patchBatchTable(id, p)}
-                        onGenerate={(ids) => generateBatchRows(id, ids)}
-                        onRetry={(batch, item) => retryFailedBatchItems(id, batch, item)}
+                        onGenerate={(ids, draft) => generateBatchRows(id, ids, draft)}
+                        onRetry={(batch, item) => retryFunctionOutput(id, batch, item)}
                         onPlace={(signal) => placeStudioResult(id, signal)}
                     />
                 );
@@ -2572,8 +2596,8 @@ function CanvasViewportPage() {
                         onPatch={(patch) => patchBatchTable(id, patch)}
                         onRow={(rowId, patch) => updateBatchRow(id, rowId, patch)}
                         onPick={(library) => pickCast(contentNode, library)}
-                        onGenerate={(ids) => generateBatchRows(id, ids)}
-                        onRetry={(batchId, itemId) => retryFailedBatchItems(id, batchId, itemId)}
+                        onGenerate={(ids, draft) => generateBatchRows(id, ids, draft)}
+                        onRetry={(batchId, itemId) => retryFunctionOutput(id, batchId, itemId)}
                     />
                 );
             }
@@ -2722,6 +2746,8 @@ function CanvasViewportPage() {
             replaceCanvasNodeMedia,
             removeScriptRow,
             retryFailedBatchItems,
+            retryFunctionOutput,
+            updateRegionSettings,
             runningNodeId,
             stopRemainingBatchItems,
             theme,
@@ -2796,6 +2822,12 @@ function CanvasViewportPage() {
                 else message.info("找不到原任务的结果组，请从任务中心核对原单");
                 return;
             }
+            const parentId = node.metadata?.batchRootId;
+            if (parentId) {
+                const root = nodesRef.current.find((item) => item.id === parentId);
+                if (root?.metadata?.batchSourceNodeId && isCanvasFunctionImageResult(root)) return void handleRetryNode(root);
+            }
+            if (node.metadata?.batchSourceNodeId && isCanvasFunctionImageResult(node)) return void handleRetryNode(node);
             if (node.type === CanvasNodeType.Image && node.metadata?.isBatchRoot) {
                 const failedChildren = failedImageBatchChildren(node, nodesRef.current);
                 if (!failedChildren.length) {
@@ -3534,6 +3566,7 @@ function CanvasViewportPage() {
                             ) : null}
 
                             {dialogNode &&
+                            !isCanvasFunctionImageResult(dialogNode) &&
                             !isRetiredEcommerceNode(dialogNode) &&
                             !isCanvasImageSourceNode(dialogNode) &&
                             !dialogNode.metadata?.fileUpload &&
@@ -4079,6 +4112,7 @@ function CanvasViewportPage() {
                                 regionEditNode={regionEditNode}
                                 pairedEdit={pairedEdit && regionEditNode?.type === pairedEdit.kind && regionEditNode.id === pairedEdit.toolId ? pairedEdit : undefined}
                                 localEdit={regionEditNode?.type === CanvasNodeType.LocalEdit && localEdit?.toolId === regionEditNode.id ? localEdit : undefined}
+                                onRegionSettingsChange={updateRegionSettings}
                                 checkLocalBinding={() => {
                                     if (!localEdit || localEdit.toolId !== regionEditNode?.id) throw new Error("当前局改会话已关闭");
                                     currentLocalEditInput(localEdit, nodesRef.current, connectionsRef.current);

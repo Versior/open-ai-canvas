@@ -39,8 +39,19 @@ export function CanvasImageSettingsPopover({ config, referenceCounts, onConfigCh
     if (showTransparent && profile.transparentBackground.supported && current.transparentBackground === "true") parts.push(t("canvasB.imageSettings.transparent"));
     if (!parts.length && !profile.transparentBackground.supported && !profile.parameters?.some((p) => p.enabled !== false)) return null;
     return (
-        <CanvasSettingsPopover {...popover} label={t("canvasB.imageSettings.label")} summary={parts.join(" · ") || t("canvasB.imageSettings.background")} width={420}>
-            <ImageSettingsPanel config={config} referenceCounts={referenceCounts} onConfigChange={onConfigChange} theme={theme} showCount={showCount} showTransparent={showTransparent} quickCount={3} className="space-y-3" countLimit={countLimit} />
+        <CanvasSettingsPopover {...popover} label={t("canvasB.imageSettings.label")} summary={parts.join(" · ") || t("canvasB.imageSettings.background")} width={360} compact>
+            <ImageSettingsPanel
+                config={config}
+                referenceCounts={referenceCounts}
+                onConfigChange={onConfigChange}
+                theme={theme}
+                showCount={showCount}
+                showTransparent={showTransparent}
+                showSizePreview={false}
+                quickCount={3}
+                className="space-y-2"
+                countLimit={countLimit}
+            />
         </CanvasSettingsPopover>
     );
 }

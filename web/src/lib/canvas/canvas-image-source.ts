@@ -8,6 +8,13 @@ export function isCanvasImageSourceNode(node: CanvasNodeData | null | undefined)
     );
 }
 
+/** 功能产出图保存订单参数供恢复，编辑入口在创建它的功能节点。 */
+export function isCanvasFunctionImageResult(node: CanvasNodeData | null | undefined): boolean {
+    if (node?.type !== CanvasNodeType.Image) return false;
+    const meta = node.metadata;
+    return Boolean(meta?.functionResultKind || (meta?.batchSourceNodeId && meta.batchRowId) || meta?.transferNodeId || meta?.tryOnNodeId);
+}
+
 export function createPortraitTextureNode(source: CanvasNodeData, id: string): CanvasNodeData {
     return {
         id,

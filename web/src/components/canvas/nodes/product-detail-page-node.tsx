@@ -1,5 +1,5 @@
 import { Button, Input } from "antd";
-import { Settings2 } from "lucide-react";
+import { Play } from "lucide-react";
 import { FunctionCard, FunctionSource } from "./function-card";
 import { createDetailPageDraft, detailPageInputMatches, detailPageSlots } from "@/lib/canvas/product-detail-page";
 import { batchReceiptLabel, batchRowReceipt } from "@/lib/canvas/canvas-batch-receipt";
@@ -45,8 +45,13 @@ export function SharedProductDetailPage({ node }: { node: CanvasNodeData }) {
 
 export function ProductDetailPageNodeContent({ node, inputs, nodeById, readOnly, onPatch, onRow, onGenerate, onRetry }: Props) {
     const globalConfig = useEffectiveConfig();
-    const table = node.metadata?.batchTable;
+    const storedTable = node.metadata?.batchTable;
     const input = inputs.length === 1 && inputs[0].type === CanvasNodeType.Image && inputs[0].metadata?.storageKey ? inputs[0] : undefined;
+    const table = storedTable?.rows.length || !input ? storedTable : { ...storedTable, ...createDetailPageDraft(input) };
+    const updateRow = (id: string, patch: Partial<CanvasBatchRow>) => {
+        if (storedTable?.rows.length) onRow?.(id, patch);
+        else if (table) onPatch?.({ ...table, rows: table.rows.map((row) => (row.id === id ? { ...row, ...patch } : row)) });
+    };
     const current = detailPageInputMatches(table, input);
     const rows = (table?.rows || []).map((row, index) => {
         const title = detailPageSlots.find((s) => s.id === row.id)?.title || `第 ${index + 1} 屏`;
@@ -65,29 +70,37 @@ export function ProductDetailPageNodeContent({ node, inputs, nodeById, readOnly,
             title="一键详情页"
             detail="三屏编排 · 750 px 商品长图"
             actions={
-                !rows.length ? (
-                    <Button type="primary" disabled={readOnly || !input} onClick={() => input && onPatch?.(createDetailPageDraft(input))}>
-                        编排三屏草稿
-                    </Button>
-                ) : (
-                    !readOnly && (
-                        <>
-                            <CanvasFileDownload
-                                key={JSON.stringify([getActiveUserScope(), node.id, input?.metadata?.storageKey, complete, ready])}
-                                disabled={!complete}
-                                label="下载详情页 ZIP"
-                                makeFile={(signal) => exportDetailPage(ready, signal)}
-                                filename={`${node.title || "画布"}.zip`}
-                            />
-                            <Button type="primary" icon={<Settings2 className="size-3.5" />} disabled={!canGenerate} onClick={() => onGenerate?.(chosen.map(({ row }) => row.id))}>
-                                配置生成 {chosen.length} 屏
+                !readOnly &&
+                !!rows.length && (
+                    <>
+                        <CanvasFileDownload
+                            key={JSON.stringify([getActiveUserScope(), node.id, input?.metadata?.storageKey, complete, ready])}
+                            disabled={!complete}
+                            label="下载详情页 ZIP"
+                            makeFile={(signal) => exportDetailPage(ready, signal)}
+                            filename={`${node.title || "画布"}.zip`}
+                        />
+                        {chosen.length > 0 && (
+                            <Button type="primary" icon={<Play className="size-3.5" />} disabled={!canGenerate} onClick={() => onGenerate?.(chosen.map(({ row }) => row.id))}>
+                                生成 {chosen.length} 屏
                             </Button>
-                        </>
-                    )
+                        )}
+                    </>
                 )
             }
         >
-            <CanvasFunctionGenerationSettings config={globalConfig} values={generationSettings} referenceCount={1} onChange={(patch) => onPatch?.({ generationSettings: { ...generationSettings, ...patch } })} />
+            <CanvasFunctionGenerationSettings
+                config={globalConfig}
+                values={generationSettings}
+                referenceCount={1}
+                orderReferenceCounts={current ? Array(chosen.length).fill(1) : undefined}
+                oneImagePerRow
+                showCount={false}
+                disabled={readOnly}
+                cameraControl={generationSettings.cameraControl}
+                onCameraControlChange={(cameraControl) => onPatch?.({ generationSettings: { cameraControl } })}
+                onChange={(patch) => onPatch?.({ generationSettings: patch })}
+            />
             {!rows.length ? (
                 <>
                     <FunctionSource label="商品原图" alt="详情页商品预览" input={input} empty="请接入一张已保存的商品原图" />
@@ -112,7 +125,7 @@ export function ProductDetailPageNodeContent({ node, inputs, nodeById, readOnly,
                             maxLength={1200}
                             disabled={readOnly || started}
                             value={table?.productLock || ""}
-                            onChange={(e) => onPatch?.({ productLock: e.target.value })}
+                            onChange={(e) => onPatch?.({ ...(storedTable?.rows.length ? {} : table), productLock: e.target.value })}
                         />
                     </label>
                     <div className="grid gap-2" data-canvas-no-zoom onMouseDown={(e) => e.stopPropagation()}>
@@ -125,7 +138,7 @@ export function ProductDetailPageNodeContent({ node, inputs, nodeById, readOnly,
                                             className="accent-primary"
                                             disabled={readOnly || !current || (screen.state !== "draft" && screen.state !== "retry")}
                                             checked={row.enabled}
-                                            onChange={(e) => onRow?.(row.id, { enabled: e.target.checked })}
+                                            onChange={(e) => updateRow(row.id, { enabled: e.target.checked })}
                                         />
                                         {String(i + 1).padStart(2, "0")} · {title}
                                     </label>
@@ -138,11 +151,11 @@ export function ProductDetailPageNodeContent({ node, inputs, nodeById, readOnly,
                                     maxLength={60}
                                     readOnly={readOnly}
                                     value={row.cells?.headline || ""}
-                                    onChange={(e) => onRow?.(row.id, { cells: { ...row.cells, headline: e.target.value } })}
+                                    onChange={(e) => updateRow(row.id, { cells: { ...row.cells, headline: e.target.value } })}
                                 />
                                 <details className="text-muted-foreground">
                                     <summary className="cursor-pointer">画面说明</summary>
-                                    <Input.TextArea aria-label={`${title}画面说明`} rows={2} maxLength={600} readOnly={readOnly || screen.state !== "draft"} value={row.prompt} onChange={(e) => onRow?.(row.id, { prompt: e.target.value })} />
+                                    <Input.TextArea aria-label={`${title}画面说明`} rows={2} maxLength={600} readOnly={readOnly || screen.state !== "draft"} value={row.prompt} onChange={(e) => updateRow(row.id, { prompt: e.target.value })} />
                                 </details>
                                 {screen.state === "retry" && !readOnly && (
                                     <Button size="small" disabled={!row.enabled || !current} onClick={() => onRetry?.(screen.batchId, screen.itemId)}>

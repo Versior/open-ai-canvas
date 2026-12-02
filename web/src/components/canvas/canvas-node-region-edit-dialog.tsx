@@ -79,6 +79,7 @@ type RegionEditorProps = {
     localEdit?: LocalEditBinding;
     localDraft?: LocalEditDraft;
     onSaveDraft?: (draft: LocalEditDraft) => Promise<void>;
+    onSettingsChange?: (patch: LocalEditDraft["settings"]) => void;
     checkLocalBinding?: () => void;
     open: boolean;
     config: AiConfig;
@@ -122,7 +123,7 @@ function focusEditorEnd(container: HTMLElement | null) {
     editable.scrollTop = editable.scrollHeight;
 }
 
-function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSaveDraft, checkLocalBinding, onClose, onConfirm }: RegionEditorProps) {
+function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSaveDraft, onSettingsChange, checkLocalBinding, onClose, onConfirm }: RegionEditorProps) {
     const transfer = pairedEdit?.kind === CanvasNodeType.ObjectTransfer;
     const transparentTransfer = transfer && pairedEdit.objectTransferMode === "transparent";
     const title = transparentTransfer ? "透明素材贴入" : transfer ? "万物迁移" : pairedEdit ? "模特换装" : localEdit ? "局部修改" : "区域标注";
@@ -164,8 +165,12 @@ function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSave
     });
     // Keep draft choices, never freeze the live account's model catalog in the dialog.
     const settings = useMemo(() => ({ ...config, ...options }), [config, options]);
+    function updateOptions(patch: LocalEditDraft["settings"]) {
+        setOptions((previous) => ({ ...previous, ...patch }));
+        onSettingsChange?.(patch);
+    }
     function chooseModel(model: string) {
-        if (model !== settings.model) setOptions(regionModelOptions(settings, model));
+        if (model !== settings.model) updateOptions(regionModelOptions(settings, model));
         setError("");
     }
     const size = source?.size || null;
@@ -291,7 +296,7 @@ function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSave
     const canSubmit = Boolean(source && editRegions.length && !instructionIssue && !issue);
     const frameChoice = outputSizeIssue && !missingModel ? suggestedCropFrame(imageProfile, protocol, settings) : undefined;
     function changeLocalMode(value: string) {
-        if (value === "crop" && cropOffer) setOptions(cropOffer.options);
+        if (value === "crop" && cropOffer) updateOptions(cropOffer.options);
         setRecolor(value === "local");
         setEditMode(value === "crop" ? "crop" : "strict");
         setError("");
@@ -735,7 +740,7 @@ function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSave
                                         type="button"
                                         className="rgn-verified-choice"
                                         onClick={() => {
-                                            setOptions((previous) => ({ ...previous, size: frameChoice.size }));
+                                            updateOptions({ size: frameChoice.size });
                                             setError("");
                                         }}
                                     >
@@ -874,27 +879,32 @@ function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSave
                             </div>
                         ) : (
                             useModel && (
-                                <div className="rgn-model-row" role="group" aria-label="生成设置" inert={!!action}>
-                                    <ModelPicker
-                                        className="!h-9 !w-full !min-w-0 !justify-start !rounded-[var(--r-lg)] !text-[var(--fs-caption)] !font-normal"
-                                        fullWidth
-                                        config={settings}
-                                        value={settings.model}
-                                        capability="image"
-                                        variant="creation"
-                                        showSelectedPrice={false}
-                                        exactModel
-                                        modelDisabledReason={(strict || cropRedraw) && eligible.length > 1 ? (model) => (eligible.includes(model) ? "" : cropRedraw ? "不支持裁片文件编辑" : "未通过本次严格蒙版实测") : undefined}
-                                        onChange={chooseModel}
-                                    />
-                                    <CanvasImageSettingsPopover
-                                        config={settings}
-                                        referenceCounts={[pairedEdit || (submitMode === "reference" && (imageProfile?.references.maxImages ?? 0) >= 2) ? 2 : 1]}
-                                        placement="topLeft"
-                                        buttonClassName="!h-9 !max-w-full !min-w-0 !justify-start !rounded-[var(--r-lg)] !px-2 !text-[var(--fs-caption)]"
-                                        onConfigChange={(key, value) => setOptions((previous) => ({ ...previous, [key]: value }))}
-                                    />
-                                </div>
+                                <details open={localEdit || pairedEdit ? undefined : true}>
+                                    <summary hidden={!localEdit && !pairedEdit} className="cursor-pointer text-sm text-muted-foreground">
+                                        {configuredModelDisplayName(settings, settings.model)} · 调整设置
+                                    </summary>
+                                    <div className="rgn-model-row" role="group" aria-label="生成设置" inert={!!action}>
+                                        <ModelPicker
+                                            className="!h-9 !w-full !min-w-0 !justify-start !rounded-[var(--r-lg)] !text-[var(--fs-caption)] !font-normal"
+                                            fullWidth
+                                            config={settings}
+                                            value={settings.model}
+                                            capability="image"
+                                            variant="creation"
+                                            showSelectedPrice={false}
+                                            exactModel
+                                            modelDisabledReason={(strict || cropRedraw) && eligible.length > 1 ? (model) => (eligible.includes(model) ? "" : cropRedraw ? "不支持裁片文件编辑" : "未通过本次严格蒙版实测") : undefined}
+                                            onChange={chooseModel}
+                                        />
+                                        <CanvasImageSettingsPopover
+                                            config={settings}
+                                            referenceCounts={[pairedEdit || (submitMode === "reference" && (imageProfile?.references.maxImages ?? 0) >= 2) ? 2 : 1]}
+                                            placement="topLeft"
+                                            buttonClassName="!h-9 !max-w-full !min-w-0 !justify-start !rounded-[var(--r-lg)] !px-2 !text-[var(--fs-caption)]"
+                                            onConfigChange={(key, value) => updateOptions({ [key]: value })}
+                                        />
+                                    </div>
+                                </details>
                             )
                         )}
                         <div className="rgn-footer-row" role="group" aria-label="编辑器操作">

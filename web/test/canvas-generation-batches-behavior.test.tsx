@@ -7,6 +7,8 @@ import { resetGenerationTaskMetadata } from "../src/lib/canvas/canvas-task-state
 import { synchronizeGenerationSpec } from "../src/lib/canvas/generation-contract";
 import { useCanvasContentUpdates } from "../src/pages/canvas/use-canvas-content-updates";
 import { useCanvasGenerationBatches } from "../src/pages/canvas/use-canvas-generation-batches";
+import { useCanvasBatchTable } from "../src/pages/canvas/use-canvas-batch-table";
+import { studioDraft } from "../src/lib/canvas/commerce-studio-generation";
 import { useCanvasGenerationExecutor } from "../src/pages/canvas/use-canvas-generation-executor";
 import { apiClient } from "../src/services/api/request";
 import { skillRuntime } from "../src/services/skill-runtime";
@@ -100,6 +102,7 @@ async function mountQueue(initial: CanvasNodeData[], realExecutor = false, conne
     const generationRequests = new Map<string, AbortController>();
     let runningNodeId: string | null = null;
     let api!: ReturnType<typeof useCanvasGenerationBatches> &
+        ReturnType<typeof useCanvasBatchTable> &
         ReturnType<typeof useCanvasContentUpdates> & {
             nodes: CanvasNodeData[];
             ref: { current: CanvasNodeData[] };
@@ -154,12 +157,14 @@ async function mountQueue(initial: CanvasNodeData[], realExecutor = false, conne
         const executor = useCanvasGenerationExecutor(executorOptions);
         generateNode = executor;
         const handleGenerateNode = realExecutor ? executor : fakeGenerate;
+        const batches = useCanvasGenerationBatches({ projectId: "test-project", projectLoaded: true, nodes, nodesRef: ref, connectionsRef: executorOptions.connectionsRef, assets: [], setNodes: write, handleGenerateNode });
         api = {
             nodes,
             ref,
             write,
             ...useCanvasContentUpdates(ref, publish),
-            ...useCanvasGenerationBatches({ projectId: "test-project", projectLoaded: true, nodes, nodesRef: ref, connectionsRef: executorOptions.connectionsRef, assets: [], setNodes: write, handleGenerateNode }),
+            ...batches,
+            ...useCanvasBatchTable({ assets: [], nodesRef: ref, connectionsRef: executorOptions.connectionsRef, setNodes: write, setConnections() {}, setSelectedNodeIds() {}, enqueueGenerationBatch: batches.enqueueGenerationBatch }),
         };
         return null;
     }
@@ -195,6 +200,30 @@ async function mountQueue(initial: CanvasNodeData[], realExecutor = false, conne
         },
     };
 }
+
+test("selling point node turns one click into a single batch with the saved settings and no dialog", async () => {
+    const original = { ...image("shirt"), metadata: { storageKey: "resource:shirt" } };
+    const source: CanvasNodeData = {
+        ...table,
+        type: CanvasNodeType.StudioHero,
+        metadata: { batchTable: { operation: "creative", concurrency: 1, rows: [], generationSettings: { imageModel: batchImageTestConfig.imageModel, quality: "high", count: "2" } } },
+    };
+    const draft = studioDraft("studio-hero", [original], { brief: "可见袖口走线", count: 2 });
+    const queue = await mountQueue([original, source], false, [{ id: "original", fromNodeId: original.id, toNodeId: source.id }]);
+    await act(async () => {
+        queue.api().generateRows(source.id, undefined, draft);
+        queue.api().generateRows(source.id, undefined, draft);
+    });
+    const batches = queue.api().ref.current.find((node) => node.id === source.id)?.metadata?.generationBatches;
+    expect(queue.errors).toEqual([]);
+    expect(queue.api().batchGenDialogOpen).toBe(false);
+    expect(batches).toHaveLength(1);
+    expect(batches?.[0].items).toHaveLength(2);
+    for (const item of batches![0].items) {
+        expect(item.inputSnapshot?.studioSettings).toMatchObject({ model: batchImageTestConfig.imageModel, quality: "high", count: "1" });
+        expect(item.inputSnapshot?.prompt).toContain("可见袖口走线");
+    }
+});
 
 const roundTargets = Array.from({ length: 5 }, (_, index) => image("round-" + index));
 

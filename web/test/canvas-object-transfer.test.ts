@@ -123,6 +123,16 @@ test("透明素材贴入拒绝无透明外缘、全透明和完全被保护的�
 
 const pngBlob = (data: Uint8Array, width: number, height: number, channels = 4) => new Blob([Uint8Array.from(encode({ data, width, height, channels }))], { type: "image/png" });
 
+function pngChunk(tag: string, values: number[]) {
+    const chunk = new Uint8Array(12 + values.length * 4);
+    const view = new DataView(chunk.buffer);
+    view.setUint32(0, values.length * 4);
+    chunk.set(new TextEncoder().encode(tag), 4);
+    values.forEach((value, index) => view.setUint32(8 + index * 4, value));
+    view.setUint32(chunk.length - 4, Bun.hash.crc32(chunk.subarray(4, chunk.length - 4)));
+    return chunk;
+}
+
 test("交付 PNG 解码后，透明底色和低 alpha 不取整，保护优先，半透明材质按 source-over 合成", async () => {
     const { renderTransferPNG } = await import("@/lib/canvas/object-transfer-raster");
     const size = { width: 5, height: 3 };
@@ -135,7 +145,9 @@ test("交付 PNG 解码后，透明底色和低 alpha 不取整，保护优先�
         { index: 1, x: 1, y: 0, width: 3, height: 2 },
         { index: 2, x: 2, y: 1, width: 1, height: 1, protect: true },
     ];
-    const blob = await renderTransferPNG(pngBlob(base, 5, 3), pngBlob(stamp, 3, 2), size, regions);
+    const standardColor = [pngChunk("gAMA", [45455]), pngChunk("cHRM", [31270, 32900, 64000, 33000, 30000, 60000, 15000, 6000])];
+    const tagged = (blob: Blob) => new Blob([blob.slice(0, 33), ...standardColor, blob.slice(33)], { type: "image/png" });
+    const blob = await renderTransferPNG(tagged(pngBlob(base, 5, 3)), tagged(pngBlob(stamp, 3, 2)), size, regions);
     expect(blob.type).toBe("image/png");
     const bytes = new Uint8Array(await blob.arrayBuffer());
     expect(Array.from(bytes.slice(0, 8))).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
@@ -160,4 +172,7 @@ test("只处理实际 PNG 素材及选区对应的原图尺寸，拒绝截断字
     await expect(renderTransferPNG(base, valid.slice(0, valid.size - 5), size, regions)).rejects.toThrow();
     await expect(renderTransferPNG(sixteen, valid, size, regions)).rejects.toThrow(/8 位/);
     await expect(renderTransferPNG(base, base, size, regions)).rejects.toThrow(/透明外缘/);
+    const animated = new Blob([valid.slice(0, 33), pngChunk("acTL", [1, 0]), valid.slice(33)], { type: "image/png" });
+    await expect(renderTransferPNG(base, animated, size, regions)).rejects.toThrow(/透明来源图.*动画/);
+    await expect(renderTransferPNG(animated, valid, size, regions)).rejects.toThrow(/目标底图.*动画/);
 });

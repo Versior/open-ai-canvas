@@ -1,6 +1,6 @@
 import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
 import { defaultImageParamsForModel, modelCompatibilityError } from "@/lib/model-selection";
-import { hasAvailableChannelModel, resolveModelRequestConfig, selectableModelsByCapability, useConfigStore, type AiConfig } from "@/stores/use-config-store";
+import { hasAvailableChannelModel, normalizeModelOptionValue, resolveModelRequestConfig, selectableModelsByCapability, useConfigStore, type AiConfig } from "@/stores/use-config-store";
 import { imageSettingIssues, preserveImageSettings, type ImageSettings } from "@/lib/media-settings";
 import { imageQualityForTier, imageResolutionUsesQuality, imageSizePresets, imageTierAvailable } from "@/lib/image-size-presets";
 import { initialBatchImageSize } from "@/lib/image-resolution-selection.mjs";
@@ -8,8 +8,10 @@ import { assertConfirmedImageRequestSpec, resolveImageRequestSize, type ImageReq
 import { imageSelectionHasPrice } from "@/lib/model-pricing";
 import type { CanvasBatchInputSnapshot, CanvasNodeData } from "@/types/canvas";
 import { batchImageNeeds, batchImageSettings, freezeStudioSettings, studioOrderKind } from "./commerce-image-edits.mjs";
+import { isStudioModel } from "./commerce-studio";
 
 export type BatchImageNeeds = ReturnType<typeof batchImageNeeds>;
+export type BatchImageSelection = Pick<AiConfig, "model" | "imageModel" | "imageResolution" | "imageParameters" | "quality" | "size" | "transparentBackground" | "count">;
 
 export function batchImageDefaults(config: AiConfig, model: string, transparent: boolean, source?: ImageSettings) {
     const profile = modelCapabilityConfigFor(config, model).image!;
@@ -23,6 +25,33 @@ export function batchImageDefaults(config: AiConfig, model: string, transparent:
 }
 
 export type { ImageRequestSpec } from "@/lib/image-request-size.mjs";
+
+export function nodeBatchImageSelection(config: AiConfig, saved: Partial<BatchImageSelection> = {}, transparent = false): BatchImageSelection {
+    const value = saved.imageModel || saved.model || config.imageModel || config.model;
+    const model = normalizeModelOptionValue(value, config.channels) || value;
+    const defaults = modelCapabilityConfigFor(config, model).image ? batchImageDefaults(config, model, transparent) : defaultImageParamsForModel(config, model);
+    return {
+        model,
+        imageModel: model,
+        size: saved.size ?? defaults.size,
+        imageResolution: saved.imageResolution ?? defaults.imageResolution ?? "auto",
+        imageParameters: saved.imageParameters ?? defaults.imageParameters ?? "{}",
+        quality: saved.quality ?? defaults.quality,
+        transparentBackground: transparent ? "true" : (saved.transparentBackground ?? defaults.transparentBackground),
+        count: saved.count ?? "1",
+    };
+}
+
+export function batchRowsOwnImageCount(type: CanvasNodeData["type"]) {
+    return isStudioModel(type) || type === "product-detail-page";
+}
+
+export function reviewBatchImageOrder(config: AiConfig, needs: BatchImageNeeds): ReturnType<typeof reviewBatchImageSettings> {
+    const issue = batchImageModelIssue(config, config.model, needs);
+    if (issue) return { issue };
+    if (needs.transparent && config.transparentBackground !== "true") return { issue: "此节点必须交付透明 PNG" };
+    return reviewBatchImageSettings(config, needs.referenceCounts);
+}
 
 export function reviewBatchImageSettings(config: AiConfig, referenceCounts: readonly number[]): { issue: string; spec?: ImageRequestSpec } {
     const count = Number(config.count);

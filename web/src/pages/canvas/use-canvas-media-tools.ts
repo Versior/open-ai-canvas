@@ -873,7 +873,7 @@ export function useCanvasMediaTools({
                     title: `${title} · 成品`,
                     position: findAvailableGenerationGroupPosition(nodesRef.current, { x: node.position.x + node.width + 96, y: node.position.y }, size),
                     ...size,
-                    metadata: { ...imageMetadata({ url: studioResourceUrl(resource.id), storageKey: studioResourceKey(resource.id), width, height, bytes: blob.size, mimeType: "image/png" }), manualTitle: true },
+                    metadata: { ...imageMetadata({ url: studioResourceUrl(resource.id), storageKey: studioResourceKey(resource.id), width, height, bytes: blob.size, mimeType: "image/png" }), functionResultKind: node.type, manualTitle: true },
                 };
             const asset = await ensureCanvasNodeAsset({ canvasId: projectId, domainProjectId, node: child, source: "canvas-manual", signal });
             check();
@@ -917,7 +917,7 @@ export function useCanvasMediaTools({
                         title,
                         position: findAvailableGenerationGroupPosition(nodesRef.current, { x: node.position.x + node.width + 96, y: node.position.y }, size),
                         ...size,
-                        metadata: { ...imageMetadata(image), ...(payload.operation === "paste" && { transferNodeId: node.id }) },
+                        metadata: { ...imageMetadata(image), functionResultKind: node.type, ...(payload.operation === "paste" && { transferNodeId: node.id }) },
                     };
                     check();
                     const asset = await ensureCanvasNodeAsset({ canvasId: projectId, domainProjectId, node: child, source: "canvas-manual", signal: AbortSignal.any([session.signal, payload.signal]) });
@@ -1015,9 +1015,12 @@ export function useCanvasMediaTools({
             if (!styleExecution) return;
             const { prompt: effectivePrompt, metadata: styleMetadata } = styleExecution;
             const requestedCount = Math.max(1, Number(generationConfig.count) || 1);
+            const functionResultKind = localEdit || paired ? owner.type : undefined;
+            const resultTitle = functionResultKind ? `${owner.title} · 成品` : userPrompt.slice(0, 32) || translate("canvasPage.mediaTools.regionEditResult");
             // Keep binary snapshots in task resources, never serialized into canvas metadata.
             const generationMetadata = {
                 ...buildImageGenerationMetadata("edit", generationConfig, requestedCount, composed ? [] : referenceImages),
+                ...(functionResultKind && { functionResultKind, manualTitle: true }),
                 strictRegionSourceId: composed ? node.id : undefined,
                 ...(paired ? (transfer ? { transferNodeId: paired.toolId } : { tryOnNodeId: paired.toolId }) : {}),
             };
@@ -1031,7 +1034,7 @@ export function useCanvasMediaTools({
             const rootNode: CanvasNodeData = {
                 id: rootId,
                 type: CanvasNodeType.Image,
-                title: userPrompt.slice(0, 32) || translate("canvasPage.mediaTools.regionEditResult"),
+                title: resultTitle,
                 position: rootPosition,
                 width: node.width,
                 height: node.height,
@@ -1049,7 +1052,7 @@ export function useCanvasMediaTools({
             const childNodes: CanvasNodeData[] = childIds.map((id, index) => ({
                 id,
                 type: CanvasNodeType.Image,
-                title: translate("canvasPage.mediaTools.titleIndexed", { title: userPrompt.slice(0, 28) || translate("canvasPage.mediaTools.regionEditResult"), index: index + 1 }),
+                title: translate("canvasPage.mediaTools.titleIndexed", { title: functionResultKind ? resultTitle : userPrompt.slice(0, 28) || translate("canvasPage.mediaTools.regionEditResult"), index: index + 1 }),
                 position: imageGenerationChildPosition(rootNode.position, rootNode.width, imageSize, index),
                 width: node.width,
                 height: node.height,

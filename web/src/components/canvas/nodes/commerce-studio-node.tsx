@@ -1,6 +1,6 @@
 import { Button } from "antd";
 import { useLayoutEffect, useRef, useState } from "react";
-import { ArrowRight, Settings2 } from "lucide-react";
+import { ArrowRight, Play } from "lucide-react";
 import { FunctionCard, FunctionSource } from "./function-card";
 import { ProductVariationNodeContent } from "./product-variation-node";
 import { PrintExtractionNodeContent } from "./print-extraction-node";
@@ -14,7 +14,9 @@ import { CanvasFileDownload } from "./canvas-file-download";
 import { batchRowReceipt, batchReceiptLabel } from "@/lib/canvas/canvas-batch-receipt";
 import { isStudioModel, needsStudioConsent, studioFileMode, studioTools, studioViews, type StudioType, type StudioOptions, type StudioView } from "@/lib/canvas/commerce-studio";
 import { orderedStudioInputs, studioLead, studioBindingsCurrent, studioDraft, studioInputIssue } from "@/lib/canvas/commerce-studio-generation";
-import { studioNodeExecution } from "@/lib/canvas/commerce-image-edits.mjs";
+import { requiresTransparentPng, studioNodeExecution } from "@/lib/canvas/commerce-image-edits.mjs";
+import { nodeBatchImageSelection } from "@/lib/canvas/canvas-batch-image-model";
+import { useGenerationBatchLimit } from "@/lib/generation-batch-limit";
 import { renderStudioFile } from "@/services/canvas-commerce-studio";
 import type { CanvasBatchTableData, CanvasNodeData } from "@/types/canvas";
 import { CanvasFunctionGenerationSettings } from "../canvas-function-generation-settings";
@@ -27,7 +29,7 @@ type Props = {
     nodeById: ReadonlyMap<string, CanvasNodeData>;
     onPick: (library: CastLibrary) => void;
     onPatch: (patch: Partial<CanvasBatchTableData>) => void;
-    onGenerate: (ids: string[]) => void;
+    onGenerate: (ids?: string[], draft?: CanvasBatchTableData) => void;
     onRetry: (batch: string, item: string) => void;
     onPlace: (signal: AbortSignal) => Promise<void>;
 };
@@ -81,6 +83,7 @@ function Range({ label, value, min, max, unit, onChange }: { label: string; valu
 }
 export function CommerceStudioNode({ kind, node, inputs, nodeById, onPick, onPatch, onGenerate, onRetry, onPlace }: Props) {
     const globalConfig = useEffectiveConfig();
+    const countLimit = Math.min(4, useGenerationBatchLimit());
     const tool = studioTools[kind],
         table = node.metadata?.batchTable,
         o = table?.studioOptions ?? {},
@@ -106,26 +109,12 @@ export function CommerceStudioNode({ kind, node, inputs, nodeById, onPick, onPat
         angles = kind === "studio-angles";
     const issue = studioInputIssue(kind, ordered, o) || (consent && !frozen && signed !== signature ? "请确认人物及服装的使用权" : "") || (angles && !views.length ? "请选择拍摄角度" : "");
     const set = (patch: Partial<StudioOptions>) => onPatch({ studioOptions: { ...o, ...patch } });
-    const generationSettings = {
-        model: table?.generationSettings?.model || o.model,
-        imageModel: table?.generationSettings?.imageModel || o.imageModel,
-        imageResolution: table?.generationSettings?.imageResolution || o.imageResolution,
-        imageParameters: table?.generationSettings?.imageParameters || o.imageParameters,
-        quality: table?.generationSettings?.quality || o.quality,
-        size: table?.generationSettings?.size || o.size,
-        transparentBackground: table?.generationSettings?.transparentBackground || o.transparentBackground,
-        count: table?.generationSettings?.count ?? (o.count === undefined ? undefined : String(o.count)),
-    };
-    const studioGenerationOptions: Partial<StudioOptions> = {
-        model: generationSettings.model,
-        imageModel: generationSettings.imageModel,
-        imageResolution: generationSettings.imageResolution,
-        imageParameters: generationSettings.imageParameters,
-        quality: generationSettings.quality,
-        size: generationSettings.size,
-        transparentBackground: generationSettings.transparentBackground,
-        count: generationSettings.count === undefined ? undefined : Number(generationSettings.count),
-    };
+    const transparent = requiresTransparentPng(kind);
+    const countSelectable = !angles && kind !== "studio-outfit";
+    const generationSettings = nodeBatchImageSelection(globalConfig, { ...o, count: o.count === undefined ? undefined : String(o.count), ...table?.generationSettings }, transparent);
+    const count = countSelectable ? Number(generationSettings.count) : 1;
+    const countValid = Number.isInteger(count) && count >= 1 && count <= countLimit;
+    const outputCount = angles ? views.length : countValid ? count : 1;
     const leads = tool.max === 2 || kind === "studio-on-model",
         otherLabel = kind === "studio-scene" ? "场景底图" : kind === "studio-try-on" ? "指定服装" : "新模特参考";
     const second = ordered.find((n) => n !== lead && n.id !== o.poseId);
@@ -155,16 +144,23 @@ export function CommerceStudioNode({ kind, node, inputs, nodeById, onPick, onPat
                 model ? (
                     frozen ? (
                         <>
-                            {pending.length === rows.length && !locked && <Button onClick={() => onPatch({ rows: [], studioInputs: undefined, studioOptions: { ...o, consent: false } })}>修改草稿</Button>}
-                            <Button type="primary" icon={<Settings2 size={16} />} disabled={locked || !current || !pending.length} onClick={() => onGenerate(pending)}>
-                                配置生成 {pending.length} 张
-                            </Button>
+                            {pending.length === rows.length && !locked && <Button onClick={() => onPatch({ rows: [], studioInputs: undefined, studioOptions: { ...o, consent: false } })}>调整素材</Button>}
+                            {pending.length > 0 && (
+                                <Button type="primary" icon={<Play size={16} />} disabled={locked || !current} onClick={() => onGenerate(pending)}>
+                                    生成 {pending.length} 张
+                                </Button>
+                            )}
                         </>
                     ) : (
                         <>
-                            <span role="status">{issue || "草稿不扣费"}</span>
-                            <Button type="primary" disabled={locked || !!issue} onClick={() => onPatch(studioDraft(model, ordered, { ...o, ...studioGenerationOptions, consent: signed === signature }))}>
-                                保存生成草稿
+                            {issue && <span role="status">{issue}</span>}
+                            <Button
+                                type="primary"
+                                icon={<Play size={16} />}
+                                disabled={locked || !!issue || !countValid}
+                                onClick={() => onGenerate(undefined, studioDraft(model, ordered, { ...o, ...generationSettings, count, consent: signed === signature }))}
+                            >
+                                生成 {outputCount} 张
                             </Button>
                         </>
                     )
@@ -185,16 +181,20 @@ export function CommerceStudioNode({ kind, node, inputs, nodeById, onPick, onPat
             }
         >
             {executionControl}
-            {model && !frozen ? (
+            {model && (!frozen || pending.length > 0) ? (
                 <CanvasFunctionGenerationSettings
                     config={globalConfig}
                     values={generationSettings}
                     referenceCount={Math.max(1, ordered.length)}
-                    onChange={(patch) => {
-                        const next = { ...generationSettings, ...patch };
-                        const nextStudioOptions: Partial<StudioOptions> = { ...studioGenerationOptions, ...patch, count: patch.count === undefined ? studioGenerationOptions.count : Number(patch.count) };
-                        onPatch({ generationSettings: next, studioOptions: { ...o, ...nextStudioOptions } });
-                    }}
+                    orderReferenceCounts={!issue && countValid ? Array(frozen ? pending.length : outputCount).fill(ordered.length) : undefined}
+                    oneImagePerRow
+                    requireTransparent={transparent}
+                    showCount={countSelectable && !frozen}
+                    countLimit={countLimit}
+                    disabled={locked}
+                    cameraControl={table?.generationSettings?.cameraControl}
+                    onCameraControlChange={(cameraControl) => onPatch({ generationSettings: { cameraControl } })}
+                    onChange={(patch) => onPatch({ generationSettings: patch })}
                 />
             ) : null}
             <FunctionSource label={tool.source} input={lead} alt={`${tool.source}预览`} empty="连接原图，或从画布选择">

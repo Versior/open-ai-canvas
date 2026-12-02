@@ -4,8 +4,8 @@ import { CastLibraryButtons } from "./cast-library-buttons";
 import type { CastLibrary } from "@/lib/canvas/canvas-cast-library";
 import { Button } from "antd";
 import { freezePairedEditInputs, pairedEditIssue, pairedTargetField, type PairedEditKind, type PairedEditSession } from "@/lib/canvas/paired-region-edit";
-import { CanvasNodeType, type CanvasNodeData, type CanvasNodeMetadata } from "@/types/canvas";
-import { CanvasFunctionGenerationSettings } from "../canvas-function-generation-settings";
+import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
+import { CanvasFunctionGenerationSettings, type CanvasFunctionImageSettings } from "../canvas-function-generation-settings";
 import { useEffectiveConfig } from "@/stores/use-config-store";
 
 type Props = {
@@ -16,10 +16,10 @@ type Props = {
     onSubject: (subject: string) => void;
     onPick: (library: CastLibrary) => void;
     onOpen: (session: PairedEditSession) => void;
-    onPatch?: (patch: Partial<CanvasNodeMetadata>) => void;
+    onSettingsChange: (patch: Partial<CanvasFunctionImageSettings>) => void;
 };
 
-export function PairedRegionEditNodeContent({ kind, node, inputs, onTarget, onSubject, onPick, onOpen, onPatch }: Props) {
+export function PairedRegionEditNodeContent({ kind, node, inputs, onTarget, onSubject, onPick, onOpen, onSettingsChange }: Props) {
     const globalConfig = useEffectiveConfig();
     const [confirmedSubject, setConfirmedSubject] = useState<string | null>(null);
     const transfer = kind === CanvasNodeType.ObjectTransfer;
@@ -76,15 +76,7 @@ export function PairedRegionEditNodeContent({ kind, node, inputs, onTarget, onSu
                 </>
             }
         >
-            <CanvasFunctionGenerationSettings
-                config={globalConfig}
-                values={generationSettings}
-                referenceCount={2}
-                onChange={(patch) => {
-                    const { count, imageModel: _imageModel, ...rest } = patch;
-                    onPatch?.({ ...rest, ...(count === undefined ? {} : { count: Math.max(1, Number(count) || 1) }), ...(patch.model ? { model: patch.model } : {}) });
-                }}
-            />
+            <CanvasFunctionGenerationSettings config={globalConfig} values={generationSettings} referenceCount={2} disabled={node.metadata?.locked} onChange={onSettingsChange} />
             <fieldset className="grid gap-2" disabled={node.metadata?.locked} data-canvas-no-zoom onMouseDown={(e) => e.stopPropagation()}>
                 {!transfer && <CastLibraryButtons node={node} inputs={inputs} onPick={onPick} />}
                 <div className="flex items-center justify-end text-xs text-muted-foreground">已连接 {inputs.length} / 2 张原图</div>

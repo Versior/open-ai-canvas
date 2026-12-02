@@ -6,11 +6,11 @@ import { FunctionCard } from "./function-card";
 import { isFashionOriginal } from "@/lib/canvas/fashion-batch";
 import { IMAGE_REGION_COLOR } from "@/lib/canvas/image-region-edit";
 import { canRestoreLocalEditDraft, type LocalEditBinding, type LocalEditDraft } from "@/lib/canvas/local-edit";
-import { CanvasFunctionGenerationSettings } from "../canvas-function-generation-settings";
+import { CanvasFunctionGenerationSettings, type CanvasFunctionImageSettings } from "../canvas-function-generation-settings";
 import { useEffectiveConfig } from "@/stores/use-config-store";
-import type { CanvasNodeData, CanvasNodeMetadata } from "@/types/canvas";
+import type { CanvasNodeData } from "@/types/canvas";
 
-type Props = { node: CanvasNodeData; inputs: CanvasNodeData[]; onOpen: (binding: LocalEditBinding) => void; onPatch?: (patch: Partial<CanvasNodeMetadata>) => void };
+type Props = { node: CanvasNodeData; inputs: CanvasNodeData[]; onOpen: (binding: LocalEditBinding) => void; onSettingsChange: (patch: Partial<CanvasFunctionImageSettings>) => void };
 
 function InputGuide() {
     return (
@@ -99,7 +99,7 @@ function SourcePlate({ input, draft }: { input: CanvasNodeData; draft: LocalEdit
     );
 }
 
-export function LocalEditNodeContent({ node, inputs, onOpen, onPatch }: Props) {
+export function LocalEditNodeContent({ node, inputs, onOpen, onSettingsChange }: Props) {
     const globalConfig = useEffectiveConfig();
     const input = inputs.length === 1 && isFashionOriginal(inputs[0]) ? inputs[0] : undefined;
     const key = input?.metadata?.storageKey;
@@ -133,16 +133,7 @@ export function LocalEditNodeContent({ node, inputs, onOpen, onPatch }: Props) {
                 </>
             }
         >
-            <CanvasFunctionGenerationSettings
-                config={globalConfig}
-                values={generationSettings}
-                referenceCount={1}
-                onChange={(patch) => {
-                    if (saved) onPatch?.({ localEditDraft: { ...saved, settings: { ...saved.settings, ...patch } } });
-                    const { count, imageModel: _imageModel, ...rest } = patch;
-                    onPatch?.({ ...rest, ...(patch.model ? { model: patch.model } : {}), ...(count === undefined ? {} : { count: Math.max(1, Number(count) || 1) }) });
-                }}
-            />
+            <CanvasFunctionGenerationSettings config={globalConfig} values={generationSettings} referenceCount={1} disabled={node.metadata?.locked} onChange={onSettingsChange} />
             {binding && input ? <SourcePlate key={`${binding.storageKey}:${!!saved}`} input={input} draft={saved} /> : <InputGuide />}
             {saved ? (
                 <div className="local-edit-record">

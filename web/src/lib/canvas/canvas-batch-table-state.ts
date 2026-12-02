@@ -13,7 +13,7 @@ import { boundBatchInputsCurrent } from "./canvas-batch-receipt";
 import { isFashionBatchType } from "./fashion-batch";
 import { isStudioModel, studioTools, studioViews } from "./commerce-studio";
 import { batchImageNeeds, freezePrintInput, freezeStudioSettings } from "./commerce-image-edits.mjs";
-import { batchImageModelIssue, confirmedBatchImageConfig, reviewBatchImageSettings } from "./canvas-batch-image-model";
+import { batchRowsOwnImageCount, confirmedBatchImageConfig, reviewBatchImageOrder } from "./canvas-batch-image-model";
 import { assertConfirmedImageRequestSpec } from "../image-request-size.mjs";
 import { createCanvasNode } from "./canvas-project-domain";
 import { assertCanvasImageReferenceLimit, resetGenerationTaskMetadata } from "./canvas-project-generation";
@@ -28,6 +28,7 @@ function sameIds(before: string[] | undefined, after: string[] | undefined) {
 export function patchCanvasBatchTableData(previous: CanvasBatchTableData | undefined, patch: Partial<CanvasBatchTableData>): CanvasBatchTableData {
     const previousRows = new Map(previous?.rows.map((row) => [row.id, row]));
     const table = { operation: "try_on" as const, concurrency: 10, rows: [], ...previous, ...patch };
+    if (patch.generationSettings) table.generationSettings = { ...previous?.generationSettings, ...patch.generationSettings };
     const rows = table.rows.map((row) => {
         const old = previousRows.get(row.id);
         const changed = old?.prompt !== row.prompt || previous?.globalPrompt !== table.globalPrompt || previous?.operation !== table.operation || !sameIds(old?.inputNodeIds, row.inputNodeIds) || !sameIds(old?.textNodeIds, row.textNodeIds);
@@ -76,15 +77,11 @@ export function prepareCanvasBatchTableGeneration({
     const lastResultSignatureByRowId = new Map<string, string | undefined>();
     const targets: CanvasBatchGenerationTarget[] = [];
     const inputNodes = new Map(nodes.map((node) => [node.id, node]));
-    const studioRowsOwnCount = (isStudioModel(sourceNode.type) && ![CanvasNodeType.MultiModel, CanvasNodeType.PoseVariation, CanvasNodeType.ActionVariation].includes(sourceNode.type as CanvasNodeType)) || detail;
-    const selection = freezeStudioSettings(studioRowsOwnCount ? { ...settings, count: "1" } : settings, true);
+    const selection = freezeStudioSettings(batchRowsOwnImageCount(sourceNode.type) ? { ...settings, count: "1" } : settings, true);
     const model = selection.model;
     const mergedConfig = { ...config, ...selection, taskWorkflowProvider: "model" as const };
     const needs = batchImageNeeds(sourceNode.type, rows);
-    const modelIssue = batchImageModelIssue(mergedConfig, model, needs);
-    if (modelIssue) throw new Error(modelIssue);
-    if (needs.transparent && selection.transparentBackground !== "true") throw new Error("此节点必须交付透明 PNG");
-    const review = reviewBatchImageSettings(mergedConfig, needs.referenceCounts);
+    const review = reviewBatchImageOrder(mergedConfig, needs);
     if (!review.spec) throw new Error(review.issue);
     assertConfirmedImageRequestSpec(settings.spec, review.spec);
 
@@ -133,6 +130,7 @@ export function prepareCanvasBatchTableGeneration({
             ...(bound ? { manualTitle: true } : {}),
             status: "idle" as const,
             batchSourceNodeId: sourceNodeId,
+            functionResultKind: sourceNode.type,
             batchRowId: row.id,
             batchOperation: table.operation,
             batchInputNodeIds: row.inputNodeIds,
@@ -155,11 +153,12 @@ export function prepareCanvasBatchTableGeneration({
         targets.push({ rowId: row.id, nodeId: output.id });
     });
     const sourceIndex = nextNodes.findIndex((node) => node.id === sourceNode.id);
+    const { spec: _spec, ...generationSettings } = settings;
     nextNodes[sourceIndex] = {
         ...sourceNode,
         metadata: {
             ...sourceNode.metadata,
-            batchTable: { ...table, rows: table.rows.map((row) => (outputByRowId.has(row.id) ? { ...row, outputNodeId: outputByRowId.get(row.id), generatedInputSignature: lastResultSignatureByRowId.get(row.id) } : row)) },
+            batchTable: { ...table, generationSettings, rows: table.rows.map((row) => (outputByRowId.has(row.id) ? { ...row, outputNodeId: outputByRowId.get(row.id), generatedInputSignature: lastResultSignatureByRowId.get(row.id) } : row)) },
         },
     };
     const nodeById = new Map(nextNodes.map((node) => [node.id, node]));

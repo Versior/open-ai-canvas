@@ -64,8 +64,8 @@ Pull Request 应包含改动摘要、风险、验证方式和必要截图，并�
 
 ### Versior 二开仓库同步
 
-- 默认只在本地开发和测试。先把已测、未测和失败项交给维护者验收；即使全部通过，也要等维护者明确要求推送**本次更新**。此前的同步请求不是后续更新的持续授权。以下推送、临时标签、远端预检、镜像及部署流程不得自行启动。
-- 本机验证用已有静态产物、可执行文件或经授权的 CI 产物。纯样式可在真实页面加载修改后的 CSS；这只证明样式和该页面交互，不代表未打包的代码已验证。需要编译而没有对应产物时记为待验，不在本机补编，也不自行触发 CI。
+- 每次源码修改先同步到 `http://127.0.0.1:3000/`，核对实际运行版本，将已测、未测和失败项交给维护者。只有维护者验收通过并明确要求推送**本次更新**后，才允许推送分支、临时标签或触发二开仓库 CI。
+- 本机只运行一套测试环境。前端使用现有 Bun 依赖执行 Vite 源码热更新，监听 `127.0.0.1:3000`，通过 `VITE_API_PROXY_TARGET=http://127.0.0.1:8080` 连接现有后端。后端、Agent 有改动时只更新涉及的服务。复用 SQLite、素材和缓存，验收启动后清理测试环境闲置的旧前端版本和缓存。
 - `origin` 指向 `Versior/open-ai-canvas`，`upstream` 指向 `ddcat-ai/open-ai-canvas`。在现有 `main` 合并 `upstream/main`、解决冲突并验证最终提交；分支更新只快进推送到 `origin/main`，不另开分支、不强推、不向上游推送。
 - 新提交的作者和提交者用 `Versior` 和该账号的 GitHub noreply 邮箱，只配置当前仓库，不改写历史。推送前用 `gh api user --jq .login` 核对登录账号。
 - 获准推送本次更新后，在 Fork 给候选提交推送临时标签 `sync-check-<sha>`，再通过 `gh workflow run publish-images.yml -R Versior/open-ai-canvas --ref sync-check-<sha> -f preview=false` 手动预检（将 `<sha>` 替换为候选提交 SHA）。标签不得以 `v` 开头，否则会进入版本发布流程。预检只发布 SHA 镜像，不更新 `latest`、预览标签或 GitHub Release。确认运行的 `headSha` 等于候选提交且整轮成功后，快进推送同一提交，删除临时标签，再确认正式运行已更新 Web、Backend 和 Agent 的 `latest`。

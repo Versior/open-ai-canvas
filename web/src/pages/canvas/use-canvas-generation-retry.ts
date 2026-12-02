@@ -147,6 +147,9 @@ export function useCanvasGenerationRetry({
                     return;
                 }
             }
+            const live = nodesRef.current.find((item) => item.id === node.id);
+            if (!live || node.metadata?.taskId !== live.metadata?.taskId || live.metadata?.locked) return;
+            node = live;
             const source = nodesRef.current.find((item) => item.id === node.metadata?.batchSourceNodeId);
             const row = source?.metadata?.batchTable?.rows.find((item) => item.id === node.metadata?.batchRowId);
             const receipt =

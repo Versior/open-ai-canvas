@@ -92,7 +92,10 @@ export function CanvasBatchTableNodeContent({ node, nodes, connections, batch, t
     const connectedImageCount = useMemo(() => new Set(connections.filter((connection) => connection.toNodeId === node.id && connection.relation !== "batch-output").map((connection) => connection.fromNodeId)).size, [connections, node.id]);
     const completed = table.rows.filter((row) => hasNodeMedia(row.outputNodeId ? nodeById.get(row.outputNodeId) : undefined)).length;
     const storyboardTable = table.contentKind === "storyboard";
-    const unfinishedReadyCount = table.rows.filter((row) => rowReady(row, table, nodeById) && !hasNodeMedia(row.outputNodeId ? nodeById.get(row.outputNodeId) : undefined)).length;
+    const unfinished = table.rows.filter(
+        (row) => rowReady(row, table, nodeById) && !hasNodeMedia(row.outputNodeId ? nodeById.get(row.outputNodeId) : undefined) && !["waiting", "submitting", "queued", "running"].includes(batchItemByRowId.get(row.id)?.status || ""),
+    );
+    const unfinishedReadyCount = unfinished.length;
     const gridTemplateColumns = `64px repeat(${referenceColumns.length}, 88px) ${textColumns.length ? `repeat(${textColumns.length}, minmax(168px, 0.75fr)) ` : ""}minmax(280px, 1fr) 88px 80px`;
     const subtleSurface = `color-mix(in srgb, ${theme.node.text} 4%, transparent)`;
     const inputSurface = theme.node.panel;
@@ -242,7 +245,20 @@ export function CanvasBatchTableNodeContent({ node, nodes, connections, batch, t
             {!readOnly ? <BatchReferenceHandles columns={referenceColumns} theme={theme} onConnectStart={onConnectStart} onConnectDrop={onConnectDrop} /> : null}
 
             <div className="shrink-0 overflow-hidden rounded-t-[inherit] border-b" style={{ borderColor: theme.node.stroke, background: subtleSurface }}>
-                {!storyboardTable ? <div className="px-3 pt-3"><CanvasFunctionGenerationSettings config={globalConfig} values={generationSettings} referenceCount={Math.max(1, connectedImageCount)} onChange={(patch) => onPatchTable({ generationSettings: { ...generationSettings, ...patch } })} /></div> : null}
+                {!storyboardTable ? (
+                    <div className="px-3 pt-3">
+                        <CanvasFunctionGenerationSettings
+                            config={globalConfig}
+                            values={generationSettings}
+                            referenceCount={Math.max(1, connectedImageCount)}
+                            orderReferenceCounts={unfinished.map((row) => row.inputNodeIds.filter(Boolean).length)}
+                            disabled={readOnly}
+                            cameraControl={generationSettings.cameraControl}
+                            onCameraControlChange={(cameraControl) => onPatchTable({ generationSettings: { cameraControl } })}
+                            onChange={(patch) => onPatchTable({ generationSettings: patch })}
+                        />
+                    </div>
+                ) : null}
                 <div data-canvas-batch-drag className="flex h-11 cursor-grab items-center gap-2 px-3 active:cursor-grabbing">
                     <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden" onPointerDown={(event) => event.stopPropagation()}>
                         {/* 拆解分镜表的下一步是视频脚本；换装、创意生图、电商创作这几种图片任务类型对它没有意义。 */}
