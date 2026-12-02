@@ -173,11 +173,12 @@ export default function PluginsPage() {
                 return false;
             if (categoryFilter !== "all" && !pluginMatchesCategory(manifest, categoryFilter)) return false;
             if (trustFilter === "trusted" && !manifest.trusted) return false;
+            if (upstreamFilter !== "all" && protocolUpstreamKind(manifest.upstreamKind) !== upstreamFilter) return false;
             if (statusFilter === "enabled" && !enabled) return false;
             if (statusFilter === "disabled" && enabled) return false;
             return true;
         });
-    }, [categoryFilter, installations, pluginStates, search, statusFilter, trustFilter, visiblePlugins]);
+    }, [categoryFilter, installations, pluginStates, search, statusFilter, trustFilter, upstreamFilter, visiblePlugins]);
 
     const pluginSections = useMemo(
         () =>

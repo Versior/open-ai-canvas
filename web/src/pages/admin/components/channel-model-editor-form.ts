@@ -16,6 +16,8 @@ import type { PriceCurrency } from "@/services/api/user-groups";
 import { priceSelectorProblems } from "./channel-model-templates";
 
 export type ChannelModelFormValues = {
+    /** UI-only marker for a duplicate draft. It is never sent to the API. */
+    copyMode?: "duplicate";
     modelKey: string;
     providerModelKey?: string;
     displayName?: string;
@@ -302,6 +304,7 @@ export function duplicateChannelModelValues(item: ChannelModel, protocols: Model
     }
     return {
         ...values,
+        copyMode: "duplicate",
         capabilityConfig: withoutStrictRegionVerification(values.capabilityConfig),
         modelKey,
         providerModelKey: sourceUpstream,

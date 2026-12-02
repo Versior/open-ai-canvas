@@ -23,7 +23,6 @@ import type { PanoramaGenerateConfig } from "@/components/canvas/canvas-panorama
 import type { CanvasVideoFrameParams } from "@/components/canvas/canvas-video-frame-dialog";
 import { NODE_DEFAULT_SIZE } from "@/constant/canvas";
 import { cropDataUrl, splitDataUrl, upscaleDataUrl } from "@/lib/canvas/canvas-image-data";
-import { resolveProcessableImageSource } from "@/services/canvas-original-image";
 import { uploadLocalPngResult } from "@/services/canvas-local-png-result";
 import { renderStudioFile } from "@/services/canvas-commerce-studio";
 import { isStudioType, studioFileMode, studioTools } from "@/lib/canvas/commerce-studio";
@@ -61,6 +60,7 @@ import { listVideoProcessingModels, videoProcessingSourceReference, type VideoPr
 import { resolveCanvasStyleExecution } from "@/lib/canvas/canvas-style-execution";
 import { buildGenerationConfig, buildImageGenerationMetadata, nodeReferenceImage, isGenerationCanceled, runBackendCanvasGenerationTask, runCanvasGenerationTaskToConsumer } from "@/lib/canvas/canvas-project-generation";
 import { canvasImageNodeDimensions } from "@/lib/canvas/canvas-reference-image-size";
+import type { PixelSize } from "@/lib/canvas/image-operation-plan";
 import { fitImageNodeSize, fitNodeSize, preserveImageNodeSize, VIDEO_NODE_MAX_SIZE } from "@/lib/canvas/canvas-node-size";
 import { compositeEmotionImage, emotionGenerationSizeFor, emotionProviderMask, normalizeEmotionPromptForProvider, resolveEmotionEditPlan, supportsEmotionEdit } from "@/lib/canvas/canvas-emotion";
 import { DEFAULT_PORTRAIT_TEXTURE_SETTINGS } from "@/lib/canvas/canvas-portrait-texture";
@@ -78,6 +78,7 @@ import { storeGeneratedVideo } from "@/services/api/video";
 import { getTool } from "@/services/api/tools";
 import { getMediaBlob, uploadMediaFile } from "@/services/file-storage";
 import { uploadImage } from "@/services/image-storage";
+import { resolveProcessableImageSource } from "@/services/canvas-raster-source";
 import { ensureCanvasNodeAsset } from "@/services/project-asset-sync";
 import { isCanvasGenerationDurableAckError, prepareCanvasMediaNodeAsset } from "@/services/canvas-generation-consumer";
 import { runGenerationConsumer } from "@/services/generation-consumer-lifecycle";
@@ -307,6 +308,29 @@ export function useCanvasMediaTools({
         },
         [message, persistMediaNodes, setConnections, setDialogNodeId, setNodes, setSelectedNodeIds],
     );
+
+    async function saveImageCollage(sources: readonly CanvasNodeData[], blob: Blob, size: PixelSize) {
+        const title = translate("canvasPage.imageCollage.title");
+        const image = await uploadImage(new File([blob], `${title}.png`, { type: "image/png" }), undefined, size);
+        const nodeSize = fitImageNodeSize(image.width, image.height);
+        const position = findAvailableGenerationGroupPosition(nodesRef.current, { x: Math.max(...sources.map((node) => node.position.x + node.width)) + 96, y: Math.min(...sources.map((node) => node.position.y)) }, nodeSize);
+        const child: CanvasNodeData = {
+            id: nanoid(),
+            type: CanvasNodeType.Image,
+            title,
+            position,
+            ...nodeSize,
+            metadata: imageMetadata(image),
+        };
+
+        setNodes((current) => [...current, child]);
+        setConnections((current) => [...current, ...sources.map((node) => ({ id: nanoid(), fromNodeId: node.id, toNodeId: child.id }))]);
+        setSelectedNodeIds(new Set([child.id]));
+        setSelectedConnectionId(null);
+
+        if (image.pendingRemoteUpload) message.warning(translate("canvasPage.imageCollage.savedLocally"));
+        else await persistMediaNodes([child]);
+    }
 
     const saveAnnotatedImageNode = useCallback(
         async (node: CanvasNodeData, dataUrl: string) => {
@@ -2242,6 +2266,7 @@ export function useCanvasMediaTools({
         openPortraitTextureEditor,
         cropImageNode,
         cropNodeId,
+        saveImageCollage,
         closeFrameDialog,
         closeSegmentDialog,
         extractAudioFromVideo,

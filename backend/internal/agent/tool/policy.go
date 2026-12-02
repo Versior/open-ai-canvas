@@ -97,11 +97,7 @@ type Scope struct {
 }
 
 func (p Policy) Allowed(scope Scope) bool {
-	return p.Name != "" &&
-		p.capabilityAllowed(scope) &&
-		p.workspaceAllowed(scope) &&
-		p.modeAllowed(scope) &&
-		(p.Name != AgentProfileRead || scope.IncludeProfile)
+	return p.Name != "" && p.capabilityAllowed(scope) && p.workspaceAllowed(scope) && p.modeAllowed(scope) && p.profileAllowed(scope)
 }
 
 func (p Policy) capabilityAllowed(scope Scope) bool {
@@ -114,8 +110,11 @@ func (p Policy) capabilityAllowed(scope Scope) bool {
 }
 
 func (p Policy) modeAllowed(scope Scope) bool {
-	return (!p.Vision || scope.Vision) &&
-		(!p.Write() && !p.RequiresWriteMode || !scope.ReadOnly)
+	return (!p.Vision || scope.Vision) && (!p.Write() && !p.RequiresWriteMode || !scope.ReadOnly)
+}
+
+func (p Policy) profileAllowed(scope Scope) bool {
+	return p.Name != AgentProfileRead || scope.IncludeProfile
 }
 
 func (p Policy) workspaceAllowed(scope Scope) bool {

@@ -30,6 +30,7 @@ const { act } = React;
 const { createRoot } = await import("react-dom/client");
 const { renderToStaticMarkup } = await import("react-dom/server");
 const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
+const { MemoryRouter } = await import("react-router");
 const agentPetsApi = await import("@/services/api/agent-pets");
 const agent = await import("@/services/api/agent");
 const history = await import("@/services/cloud-agent-conversations");
@@ -320,9 +321,11 @@ async function mount(
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     await act(async () => {
         root.render(
-            <QueryClientProvider client={queryClient}>
-                <CanvasCloudAgentPanel />
-            </QueryClientProvider>,
+            <MemoryRouter>
+                <QueryClientProvider client={queryClient}>
+                    <CanvasCloudAgentPanel />
+                </QueryClientProvider>
+            </MemoryRouter>,
         );
         await settle();
     });
