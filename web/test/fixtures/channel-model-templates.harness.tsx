@@ -668,7 +668,7 @@ async function mountEditor(editing: ChannelModel | null, catalog = protocols, dr
         },
         closed: () => closed,
         close: async () => {
-            root.unmount();
+            await act(async () => root.unmount());
             host.remove();
             apiClient.request = originalRequest;
         },
