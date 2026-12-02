@@ -55,7 +55,8 @@ const protocols: ModelProtocolDefinition[] = [
     { value: "openai-image", capability: "image", label: "OpenAI Images", create: "POST /images", contentType: "application/json", media: "image", imageParameters: manifest.contributes.providers[0].imageParameters },
 ];
 
-afterAll(() => {
+afterAll(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
     dom.happyDOM.abort();
     for (const [key, descriptor] of originals) {
         if (descriptor) Object.defineProperty(globalThis, key, descriptor);
@@ -667,7 +668,7 @@ async function mountEditor(editing: ChannelModel | null, catalog = protocols, dr
         },
         closed: () => closed,
         close: async () => {
-            await act(async () => root.unmount());
+            root.unmount();
             host.remove();
             apiClient.request = originalRequest;
         },

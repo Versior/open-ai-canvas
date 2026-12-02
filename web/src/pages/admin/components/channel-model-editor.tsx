@@ -86,7 +86,6 @@ export function ChannelModelEditor({
     }, [account, openedBy, onClose]);
     const enabledHintId = useId();
     const [initialValues] = useState(() => draftValues ?? initialChannelModelValues(editing, protocols));
-    const copying = Boolean(draftValues && !editing);
     const [editVersion] = useState(() => (editing ? { expectedUpdatedAt: editing.updatedAt, expectedPriceVersion: editing.priceVersion } : undefined));
     const previousUpstream = useRef(normalizeUpstreamModelKey(initialValues.providerModelKey || initialValues.modelKey));
     const [activeSection, setActiveSection] = useState<EditorSection>(!draftValues && opensModelParameters(editing) ? "capabilities" : "identity");
@@ -96,6 +95,7 @@ export function ChannelModelEditor({
     const busyRef = useRef(false);
     const dirtyRef = useRef(Boolean(draftValues && (editing || copiedFrom)));
     const [fullCopySource, setFullCopySource] = useState(copiedFrom);
+    const copying = Boolean(!editing && (fullCopySource || copiedFrom || (draftValues && (initialValues.capability !== "video" || /-copy(?:-\d+)?$/.test(draftValues.modelKey || "")))));
     const importing = Boolean(editing && fullCopySource);
     const explicitProtocol = useRef(false);
     const preserveConfiguredProtocol = useRef(Boolean(copiedFrom));
