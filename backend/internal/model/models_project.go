@@ -6,6 +6,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"gorm.io/gorm"
 )
 
 var projectUnitHTMLTagPattern = regexp.MustCompile(`<[^>]+>`)
@@ -225,6 +227,14 @@ type Project struct {
 	Revision          int64         `json:"revision"`
 	CreatedAt         time.Time     `json:"createdAt"`
 	UpdatedAt         time.Time     `json:"updatedAt" gorm:"index"`
+}
+
+// BeforeCreate keeps projects created by older callers active by default.
+func (p *Project) BeforeCreate(_ *gorm.DB) error {
+	if p.Status == "" {
+		p.Status = ProjectStatusActive
+	}
+	return nil
 }
 
 // StyleProfile 是用户可持续编辑的风格源；项目只保存应用当时的 JSON 快照，避免源对象更新污染历史生成。

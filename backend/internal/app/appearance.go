@@ -485,6 +485,7 @@ func (s *Service) readAppearance() (*model.SystemSetting, AppearanceSetting, err
 	if len(value.SkinThemes) == 0 {
 		value.SkinThemes = defaultAppearanceSkinThemes()
 	}
+	upgradeStoredLongyingInk(value.SkinThemes, setting.ValueJSON)
 	value.SkinThemes = normalizeAppearanceSkinThemes(value.SkinThemes)
 	if storedSchemaVersion < appearanceThemePackLibraryVersion {
 		value.SkinThemes = appendMissingAppearanceThemePackSkins(value.SkinThemes)

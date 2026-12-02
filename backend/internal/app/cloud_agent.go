@@ -622,7 +622,7 @@ func (s *Service) CreateCloudAgentRun(userID string, req CloudAgentRequest, pare
 	req.MemoryMode = memory.Mode
 	canvasSummary := ""
 	if cloudAgentCanvasScope(req) {
-		canvasSummary, err = cloudAgentCanvasSummaryWithOmitted(canvas, req.FocusNodeOmittedCount, req.FocusNodeIDs...)
+		canvasSummary, err = cloudAgentCanvasCatalog(canvas, CloudAgentRequest{DramaLinked: req.DramaLinked, FocusNodeOmittedCount: req.FocusNodeOmittedCount, FocusNodeIDs: req.FocusNodeIDs})
 		if err != nil {
 			return nil, err
 		}
