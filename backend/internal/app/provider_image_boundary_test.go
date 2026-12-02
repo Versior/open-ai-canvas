@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -119,4 +120,111 @@ func TestOpenAIImageMultipleReferencesReachUpstreamInOrder(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestOpenAIImageEditCompressesReferencesIntoMultipartBudget(t *testing.T) {
+	original := make([]providerMedia, 3)
+	for i := range original {
+		original[i] = providerMedia{
+			Name:    "reference.png",
+			Type:    "image/png",
+			DataURL: dataURL("image/png", textModelTestNoisyPNG(t, 1400, 1000, false)),
+		}
+	}
+	prepared, mask, err := prepareOpenAIImageEditMedia(original, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mask != nil || len(prepared) != len(original) {
+		t.Fatalf("prepared media = %d, mask = %#v", len(prepared), mask)
+	}
+	var total int64
+	for i, media := range prepared {
+		raw, _, err := mediaBytes(media)
+		if err != nil {
+			t.Fatal(err)
+		}
+		total += int64(len(raw))
+		if len(raw) >= lenMustMediaBytes(t, original[i]) {
+			t.Fatalf("reference %d was not reduced: %d >= original", i, len(raw))
+		}
+	}
+	if total > openAIImageEditMultipartMediaBudget {
+		t.Fatalf("prepared references total %d, budget %d", total, openAIImageEditMultipartMediaBudget)
+	}
+}
+
+func TestOpenAIImageEditSendsCompressedMultipartBodyWithinBudget(t *testing.T) {
+	t.Setenv("CANVAS_ALLOW_PRIVATE_UPSTREAMS", "true")
+	var requestBytes int64
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		requestBytes = int64(len(body))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":[{"b64_json":"aGVsbG8="}]}`))
+	}))
+	defer server.Close()
+
+	references := make([]providerMedia, 3)
+	for i := range references {
+		references[i] = providerMedia{
+			Name:    "reference.png",
+			Type:    "image/png",
+			DataURL: dataURL("image/png", textModelTestNoisyPNG(t, 1400, 1000, false)),
+		}
+	}
+	_, err := runImageTask(context.Background(), canvasGenerationInput{
+		Mode: "image", Prompt: "compose the references",
+		Config: providerConfig{
+			BaseURL:       server.URL,
+			APIKey:        "test-key",
+			Model:         "gpt-image-2",
+			InterfaceType: "openai-image",
+		},
+		ImageCapability: DefaultImageCapabilityConfig("openai-image", "gpt-image-2"),
+		ReferenceImages: references,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if requestBytes <= 0 || requestBytes > openAIImageEditMultipartMediaBudget+1<<20 {
+		t.Fatalf("multipart body size = %d, budget = %d", requestBytes, openAIImageEditMultipartMediaBudget)
+	}
+}
+
+func TestOpenAIImageEditKeepsMaskBytesAndTransparency(t *testing.T) {
+	reference := providerMedia{
+		Name:    "reference.png",
+		Type:    "image/png",
+		DataURL: dataURL("image/png", textModelTestNoisyPNG(t, 1400, 1000, false)),
+	}
+	maskData := textModelTestNoisyPNG(t, 900, 700, true)
+	mask := providerMedia{Name: "mask.png", Type: "image/png", DataURL: dataURL("image/png", maskData)}
+	prepared, preparedMask, err := prepareOpenAIImageEditMedia([]providerMedia{reference}, &mask)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(prepared) != 1 || preparedMask == nil {
+		t.Fatalf("prepared references = %d, mask = %#v", len(prepared), preparedMask)
+	}
+	gotMask, gotMIME, err := mediaBytes(*preparedMask)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gotMIME != "image/png" || !bytes.Equal(gotMask, maskData) {
+		t.Fatal("mask bytes or transparency-preserving MIME changed")
+	}
+}
+
+func lenMustMediaBytes(t *testing.T, media providerMedia) int {
+	t.Helper()
+	raw, _, err := mediaBytes(media)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(raw)
 }

@@ -81,13 +81,21 @@ func runImageTask(ctx context.Context, input canvasGenerationInput) (map[string]
 		if input.Config.InterfaceType == string(model.ChannelInterfaceOpenAIImage) && len(input.ReferenceImages) > 1 {
 			imageField = "image[]"
 		}
-		for _, image := range input.ReferenceImages {
+		references, mask := input.ReferenceImages, input.Mask
+		if input.Config.InterfaceType == string(model.ChannelInterfaceOpenAIImage) {
+			var err error
+			references, mask, err = prepareOpenAIImageEditMedia(references, mask)
+			if err != nil {
+				return nil, err
+			}
+		}
+		for _, image := range references {
 			if err := writeMediaPart(writer, imageField, image); err != nil {
 				return nil, err
 			}
 		}
-		if input.Mask != nil {
-			if err := writeMediaPart(writer, "mask", *input.Mask); err != nil {
+		if mask != nil {
+			if err := writeMediaPart(writer, "mask", *mask); err != nil {
 				return nil, err
 			}
 		}
@@ -127,6 +135,80 @@ func runImageTask(ctx context.Context, input canvasGenerationInput) (map[string]
 		return nil, err
 	}
 	return map[string]interface{}{"mode": "image", "images": images}, nil
+}
+
+const (
+	// 上游 OpenAI Images 兼容网关对 multipart 总体积的限制没有稳定公开口径。
+	// 留出表单字段和边界开销，避免把单图 30 MiB 配置误当成整单预算。
+	openAIImageEditMultipartMediaBudget int64 = 12 << 20
+)
+
+// prepareOpenAIImageEditMedia 压缩 OpenAI Images 编辑请求中的参考图副本。
+// 仅在参考图和蒙版合计超过兼容预算时处理；蒙版始终保持原始字节，避免破坏透明度。
+func prepareOpenAIImageEditMedia(references []providerMedia, mask *providerMedia) ([]providerMedia, *providerMedia, error) {
+	raw := make([][]byte, len(references))
+	mimes := make([]string, len(references))
+	var total int64
+	for i, item := range references {
+		data, mimeType, err := mediaBytes(item)
+		if err != nil {
+			return nil, nil, err
+		}
+		raw[i], mimes[i], total = data, mimeType, total+int64(len(data))
+	}
+	var maskBytes []byte
+	var maskMIME string
+	if mask != nil {
+		var err error
+		maskBytes, maskMIME, err = mediaBytes(*mask)
+		if err != nil {
+			return nil, nil, err
+		}
+		total += int64(len(maskBytes))
+	}
+	if total <= openAIImageEditMultipartMediaBudget {
+		return references, mask, nil
+	}
+	if len(references) == 0 {
+		return nil, nil, fmt.Errorf("蒙版文件超过上游兼容限制 %d MiB，请先压缩蒙版", openAIImageEditMultipartMediaBudget>>20)
+	}
+	referenceBudget := openAIImageEditMultipartMediaBudget - int64(len(maskBytes))
+	if referenceBudget <= 0 {
+		return nil, nil, fmt.Errorf("蒙版文件超过上游兼容限制 %d MiB，请先压缩蒙版", openAIImageEditMultipartMediaBudget>>20)
+	}
+	perImageBudget := referenceBudget / int64(len(references))
+	preparedReferences := append([]providerMedia(nil), references...)
+	for i := range preparedReferences {
+		compressed := compressImageForTextModel(raw[i], mimes[i], perImageBudget)
+		if compressed.Compressed {
+			raw[i], mimes[i] = compressed.Data, compressed.MIME
+		}
+		preparedReferences[i].DataURL = dataURL(mimes[i], raw[i])
+		preparedReferences[i].URL = ""
+		preparedReferences[i].MimeType = mimes[i]
+		preparedReferences[i].Bytes = int64(len(raw[i]))
+		if compressed.Compressed {
+			preparedReferences[i].Width, preparedReferences[i].Height = compressed.Width, compressed.Height
+		}
+	}
+	var preparedTotal int64
+	for _, data := range raw {
+		preparedTotal += int64(len(data))
+	}
+	preparedTotal += int64(len(maskBytes))
+	if preparedTotal > openAIImageEditMultipartMediaBudget {
+		return nil, nil, fmt.Errorf("参考图片总大小超过上游兼容限制 %d MiB，请减少参考图或先压缩图片", openAIImageEditMultipartMediaBudget>>20)
+	}
+	if mask == nil {
+		return preparedReferences, nil, nil
+	}
+	// Keep the original mask bytes and MIME. In particular, never flatten its alpha channel.
+	preparedMask := *mask
+	preparedMask.DataURL = dataURL(maskMIME, maskBytes)
+	preparedMask.URL = ""
+	preparedMask.MimeType = maskMIME
+	preparedMask.Bytes = int64(len(maskBytes))
+	return preparedReferences, &preparedMask, nil
 }
 
 // Validate before selecting the plugin so declarative and handwritten paths share
