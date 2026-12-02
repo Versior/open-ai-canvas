@@ -71,7 +71,7 @@ test("动作序号来自用户编排，而非画布层级；每个选中帧只�
     expect(() => prepare([table.rows[1]], run.nodes, run.connections)).toThrow();
     expect(() => prepare(table.rows, nodes, links.slice(1))).toThrow();
     const copied = isolateCopiedNodeMetadata(
-        node,
+        { ...node, metadata: { ...node.metadata, batchTable: { ...table, rows: [], excludedVariantIds: [start.id] } } },
         new Map([
             [start.id, "new-start"],
             [finish.id, "new-finish"],
@@ -79,5 +79,6 @@ test("动作序号来自用户编排，而非画布层级；每个选中帧只�
         ]),
     );
     expect(copied?.batchTable?.actionStepIds).toEqual(["new-start", "new-finish"]);
+    expect(copied?.batchTable?.excludedVariantIds).toEqual(["new-start"]);
     expect(table.actionStepIds).toEqual([start.id, finish.id]);
 });

@@ -234,6 +234,67 @@ test("selling point node turns one click into a single batch with the saved sett
     }
 });
 
+test("批量创作表保留已确认的请求规格，候选渠道改变协议后不提交", async () => {
+    const original = { ...image("shirt"), metadata: { storageKey: "resource:shirt" } };
+    const row = { id: "creative-row", enabled: true, inputNodeIds: [original.id], prompt: "保留袖口细节" };
+    const source: CanvasNodeData = { ...table, metadata: { batchTable: { operation: "creative", concurrency: 1, rows: [row], generationSettings: { model: batchImageTestConfig.model, quality: "high", count: "2" } } } };
+    const queue = await mountQueue([original, source]);
+    await act(async () => {
+        queue.api().generateRows(source.id);
+    });
+    const item = () => queue.api().ref.current.find((node) => node.id === source.id)?.metadata?.generationBatches?.[0].items[0];
+    expect(item()?.inputSnapshot).toMatchObject({ studioSettings: { model: batchImageTestConfig.imageModel, quality: "high", count: "2" }, studioSpec: { protocol: "openai-image" } });
+    await act(async () => {
+        useConfigStore.setState({ config: { ...batchImageTestConfig, channels: batchImageTestConfig.channels.map((channel) => ({ ...channel, interfaceType: "gemini-image" })) } });
+    });
+    expect(queue.submitted).toEqual([]);
+    expect(item()).toMatchObject({ status: "failed", notSubmitted: true });
+});
+
+test("重开画布时未收到回执的批量行不会重复发单，找到原任务后可继续回填", async () => {
+    const first = { ...image("disconnected"), metadata: { ...image("disconnected").metadata, status: "loading" as const } };
+    const second = image("waiting");
+    const source: CanvasNodeData = {
+        ...table,
+        metadata: {
+            generationBatches: [
+                {
+                    id: "restoring",
+                    sourceNodeId: table.id,
+                    projectId: "test-project",
+                    userScope: "user-a",
+                    mode: "batch_image",
+                    status: "running",
+                    concurrency: 1,
+                    createdAt: "",
+                    updatedAt: "",
+                    items: [
+                        { id: "submitted", rowId: "first", nodeId: first.id, status: "submitting", retryCount: 0 },
+                        { id: "waiting", rowId: "second", nodeId: second.id, status: "waiting", retryCount: 0 },
+                    ],
+                },
+            ],
+        },
+    };
+    const queue = await mountQueue([source, first, second]);
+    const batch = () => queue.api().ref.current[0].metadata?.generationBatches?.[0];
+    await act(async () => {
+        queue.tick();
+    });
+    expect(queue.submitted.map(({ id }) => id)).toEqual([second.id]);
+    expect(batch()?.items[0]).toMatchObject({ status: "failed", costUncertain: true });
+    await act(async () => {
+        expect(queue.api().enqueueGenerationBatch(source.id, "batch_image", [{ nodeId: first.id, rowId: "first" }])).toBeUndefined();
+        await queue.api().retryFailedBatchItems(source.id, "restoring", "submitted");
+        queue.tick();
+    });
+    expect(queue.submitted.map(({ id }) => id)).toEqual([second.id]);
+    await act(async () => {
+        queue.api().updateNode(first.id, (node) => ({ ...node, metadata: { ...node.metadata, taskId: "original-task", taskStatus: "succeeded", status: "success", content: "/original.png", storageKey: "resource:original" } }));
+    });
+    expect(batch()?.items[0]).toMatchObject({ status: "succeeded", taskId: "original-task", costUncertain: false });
+});
+
 const roundTargets = Array.from({ length: 5 }, (_, index) => image("round-" + index));
 
 test("卖点主图旧单失败且费用待核对时，仍能重新选择模型并为失败行创建独立新单", async () => {

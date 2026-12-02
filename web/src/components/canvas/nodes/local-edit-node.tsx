@@ -133,8 +133,14 @@ export function LocalEditNodeContent({ node, inputs, onOpen, onSettingsChange }:
                 </>
             }
         >
-            <CanvasFunctionGenerationSettings config={globalConfig} values={generationSettings} referenceCount={1} disabled={node.metadata?.locked} onChange={onSettingsChange} />
-            {binding && input ? <SourcePlate key={`${binding.storageKey}:${!!saved}`} input={input} draft={saved} /> : <InputGuide />}
+            {binding && input ? (
+                <>
+                    <SourcePlate key={`${binding.storageKey}:${!!saved}`} input={input} draft={saved} />
+                    <CanvasFunctionGenerationSettings config={globalConfig} values={generationSettings} referenceCount={1} disabled={node.metadata?.locked} onChange={onSettingsChange} />
+                </>
+            ) : (
+                <InputGuide />
+            )}
             {saved ? (
                 <div className="local-edit-record">
                     <strong>
@@ -143,7 +149,7 @@ export function LocalEditNodeContent({ node, inputs, onOpen, onSettingsChange }:
                     {saved.prompt && <p className="line-clamp-2 break-words">{saved.prompt}</p>}
                 </div>
             ) : (
-                draft && <p role="status">原件或选区已变化，请重新框选</p>
+                binding && draft && <p role="status">原件或选区已变化，请重新框选</p>
             )}
         </FunctionCard>
     );

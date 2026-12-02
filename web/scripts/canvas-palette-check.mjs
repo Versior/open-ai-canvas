@@ -52,8 +52,8 @@ export async function checkFunctionOverview({ browser, contextOptions, origin, p
                     "20% 时屏内功能面板不依赖悬停或选中",
                 );
                 for (const [title, action] of [
-                    ["服装工艺细节", "保存生成草稿"],
-                    ["虚拟试穿", "保存生成草稿"],
+                    ["服装工艺细节", /^生成 \d+ 张$/],
+                    ["虚拟试穿", /^生成 \d+ 张$/],
                     ["局部修改", "编辑选区"],
                 ]) {
                     const card = p.getByRole("region", { name: `${title}工作区`, exact: true });
@@ -61,7 +61,7 @@ export async function checkFunctionOverview({ browser, contextOptions, origin, p
                     const button = card.getByRole("group", { name: `${title}操作` }).getByRole("button", { name: action });
                     await button.waitFor();
                     assert.ok(await button.isDisabled(), "没有原图时显示操作，但不能绕过输入校验");
-                    if (title !== "局部修改") await card.getByRole("combobox", { name: "出图张数" }).waitFor();
+                    if (title !== "局部修改") await card.locator(".canvas-generation-settings-trigger").waitFor();
                 }
                 await first.getByText("服装原图", { exact: true }).waitFor();
                 await first.getByRole("textbox", { name: "特写部位" }).waitFor();
@@ -77,6 +77,39 @@ export async function checkFunctionOverview({ browser, contextOptions, origin, p
             }
             await first.locator('.canvas-node-shell:is([data-node-state="selected"], [data-node-state="focus"])').waitFor();
             await panels();
+            const settings = first.locator(".canvas-generation-settings-trigger");
+            const popup = p.locator(".canvas-image-settings-popover");
+            await settings.click();
+            await popup.waitFor();
+            const placement = await popup.evaluate((el) => {
+                const box = el.closest(".ant-popover").getBoundingClientRect();
+                const top = document.querySelector(".canvas-topbar")?.getBoundingClientRect().bottom || 0;
+                return { left: box.left, right: box.right, top: box.top, bottom: box.bottom, width: box.width, topbar: top, viewportWidth: innerWidth, viewportHeight: innerHeight };
+            });
+            assert.ok(
+                placement.width <= 361 && placement.left >= -1 && placement.right <= placement.viewportWidth + 1 && placement.top >= placement.topbar - 1 && placement.bottom <= placement.viewportHeight + 1,
+                `图像设置超出可用区域 ${JSON.stringify(placement)}`,
+            );
+            await p.keyboard.press("Escape");
+            await popup.waitFor({ state: "hidden" });
+            assert.ok(await settings.evaluate((el) => el === document.activeElement), "Escape 应将焦点还给图像设置按钮");
+            await settings.click();
+            await popup.waitFor();
+            await popup.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+            const empty = await view.evaluate((el) => {
+                const box = el.getBoundingClientRect();
+                for (const y of [0.8, 0.28, 0.58, 0.94, 0.12])
+                    for (const x of [0.59, 0.78, 0.9]) {
+                        const point = { x: box.left + box.width * x, y: box.top + box.height * y };
+                        const hit = document.elementFromPoint(point.x, point.y);
+                        if (hit && el.contains(hit) && !hit.closest("[data-node-id], [data-canvas-no-zoom], button, .ant-popover")) return point;
+                    }
+                return null;
+            });
+            assert.ok(empty, "设置弹层外应留有可点击的画布空白");
+            if (touch) await p.touchscreen.tap(empty.x, empty.y);
+            else await p.mouse.click(empty.x, empty.y);
+            await popup.waitFor({ state: "hidden" });
             const clear = { position: { x: 310, y: 335 } };
             if (touch) await view.tap(clear);
             else await view.click(clear);
@@ -84,7 +117,7 @@ export async function checkFunctionOverview({ browser, contextOptions, origin, p
             await panels();
             assert.deepEqual(errors, []);
             assert.deepEqual(writes, []);
-            console.log(`PASS 20% ${touch ? "touch/dark" : "mouse/light"}: three full panels before input and after deselection; ordinary text stays in preview; no task or media writes.`);
+            console.log(`PASS 20% ${touch ? "touch/dark" : "mouse/light"}: full function panels and compact image settings; Escape restores focus and canvas clicks dismiss; no task or media writes.`);
         } finally {
             await ctx.close();
         }
@@ -250,6 +283,13 @@ export async function checkPalette({ browser, contextOptions, origin, fixture, p
                     const label = name.getBoundingClientRect();
                     return { height: button.getBoundingClientRect().height, inline: art.right <= label.left && art.top < label.bottom && label.top < art.bottom, fits: name.scrollWidth <= name.clientWidth };
                 }),
+            );
+            assert.deepEqual(
+                (await catalog.getByRole("button").evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-label")))).sort(),
+                Object.values(functionGroups)
+                    .flat()
+                    .map((name) => `添加${name}节点`)
+                    .sort(),
             );
             console.log(`${p.viewportSize().width}px: panel ${panel.width} × ${panel.height}px; tallest tool row ${Math.max(...rows.map((r) => r.height))}px`);
             assert.ok(panel.width <= 336 && panel.y + panel.height <= p.viewportSize().height + 1, "面板不能超出视口");

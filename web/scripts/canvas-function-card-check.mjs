@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { addFunctionNode, functionGroups, functionLibrary } from "./canvas-function-library.mjs";
 
-export async function checkFunctionCard({ page, context, browser, contextOptions, observe, origin, project, fixture, waitForSave }) {
+export async function checkFunctionCard({ page, context, browser, contextOptions, observe, origin, project, fixture, waitForSave, layoutOnly }) {
     await withProject(
         { ...structuredClone(project), id: "empty-local-card-check", nodes: [], connections: [] },
         async (p) => {
@@ -101,7 +101,7 @@ export async function checkFunctionCard({ page, context, browser, contextOptions
             await ctx.close();
         }
     }
-    await checkLibraryCards({ project, withProject, waitForSave });
+    if (!layoutOnly) await checkLibraryCards({ project, withProject, waitForSave });
 }
 
 async function checkLibraryCards({ project, withProject, waitForSave }) {

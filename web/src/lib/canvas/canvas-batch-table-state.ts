@@ -176,15 +176,15 @@ export function prepareCanvasBatchTableGeneration({
     const preparedTargets = targets.map((target, i) => {
         const output = nodeById.get(target.nodeId)!;
         const inputSnapshot = createCanvasBatchInputSnapshot(output, nextNodes, nextConnections, assets);
+        inputSnapshot.studioSettings = { ...selection };
+        inputSnapshot.studioSpec = structuredClone(settings.spec);
         if (bound) {
-            inputSnapshot.studioSettings = { ...selection };
-            inputSnapshot.studioSpec = structuredClone(settings.spec);
             if (output.metadata?.printInput) inputSnapshot.printInput = structuredClone(output.metadata.printInput);
             const refs = inputSnapshot.context.referenceImages;
             if (refs.length !== rows[i].inputNodeIds.length || !refs.every((ref, index) => ref.id === rows[i].inputNodeIds[index] && ref.storageKey === inputNodes.get(ref.id)?.metadata?.storageKey)) throw new Error("参考图必须与已确认的原件及图序一致");
-            confirmedBatchImageConfig(config, output, sourceNode, inputSnapshot);
             assertCanvasImageReferenceLimit({ ...mergedConfig, model, taskWorkflowProvider: "model" }, refs);
         }
+        confirmedBatchImageConfig(config, output, nextNodes[sourceIndex], inputSnapshot);
         return { ...target, inputSnapshot };
     });
     return { nodes: nextNodes, connections: nextConnections, targets: preparedTargets };

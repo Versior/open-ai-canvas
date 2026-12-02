@@ -14,6 +14,7 @@ import { canvasGenerationInputPrompt } from "@/lib/canvas/canvas-generation-inpu
 import { resolveCanvasBatchInputContext } from "@/lib/canvas/canvas-batch-input-snapshot";
 import { confirmedBatchImageConfig } from "@/lib/canvas/canvas-batch-image-model";
 import { boundBatchInputsCurrent } from "@/lib/canvas/canvas-batch-receipt";
+import { isBoundImageBatch } from "@/lib/canvas/canvas-batch-table";
 import { bindStudioOrder, printModelReferences } from "@/lib/canvas/commerce-image-edits.mjs";
 import { cropDataUrl } from "@/lib/canvas/canvas-image-data";
 import { resolveProcessableImageSource } from "@/services/canvas-original-image";
@@ -157,16 +158,15 @@ export function useCanvasGenerationExecutor({
                     // 不接住它，异常会冲出整个提交（批次调度那条路已经单独接了一次），
                     // 节点状态停在「提交中」、用户看到的是点了没反应。
                     let generationConfig;
-                    const boundConfig = () =>
-                        confirmedBatchImageConfig(
-                            currentEffectiveConfig(),
-                            sourceNode,
-                            nodesRef.current.find((n) => n.id === sourceNode?.metadata?.batchSourceNodeId),
-                            options?.inputSnapshot,
-                        );
+                    const batchSource = nodesRef.current.find((n) => n.id === sourceNode?.metadata?.batchSourceNodeId);
+                    const readConfirmedConfig = () => {
+                        const output = nodesRef.current.find((n) => n.id === nodeId);
+                        const tool = nodesRef.current.find((n) => n.id === output?.metadata?.batchSourceNodeId);
+                        return confirmedBatchImageConfig(currentEffectiveConfig(), output, tool, options?.inputSnapshot);
+                    };
                     let confirmedConfig;
                     try {
-                        confirmedConfig = boundConfig();
+                        confirmedConfig = readConfirmedConfig();
                         if (confirmedConfig && mode !== "image") throw Error("此功能节点只支持图片模型");
                         generationConfig = confirmedConfig ?? buildGenerationConfig(effectiveConfig, sourceNode, mode, undefined, false, referenceImageSize);
                     } catch (error) {
@@ -273,13 +273,16 @@ export function useCanvasGenerationExecutor({
                             const compatibilityError = usesWorkflowProvider ? "" : modelCompatibilityError(generationConfig, generationConfig.model, requirements);
                             if (compatibilityError) throw new Error(translate("canvasPage.generation.modelIncompatible", { error: compatibilityError }));
                             if (confirmedConfig) {
-                                const binding = bindStudioOrder(sourceNode, () => ({ nodes: nodesRef.current, connections: connectionsRef.current }), baseContext.referenceImages, confirmedConfig, options?.inputSnapshot, boundBatchInputsCurrent);
-                                if (!binding) throw Error("图片订单绑定缺失，未提交任务");
+                                const bound = isBoundImageBatch(batchSource?.type);
+                                const binding = bound
+                                    ? bindStudioOrder(sourceNode, () => ({ nodes: nodesRef.current, connections: connectionsRef.current }), baseContext.referenceImages, confirmedConfig, options?.inputSnapshot, boundBatchInputsCurrent)
+                                    : undefined;
+                                if (bound && !binding) throw Error("图片订单绑定缺失，未提交任务");
                                 beforeTaskCreate = () => {
-                                    boundConfig();
-                                    binding.check();
+                                    if (!readConfirmedConfig()) throw Error("图片订单已变化，未提交任务");
+                                    binding?.check();
                                 };
-                                const selection = binding.print;
+                                const selection = binding?.print;
                                 if (selection?.crop)
                                     baseContext.referenceImages = await printModelReferences({ source: `${selection.id}:${selection.storageKey}`, crop: selection.crop }, baseContext.referenceImages, resolveProcessableImageSource, cropDataUrl);
                             }

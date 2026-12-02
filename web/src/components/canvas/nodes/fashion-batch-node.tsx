@@ -43,18 +43,18 @@ export function FashionBatchNodeContent({ node, inputs, nodeById, onPatch, onRow
     const chosen = rows.filter(({ row, receipt }) => receipt.state === "draft" && row.enabled);
     const generationSettings = table?.generationSettings;
     const { count } = nodeBatchImageSelection(globalConfig, generationSettings);
-    const [excluded, setExcluded] = useState<Record<string, boolean>>({});
+    const excluded = new Set(table?.excludedVariantIds);
     const [confirmed, setConfirmed] = useState(false);
     const inputVersions = JSON.stringify([anchor?.id, ...inputs.map((n) => [n.id, n.metadata?.storageKey])]);
     useLayoutEffect(() => setConfirmed(false), [inputVersions]);
-    const enabledVariants = variants.filter((variant) => !excluded[variant.id]);
+    const enabledVariants = variants.filter((variant) => !excluded.has(variant.id));
     const taskRows = rows.length ? chosen.length : enabledVariants.length;
     const canGenerate = rows.length ? current : Boolean(anchor && !issue && (fixedPerson || confirmed));
     const generate = () => {
         if (rows.length) return onGenerate(chosen.map(({ row }) => row.id));
         if (!anchor || !canGenerate) return;
         const draft = createFashionBatchDraft(kind, anchor, variants, confirmed);
-        onGenerate(undefined, { ...draft, rows: draft.rows.map((row, index) => ({ ...row, enabled: !excluded[variants[index].id] })) });
+        onGenerate(undefined, { ...draft, excludedVariantIds: undefined, rows: draft.rows.map((row, index) => ({ ...row, enabled: !excluded.has(variants[index].id) })) });
     };
     return (
         <FunctionCard
@@ -161,8 +161,12 @@ export function FashionBatchNodeContent({ node, inputs, nodeById, onPatch, onRow
                                             aria-label={`生成 ${variant.title}`}
                                             className="accent-primary"
                                             disabled={locked}
-                                            checked={!excluded[variant.id]}
-                                            onChange={(event) => setExcluded({ ...excluded, [variant.id]: !event.target.checked })}
+                                            checked={!excluded.has(variant.id)}
+                                            onChange={(event) => {
+                                                const checked = event.target.checked;
+                                                const excludedVariantIds = variants.filter(({ id }) => (id === variant.id ? !checked : excluded.has(id))).map(({ id }) => id);
+                                                onPatch({ excludedVariantIds });
+                                            }}
                                         />
                                         <span className="canvas-function-variant-thumb">
                                             <CachedResourceImage storageKey={variant.metadata?.storageKey} src={variant.metadata?.content} variant="thumbnail" alt="" draggable={false} className="size-full object-contain" />

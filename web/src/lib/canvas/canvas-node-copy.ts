@@ -207,6 +207,7 @@ export function isolateCopiedNodeMetadata(node: CanvasNodeData, idMap: ReadonlyM
               poseSubjectId: remapReferenceId(node.metadata.batchTable.poseSubjectId, idMap),
               poseInputs: node.metadata.batchTable.poseInputs?.map((binding) => ({ ...binding, id: idMap.get(binding.id) || binding.id })),
               actionStepIds: remapReferenceIds(node.metadata.batchTable.actionStepIds, idMap),
+              excludedVariantIds: remapReferenceIds(node.metadata.batchTable.excludedVariantIds, idMap),
               multiModel: node.metadata.batchTable.multiModel
                   ? {
                         garmentId: idMap.get(node.metadata.batchTable.multiModel.garmentId) || node.metadata.batchTable.multiModel.garmentId,

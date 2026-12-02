@@ -2,6 +2,7 @@ import { nanoid } from "nanoid";
 import { batchTableContentScale } from "./canvas-panel-layout.mjs";
 import { isFashionBatchType } from "./fashion-batch";
 import { isStudioModel } from "./commerce-studio";
+import { batchItemReservesOutput } from "./canvas-generation-batch";
 
 import type { CanvasBatchOperation, CanvasBatchProductRecipe, CanvasBatchReferenceColumn, CanvasBatchRow, CanvasBatchTableData, CanvasConnection, CanvasNodeData } from "@/types/canvas";
 
@@ -276,9 +277,7 @@ export function batchGenerationRows(source: CanvasNodeData, nodes: CanvasNodeDat
     const table = source.metadata?.batchTable;
     if (!table) return [];
     const byId = new Map(nodes.map((node) => [node.id, node]));
-    const active = new Set(
-        (source.metadata?.generationBatches || []).filter((batch) => batch.mode === "batch_image").flatMap((batch) => batch.items.filter((item) => ["waiting", "submitting", "queued", "running"].includes(item.status)).map((item) => item.nodeId)),
-    );
+    const active = new Set((source.metadata?.generationBatches || []).filter((batch) => batch.mode === "batch_image").flatMap((batch) => batch.items.filter(batchItemReservesOutput).map((item) => item.nodeId)));
     const requested = requestedRowIds ? new Set(requestedRowIds) : null;
     // 电商组图首单只收未提交行。已有尝试必须走原批次的重试/对账。
     const attempts = isBoundImageBatch(source.type) ? new Set(source.metadata?.generationBatches?.flatMap((batch) => batch.items.map((item) => item.rowId))) : null;

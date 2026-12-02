@@ -294,6 +294,8 @@ export type CanvasGenerationBatchItem = {
     retryCount: number;
     errorDetails?: string;
     costUncertain?: boolean;
+    /** 页面离开时还没收到任务编号。原任务可以恢复，这个结果位不能自动重发。 */
+    receiptUnconfirmed?: boolean;
     /** 调度器在调用生成入口前已确认拦下，服务端没有收到该次提交。 */
     notSubmitted?: boolean;
     /** 详情页验收的成品版本；后续手动换图不能把别的商品装订进原套图。 */
@@ -356,6 +358,8 @@ export type CanvasBatchTableData = {
     poseSubjectId?: string;
     /** 动作关键帧的编排顺序；原件版本与主体仍采用 poseInputs。 */
     actionStepIds?: string[];
+    /** 初次生成前取消勾选的参考图；生成后由各行的 enabled 记录。 */
+    excludedVariantIds?: string[];
     /** 一图多模：首项为固定服装，其余为用户确认有使用权的模特原件版本。 */
     multiModel?: { garmentId: string; confirmedInputs?: { id: string; storageKey: string }[] };
     /** AI 输出的业务结构；分镜表会保留标准 StoryboardRow，避免依赖列名猜测。 */

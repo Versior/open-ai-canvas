@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, type Dispatch, type SetStateAction } fr
 import { App } from "antd";
 import { nanoid } from "nanoid";
 
-import { generationBatchStatus, isGenerationCostUncertainError } from "@/lib/canvas/canvas-generation-batch";
+import { batchItemReservesOutput, generationBatchStatus, isGenerationCostUncertainError } from "@/lib/canvas/canvas-generation-batch";
 import { batchGroupItemState, boundBatchInputsCurrent, batchRowReceipt } from "@/lib/canvas/canvas-batch-receipt";
 import { isBoundImageBatch } from "@/lib/canvas/canvas-batch-table";
 import { createCanvasBatchInputSnapshot } from "@/lib/canvas/canvas-batch-input-snapshot";
@@ -76,11 +76,7 @@ export function useCanvasGenerationBatches({ projectId, projectLoaded, nodes, no
             }
             if (!targets.length) return;
             const userScope = getActiveUserScope();
-            const activeNodeIds = new Set(
-                (sourceNode.metadata?.generationBatches || [])
-                    .filter((batch) => batch.userScope === userScope)
-                    .flatMap((batch) => batch.items.filter((item) => ["waiting", "submitting", "queued", "running"].includes(item.status)).map((item) => item.nodeId)),
-            );
+            const activeNodeIds = new Set((sourceNode.metadata?.generationBatches || []).filter((batch) => batch.userScope === userScope).flatMap((batch) => batch.items.filter(batchItemReservesOutput).map((item) => item.nodeId)));
             const availableTargets = targets.filter((target) => !activeNodeIds.has(target.nodeId));
             if (!availableTargets.length || (options?.preparedNodes && availableTargets.length !== targets.length)) {
                 message.info(translate("canvasPage.batches.alreadyQueued"));
@@ -148,10 +144,11 @@ export function useCanvasGenerationBatches({ projectId, projectLoaded, nodes, no
                     if (batch.projectId !== projectId) return batch;
                     let batchChanged = false;
                     const nextItems = batch.items.map((item) => {
-                        if (item.status === "succeeded" || item.status === "failed" || item.status === "cancelled") return item;
+                        if (item.status === "succeeded" || (item.status === "failed" && !item.receiptUnconfirmed) || item.status === "cancelled") return item;
                         const node = nodeById.get(item.nodeId);
                         const bound = isBoundImageBatch(sourceNode.type);
                         const meta = node?.metadata;
+                        if (item.receiptUnconfirmed && node && !meta?.taskId && !meta?.batchChildIds?.length) return item;
                         // 电商组图只封存本次任务的原件；仅有预览、或同一节点换了任务，不能冒认回执。
                         if (bound && node && (meta?.batchSourceNodeId !== sourceNode.id || meta.batchRowId !== item.rowId || (item.taskId && item.taskId !== meta.taskId))) return item;
                         let patch: Partial<CanvasGenerationBatchItem> | null = null;
@@ -178,7 +175,11 @@ export function useCanvasGenerationBatches({ projectId, projectLoaded, nodes, no
                                 errorDetails: undefined,
                             };
                         } else if (item.status === "submitting" && !controllersRef.current.has(batchItemKey(batch.id, item.id))) {
-                            patch = { status: "waiting", errorDetails: undefined };
+                            patch = { status: "failed", receiptUnconfirmed: true, costUncertain: true, errorDetails: "提交回执待核对，请在任务中心查看原任务" };
+                        }
+                        if (patch && item.receiptUnconfirmed) {
+                            patch.receiptUnconfirmed = undefined;
+                            patch.costUncertain = patch.costUncertain ?? false;
                         }
                         if (!patch || !itemChanged(item, patch)) return item;
                         batchChanged = true;
@@ -365,6 +366,7 @@ export function useCanvasGenerationBatches({ projectId, projectLoaded, nodes, no
             const nodeById = new Map(nodesRef.current.map((node) => [node.id, node]));
             const failedItems = batch.items.filter((item) => item.status === "failed" && (!itemId || item.id === itemId));
             if (!failedItems.length) return message.info(translate("canvasPage.batches.nothingToRetry"));
+            if (failedItems.some((item) => item.receiptUnconfirmed)) return message.warning("原任务提交回执待核对，请先查看任务中心");
             if (batch.mode === "batch_image" && failedItems.some((item) => nodeById.get(item.nodeId)?.metadata?.batchChildIds?.length)) {
                 return message.info("请从图片组中的失败卡片更换模型或核对原任务");
             }

@@ -123,6 +123,10 @@ export async function checkLocalEdit({ page, context, origin, files, project, as
     assert.equal(await actions.getByRole("button", { name: "保存草稿" }).count(), 1);
     const desktop = page.viewportSize();
     await page.setViewportSize({ width: 390, height: 844 });
+    await actions.evaluate(async (el) => {
+        const animations = el.closest(".ant-modal")?.getAnimations() || [];
+        await Promise.allSettled(animations.map((animation) => animation.finished));
+    });
     const bounds = await actions.boundingBox();
     assert.ok(bounds && bounds.y >= 0 && bounds.y + bounds.height <= 844 && bounds.x + bounds.width <= 391, `窄屏底栏必须能直接操作：${JSON.stringify(bounds)}`);
     const content = inspector.getByRole("group", { name: "编辑参数" });
@@ -156,7 +160,9 @@ export async function checkLocalEdit({ page, context, origin, files, project, as
         await dialog.screenshot({ path: process.env.CANVAS_EDITOR_PANEL_PREVIEW });
     }
     const pick = async (label) => {
-        await dialog.locator('button[aria-haspopup="listbox"]').click();
+        const model = dialog.locator('button[aria-haspopup="listbox"]');
+        if (!(await model.isVisible())) await dialog.locator("details > summary").filter({ hasText: "调整设置" }).click();
+        await model.click();
         const menu = page.getByRole("listbox");
         await menu.getByRole("button", { name: /回环试穿/ }).click();
         await menu.getByRole("option", { name: new RegExp(label) }).click();

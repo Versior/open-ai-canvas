@@ -6,7 +6,7 @@ import { imageQualityForTier, imageResolutionUsesQuality, imageSizePresets, imag
 import { initialBatchImageSize } from "@/lib/image-resolution-selection.mjs";
 import { assertConfirmedImageRequestSpec, resolveImageRequestSize, type ImageRequestSpec } from "@/lib/image-request-size.mjs";
 import { imageSelectionHasPrice } from "@/lib/model-pricing";
-import type { CanvasBatchInputSnapshot, CanvasNodeData } from "@/types/canvas";
+import { CanvasNodeType, type CanvasBatchInputSnapshot, type CanvasNodeData } from "@/types/canvas";
 import { batchImageNeeds, batchImageSettings, freezeStudioSettings, studioOrderKind } from "./commerce-image-edits.mjs";
 import { isStudioModel } from "./commerce-studio";
 
@@ -82,18 +82,24 @@ export function batchImageModelIssue(config: AiConfig, model: string, needs: Pic
     });
 }
 
-/** Bound results have no model fallback. Revalidate the exact selection against the live catalog. */
+/** Confirmed orders keep the selected model and check its request against the live catalog. */
 export function confirmedBatchImageConfig(base: AiConfig, output: CanvasNodeData | undefined, source: CanvasNodeData | undefined, snapshot?: CanvasBatchInputSnapshot): AiConfig | undefined {
     const kind = studioOrderKind(output, source);
-    if (!kind && !snapshot?.studioSettings) return;
-    if (!kind || kind !== source?.type) throw Error("无法定位原功能节点，请从功能节点重新连接原图后发起生成");
+    if (!kind && !snapshot?.studioSettings && !snapshot?.studioSpec) return;
+    if (kind) {
+        if (kind !== source?.type) throw Error("无法定位原功能节点，请从功能节点重新连接原图后发起生成");
+    } else {
+        if (source?.type !== CanvasNodeType.BatchTable || output?.type !== CanvasNodeType.Image || output.metadata?.batchSourceNodeId !== source.id) throw Error("无法定位原批量创作表，请重新选择生成行");
+        const row = source.metadata?.batchTable?.rows.find((candidate) => candidate.id === output.metadata?.batchRowId);
+        if (source.metadata?.locked || output.metadata.locked || !row?.enabled || row.outputNodeId !== output.id) throw Error("批量创作表的生成行已锁定、取消或变化");
+    }
     if (!snapshot?.studioSettings || !snapshot.studioSpec) throw Error("原生成参数未随这次操作载入。请在结果卡片选择「更换模型」生成新单");
     const settings = freezeStudioSettings(snapshot.studioSettings, true);
     const config = { ...base, ...settings, taskWorkflowProvider: "model" as const };
     if (!selectableModelsByCapability(base, "image").includes(settings.model)) throw Error("已确认的图片型号已不可用，未切换到其他型号");
     const { referenceImages, referenceAudios, referenceVideos, characterReferences } = snapshot.context;
-    if (referenceAudios.length || referenceVideos.length || characterReferences.length) throw Error("功能节点只接受已确认的图片原件");
-    const needs = batchImageNeeds(kind, [{ inputNodeIds: referenceImages.map((ref) => ref.id) }]);
+    if (kind && (referenceAudios.length || referenceVideos.length || characterReferences.length)) throw Error("功能节点只接受已确认的图片原件");
+    const needs = batchImageNeeds(kind ?? CanvasNodeType.BatchTable, [{ inputNodeIds: referenceImages.map((ref) => ref.id) }]);
     if (needs.transparent && settings.transparentBackground !== "true") throw Error("此节点必须交付透明 PNG");
     const issue = batchImageModelIssue(config, settings.model, needs);
     if (issue) throw Error(issue);

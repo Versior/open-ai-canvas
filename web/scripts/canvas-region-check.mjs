@@ -235,6 +235,7 @@ async function runChecks() {
                 files.set(savedId, Buffer.from(await file.arrayBuffer()));
                 data = { resource: { id: savedId, kind: "image", status: "ready", mimeType: file.type, size: file.size, width: 360, height: 360 } };
             } else if (path === "/api/tasks" && req.method() === "GET") data = [];
+            else if (path === "/api/model-catalog/quote" && req.method() === "POST") data = { quote: { amountMicrocredits: 1, quantity: 1, billingMode: "fixed_request", estimated: true } };
             else if (path === "/api/traffic/events") data = { accepted: req.postDataJSON().events.length };
             else if (path === `/api/canvas-projects/${project.id}/sync-status`) data = { revision: project.revision, leases: [], serverTime: date };
             else if (path === `/api/canvas-projects/${project.id}/operations` && req.method() === "PATCH") {
@@ -320,6 +321,12 @@ async function runChecks() {
         assert.deepEqual(pageErrors, []);
         return;
     }
+    if (checkMode === "action") {
+        await checkActionVariation({ page, context, browser, contextOptions, origin, mediaOrigin, files, project, asset, sourceId, fixture, fashionAssets, waitForSave });
+        assert.deepEqual(unexpected, []);
+        assert.deepEqual(pageErrors, []);
+        return;
+    }
     if (!checkMode || checkMode === "toolbar") {
         await checkImageToolbar({ browser, contextOptions, observe, origin, files, project, asset, sourceId, fixture, waitForSave });
         assert.deepEqual(unexpected, []);
@@ -338,8 +345,8 @@ async function runChecks() {
         assert.deepEqual(pageErrors, []);
         return;
     }
-    if (checkMode === "card") {
-        await checkFunctionCard({ page, context, browser, contextOptions, observe, origin, project, fixture, waitForSave });
+    if (checkMode === "card" || checkMode === "card-layout") {
+        await checkFunctionCard({ page, context, browser, contextOptions, observe, origin, project, fixture, waitForSave, layoutOnly: checkMode === "card-layout" });
         assert.deepEqual(unexpected, []);
         assert.deepEqual(pageErrors, []);
         return;
