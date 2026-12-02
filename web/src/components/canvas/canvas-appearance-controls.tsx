@@ -34,6 +34,8 @@ export function CanvasAppearanceControls({ appearance, backgroundMode, colorThem
     useEffect(() => setDraft(appearance), [appearance]);
     const values = canvasAppearanceValues(draft, colorTheme);
     const presets = CANVAS_APPEARANCE_PRESETS.filter((preset) => preset.values.baseTheme === values.baseTheme);
+    const lightLabel = t("canvasA.appearance.light", { defaultValue: "浅色" });
+    const darkLabel = t("canvasA.appearance.dark", { defaultValue: "深色" });
     const activePreset = draft.mode === "preset" ? draft.preset?.id : draft.mode === "custom" ? undefined : draft.mode;
     const apply = (next: CanvasAppearance) => {
         if (next === draft) return;
@@ -48,21 +50,21 @@ export function CanvasAppearanceControls({ appearance, backgroundMode, colorThem
         <div className="mt-2 space-y-2 text-[var(--fs-caption)]">
             <div className="grid grid-cols-3 gap-1 rounded-[var(--dock-item-radius)] border p-1" role="group" aria-label={t("canvasA.appearance.themeMode")} style={{ background: theme.spatial.surface, borderColor: theme.toolbar.border }}>
                 {([
-                    { id: "light", label: t("canvasA.appearance.light"), icon: Sun },
-                    { id: "dark", label: t("canvasA.appearance.dark"), icon: Moon },
+                    { id: "light", label: lightLabel, icon: Sun },
+                    { id: "dark", label: darkLabel, icon: Moon },
                 ] as const).map(({ id, label, icon: Icon }) => {
                     const active = values.baseTheme === id;
-                    return <button key={id} type="button" aria-label={t("canvasA.appearance.switchTo", { label })} aria-pressed={active}
+                    return <button key={id} type="button" aria-label={t("canvasA.appearance.switchTo", { label, defaultValue: `切换到${label}主题` })} aria-pressed={active}
                         className="inline-flex min-h-8 items-center justify-center gap-1 rounded-[var(--dock-item-radius)] px-1 font-medium focus-visible:outline focus-visible:outline-2"
                         style={{ background: active ? theme.toolbar.itemHover : undefined, color: active ? theme.node.text : theme.toolbar.item }}
                         onClick={() => apply(switchCanvasAppearanceTheme(draft, id))}>
                         <Icon className="size-3.5" />{label}
                     </button>;
                 })}
-                <button type="button" aria-label={t("canvasA.appearance.customColors")} aria-expanded={customExpanded} aria-controls={customId}
+                <button type="button" aria-label={t("canvasA.appearance.customColors", { defaultValue: "自定义配色" })} aria-expanded={customExpanded} aria-controls={customId}
                     className="inline-flex min-h-8 items-center justify-center gap-1 rounded-[var(--dock-item-radius)] px-1 font-medium focus-visible:outline focus-visible:outline-2"
                     style={{ color: theme.toolbar.item }} onClick={() => setCustomExpanded(!customExpanded)}>
-                    <Paintbrush className="size-3.5" />{t("canvasA.appearance.custom")}<ChevronDown className={`size-3 ${customExpanded ? "rotate-180" : ""}`} />
+                    <Paintbrush className="size-3.5" />{t("canvasA.appearance.custom", { defaultValue: "自定义" })}<ChevronDown className={`size-3 ${customExpanded ? "rotate-180" : ""}`} />
                 </button>
             </div>
             {customExpanded ? <div id={customId} className="space-y-2 rounded-[var(--dock-item-radius)] border p-2" role="region" aria-label={t("canvasA.appearance.customColors")} style={{ borderColor: theme.toolbar.border }}>
@@ -111,7 +113,7 @@ export function CanvasAppearanceControls({ appearance, backgroundMode, colorThem
             </div>
             </div> : null}
             <div className="flex items-center gap-2">
-                <span className="w-[60px] shrink-0">{t("canvasA.appearance.gridStyle")}</span>
+                <span className="w-[60px] shrink-0">{t("canvasA.appearance.gridStyle", { defaultValue: "网格样式" })}</span>
                 <Segmented block size="small" className="min-w-0 flex-1" aria-label={t("canvasA.appearance.gridStyle")} value={backgroundMode} onChange={(value) => onBackgroundModeChange(value as CanvasBackgroundMode)} options={[
                     { value: "dots", label: <span className="inline-flex items-center gap-1"><CircleDot className="size-3" />{t("canvasA.appearance.gridDots")}</span> },
                     { value: "lines", label: <span className="inline-flex items-center gap-1"><Grid2x2 className="size-3" />{t("canvasA.appearance.gridLines")}</span> },
