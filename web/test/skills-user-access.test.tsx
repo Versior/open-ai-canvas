@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { resolve } from "node:path";
+import { Window } from "happy-dom";
 
 const dom = new Window({ url: "https://skills.example.com/skills" });
 const globals = new Map<string, PropertyDescriptor | undefined>();
