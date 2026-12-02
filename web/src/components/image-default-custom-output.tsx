@@ -10,8 +10,8 @@ export function ImageDefaultCustomOutput({ disabled }: { disabled?: boolean }) {
             <button ref={trigger} type="button" disabled={disabled} aria-haspopup="dialog" aria-expanded={Boolean(draft)} onClick={() => setDraft({ width: "", height: "" })}>
                 自定义尺寸
             </button>
-            <AppModal open={Boolean(draft)} title="自定义尺寸" okText="应用尺寸" cancelText="取消" onOk={() => setDraft(null)} onCancel={() => setDraft(null)} afterClose={() => trigger.current?.focus({ preventScroll: true })}>
-                {draft ? (
+            {draft ? (
+                <AppModal open title="自定义尺寸" okText="应用尺寸" cancelText="取消" onOk={() => setDraft(null)} onCancel={() => setDraft(null)} afterClose={() => trigger.current?.focus({ preventScroll: true })}>
                     <div>
                         <label>
                             <span>宽度（px）</span>
@@ -22,8 +22,8 @@ export function ImageDefaultCustomOutput({ disabled }: { disabled?: boolean }) {
                             <Input value={draft.height} onChange={(event) => setDraft({ ...draft, height: event.target.value })} />
                         </label>
                     </div>
-                ) : null}
-            </AppModal>
+                </AppModal>
+            ) : null}
         </>
     );
 }
