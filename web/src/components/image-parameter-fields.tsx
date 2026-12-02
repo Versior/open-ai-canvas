@@ -501,6 +501,7 @@ export function ImageParameterSizeEditor({
                         }
                         defaultPresets={protocolImageSizePresets(protocol)}
                         allowCustomRatio
+                        showCustomOutput={profile.size.values.length > 10 || (profile.parameters?.some((parameter) => parameter.name === "imageResolution" && parameter.enabled === false) === true && profile.size.values.length <= 1)}
                         disabled={disabled}
                         onClearDefault={clearDefault}
                         onChange={updateSize}

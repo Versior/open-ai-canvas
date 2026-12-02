@@ -611,7 +611,7 @@ function ImageCapabilityEditor({
                         </div>
                         {profile.size.parameter !== "none" ? (
                             <>
-                                <ImageSizePresetsEditor profile={profile} disabled={disabled} onChange={updateSize} />
+                                <ImageSizePresetsEditor profile={profile} disabled={disabled} onChange={updateSize} showCustomOutput />
                                 <ParameterField label="允许自定义" description="允许支持值之外的尺寸" supported={profile.size.allowCustom} disabled={disabled} onChange={(allowCustom) => updateSize({ allowCustom })} />
                             </>
                         ) : null}
@@ -674,7 +674,7 @@ function ImageCapabilityEditor({
                     />
                     {profile.size.parameter !== "none" ? (
                         <>
-                            <ImageSizePresetsEditor profile={profile} disabled={disabled} onChange={updateSize} />
+                            <ImageSizePresetsEditor profile={profile} disabled={disabled} onChange={updateSize} showCustomOutput />
                             <ParameterField label="允许自定义" description="允许用户输入支持值之外的尺寸" supported={profile.size.allowCustom} disabled={disabled} onChange={(allowCustom) => updateSize({ allowCustom })} />
                         </>
                     ) : null}
