@@ -326,3 +326,36 @@ func TestPublicObjectTransferOnlySharesExplicitResult(t *testing.T) {
 		t.Fatal("迁移工具或孤立的结果公开了私有绑定、自动标题或原件")
 	}
 }
+
+func TestPublicCanvasHidesPromptsOfMarkedAndLegacyFunctionResults(t *testing.T) {
+	payload := `{"nodes":[
+		{"id":"table","type":"batch-table","metadata":{"batchTable":{"globalPrompt":"private-table"}}},
+		{"id":"group","type":"image","title":"private-group-title","metadata":{"batchSourceNodeId":"table","batchRowId":"row-1","batchChildIds":["legacy-child","ordinary"],"prompt":"private-group-prompt","storageKey":"resource:group"}},
+		{"id":"legacy-child","type":"image","title":"private-child-title","metadata":{"batchRootId":"group","composerContent":"private-child-prompt","storageKey":"resource:child","naturalWidth":640}},
+		{"id":"marked","type":"image","title":"private-auto-title","metadata":{"functionResultKind":"local-edit","prompt":"private-local-prompt","storageKey":"resource:marked"}},
+		{"id":"named","type":"image","title":"公开成品名称","metadata":{"functionResultKind":"print-extraction","manualTitle":true,"prompt":"private-print-prompt","storageKey":"resource:named"}},
+		{"id":"ordinary","type":"image","title":"普通图片","metadata":{"batchRootId":"other","prompt":"普通公开提示词","storageKey":"resource:ordinary"}}
+	]}`
+	public, allowed, err := publicCanvasProject(&model.CanvasProject{PayloadJSON: payload}, "share-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(public)
+	if err != nil {
+		t.Fatal(err)
+	}
+	value := string(encoded)
+	if strings.Contains(value, "private-") {
+		t.Fatal("功能结果的私有提示词或自动名称进入了公开项目")
+	}
+	for _, expected := range []string{"功能节点结果", "局部修改结果", "公开成品名称", "普通公开提示词", `"naturalWidth":640`} {
+		if !strings.Contains(value, expected) {
+			t.Errorf("missing public field %q", expected)
+		}
+	}
+	for _, id := range []string{"group", "child", "marked", "named", "ordinary"} {
+		if !allowed[id] || !strings.Contains(value, "/api/public/canvas-shares/share-token/resources/"+id+"/file") {
+			t.Errorf("missing public resource %q", id)
+		}
+	}
+}
