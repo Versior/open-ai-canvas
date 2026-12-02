@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { beforeEach, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import { Window } from "happy-dom";
 
@@ -12,6 +12,7 @@ for (const [key, value] of Object.entries({
     HTMLElement: dom.HTMLElement,
     HTMLBodyElement: dom.HTMLBodyElement,
     HTMLHtmlElement: dom.HTMLHtmlElement,
+    HTMLAnchorElement: dom.HTMLAnchorElement,
     Element: dom.Element,
     Node: dom.Node,
     SVGElement: dom.SVGElement,
