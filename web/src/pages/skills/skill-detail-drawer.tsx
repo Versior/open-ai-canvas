@@ -44,7 +44,7 @@ export function SkillDetailModal({
     const libraryAccess = useSkillLibraryAccess();
     const canAdminister = useSkillAdministrationAccess();
     const canManage = Boolean(canAdminister && skill?.isOwner);
-    const canSync = Boolean(canAdminister && skill?.sourceType === "github" && skill.sourceUrl);
+    const canSync = Boolean(canAdminister && skill?.sourceType === "github" && (skill.isOwner || (skill.source === 3 && skill.ownerUid === "yingce-system")));
     const [files, setFiles] = useState<SkillPackageFile[]>([]);
     const [filesLoading, setFilesLoading] = useState(false);
     const [filesError, setFilesError] = useState("");
