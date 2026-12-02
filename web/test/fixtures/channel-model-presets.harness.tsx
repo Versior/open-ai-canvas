@@ -154,7 +154,7 @@ test("renaming an image model with unchanged parameters does not ask to recheck 
             imageParameters: [{ name: "quality", label: "质量", type: "string" as const, values: ["standard", "high"], default: "standard", pricing: true }],
         },
     ];
-    const draft = changeChannelModelCapability({ ...initialChannelModelValues(null, protocols), capability: "image", modelKey: "image-model", providerModelKey: "image-model" }, protocols);
+    const draft = changeChannelModelCapability({ ...initialChannelModelValues(null, protocols), capability: "image", modelKey: "image-model", providerModelKey: "image-model", copyMode: "duplicate" }, protocols);
     draft.priceTiers[0].unitPrice = 19;
     let payload: any;
     apiClient.request = (async (config) => {
@@ -200,7 +200,7 @@ test("protocol changes require pricing review, acknowledge it and warn again aft
     );
     const protocols = ["first", "second"].map((value) => ({ value, label: value, capability: "text" as const, create: "POST /v1/chat/completions", contentType: "application/json", media: "url" }));
     const draft = initialChannelModelValues(null, protocols);
-    Object.assign(draft, { modelKey: "text-model", providerModelKey: "text-model" });
+    Object.assign(draft, { modelKey: "text-model", providerModelKey: "text-model", copyMode: "duplicate" as const });
     Object.assign(draft.priceTiers[0], { billingMode: "token", inputTokenPrice: 3, outputTokenPrice: 12, cachedTokenPrice: 0.5 });
     let payload: any;
     apiClient.request = (async (config) => {
@@ -247,7 +247,7 @@ test("upstream changes that actually change image specifications still warn with
         ),
     );
     const protocols = [{ value: "cangyuan-midjourney-v82", label: "MJ", capability: "image" as const, create: "POST /image", contentType: "application/json", media: "url" }];
-    const draft = changeChannelModelCapability({ ...initialChannelModelValues(null, protocols), capability: "image", modelKey: "midjourney-1k", providerModelKey: "midjourney-1k" }, protocols);
+    const draft = changeChannelModelCapability({ ...initialChannelModelValues(null, protocols), capability: "image", modelKey: "midjourney-1k", providerModelKey: "midjourney-1k", copyMode: "duplicate" }, protocols);
     draft.priceTiers[0].unitPrice = 19;
     let payload: any;
     apiClient.request = (async (config) => {
@@ -292,7 +292,7 @@ test("real editor applies metadata only on command and saves it through the exis
     );
     const protocols = [{ value: "text", label: "文本", capability: "text" as const, create: "POST /v1/chat/completions", contentType: "application/json", media: "url" }];
     const draft = initialChannelModelValues(null, protocols);
-    Object.assign(draft, { modelKey: "my-product", providerModelKey: "gemini-2.5-computer-use-preview-10-2025", channelLabel: "我的渠道", description: "已有描述", enabled: false });
+    Object.assign(draft, { modelKey: "my-product", providerModelKey: "gemini-2.5-computer-use-preview-10-2025", channelLabel: "我的渠道", description: "已有描述", enabled: false, copyMode: "duplicate" as const });
     draft.priceTiers[0].unitPrice = 19;
     draft.capabilityConfig!.text!.streaming = false;
     let payload: any;
@@ -627,7 +627,7 @@ test("existing models can identify upstream video parameters and save them witho
     );
     const protocols = [{ value: "video", label: "Video", capability: "video" as const, create: "POST /v1/videos", contentType: "application/json", media: "url" }];
     const draft = initialChannelModelValues(null, protocols);
-    Object.assign(draft, { modelKey: "video-product", providerModelKey: "video-upstream", capability: "video", protocol: "video", capabilityConfig: defaultModelCapabilityConfig("video"), displayName: "我的视频" });
+    Object.assign(draft, { modelKey: "video-product", providerModelKey: "video-upstream", capability: "video", protocol: "video", capabilityConfig: defaultModelCapabilityConfig("video"), displayName: "我的视频", copyMode: "duplicate" as const });
     draft.priceTiers[0].unitPrice = 17;
     let payload: any;
     let reads = 0;
