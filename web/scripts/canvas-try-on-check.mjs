@@ -37,7 +37,15 @@ export async function checkPairedRegionEdit({ page, context, origin, mediaOrigin
         metadata: { assetId: garmentAsset.id, storageKey: garmentAsset.data.storageKey, content: url, naturalWidth: 67, naturalHeight: 91, manualSize: true },
     });
     const toolId = `${kind}-tool`;
-    draft.nodes.push({ id: toolId, type: kind, title: transfer ? "万物迁移" : "模特换装", position: { x: 570, y: 140 }, width: 388, height: 580, metadata: { [transfer ? "transferTargetId" : "tryOnPersonId"]: "source" } });
+    draft.nodes.push({
+        id: toolId,
+        type: kind,
+        title: transfer ? "万物迁移" : "模特换装",
+        position: { x: 570, y: 140 },
+        width: 388,
+        height: 580,
+        metadata: { [transfer ? "transferTargetId" : "tryOnPersonId"]: "source", model: "local-try-on::try-on-false" },
+    });
     draft.nodes.push({ ...draft.nodes[0], id: "same-original-copy" });
     draft.connections = [{ id: "source-paired", fromNodeId: "source", toNodeId: toolId }];
     fashionAssets.set(draft.id, new Map([personAsset, garmentAsset].map((a) => [a.id, a])));
@@ -156,21 +164,16 @@ async function exercisePairedEdit({ page, origin, files, sourceId, waitForSave, 
     }
     const dialog = page.getByRole("dialog", { name: `${name}选区` });
     const generate = dialog.getByRole("button", { name: "生成", exact: true });
-    async function selectModel(label) {
-        await card.locator('button[aria-haspopup="listbox"]').click();
-        const menu = page.getByRole("listbox");
-        await menu.getByRole("button", { name: /回环试穿/ }).click();
-        await menu.getByRole("option", { name: new RegExp(label) }).click();
-    }
-    await selectModel("未验双图");
     await consent.check();
-    await open.click();
-    await dialog.getByText(/未通过严格蒙版实测/).waitFor();
-    assert.ok(await generate.isDisabled());
-    await dialog.getByRole("button", { name: "关闭", exact: true }).click();
-    await dialog.waitFor({ state: "hidden" });
+    await card.getByText(/请选择通过双图蒙版实测的型号/).waitFor({ timeout: 5000 });
+    assert.ok(await open.isDisabled(), "保存的未验型号应在节点上拦住进入选区");
+    if (transfer) assert.ok(await card.getByRole("button", { name: "透明素材贴入", exact: true }).isEnabled());
     assert.deepEqual([uploads.size, tasks.length], [0, 0]);
-    await selectModel("已验双图");
+    await card.locator('button[aria-haspopup="listbox"]').click();
+    const menu = page.getByRole("listbox");
+    await menu.getByRole("button", { name: /回环试穿/ }).click();
+    assert.ok(await menu.getByRole("option", { name: /未验双图/ }).isDisabled());
+    await menu.getByRole("option", { name: /已验双图/ }).click();
     const settings = card.locator(".canvas-generation-settings-trigger");
     const panel = page.locator(".canvas-image-settings-popover");
     await settings.click();

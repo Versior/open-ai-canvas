@@ -31,6 +31,7 @@ type Props = {
     requireTransparent?: boolean;
     cameraControl?: CameraControlOptions;
     onCameraControlChange?: (value: CameraControlOptions) => void;
+    modelDisabledReason?: (model: string) => string;
     disabled?: boolean;
     title?: string;
 };
@@ -47,6 +48,7 @@ export function CanvasFunctionGenerationSettings({
     requireTransparent = false,
     cameraControl,
     onCameraControlChange,
+    modelDisabledReason,
     disabled,
     title = "生成设置",
 }: Props) {
@@ -82,7 +84,11 @@ export function CanvasFunctionGenerationSettings({
                         value={model}
                         capability="image"
                         exactModel
-                        modelDisabledReason={needs || requireTransparent ? (candidate) => batchImageModelIssue(settings, candidate, needs ?? { references: referenceCount, transparent: requireTransparent }) : undefined}
+                        modelDisabledReason={
+                            needs || requireTransparent || modelDisabledReason
+                                ? (candidate) => modelDisabledReason?.(candidate) || (needs || requireTransparent ? batchImageModelIssue(settings, candidate, needs ?? { references: referenceCount, transparent: requireTransparent }) : "")
+                                : undefined
+                        }
                         showSelectedPrice={false}
                         showConfiguredModelName
                         onChange={(nextModel) => onChange({ model: nextModel, imageModel: nextModel, ...defaultImageParamsForModel(config, nextModel) })}

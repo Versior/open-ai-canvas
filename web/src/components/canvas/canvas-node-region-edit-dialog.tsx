@@ -975,7 +975,7 @@ function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSave
                                             variant="creation"
                                             showSelectedPrice={false}
                                             exactModel
-                                            modelDisabledReason={(strict || cropRedraw) && eligible.length > 1 ? (model) => (eligible.includes(model) ? "" : cropRedraw ? "不支持裁片文件编辑" : "未通过本次严格蒙版实测") : undefined}
+                                            modelDisabledReason={strict || cropRedraw ? (model) => (eligible.includes(model) ? "" : cropRedraw ? "不支持裁片文件编辑" : "未通过本次严格蒙版实测") : undefined}
                                             onChange={chooseModel}
                                         />
                                         <CanvasImageSettingsPopover
