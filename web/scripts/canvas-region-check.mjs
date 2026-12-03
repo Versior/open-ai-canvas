@@ -300,6 +300,100 @@ async function runChecks() {
             return route.fulfill({ json: { code: 0, msg: "", data } });
         };
     const checkMode = process.argv[3];
+    if (checkMode === "function-task-details") {
+        const id = "function-task-details";
+        const samples = [
+            { id: "marked", status: "failed", origin: { functionResultKind: "studio-hero" } },
+            { id: "legacy", status: "queued", origin: { batchRootId: "legacy-root" } },
+            { id: "ordinary", status: "running", origin: {} },
+        ];
+        const tasks = samples.map(({ id: sample, status }) => ({
+            id: `task-${sample}`,
+            projectId: id,
+            type: "canvas_image",
+            status,
+            prompt: `${sample} 任务提示词测试文本`,
+            model: "gpt-image-2",
+            inputJson: JSON.stringify({ config: { size: "1024x1024", count: 1 } }),
+            error: status === "failed" ? "上游样片生成失败" : undefined,
+            attempts: 1,
+            createdAt: date,
+            updatedAt: date,
+        }));
+        const original = project.nodes[0];
+        const draft = {
+            ...project,
+            id,
+            nodes: samples.map(({ id: sample, status, origin }, i) => ({
+                ...original,
+                id: sample,
+                title: sample,
+                position: { x: 148 + i * 450, y: 160 },
+                height: 300,
+                metadata: { status: status === "failed" ? "error" : "loading", taskId: tasks[i].id, taskStatus: status, prompt: `${sample} 节点提示词测试文本`, ...origin },
+            })),
+        };
+        draft.nodes.push({
+            ...original,
+            id: "legacy-root",
+            title: "旧批次",
+            position: { x: 600, y: 550 },
+            metadata: { ...original.metadata, isBatchRoot: true, imageBatchExpanded: true, batchChildIds: ["legacy"], batchSourceNodeId: "old-table", batchRowId: "old-row" },
+        });
+        await context.route(/^https?:/, fixture(draft));
+        await context.route(
+            (url) => url.origin === origin && (url.pathname === "/api/tasks" || url.pathname.startsWith("/api/tasks/")),
+            (route) => {
+                const req = route.request();
+                if (req.method() !== "GET") return route.fallback();
+                const url = new URL(req.url());
+                const [, taskId, logs] = url.pathname.slice("/api/".length).split("/");
+                const task = tasks.find((item) => item.id === taskId);
+                const data = url.pathname === "/api/tasks" ? tasks.filter((item) => !url.searchParams.has("activeOnly") || item.status !== "failed") : task && (logs === "logs" ? [{ level: "info", message: "调度回执已核对", createdAt: date }] : task);
+                return data ? route.fulfill({ json: { code: 0, msg: "", data } }) : route.fallback();
+            },
+        );
+        await page.goto(`${origin}/canvas/${draft.id}`, { waitUntil: "domcontentloaded" });
+        const dialog = page.getByRole("dialog", { name: "任务详情" });
+        const detailPrompts = [];
+        for (const [i, task] of tasks.entries()) {
+            const node = page.locator(`[data-node-id="${samples[i].id}"]`);
+            await node.getByRole("button", { name: "查看详情" }).click();
+            await dialog.getByText("1024x1024", { exact: true }).waitFor();
+            await dialog.getByText(/调度回执已核对/).waitFor();
+            await dialog.getByText(task.id, { exact: true }).waitFor();
+            assert.equal(await dialog.getByText("提示词", { exact: true }).isVisible(), samples[i].id === "ordinary");
+            detailPrompts.push(await dialog.getByText(task.prompt, { exact: true }).isVisible());
+            await page.keyboard.press("Escape");
+            await dialog.waitFor({ state: "hidden" });
+        }
+        const menu = page.getByRole("navigation", { name: "画布左侧菜单" });
+        const panel = page.locator("#canvas-workspace-details");
+        const panelPrompts = [];
+        for (const label of ["任务", "历史"]) {
+            await menu.getByRole("button", { name: label, exact: true }).click();
+            await panel.getByText(tasks[2].prompt, { exact: true }).waitFor();
+            await panel.locator('button[aria-expanded="false"]').filter({ hasText: "排队中" }).click();
+            await panel.getByText("当前阶段", { exact: true }).waitFor();
+            assert.equal(await panel.getByTitle("画布生图", { exact: true }).count(), label === "任务" ? 1 : 2);
+            assert.equal(await panel.getByText("提示词", { exact: true }).count(), 0);
+            panelPrompts.push(await Promise.all(tasks.map(async (task) => (await panel.getByText(task.prompt, { exact: true }).count()) > 0 || (await panel.getByTitle(new RegExp(task.prompt)).count()) > 0)));
+        }
+        assert.deepEqual(
+            { detailPrompts, panelPrompts },
+            {
+                detailPrompts: [false, false, true],
+                panelPrompts: [
+                    [false, false, true],
+                    [false, false, true],
+                ],
+            },
+        );
+        assert.deepEqual(unexpected, []);
+        assert.deepEqual(pageErrors, []);
+        console.log("PASS Chrome: canvas task details, active list and history suppress prompts for marked and legacy function images. Ordinary image prompts and task diagnostics are visible.");
+        return;
+    }
     if (checkMode === "function-search") {
         const imageNode = project.nodes[0];
         const internal = "旧批次内部校验词";

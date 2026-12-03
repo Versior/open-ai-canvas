@@ -7,7 +7,19 @@ import type { GenerationTask } from "@/services/api/task-center";
 import { TaskListItem } from "./canvas-workspace-task-list-item";
 
 // 任务面板：展示用户直接发起的生成任务；云端 Agent 内部任务由历史面板承载。
-export function CanvasWorkspaceTaskPanel({ tasks, refreshing, onRefresh, onCancelTask }: { tasks: GenerationTask[]; refreshing?: boolean; onRefresh?: () => void; onCancelTask?: (task: GenerationTask) => void }) {
+export function CanvasWorkspaceTaskPanel({
+    tasks,
+    functionImageTaskIds,
+    refreshing,
+    onRefresh,
+    onCancelTask,
+}: {
+    tasks: GenerationTask[];
+    functionImageTaskIds: ReadonlySet<string>;
+    refreshing?: boolean;
+    onRefresh?: () => void;
+    onCancelTask?: (task: GenerationTask) => void;
+}) {
     const { t } = useTranslation();
     return (
         <>
@@ -26,7 +38,7 @@ export function CanvasWorkspaceTaskPanel({ tasks, refreshing, onRefresh, onCance
                 {tasks.length ? (
                     <div className="space-y-0.5">
                         {tasks.map((task) => (
-                            <TaskListItem key={task.id} task={task} onCancelTask={onCancelTask} />
+                            <TaskListItem key={task.id} task={task} hidePrompt={functionImageTaskIds.has(task.id)} onCancelTask={onCancelTask} />
                         ))}
                     </div>
                 ) : (

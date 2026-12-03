@@ -32,6 +32,7 @@ export function CanvasWorkspacePanel({
     functionsOnly,
     projectId,
     nodes,
+    functionImageTaskIds,
     selectedNodeIds,
     onClose,
     open,
@@ -47,6 +48,7 @@ export function CanvasWorkspacePanel({
     functionsOnly?: boolean;
     projectId: string;
     nodes: CanvasNodeData[];
+    functionImageTaskIds: ReadonlySet<string>;
     selectedNodeIds: Set<string>;
     onClose: () => void;
     open: boolean;
@@ -94,10 +96,11 @@ export function CanvasWorkspacePanel({
                     ) : tasks.loading ? (
                         <p className="p-4">正在加载任务…</p>
                     ) : history ? (
-                        <CanvasWorkspaceHistoryPanel tasks={tasks.allTasks} refreshing={tasks.refreshing} onRefresh={() => void tasks.refetch()} onCancelTask={onCancelTask} />
+                        <CanvasWorkspaceHistoryPanel tasks={tasks.allTasks} functionImageTaskIds={functionImageTaskIds} refreshing={tasks.refreshing} onRefresh={() => void tasks.refetch()} onCancelTask={onCancelTask} />
                     ) : (
                         <CanvasWorkspaceTaskPanel
                             tasks={history ? tasks.allTasks : tasks.tasks.filter((t) => t.status === "queued" || t.status === "running")}
+                            functionImageTaskIds={functionImageTaskIds}
                             refreshing={tasks.refreshing}
                             onRefresh={() => void tasks.refetch()}
                             onCancelTask={onCancelTask}

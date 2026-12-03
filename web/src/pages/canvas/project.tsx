@@ -1644,6 +1644,14 @@ function CanvasViewportPage() {
         dialogNodeId,
     });
     const canvasOriginals = useMemo(() => nodes.filter(isFashionOriginal), [nodes]);
+    const functionImageTaskIds = useMemo(() => {
+        const ids = new Set<string>();
+        for (const node of nodeById.values()) {
+            const taskId = node.metadata?.taskId;
+            if (taskId && isCanvasFunctionImageResult(node, nodeById)) ids.add(taskId);
+        }
+        return ids;
+    }, [nodeById]);
     const batchSourceNodeIds = useMemo(() => expandBatchSourceNodeIds(selectedNodeIds, nodeById, frameChildrenById), [selectedNodeIds, nodeById, frameChildrenById]);
     const batchSourceNodeIdsRef = useRef(batchSourceNodeIds);
     batchSourceNodeIdsRef.current = batchSourceNodeIds;
@@ -3265,6 +3273,7 @@ function CanvasViewportPage() {
             onInsertAssets={handleProjectAssetsInsert}
             projectId={projectId}
             nodes={nodes}
+            functionImageTaskIds={functionImageTaskIds}
             selectedNodeIds={selectedNodeIds}
             onClose={() => setWorkspaceOpen(false)}
             onAssets={() => openAssetsAtPosition()}
@@ -4231,6 +4240,7 @@ function CanvasViewportPage() {
                             <CanvasProjectStatusDialogs
                                 theme={theme}
                                 task={taskDetail}
+                                hideTaskPrompt={Boolean(taskDetail && functionImageTaskIds.has(taskDetail.id))}
                                 taskLogs={taskDetailLogs}
                                 taskLoading={taskDetailLoading}
                                 onCloseTask={() => setTaskDetail(null)}
