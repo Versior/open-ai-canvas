@@ -66,10 +66,15 @@ export async function checkStudioDirectOrder({ page, context, origin, project, f
         const failed = original.items.find((item) => item.status === "failed");
         const ready = original.items.find((item) => item.status === "succeeded");
         if (taskScenario === "studio-billing-review") {
+            const result = page.locator(`[data-node-id="${failed.nodeId}"]`);
+            const retryOriginal = result.getByRole("button", { name: "按原参数重试", exact: true });
+            await retryOriginal.waitFor();
+            retry.revealBilling();
+            await retryOriginal.press("Enter");
+            await result.getByText("费用待核对", { exact: true }).waitFor({ timeout: 5000 });
+            assert.equal(await retryOriginal.count(), 0);
             assert.ok(await card.getByText("待核对回执", { exact: true }).isVisible(), "上游握手超时且账单待核对时，功能卡应显示待核对回执");
             assert.equal(await card.getByRole("button", { name: "按原参数重试", exact: true }).count(), 0);
-            const result = page.locator(`[data-node-id="${failed.nodeId}"]`);
-            await result.getByText("费用待核对", { exact: true }).waitFor();
             await result.getByRole("button", { name: "查看详情", exact: true }).click();
             const details = page.getByRole("dialog", { name: "任务详情", exact: true });
             await details.getByText("待核对 3 积分", { exact: true }).waitFor();
@@ -80,7 +85,7 @@ export async function checkStudioDirectOrder({ page, context, origin, project, f
             assert.equal(tasks.length, 2);
             assert.deepEqual(retry.posts, []);
             assert.equal(batch().items.find((item) => item.id === ready.id).resultStorageKey, ready.resultStorageKey);
-            console.log("PASS Chrome: the TLS timeout with a pending bill shows the original receipt and bill. Same-parameter retry is hidden. Changing models still needs explicit confirmation for a separate order.");
+            console.log("PASS Chrome: a failed result with a stale receipt refreshes its pending bill and hides same-parameter retry. Changing models still needs explicit confirmation for a separate order.");
             return;
         }
         await card.getByRole("button", { name: "按原参数重试", exact: true }).dblclick();
@@ -113,6 +118,7 @@ async function interceptStudioTaskReceipts({ context, origin, files, sourceId, t
     const records = new Map();
     const posts = [];
     const reads = [];
+    let showBilling = taskScenario !== "studio-billing-review";
     const ready = (id) => {
         files.set(id, original);
         return JSON.stringify({ images: [{ storageKey: `resource:${id}`, width: 640, height: 360, bytes: original.length, mimeType: "image/png" }] });
@@ -154,10 +160,17 @@ async function interceptStudioTaskReceipts({ context, origin, files, sourceId, t
         if (route.request().method() !== "GET") return route.fallback();
         const id = new URL(route.request().url()).pathname.split("/").at(-1);
         if (posts.includes(id)) reads.push(id);
-        return ok(route, records.get(id));
+        const task = records.get(id);
+        return ok(route, showBilling ? task : { ...task, billing: undefined });
     });
     await context.route(`${origin}/api/tasks/hero-qa-task-*/logs`, (route) => ok(route, []));
-    return { posts, reads };
+    return {
+        posts,
+        reads,
+        revealBilling() {
+            showBilling = true;
+        },
+    };
 }
 
 export async function checkStoryboardTableOrder({ page, context, origin, project, fixture, waitForSave, sourceId }) {

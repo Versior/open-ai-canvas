@@ -168,6 +168,7 @@ export function useCanvasGenerationRetry({
                 return;
             }
             if (studioRetry && studioRetry !== "restore") {
+                if (sourceTask?.id === node.metadata?.taskId && sourceTask?.billing?.status === "uncertain") bindGenerationTask(node.id, sourceTask);
                 message.info("原参数重试需要核对任务费用和原件。可以选择「更换模型」重新配置新单。");
                 return;
             }
