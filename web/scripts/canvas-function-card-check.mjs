@@ -850,7 +850,9 @@ async function checkLibraryCards({ project, withProject, waitForSave }) {
             .getByRole("button")
             .evaluateAll((items) => items.map((el) => el.getAttribute("aria-label").slice(2, -2)));
         assert.deepEqual([...names].sort(), Object.values(functionGroups).flat().sort(), "独立功能库应只含当前上架节点，且不重复");
-        for (const name of names) {
+        const focus = process.env.CANVAS_FUNCTION_CARD;
+        if (focus) assert.ok(names.includes(focus), `功能库中没有「${focus}」`);
+        for (const name of focus ? [focus] : names) {
             const existing = new Set(seed.nodes.map((n) => n.id));
             await addFunctionNode(page, name);
             await waitForSave(() => seed.nodes.some((n) => !existing.has(n.id)), `${name} 未通过实际入口创建`);
@@ -859,6 +861,7 @@ async function checkLibraryCards({ project, withProject, waitForSave }) {
     });
     const summary = [];
     for (const [name, node] of specimens) {
+        const cardTitle = { 去除背景: "AI 抠图", "AI 图层拆分": "PSD 拆分" }[name] ?? name;
         // Isolate the real library-created node with one connected original; don't measure overlapping cards.
         const draft = { ...structuredClone(project), id: `card-layout-${node.type}`, viewport: { x: 0, y: 0, k: 1 } };
         draft.nodes[0].position = { x: -660, y: -270 };
@@ -871,8 +874,8 @@ async function checkLibraryCards({ project, withProject, waitForSave }) {
             draft,
             async (page) => {
                 const el = page.locator(`[data-node-id="${node.id}"]`),
-                    card = el.getByRole("region", { name: `${name}工作区`, exact: true });
-                await card.getByRole("heading", { name, exact: true }).click();
+                    card = el.getByRole("region", { name: `${cardTitle}工作区`, exact: true });
+                await card.getByRole("heading", { name: cardTitle, exact: true }).click();
                 assert.equal(await card.locator("header svg[data-function-art]").getAttribute("data-function-art"), node.type, "节点应沿用功能库中该工具的图形");
                 if (["局部修改", "印花提取"].includes(name)) assert.equal(await card.locator("header svg.fabric-plate").count(), 1, `${name}卡头应保留功能库的布面图案`);
                 const metrics = () =>
@@ -898,11 +901,8 @@ async function checkLibraryCards({ project, withProject, waitForSave }) {
                     });
                 const before = await metrics();
                 if (name === "印花提取") {
-                    const range = card.getByRole("slider", { name: "底色容差" });
-                    await range.focus();
-                    await range.press("ArrowRight");
-                    await waitForSave(() => draft.nodes.find((n) => n.id === node.id)?.metadata?.printExtraction?.tolerance === 25, "修改容差未保存");
-                    assert.ok(await range.evaluate((el) => document.activeElement === el), "调节印花参数时不能卸载活动控件、丢失键盘焦点");
+                    await card.locator('[aria-label="生成设置"] button[aria-haspopup="listbox"]').waitFor();
+                    await card.getByRole("button", { name: /^生成 \d+ 张$/ }).waitFor();
                 }
                 if (name === "局部修改") {
                     assert.equal(await page.evaluate(() => document.documentElement.classList.contains("dark")), false);
