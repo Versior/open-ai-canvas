@@ -12,6 +12,7 @@ import { nanoid } from "nanoid";
 import { CanvasNodeType } from "@/types/canvas";
 import { canRestoreLocalEditDraft, createLocalEditDraft, localEditSettings, type LocalEditBinding, type LocalEditDraft } from "@/lib/canvas/local-edit";
 import { configuredModelDisplayName, defaultImageParamsForModel } from "@/lib/model-selection";
+import { exactModelOptionLabel } from "@/lib/model-picker-groups";
 import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
 import { loadRasterImage } from "@/lib/image-raster";
 import { CanvasFileDownload } from "./nodes/canvas-file-download";
@@ -290,18 +291,18 @@ function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSave
         () => (cropRedraw ? cropModels : strict ? imageModels.filter((model) => supportsStrictEdit(modelCapabilityConfigFor(settings, model).image?.references, !!pairedEdit)) : []),
         [cropRedraw, cropModels, strict, imageModels, settings, pairedEdit],
     );
-    const onlyCrop = strict && !eligible.length && cropModels.length === 1 ? cropModels[0] : undefined;
+    const cropOfferModel = strict && !eligible.length ? (cropModels.find((model) => model === settings.model) ?? (cropModels.length === 1 ? cropModels[0] : undefined)) : undefined;
     const cropOffer = useMemo(() => {
-        if (!onlyCrop) return;
-        const options = regionModelOptions(settings, onlyCrop);
-        const profile = modelCapabilityConfigFor(settings, onlyCrop).image;
+        if (!cropOfferModel) return;
+        const options = regionModelOptions(settings, cropOfferModel);
+        const profile = modelCapabilityConfigFor(settings, cropOfferModel).image;
         if (!profile?.references.maxImages) return;
-        const protocol = resolveModelRequestConfig(settings, onlyCrop).interfaceType;
+        const protocol = resolveModelRequestConfig(settings, cropOfferModel).interfaceType;
         const fixed = strictCropFrame(profile, protocol, options);
         if (fixed) return { ...fixed, options };
         const suggested = suggestedCropFrame(profile, protocol, options);
         if (suggested) return { width: suggested.width, height: suggested.height, options: { ...options, size: suggested.size } };
-    }, [onlyCrop, settings]);
+    }, [cropOfferModel, settings]);
     const missingModel = (strict || cropRedraw) && !eligible.includes(settings.model);
     const modelIssue = !missingModel
         ? ""
@@ -952,7 +953,7 @@ function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSave
                         {cropOffer ? (
                             <div className="rgn-crop-offer">
                                 <span id={offerDescriptionId}>
-                                    {configuredModelDisplayName(settings, submitSettings.model)} · {cropOffer.width} × {cropOffer.height} · {submitSettings.count} 张
+                                    {exactModelOptionLabel(settings, submitSettings.model)} · {cropOffer.width} × {cropOffer.height} · {submitSettings.count} 张
                                 </span>
                                 <button type="button" className="rgn-verified-choice" disabled={!!action} onClick={() => changeLocalMode("crop")}>
                                     调整参数

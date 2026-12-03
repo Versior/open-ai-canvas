@@ -18,11 +18,28 @@ export async function checkLocalCatalogDraft({ page, context, origin, project, a
     await page.goto(`${origin}/canvas/${draft.id}`, { waitUntil: "domcontentloaded" });
     const catalog = await (await catalogResponse).json();
     assert.equal(catalog.code, 0);
+    const models = catalog.data.channels.flatMap((c) => c.models.filter((m) => m.available && m.capability === "image").map((m) => ({ key: `${c.id}::${m.modelKey}`, ...m })));
+    const eligible = models.filter((m) => m.cropRedraw);
+    const selected = eligible.at(-1);
+    const verified = models.filter((m) => m.capabilityConfig?.image?.references?.strictRegionVerified);
+    assert.ok(selected, "实际目录需要有可裁片型号");
     await page.locator('[data-node-id="source"]').click({ position: { x: 18, y: 24 }, timeout: 120000 });
     await addFunctionNode(page, "局部修改");
     const card = page.getByRole("region", { name: "局部修改工作区" });
     const dialog = page.getByRole("dialog", { name: "局部修改选区" });
     const open = () => card.getByRole("button", { name: /编辑选区/ }).click();
+    await card.locator('button[aria-haspopup="listbox"]').click();
+    const picker = page.getByRole("listbox");
+    await picker
+        .getByRole("button")
+        .filter({ has: page.getByText(selected.displayName || selected.modelKey, { exact: true }) })
+        .click();
+    await picker
+        .getByRole("option")
+        .filter({ hasText: selected.modelKey })
+        .filter({ hasText: selected.channelLabel || selected.modelKey })
+        .click();
+    await waitForSave(() => draft.nodes.some((n) => n.type === "local-edit" && n.metadata?.model === selected.key), "局部修改节点应保存已选型号");
     await open();
     await dialog.getByRole("img", { name: "待标注图片" }).evaluate((img) => img.decode());
     await dialog.getByText("按像素添加区域", { exact: true }).click();
@@ -31,16 +48,12 @@ export async function checkLocalCatalogDraft({ page, context, origin, project, a
     await coords.getByRole("button", { name: "添加修改区" }).click();
     await dialog.locator('[contenteditable="true"],textarea').first().press("Control+End");
     await page.keyboard.insertText("只改选区颜色");
-    const models = catalog.data.channels.flatMap((c) => c.models.filter((m) => m.available && m.capability === "image").map((m) => ({ key: `${c.id}::${m.modelKey}`, ...m })));
-    const eligible = models.filter((m) => m.cropRedraw),
-        verified = models.filter((m) => m.capabilityConfig?.image?.references?.strictRegionVerified);
-    assert.equal(eligible.length, 1, "此回归需要一个可裁片型号，以验证目录中的唯一可用方案");
     const footer = dialog.locator("footer");
     const generate = footer.getByRole("button", { name: /生成$/ });
     if (!verified.length) {
         assert.ok(await dialog.getByRole("radio", { name: "严格蒙版" }).isChecked());
-        assert.equal((await generate.textContent()).trim(), "用裁片重绘生成", "严格模式无可用型号时，底部主按钮应直接提供明确的可用方案");
-        assert.ok((await footer.innerText()).includes(eligible[0].modelKey));
+        assert.equal((await generate.textContent()).trim(), "用裁片重绘生成", "严格模式无可用型号时，底部主按钮应沿用节点选中的裁片型号");
+        assert.ok((await footer.innerText()).includes(selected.modelKey));
         assert.match(await footer.innerText(), /\d+ × \d+/);
         const viewport = page.viewportSize(),
             body = dialog.locator(".rgn-body");
@@ -77,8 +90,8 @@ export async function checkLocalCatalogDraft({ page, context, origin, project, a
     assert.equal(tasks.length, 0);
     await generate.click();
     await waitForSave(() => tasks.length === 1, "未从底部主按钮发出单个裁片请求");
-    assert.deepEqual([tasks[0].input.metadata.edit, tasks[0].input.config.model], ["region-crop", eligible[0].modelKey]);
-    await waitForSave(() => draft.nodes.some((n) => n.metadata?.localEditDraft?.settings?.model === eligible[0].key && n.metadata.localEditDraft.editMode === "crop"), "草稿没有记住本次实际采用的型号及模式");
+    assert.deepEqual([tasks[0].input.metadata.edit, tasks[0].input.config.model], ["region-crop", selected.modelKey]);
+    await waitForSave(() => draft.nodes.some((n) => n.metadata?.localEditDraft?.settings?.model === selected.key && n.metadata.localEditDraft.editMode === "crop"), "草稿没有记住本次实际采用的型号及模式");
     await page.reload({ waitUntil: "domcontentloaded" });
     await open();
     assert.equal(await dialog.getByRole("radio", { name: "裁片重绘" }).isChecked(), true);
