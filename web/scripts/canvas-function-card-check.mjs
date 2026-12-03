@@ -2,14 +2,14 @@ import assert from "node:assert/strict";
 import { addFunctionNode, functionGroups, functionLibrary } from "./canvas-function-library.mjs";
 import { interceptStrictRequests } from "./canvas-try-on-check.mjs";
 
-export async function checkStudioDirectOrder({ page, context, origin, project, fixture, waitForSave, sourceId, files, dropRetryResponse = false }) {
+export async function checkStudioDirectOrder({ page, context, origin, project, fixture, waitForSave, sourceId, files, taskScenario }) {
     const draft = { ...structuredClone(project), id: "studio-direct-order" };
     const id = "hero";
     draft.nodes.push({ ...draft.nodes[0], id: "preview-only", metadata: { content: draft.nodes[0].metadata.content } });
     draft.nodes.push({ id, type: "studio-hero", title: "卖点主图", position: { x: 570, y: 110 }, width: 380, height: 560, metadata: {} });
     await context.route(/^https?:/, fixture(draft));
     const { tasks, uploads } = await interceptStrictRequests(context, origin, 1);
-    const retry = dropRetryResponse && (await interceptDroppedStudioRetry({ context, origin, files, sourceId, tasks }));
+    const retry = taskScenario && (await interceptStudioTaskReceipts({ context, origin, files, sourceId, tasks, taskScenario }));
     await page.goto(`${origin}/canvas/${draft.id}`, { waitUntil: "domcontentloaded" });
     const card = page.getByRole("region", { name: "卖点主图工作区" });
     const brief = card.getByRole("textbox", { name: "已核实的卖点" });
@@ -65,6 +65,24 @@ export async function checkStudioDirectOrder({ page, context, origin, project, f
         const original = structuredClone(batch());
         const failed = original.items.find((item) => item.status === "failed");
         const ready = original.items.find((item) => item.status === "succeeded");
+        if (taskScenario === "studio-billing-review") {
+            assert.ok(await card.getByText("待核对回执", { exact: true }).isVisible(), "上游握手超时且账单待核对时，功能卡应显示待核对回执");
+            assert.equal(await card.getByRole("button", { name: "按原参数重试", exact: true }).count(), 0);
+            const result = page.locator(`[data-node-id="${failed.nodeId}"]`);
+            await result.getByText("费用待核对", { exact: true }).waitFor();
+            await result.getByRole("button", { name: "查看详情", exact: true }).click();
+            const details = page.getByRole("dialog", { name: "任务详情", exact: true });
+            await details.getByText("待核对 3 积分", { exact: true }).waitFor();
+            await page.keyboard.press("Escape");
+            await details.waitFor({ state: "hidden" });
+            await card.getByRole("button", { name: "更换模型", exact: true }).click();
+            await page.getByRole("dialog", { name: "更换模型后重新生成" }).getByRole("alert").filter({ hasText: "原任务费用待核对" }).waitFor();
+            assert.equal(tasks.length, 2);
+            assert.deepEqual(retry.posts, []);
+            assert.equal(batch().items.find((item) => item.id === ready.id).resultStorageKey, ready.resultStorageKey);
+            console.log("PASS Chrome: the TLS timeout with a pending bill shows the original receipt and bill. Same-parameter retry is hidden. Changing models still needs explicit confirmation for a separate order.");
+            return;
+        }
         await card.getByRole("button", { name: "按原参数重试", exact: true }).dblclick();
         await waitForSave(() => retry.posts.length === 1, "原任务重试应已入队，浏览器的响应被断开");
         await waitForSave(() => retry.reads.length > 0, "重试响应丢失后必须查询原任务编号");
@@ -88,7 +106,7 @@ export async function checkStudioDirectOrder({ page, context, origin, project, f
     console.log("PASS Chrome: a saved hero card generated directly after reload; rapid double click saved one two-image batch with the selected model, size, quality and original. Requests stopped at the loopback task interface.");
 }
 
-async function interceptDroppedStudioRetry({ context, origin, files, sourceId, tasks }) {
+async function interceptStudioTaskReceipts({ context, origin, files, sourceId, tasks, taskScenario }) {
     const original = files.get(sourceId);
     const date = new Date().toISOString();
     const retriedAt = new Date(Date.parse(date) + 1000).toISOString();
@@ -107,10 +125,18 @@ async function interceptDroppedStudioRetry({ context, origin, files, sourceId, t
         tasks.push(input);
         const id = `hero-qa-task-${tasks.length}`;
         const queued = { id, projectId: input.projectId, type: input.type, prompt: input.input.prompt, model: input.input.config.model, inputJson: JSON.stringify(input.input), status: "queued", attempts: 1, createdAt: date, updatedAt: date };
+        const uncertain = taskScenario === "studio-billing-review";
         records.set(
             id,
             tasks.length === 1
-                ? { ...queued, status: "failed", error: "回环上游退回图片请求", retryInPlaceSupported: true, billing: { status: "refunded", amountMicrocredits: 1, reservedMicrocredits: 1, refundedMicrocredits: 1 } }
+                ? {
+                      ...queued,
+                      status: "failed",
+                      stage: "任务失败",
+                      error: uncertain ? 'Post "[链接已隐藏]": net/http: TLS handshake timeout' : "回环上游退回图片请求",
+                      retryInPlaceSupported: true,
+                      billing: { status: uncertain ? "uncertain" : "refunded", amountMicrocredits: 3_000_000, reservedMicrocredits: 3_000_000, refundedMicrocredits: uncertain ? 0 : 3_000_000 },
+                  }
                 : { ...queued, status: "succeeded", resultJson: ready("hero-retry-ready") },
         );
         return ok(route, queued);
@@ -130,6 +156,7 @@ async function interceptDroppedStudioRetry({ context, origin, files, sourceId, t
         if (posts.includes(id)) reads.push(id);
         return ok(route, records.get(id));
     });
+    await context.route(`${origin}/api/tasks/hero-qa-task-*/logs`, (route) => ok(route, []));
     return { posts, reads };
 }
 

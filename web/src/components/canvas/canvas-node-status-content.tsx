@@ -199,6 +199,7 @@ function canvasFailureView(node: CanvasNodeData): CanvasFailureView {
             ? { kind: "resync", tone: "warning", icon: CloudOff, title: "作品载入失败", description: "作品已生成，重新获取不会重新生成", detail: reason }
             : { kind: "resync", tone: "warning", icon: CloudOff, title: "状态同步中断", description: "任务仍在后台进行，重新获取不会重新生成", detail: reason };
     }
+    if (metadata?.taskBillingStatus === "uncertain") return { kind: "uncertain", tone: "warning", icon: AlertTriangle, title: "费用待核对", description: "可在任务详情核对原任务和积分。", detail: reason };
     return { kind: "failed", tone: "error", icon: AlertCircle, title: metadata?.isBatchRoot ? "部分图片未生成" : "生成失败", description: reason };
 }
 

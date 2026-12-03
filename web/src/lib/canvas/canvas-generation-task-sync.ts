@@ -780,6 +780,7 @@ function completedTaskMetadata(task: GenerationTask): CanvasNodeMetadata {
         taskStage: task.stage,
         taskMediaStage: task.mediaStage,
         taskCanRecoverMedia: task.canRecoverMedia,
+        taskBillingStatus: task.billing?.status,
         taskStartedAt: task.startedAt,
         taskCompletedAt: task.completedAt,
         taskDurationMs: task.startedAt && task.completedAt ? Math.max(0, Date.parse(task.completedAt) - Date.parse(task.startedAt)) : undefined,

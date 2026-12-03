@@ -8,6 +8,7 @@ const pollingFields: (keyof CanvasNodeMetadata)[] = [
     "taskStage",
     "taskMediaStage",
     "taskCanRecoverMedia",
+    "taskBillingStatus",
     "taskProvider",
     "taskStartedAt",
     "taskCompletedAt",

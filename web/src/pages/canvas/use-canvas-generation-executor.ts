@@ -222,6 +222,7 @@ export function useCanvasGenerationExecutor({
                                 delete metadata.taskStatus;
                                 delete metadata.taskProgress;
                                 delete metadata.taskStage;
+                                delete metadata.taskBillingStatus;
                                 delete metadata.taskCreatedAt;
                                 delete metadata.taskUpdatedAt;
                                 delete metadata.taskStartedAt;
@@ -500,6 +501,7 @@ export function useCanvasGenerationExecutor({
                                         delete metadata.taskStatus;
                                         delete metadata.taskProgress;
                                         delete metadata.taskStage;
+                                        delete metadata.taskBillingStatus;
                                         delete metadata.taskCreatedAt;
                                         delete metadata.taskUpdatedAt;
                                         delete metadata.taskStartedAt;

@@ -171,6 +171,7 @@ export function generationTaskMetadata(task: GenerationTask): CanvasNodeMetadata
         taskStage: task.stage,
         taskMediaStage: task.mediaStage,
         taskCanRecoverMedia: task.canRecoverMedia,
+        taskBillingStatus: task.billing?.status,
         taskProvider: task.provider,
         taskStartedAt: task.startedAt,
         taskCompletedAt: task.completedAt,

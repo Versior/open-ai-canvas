@@ -93,6 +93,7 @@ export function batchRowReceipt(source: CanvasNodeData, row: CanvasBatchRow, out
     if (!batch || !item || !meta || output.type !== CanvasNodeType.Image || output.id !== row.outputNodeId || item.nodeId !== output.id || meta.batchSourceNodeId !== source.id || meta.batchRowId !== row.id) return { state: "review" } as const;
     if (
         item.costUncertain ||
+        (item.status === "failed" && meta.taskBillingStatus === "uncertain") ||
         meta.taskStage === "submission_unknown" ||
         meta.taskErrorCode === "provider_submission_unknown" ||
         meta.generationErrorCode === "provider_submission_unknown" ||

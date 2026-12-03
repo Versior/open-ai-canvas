@@ -4,6 +4,7 @@ import { XCircle } from "lucide-react";
 
 import { CanvasImagePreview } from "@/components/canvas/canvas-image-preview";
 import { TaskDetailItem } from "./canvas-project-feedback";
+import { taskBillingLabel } from "@/lib/generation-task-billing";
 import { canCancelGenerationTask, generationTaskShowsProgress, generationTaskStageLabel } from "@/lib/generation-task-display";
 import { formatTaskLog, type GenerationTask, type TaskLog } from "@/services/api/task-center";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
@@ -56,6 +57,7 @@ export function CanvasProjectStatusDialogs({
                             {generationTaskShowsProgress(task) ? <TaskDetailItem label="进度" value={`${task.progress ?? 0}%`} /> : null}
                             <TaskDetailItem label="模型" value={task.model ? modelDisplayName(config, task.model) : "默认模型"} />
                             <TaskDetailItem label="任务 ID" value={task.id} />
+                            {task.billing && <TaskDetailItem label="计费" value={taskBillingLabel(task.billing)} />}
                             <TaskDetailItem label="创建时间" value={formatTaskTime(task.createdAt)} />
                             <TaskDetailItem label="开始时间" value={formatTaskTime(task.startedAt)} />
                             <TaskDetailItem label="完成时间" value={formatTaskTime(task.completedAt)} />

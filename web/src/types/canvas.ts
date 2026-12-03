@@ -726,6 +726,7 @@ export type CanvasNodeMetadata = {
     taskStage?: string;
     taskMediaStage?: GenerationTask["mediaStage"];
     taskCanRecoverMedia?: boolean;
+    taskBillingStatus?: NonNullable<GenerationTask["billing"]>["status"];
     taskProvider?: string;
     taskStartedAt?: string;
     taskCompletedAt?: string;
