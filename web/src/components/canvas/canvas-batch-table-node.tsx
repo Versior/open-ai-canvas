@@ -249,7 +249,7 @@ export function CanvasBatchTableNodeContent({ node, nodes, connections, batch, t
             {!readOnly ? <BatchReferenceHandles columns={referenceColumns} theme={theme} onConnectStart={onConnectStart} onConnectDrop={onConnectDrop} /> : null}
 
             <div className="shrink-0 overflow-hidden rounded-t-[inherit] border-b" style={{ borderColor: theme.node.stroke, background: subtleSurface }}>
-                {!storyboardTable ? (
+                {!storyboardTable || !readOnly ? (
                     <div className="px-3 pt-3">
                         <CanvasFunctionGenerationSettings
                             config={globalConfig}

@@ -55,6 +55,81 @@ export async function checkStudioDirectOrder({ page, context, origin, project, f
     console.log("PASS Chrome: a saved hero card generated directly after reload; rapid double click saved one two-image batch with the selected model, size, quality and original. Requests stopped at the loopback task interface.");
 }
 
+export async function checkStoryboardTableOrder({ page, context, origin, project, fixture, waitForSave, sourceId }) {
+    const draft = { ...structuredClone(project), id: "batch-storyboard-order" };
+    draft.nodes[0].position = { x: 180, y: 720 };
+    const cameraControl = { enabled: true, camera: "panavision_dxl2", lens: "arri_signature_prime", focalLength: 50, aperture: 2.8 };
+    draft.nodes.push({
+        id: "table",
+        type: "batch-table",
+        title: "分镜表",
+        position: { x: 100, y: 80 },
+        width: 1120,
+        height: 560,
+        metadata: {
+            batchTable: {
+                contentKind: "storyboard",
+                operation: "creative",
+                concurrency: 1,
+                generationSettings: { cameraControl },
+                rows: [
+                    { id: "selected-shot", enabled: true, prompt: "雨后街道的远景", inputNodeIds: ["source"] },
+                    { id: "disabled-shot", enabled: false, prompt: "停用的镜头", inputNodeIds: ["source"] },
+                ],
+            },
+        },
+    });
+    await context.route(/^https?:/, fixture(draft));
+    const { tasks, uploads } = await interceptStrictRequests(context, origin, 1);
+    await page.goto(`${origin}/canvas/${draft.id}`, { waitUntil: "domcontentloaded" });
+    const table = page.locator('[data-node-id="table"]');
+    const generate = table.getByRole("button", { name: /只生成分镜图/ });
+    await generate.waitFor();
+    const model = table.locator('button[aria-haspopup="listbox"]');
+    assert.ok(await model.isVisible(), "分镜表必须在节点内提供同一套出图设置");
+    await model.click();
+    const menu = page.getByRole("listbox");
+    await menu.getByRole("button", { name: /回环试穿/ }).click();
+    await menu.getByRole("option", { name: /已验双图/ }).click();
+    const settings = table.locator(".canvas-generation-settings-trigger");
+    const popup = page.getByRole("region", { name: "图像设置", exact: true });
+    await settings.click();
+    await popup.getByRole("button", { name: "2", exact: true }).click();
+    await popup.getByRole("button", { name: "高", exact: true }).click();
+    await popup.getByRole("button", { name: "1:1", exact: true }).click();
+    await page.keyboard.press("Escape");
+    await popup.waitFor({ state: "hidden" });
+
+    const order = () => draft.nodes.find((n) => n.id === "table").metadata;
+    await waitForSave(() => {
+        const saved = order().batchTable.generationSettings;
+        return saved?.count === "2" && saved.quality === "high" && saved.size === "1024x1024";
+    }, "分镜表应保存节点内的出图设置");
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await table.getByRole("button", { name: "创建视频脚本", exact: true }).waitFor();
+    await generate.dblclick();
+    assert.equal(await page.getByRole("dialog", { name: "批量生成设置" }).count(), 0);
+    await waitForSave(() => tasks.length >= 2, "分镜表应直接提交已启用镜头的两张图");
+    await waitForSave(() => order().generationBatches?.length > 0, "分镜表应保存生成回执");
+    assert.equal(order().generationBatches.length, 1);
+    assert.deepEqual(
+        order().generationBatches[0].items.map((item) => item.rowId),
+        ["selected-shot"],
+    );
+    assert.equal(tasks.length, 2);
+    for (const { input } of tasks) {
+        assert.deepEqual([input.config.channelId, input.config.model, input.config.size, input.config.quality, String(input.config.count)], ["local-try-on", "try-on-true", "1024x1024", "high", "1"]);
+        assert.match(input.prompt, /雨后街道的远景/);
+        assert.match(input.prompt, /Panavision DXL2/);
+        assert.deepEqual(
+            input.referenceImages.map((ref) => ref.storageKey),
+            [`resource:${sourceId}`],
+        );
+    }
+    assert.equal(uploads.size, 0);
+    console.log("PASS Chrome: the storyboard table restores in-node settings and directly submits a single selected-shot batch with two matching requests after a double click.");
+}
+
 export async function checkBatchTableWiring({ browser, contextOptions, observe, origin, project, fixture, waitForSave, files, sourceId }) {
     const data = { ...structuredClone(project), id: "batch-table-wiring", viewport: { x: 65, y: 100, k: 0.3 } };
     const original = data.nodes[0];

@@ -17,7 +17,7 @@ import { checkCanvasTheme } from "./canvas-theme-check.mjs";
 import { checkPrintEdges } from "./canvas-print-edge-check.mjs";
 import { checkPrintHandoff } from "./canvas-print-handoff-check.mjs";
 import { addFunctionNode } from "./canvas-function-library.mjs";
-import { checkBatchCellAlignment, checkBatchTableWiring, checkFunctionCard, checkStudioDirectOrder } from "./canvas-function-card-check.mjs";
+import { checkBatchCellAlignment, checkBatchTableWiring, checkFunctionCard, checkStoryboardTableOrder, checkStudioDirectOrder } from "./canvas-function-card-check.mjs";
 import { checkMediaCards } from "./canvas-media-card-check.mjs";
 import { checkPngUtilities } from "./canvas-png-utilities-check.mjs";
 
@@ -333,10 +333,11 @@ async function runChecks() {
         console.log("PASS Chrome: the canvas search hides legacy function image prompts from summaries and matches, while ordinary image prompts remain searchable.");
         return;
     }
-    if (["image-settings", "studio-order", "batch-cell-layout", "batch-table-wiring"].includes(checkMode)) {
+    if (["image-settings", "studio-order", "batch-storyboard-order", "batch-cell-layout", "batch-table-wiring"].includes(checkMode)) {
         if (checkMode === "batch-table-wiring") await checkBatchTableWiring({ browser, contextOptions, origin, project, fixture, observe, waitForSave, files, sourceId });
         else if (checkMode === "batch-cell-layout") await checkBatchCellAlignment({ browser, contextOptions, origin, project, fixture, observe });
         else if (checkMode === "image-settings") await checkImageSettingsMatrix({ browser, contextOptions, origin, project, fixture, observe });
+        else if (checkMode === "batch-storyboard-order") await checkStoryboardTableOrder({ page, context, origin, project, fixture, waitForSave, sourceId });
         else await checkStudioDirectOrder({ page, context, origin, project, fixture, waitForSave, sourceId });
         assert.deepEqual(unexpected, []);
         assert.deepEqual(pageErrors, []);

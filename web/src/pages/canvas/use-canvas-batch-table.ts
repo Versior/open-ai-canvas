@@ -59,7 +59,7 @@ export function useCanvasBatchTable({ projectId, nodesRef, connectionsRef, asset
     const { message } = App.useApp();
     const effectiveConfig = useEffectiveConfig();
 
-    const [batchGenDialog, setBatchGenDialog] = useState<{ open: boolean; pending: PendingBatchGen | null }>({ open: false, pending: null });
+    const [batchGenDialog, setBatchGenDialog] = useState<{ open: boolean; pending: (PendingBatchGen & { replacement: FailedBatchRow }) | null }>({ open: false, pending: null });
     const [batchGenDialogSubmitting, setBatchGenDialogSubmitting] = useState(false);
     const dialogRequest = useRef(0);
     const checkingSubmission = useRef(false);
@@ -244,14 +244,10 @@ export function useCanvasBatchTable({ projectId, nodesRef, connectionsRef, asset
             if (replacement) {
                 const userScope = getActiveUserScope();
                 return verifyFailedBatchTasks(replacement, projectId).then((previousBillingUncertain) => {
-                    if (dialogRequest.current === request && getActiveUserScope() === userScope) setBatchGenDialog({ open: true, pending: { ...pending, previousBillingUncertain } });
+                    if (dialogRequest.current === request && getActiveUserScope() === userScope) setBatchGenDialog({ open: true, pending: { ...pending, replacement, previousBillingUncertain } });
                 }).catch((error) => {
                     if (dialogRequest.current === request && getActiveUserScope() === userScope) message.error(error instanceof Error ? error.message : "无法核对原任务");
                 });
-            }
-            if (table.contentKind === "storyboard") {
-                setBatchGenDialog({ open: true, pending });
-                return;
             }
             const countPerRow = batchRowsOwnImageCount(sourceNode.type) ? "1" : settings.count;
             const review = reviewBatchImageOrder({ ...config, ...settings, count: countPerRow, taskWorkflowProvider: "model" }, needs);
@@ -270,10 +266,6 @@ export function useCanvasBatchTable({ projectId, nodesRef, connectionsRef, asset
         async (settings: BatchGenerationSettings) => {
             const pending = batchGenDialog.pending;
             if (!pending || checkingSubmission.current) return;
-            if (!pending.replacement) {
-                if (executeBatchGeneration(pending, settings)) closeBatchGenDialog();
-                return;
-            }
             checkingSubmission.current = true;
             setBatchGenDialogSubmitting(true);
             const request = dialogRequest.current;
