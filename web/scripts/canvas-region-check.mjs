@@ -475,12 +475,12 @@ async function runChecks() {
         console.log("PASS Chrome: a copied legacy batch image and a saved print version retain their origins after reload. Their prompts stay hidden in search and ordinary prompts stay searchable.");
         return;
     }
-    if (["image-settings", "studio-order", "batch-storyboard-order", "batch-cell-layout", "batch-table-wiring"].includes(checkMode)) {
+    if (["image-settings", "studio-order", "studio-lost-retry", "batch-storyboard-order", "batch-cell-layout", "batch-table-wiring"].includes(checkMode)) {
         if (checkMode === "batch-table-wiring") await checkBatchTableWiring({ browser, contextOptions, origin, project, fixture, observe, waitForSave, files, sourceId });
         else if (checkMode === "batch-cell-layout") await checkBatchCellAlignment({ browser, contextOptions, origin, project, fixture, observe });
         else if (checkMode === "image-settings") await checkImageSettingsMatrix({ browser, contextOptions, origin, project, fixture, observe });
         else if (checkMode === "batch-storyboard-order") await checkStoryboardTableOrder({ page, context, origin, project, fixture, waitForSave, sourceId });
-        else await checkStudioDirectOrder({ page, context, origin, project, fixture, waitForSave, sourceId });
+        else await checkStudioDirectOrder({ page, context, origin, project, fixture, waitForSave, sourceId, files, dropRetryResponse: checkMode === "studio-lost-retry" });
         assert.deepEqual(unexpected, []);
         assert.deepEqual(pageErrors, []);
         return;

@@ -13,7 +13,8 @@ import { buildGenerationConfig, createGenerationRetryContext, isGenerationCancel
 import { generationErrorMessage, unchangedModeratedPrompt } from "@/lib/generation-error";
 import { nodeGenerationPrompt } from "@/lib/canvas/generation-contract";
 import { assertCurrentUserSession, captureUserSession, getActiveUserScope } from "@/lib/user-scope";
-import { listGenerationTasks, retryGenerationTask, type GenerationTask } from "@/services/api/task-center";
+import { ApiError } from "@/services/api/request";
+import { listGenerationTasks, queryGenerationTask, retryGenerationTask, type GenerationTask } from "@/services/api/task-center";
 import { useConfigStore, useEffectiveConfig } from "@/stores/use-config-store";
 import { useUserStore } from "@/stores/use-user-store";
 import type { Asset } from "@/stores/use-asset-store";
@@ -259,11 +260,21 @@ export function useCanvasGenerationBatches({ projectId, projectLoaded, nodes, no
                 const source = nodesRef.current.find((candidate) => candidate.id === batch.sourceNodeId);
                 if (session.scope !== batch.userScope || !taskId || !source || !boundBatchInputsCurrent(source, nodesRef.current, connectionsRef.current)) throw new Error("原任务或原件已变化，请核对后重试");
                 const signal = AbortSignal.any([session.signal, controller.signal]);
-                const task = await retryGenerationTask(taskId, "canvas_image", { signal });
+                const task = await retryGenerationTask(taskId, "canvas_image", { signal }).catch(async (error: unknown) => {
+                    if (!(error instanceof ApiError) || !error.retryable || error.code !== undefined) throw error;
+                    // 请求可能已提交。回读原任务，不能重发重试请求。
+                    signal.throwIfAborted();
+                    try {
+                        return await queryGenerationTask(taskId, { signal });
+                    } catch (failure) {
+                        signal.throwIfAborted();
+                        throw new Error("暂时无法核对重试回执，请在任务详情查看原任务", { cause: failure });
+                    }
+                });
                 signal.throwIfAborted();
                 assertCurrentUserSession(session);
-                if (task.id !== taskId || task.projectId !== batch.projectId || task.status !== "queued") throw new Error("原任务重试回执不一致，请在任务中心核对");
-                updateItem({ status: "queued", retryOriginalTask: undefined, errorDetails: undefined });
+                if (task.id !== taskId || task.projectId !== batch.projectId || !["queued", "running", "succeeded"].includes(task.status)) throw new Error("尚未确认原任务已重新入队，请在任务详情核对");
+                updateItem({ status: task.status === "queued" ? "queued" : "running", retryOriginalTask: undefined, errorDetails: undefined });
                 await resumeRetriedTask(node, { initialTask: task, signal });
             } catch (error) {
                 if (isGenerationCanceled(error)) return;

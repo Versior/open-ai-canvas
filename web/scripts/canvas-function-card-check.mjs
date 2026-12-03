@@ -2,13 +2,14 @@ import assert from "node:assert/strict";
 import { addFunctionNode, functionGroups, functionLibrary } from "./canvas-function-library.mjs";
 import { interceptStrictRequests } from "./canvas-try-on-check.mjs";
 
-export async function checkStudioDirectOrder({ page, context, origin, project, fixture, waitForSave, sourceId }) {
+export async function checkStudioDirectOrder({ page, context, origin, project, fixture, waitForSave, sourceId, files, dropRetryResponse = false }) {
     const draft = { ...structuredClone(project), id: "studio-direct-order" };
     const id = "hero";
     draft.nodes.push({ ...draft.nodes[0], id: "preview-only", metadata: { content: draft.nodes[0].metadata.content } });
     draft.nodes.push({ id, type: "studio-hero", title: "卖点主图", position: { x: 570, y: 110 }, width: 380, height: 560, metadata: {} });
     await context.route(/^https?:/, fixture(draft));
     const { tasks, uploads } = await interceptStrictRequests(context, origin, 1);
+    const retry = dropRetryResponse && (await interceptDroppedStudioRetry({ context, origin, files, sourceId, tasks }));
     await page.goto(`${origin}/canvas/${draft.id}`, { waitUntil: "domcontentloaded" });
     const card = page.getByRole("region", { name: "卖点主图工作区" });
     const brief = card.getByRole("textbox", { name: "已核实的卖点" });
@@ -58,7 +59,78 @@ export async function checkStudioDirectOrder({ page, context, origin, project, f
         );
     }
     assert.equal(uploads.size, 0);
+    if (retry) {
+        const batch = () => order().generationBatches[0];
+        await waitForSave(() => batch().items.some((item) => item.status === "failed") && batch().items.some((item) => item.status === "succeeded"), "测试原单应有一张失败和一张已保存的成品");
+        const original = structuredClone(batch());
+        const failed = original.items.find((item) => item.status === "failed");
+        const ready = original.items.find((item) => item.status === "succeeded");
+        await card.getByRole("button", { name: "按原参数重试", exact: true }).dblclick();
+        await waitForSave(() => retry.posts.length === 1, "原任务重试应已入队，浏览器的响应被断开");
+        await waitForSave(() => retry.reads.length > 0, "重试响应丢失后必须查询原任务编号");
+        await waitForSave(() => batch().status === "completed", "已接受的原任务必须回填原批次");
+        assert.deepEqual(retry.posts, [failed.taskId]);
+        assert.ok(retry.reads.every((id) => id === failed.taskId));
+        assert.equal(tasks.length, 2);
+        assert.equal(order().generationBatches.length, 1);
+        assert.equal(batch().id, original.id);
+        assert.deepEqual(
+            batch().items.find((item) => item.id === ready.id),
+            ready,
+        );
+        const recovered = batch().items.find((item) => item.id === failed.id);
+        assert.equal(recovered.taskId, failed.taskId);
+        assert.equal(recovered.nodeId, failed.nodeId);
+        assert.equal(recovered.resultStorageKey, "resource:hero-retry-recovered");
+        console.log("PASS Chrome: a lost retry response recovered the original task and saved its PNG in the original batch. One retry POST, no further generation POST, and the other output receipt stayed intact.");
+        return;
+    }
     console.log("PASS Chrome: a saved hero card generated directly after reload; rapid double click saved one two-image batch with the selected model, size, quality and original. Requests stopped at the loopback task interface.");
+}
+
+async function interceptDroppedStudioRetry({ context, origin, files, sourceId, tasks }) {
+    const original = files.get(sourceId);
+    const date = new Date().toISOString();
+    const retriedAt = new Date(Date.parse(date) + 1000).toISOString();
+    const records = new Map();
+    const posts = [];
+    const reads = [];
+    const ready = (id) => {
+        files.set(id, original);
+        return JSON.stringify({ images: [{ storageKey: `resource:${id}`, width: 640, height: 360, bytes: original.length, mimeType: "image/png" }] });
+    };
+    const ok = (route, data) => route.fulfill({ json: { code: 0, msg: "", data } });
+    await context.route(`${origin}/api/tasks`, (route) => {
+        const request = route.request();
+        if (request.method() !== "POST") return route.fallback();
+        const input = request.postDataJSON();
+        tasks.push(input);
+        const id = `hero-qa-task-${tasks.length}`;
+        const queued = { id, projectId: input.projectId, type: input.type, prompt: input.input.prompt, model: input.input.config.model, inputJson: JSON.stringify(input.input), status: "queued", attempts: 1, createdAt: date, updatedAt: date };
+        records.set(
+            id,
+            tasks.length === 1
+                ? { ...queued, status: "failed", error: "回环上游退回图片请求", retryInPlaceSupported: true, billing: { status: "refunded", amountMicrocredits: 1, reservedMicrocredits: 1, refundedMicrocredits: 1 } }
+                : { ...queued, status: "succeeded", resultJson: ready("hero-retry-ready") },
+        );
+        return ok(route, queued);
+    });
+    await context.route(`${origin}/api/tasks/hero-qa-task-*/retry`, (route) => {
+        const id = new URL(route.request().url()).pathname.split("/").at(-2);
+        const task = records.get(id);
+        assert.equal(route.request().method(), "POST");
+        assert.equal(task.status, "failed");
+        posts.push(id);
+        records.set(id, { ...task, status: "succeeded", updatedAt: retriedAt, attempts: 2, error: undefined, resultJson: ready("hero-retry-recovered") });
+        return route.abort("connectionreset");
+    });
+    await context.route(`${origin}/api/tasks/hero-qa-task-*`, (route) => {
+        if (route.request().method() !== "GET") return route.fallback();
+        const id = new URL(route.request().url()).pathname.split("/").at(-1);
+        if (posts.includes(id)) reads.push(id);
+        return ok(route, records.get(id));
+    });
+    return { posts, reads };
 }
 
 export async function checkStoryboardTableOrder({ page, context, origin, project, fixture, waitForSave, sourceId }) {
