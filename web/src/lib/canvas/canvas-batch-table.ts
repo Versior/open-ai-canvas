@@ -258,7 +258,7 @@ export function batchOperationLabel(operation: CanvasBatchOperation) {
     return "创意";
 }
 
-export function batchRowReady(row: CanvasBatchRow, table: CanvasBatchTableData, nodes: Map<string, CanvasNodeData>) {
+export function batchRowReady(row: CanvasBatchRow, table: CanvasBatchTableData, nodes: ReadonlyMap<string, CanvasNodeData>) {
     if (!row.enabled || !batchPromptForRow(table, row).trim()) return false;
     const inputs = row.inputNodeIds.filter(Boolean);
     const minimumInputs = ["try_on", "model_swap", "pose_variation", "action_variation"].includes(table.operation) ? 2 : 1;
@@ -273,10 +273,14 @@ export function isBoundImageBatch(type?: string) {
     return type === "product-detail-page" || isFashionBatchType(type) || isStudioModel(type);
 }
 
-export function batchGenerationRows(source: CanvasNodeData, nodes: CanvasNodeData[], requestedRowIds?: string[]) {
+export function batchOutputNeedsReplacement(output?: CanvasNodeData) {
+    return output?.metadata?.status === "error" || (output?.metadata?.batchFailedCount ?? 0) > 0;
+}
+
+export function batchGenerationRows(source: CanvasNodeData, nodes: readonly CanvasNodeData[] | ReadonlyMap<string, CanvasNodeData>, requestedRowIds?: string[]) {
     const table = source.metadata?.batchTable;
     if (!table) return [];
-    const byId = new Map(nodes.map((node) => [node.id, node]));
+    const byId = "get" in nodes ? nodes : new Map(nodes.map((node) => [node.id, node]));
     const active = new Set((source.metadata?.generationBatches || []).filter((batch) => batch.mode === "batch_image").flatMap((batch) => batch.items.filter(batchItemReservesOutput).map((item) => item.nodeId)));
     const requested = requestedRowIds ? new Set(requestedRowIds) : null;
     // 电商组图首单只收未提交行。已有尝试必须走原批次的重试/对账。
@@ -286,7 +290,7 @@ export function batchGenerationRows(source: CanvasNodeData, nodes: CanvasNodeDat
         if (source.type === "product-detail-page" && !table.productLock?.trim()) return false;
         if (attempts && (!row.prompt.trim() || row.outputNodeId || attempts.has(row.id))) return false;
         const output = byId.get(row.outputNodeId || "");
-        if (output && active.has(output.id)) return false;
+        if (output && (active.has(output.id) || batchOutputNeedsReplacement(output))) return false;
         return Boolean(requested) || !Boolean(output?.metadata?.content || output?.metadata?.storageKey);
     });
 }

@@ -9,6 +9,7 @@ import { AppModal } from "@/components/ui/product/app-modal";
 import {
     MAX_BATCH_REFERENCE_COLUMNS,
     MIN_BATCH_REFERENCE_COLUMNS,
+    batchGenerationRows,
     batchPromptForRow,
     batchReferenceColumns,
     batchReferenceHandleId,
@@ -27,6 +28,8 @@ import { sameBatchReferenceNode } from "@/lib/canvas/canvas-batch-row-equality";
 import { batchTableContentScale } from "@/lib/canvas/canvas-panel-layout.mjs";
 import { CanvasFunctionGenerationSettings } from "./canvas-function-generation-settings";
 import { useEffectiveConfig } from "@/stores/use-config-store";
+import { batchImageCountIssue } from "@/lib/canvas/canvas-batch-image-model";
+import { useGenerationBatchLimit } from "@/lib/generation-batch-limit";
 
 type ReferenceCell = { rowId: string; columnIndex: number };
 
@@ -83,6 +86,8 @@ export function CanvasBatchTableNodeContent({ node, nodes, connections, batch, t
     const globalConfig = useEffectiveConfig();
     const table = node.metadata?.batchTable || { operation: "try_on" as const, concurrency: 10, rows: [] };
     const generationSettings = table.generationSettings || {};
+    const count = generationSettings.count ?? "1";
+    const countIssue = batchImageCountIssue(count, useGenerationBatchLimit());
     const referenceColumns = useMemo(() => batchReferenceColumns(table), [table.referenceColumns]);
     const textColumns = useMemo(() => batchTextColumns(table), [table.textColumns]);
     const globalPrompt = table.globalPrompt || "";
@@ -92,10 +97,8 @@ export function CanvasBatchTableNodeContent({ node, nodes, connections, batch, t
     const connectedImageCount = useMemo(() => new Set(connections.filter((connection) => connection.toNodeId === node.id && connection.relation !== "batch-output").map((connection) => connection.fromNodeId)).size, [connections, node.id]);
     const completed = table.rows.filter((row) => hasNodeMedia(row.outputNodeId ? nodeById.get(row.outputNodeId) : undefined)).length;
     const storyboardTable = table.contentKind === "storyboard";
-    const unfinished = table.rows.filter(
-        (row) => rowReady(row, table, nodeById) && !hasNodeMedia(row.outputNodeId ? nodeById.get(row.outputNodeId) : undefined) && !["waiting", "submitting", "queued", "running"].includes(batchItemByRowId.get(row.id)?.status || ""),
-    );
-    const unfinishedReadyCount = unfinished.length;
+    const unfinished = useMemo(() => batchGenerationRows(node, nodeById), [node, nodeById]);
+    const unfinishedImageCount = countIssue ? 0 : unfinished.length * Number(count);
     const gridTemplateColumns = `64px repeat(${referenceColumns.length}, 88px) ${textColumns.length ? `repeat(${textColumns.length}, minmax(168px, 0.75fr)) ` : ""}minmax(280px, 1fr) 88px 80px`;
     const subtleSurface = `color-mix(in srgb, ${theme.node.text} 4%, transparent)`;
     const inputSurface = theme.node.panel;
@@ -299,8 +302,8 @@ export function CanvasBatchTableNodeContent({ node, nodes, connections, batch, t
                             <Tooltip title="列端口已自动生效。用列图片重新填充手动修改过的格子，覆盖前需确认">
                                 <Button size="small" type="text" icon={<Rows3 className="size-3.5" />} onClick={onFillRows}>按列填充</Button>
                             </Tooltip>
-                            <Button size="small" type={storyboardTable ? "default" : "primary"} icon={<Play className="size-3.5" />} disabled={!unfinishedReadyCount} onClick={() => onGenerate()}>
-                                {storyboardTable ? "只生成分镜图" : "生成未完成项"}{unfinishedReadyCount ? ` · ${unfinishedReadyCount}` : ""}
+                            <Button size="small" type={storyboardTable ? "default" : "primary"} icon={<Play className="size-3.5" />} disabled={!unfinishedImageCount} onClick={() => onGenerate()}>
+                                {storyboardTable ? "只生成分镜图" : "生成未完成项"}{unfinishedImageCount ? ` · ${unfinishedImageCount} 张` : ""}
                             </Button>
                             {storyboardTable && onCreateStoryboard ? (
                                 <Tooltip title="把分镜表转成视频脚本，在脚本里生成首帧、视频并合并成片">

@@ -6,6 +6,7 @@ import { imageQualityForTier, imageResolutionUsesQuality, imageSizePresets, imag
 import { initialBatchImageSize } from "@/lib/image-resolution-selection.mjs";
 import { assertConfirmedImageRequestSpec, resolveImageRequestSize, type ImageRequestSpec } from "@/lib/image-request-size.mjs";
 import { imageSelectionHasPrice } from "@/lib/model-pricing";
+import { currentGenerationBatchLimit } from "@/lib/generation-batch-limit";
 import { CanvasNodeType, type CanvasBatchInputSnapshot, type CanvasNodeData } from "@/types/canvas";
 import { batchImageNeeds, batchImageSettings, freezeStudioSettings, studioOrderKind } from "./commerce-image-edits.mjs";
 import { isStudioModel } from "./commerce-studio";
@@ -46,16 +47,24 @@ export function batchRowsOwnImageCount(type: CanvasNodeData["type"]) {
     return isStudioModel(type) || type === "product-detail-page";
 }
 
-export function reviewBatchImageOrder(config: AiConfig, needs: BatchImageNeeds): ReturnType<typeof reviewBatchImageSettings> {
+export function batchImageCountIssue(value: string, countLimit: number) {
+    const count = Number(value);
+    const limit = Math.max(1, Math.min(15, countLimit));
+    if (Number.isInteger(count) && count >= 1 && count <= limit) return "";
+    return limit === 1 ? "生成张数须为 1 张" : `生成张数须为 1–${limit}`;
+}
+
+export function reviewBatchImageOrder(config: AiConfig, needs: BatchImageNeeds, countLimit = currentGenerationBatchLimit()): ReturnType<typeof reviewBatchImageSettings> {
     const issue = batchImageModelIssue(config, config.model, needs);
     if (issue) return { issue };
     if (needs.transparent && config.transparentBackground !== "true") return { issue: "此节点必须交付透明 PNG" };
-    return reviewBatchImageSettings(config, needs.referenceCounts);
+    return reviewBatchImageSettings(config, needs.referenceCounts, countLimit);
 }
 
-export function reviewBatchImageSettings(config: AiConfig, referenceCounts: readonly number[]): { issue: string; spec?: ImageRequestSpec } {
-    const count = Number(config.count);
-    if (!config.model || config.model !== config.imageModel || !Number.isInteger(count) || count < 1 || count > 15) return { issue: "请为每行选择同一个图片型号和有效的生成张数" };
+export function reviewBatchImageSettings(config: AiConfig, referenceCounts: readonly number[], countLimit = 15): { issue: string; spec?: ImageRequestSpec } {
+    const countIssue = batchImageCountIssue(config.count, countLimit);
+    if (countIssue) return { issue: countIssue };
+    if (!config.model || config.model !== config.imageModel) return { issue: "请为每行选择同一个图片型号" };
     const profile = modelCapabilityConfigFor(config, config.model).image!;
     const protocol = resolveModelRequestConfig(config, config.model).interfaceType;
     if (!protocol) return { issue: "此型号的图片渠道尚未配置完成" };
@@ -100,10 +109,7 @@ export function confirmedBatchImageConfig(base: AiConfig, output: CanvasNodeData
     const { referenceImages, referenceAudios, referenceVideos, characterReferences } = snapshot.context;
     if (kind && (referenceAudios.length || referenceVideos.length || characterReferences.length)) throw Error("功能节点只接受已确认的图片原件");
     const needs = batchImageNeeds(kind ?? CanvasNodeType.BatchTable, [{ inputNodeIds: referenceImages.map((ref) => ref.id) }]);
-    if (needs.transparent && settings.transparentBackground !== "true") throw Error("此节点必须交付透明 PNG");
-    const issue = batchImageModelIssue(config, settings.model, needs);
-    if (issue) throw Error(issue);
-    const review = reviewBatchImageSettings(config, needs.referenceCounts);
+    const review = reviewBatchImageOrder(config, needs);
     if (!review.spec) throw Error(review.issue);
     assertConfirmedImageRequestSpec(snapshot.studioSpec, review.spec);
     return config;

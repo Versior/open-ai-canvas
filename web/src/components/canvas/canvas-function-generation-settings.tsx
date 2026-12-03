@@ -7,7 +7,7 @@ import { CanvasImageSettingsPopover } from "./canvas-image-settings-popover";
 import { defaultImageParamsForModel } from "@/lib/model-selection";
 import type { AiConfig } from "@/stores/use-config-store";
 import { useGenerationBatchLimit } from "@/lib/generation-batch-limit";
-import { batchImageModelIssue, nodeBatchImageSelection, reviewBatchImageOrder, type BatchImageSelection } from "@/lib/canvas/canvas-batch-image-model";
+import { batchImageCountIssue, batchImageModelIssue, nodeBatchImageSelection, reviewBatchImageOrder, type BatchImageSelection } from "@/lib/canvas/canvas-batch-image-model";
 import { batchImageQuotePlan, batchImageQuoteTotal } from "@/lib/canvas/commerce-image-edits.mjs";
 import type { CameraControlOptions } from "@/lib/canvas/camera-prompt-library";
 import { canvasThemes } from "@/lib/canvas-theme";
@@ -60,8 +60,8 @@ export function CanvasFunctionGenerationSettings({
     const countPerRow = oneImagePerRow ? 1 : Number(settings.count);
     const needs = orderReferenceCounts?.length ? { references: Math.max(...orderReferenceCounts), referenceCounts: orderReferenceCounts, transparent: requireTransparent } : undefined;
     const orderConfig = { ...settings, count: String(countPerRow) };
-    const review = needs && reviewBatchImageOrder(orderConfig, needs);
-    const countIssue = showCount && (!Number.isInteger(Number(settings.count)) || Number(settings.count) < 1 || Number(settings.count) > effectiveCountLimit) ? `生成张数须为 1–${effectiveCountLimit}` : "";
+    const review = needs && reviewBatchImageOrder(orderConfig, needs, effectiveCountLimit);
+    const countIssue = showCount ? batchImageCountIssue(settings.count, effectiveCountLimit) : "";
     const issue = countIssue || review?.issue;
     const updateSetting = (key: keyof AiConfig, value: string) => {
         if (key === "count") {

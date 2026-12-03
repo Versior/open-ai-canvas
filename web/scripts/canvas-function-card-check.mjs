@@ -58,6 +58,7 @@ export async function checkStudioDirectOrder({ page, context, origin, project, f
 export async function checkStoryboardTableOrder({ page, context, origin, project, fixture, waitForSave, sourceId }) {
     const draft = { ...structuredClone(project), id: "batch-storyboard-order" };
     draft.nodes[0].position = { x: 180, y: 720 };
+    draft.nodes.push({ id: "failed-output", type: "image", title: "旧失败结果", position: { x: 1600, y: 80 }, width: 320, height: 240, metadata: { status: "error", batchSourceNodeId: "table", batchRowId: "failed-shot" } });
     const cameraControl = { enabled: true, camera: "panavision_dxl2", lens: "arri_signature_prime", focalLength: 50, aperture: 2.8 };
     draft.nodes.push({
         id: "table",
@@ -75,16 +76,19 @@ export async function checkStoryboardTableOrder({ page, context, origin, project
                 rows: [
                     { id: "selected-shot", enabled: true, prompt: "雨后街道的远景", inputNodeIds: ["source"] },
                     { id: "disabled-shot", enabled: false, prompt: "停用的镜头", inputNodeIds: ["source"] },
+                    { id: "failed-shot", enabled: true, prompt: "旧失败镜头", inputNodeIds: ["source"], outputNodeId: "failed-output" },
                 ],
             },
         },
     });
     await context.route(/^https?:/, fixture(draft));
+    await context.route(`${origin}/api/model-catalog/quote`, (route) => route.fulfill({ json: { code: 0, data: { quote: { amountMicrocredits: 3_000_000, quantity: 1, billingMode: "fixed_request", estimated: true } } } }));
     const { tasks, uploads } = await interceptStrictRequests(context, origin, 1);
     await page.goto(`${origin}/canvas/${draft.id}`, { waitUntil: "domcontentloaded" });
     const table = page.locator('[data-node-id="table"]');
     const generate = table.getByRole("button", { name: /只生成分镜图/ });
     await generate.waitFor();
+    assert.match(await generate.innerText(), /·\s*1 张$/, "批量按钮只计入可提交的新镜头");
     const model = table.locator('button[aria-haspopup="listbox"]');
     assert.ok(await model.isVisible(), "分镜表必须在节点内提供同一套出图设置");
     await model.click();
@@ -107,6 +111,8 @@ export async function checkStoryboardTableOrder({ page, context, origin, project
     }, "分镜表应保存节点内的出图设置");
     await page.reload({ waitUntil: "domcontentloaded" });
     await table.getByRole("button", { name: "创建视频脚本", exact: true }).waitFor();
+    assert.match(await generate.innerText(), /·\s*2 张$/, "批量按钮显示实际出图张数");
+    await table.getByText("预计 6 积分", { exact: true }).waitFor();
     await generate.dblclick();
     assert.equal(await page.getByRole("dialog", { name: "批量生成设置" }).count(), 0);
     await waitForSave(() => tasks.length >= 2, "分镜表应直接提交已启用镜头的两张图");
@@ -127,7 +133,7 @@ export async function checkStoryboardTableOrder({ page, context, origin, project
         );
     }
     assert.equal(uploads.size, 0);
-    console.log("PASS Chrome: the storyboard table restores in-node settings and directly submits a single selected-shot batch with two matching requests after a double click.");
+    console.log("PASS Chrome: the storyboard table skips the disabled and previously failed shots, shows two images and six estimated credits, and submits one batch with two matching requests after a double click.");
 }
 
 export async function checkBatchTableWiring({ browser, contextOptions, observe, origin, project, fixture, waitForSave, files, sourceId }) {

@@ -3,7 +3,7 @@ import { useCallback, useRef, useState, type Dispatch, type SetStateAction } fro
 import { App } from "antd";
 import { nanoid } from "nanoid";
 
-import { MAX_BATCH_REFERENCE_COLUMNS, batchGenerationRows, batchInputColumns, batchReferenceColumns, batchReferenceHandleId, batchTextInputColumns, insertBatchRow, createBatchRowsFromColumns, moveBatchReferenceCell, removeLastBatchReferenceColumn, reorderBatchReferenceColumns } from "@/lib/canvas/canvas-batch-table";
+import { MAX_BATCH_REFERENCE_COLUMNS, batchGenerationRows, batchInputColumns, batchOutputNeedsReplacement, batchReferenceColumns, batchReferenceHandleId, batchTextInputColumns, insertBatchRow, createBatchRowsFromColumns, moveBatchReferenceCell, removeLastBatchReferenceColumn, reorderBatchReferenceColumns } from "@/lib/canvas/canvas-batch-table";
 import { reconcileBatchCellConnections } from "@/lib/canvas/canvas-batch-references";
 import { patchCanvasBatchTableData, prepareCanvasBatchTableGeneration, type CanvasBatchGenerationTarget } from "@/lib/canvas/canvas-batch-table-state";
 import { currentEffectiveConfig, useEffectiveConfig, type AiConfig } from "@/stores/use-config-store";
@@ -49,10 +49,6 @@ async function verifyFailedBatchTasks(replacement: FailedBatchRow, projectId: st
         return task;
     }));
     return tasks.some((task) => task.billing && ["uncertain", "reserved", "running"].includes(task.billing.status));
-}
-
-function outputNeedsReplacement(output?: CanvasNodeData) {
-    return output?.metadata?.status === "error" || (output?.metadata?.batchFailedCount ?? 0) > 0;
 }
 
 export function useCanvasBatchTable({ projectId, nodesRef, connectionsRef, assets, setNodes, setConnections, setSelectedNodeIds, enqueueGenerationBatch }: Options) {
@@ -230,8 +226,8 @@ export function useCanvasBatchTable({ projectId, nodesRef, connectionsRef, asset
             const nodeById = new Map(nodes.map((node) => [node.id, node]));
             const requestedRow = requestedRowIds?.length === 1 ? table.rows.find((row) => row.id === requestedRowIds[0]) : undefined;
             const replacement = requestedRow && failedBatchRow(sourceNode, requestedRow, nodeById);
-            if (!replacement && (intent === "replace" || outputNeedsReplacement(nodeById.get(requestedRow?.outputNodeId || "")))) return message.warning("请先在结果卡片或任务详情核对原任务状态");
-            const rows = replacement && requestedRow ? [requestedRow] : batchGenerationRows(sourceNode, nodes, requestedRowIds).filter((row) => !outputNeedsReplacement(nodeById.get(row.outputNodeId || "")));
+            if (!replacement && (intent === "replace" || batchOutputNeedsReplacement(nodeById.get(requestedRow?.outputNodeId || "")))) return message.warning("请先在结果卡片或任务详情核对原任务状态");
+            const rows = replacement && requestedRow ? [requestedRow] : batchGenerationRows(sourceNode, nodeById, requestedRowIds);
             if (!rows.length) return message.info(translate("canvasPage.batchTable.nothingToSubmit"));
 
             const { count, ...studioOptions } = table.studioOptions ?? {};

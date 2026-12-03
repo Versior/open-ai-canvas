@@ -14,6 +14,7 @@ import { batchImageQuotePlan, batchImageQuoteTotal, batchImageSettings } from "@
 import { systemModelQuoteRequest } from "@/lib/model-pricing";
 import { quoteModel } from "@/services/api/logical-models";
 import { formatCompactCredits } from "@/constant/credits";
+import { useGenerationBatchLimit } from "@/lib/generation-batch-limit";
 import { useUserStore } from "@/stores/use-user-store";
 import { CanvasCameraControlPopover } from "./canvas-camera-control-popover";
 import { ImageRequestSizeSummary } from "./image-request-size-summary";
@@ -42,6 +43,7 @@ type BatchGenerationSettingsDialogProps = {
 export function BatchGenerationSettingsDialog({ open, config, rowCount, needs, concurrency, initialSettings, initialCameraControl, reconfiguring, previousBillingUncertain, submitting, onClose, onConfirm }: BatchGenerationSettingsDialogProps) {
     const { t } = useTranslation();
     const theme = canvasThemes[useActiveTheme()];
+    const countLimit = useGenerationBatchLimit();
     const issueId = useId();
     const [settings, setSettings] = useState<BatchSettingsDraft>(() => nodeBatchImageSelection(config, initialSettings, needs.transparent));
     useEffect(() => {
@@ -52,7 +54,7 @@ export function BatchGenerationSettingsDialog({ open, config, rowCount, needs, c
     const imageModel = settings.imageModel;
     const modelIssue = (model: string) => batchImageModelIssue(generationConfig, model, needs);
     const unavailable = modelIssue(imageModel);
-    const { issue, spec } = unavailable ? { issue: unavailable, spec: undefined } : reviewBatchImageSettings(generationConfig, needs.referenceCounts);
+    const { issue, spec } = unavailable ? { issue: unavailable, spec: undefined } : reviewBatchImageSettings(generationConfig, needs.referenceCounts, countLimit);
     const userId = useUserStore((state) => state.user?.id);
     const creditsEnabled = useUserStore((state) => state.features.creditsEnabled);
     const plan = open && creditsEnabled && userId && !issue ? batchImageQuotePlan(needs.referenceCounts, (input) => systemModelQuoteRequest(generationConfig, imageModel, "image", { input })) : undefined;

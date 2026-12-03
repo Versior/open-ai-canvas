@@ -252,6 +252,43 @@ test("批量创作表保留已确认的请求规格，候选渠道改变协议�
     expect(item()).toMatchObject({ status: "failed", notSubmitted: true });
 });
 
+test("旧草稿的张数超过账号上限时不入队，改成有效张数后才保存订单", async () => {
+    const original = { ...image("shirt"), metadata: { storageKey: "resource:shirt" } };
+    const row = { id: "creative-row", enabled: true, inputNodeIds: [original.id], prompt: "保留袖口细节" };
+    const source: CanvasNodeData = { ...table, metadata: { batchTable: { operation: "creative", concurrency: 1, rows: [row], generationSettings: { model: batchImageTestConfig.model, count: "2" } } } };
+    const queue = await mountQueue([original, source]);
+    const batch = () => queue.api().ref.current.find((node) => node.id === source.id)?.metadata?.generationBatches;
+    await act(async () => {
+        useUserStore.setState(({ runtimeLimits }) => ({ runtimeLimits: { ...runtimeLimits, activeTaskLimit: 1 } }));
+        queue.api().generateRows(source.id);
+    });
+    expect(batch()).toBeUndefined();
+    expect(queue.errors).toEqual(["生成张数须为 1 张"]);
+    expect(queue.submitted).toEqual([]);
+    await act(async () => {
+        queue.api().patchTable(source.id, { generationSettings: { count: "1" } });
+        queue.api().generateRows(source.id);
+    });
+    expect(batch()).toHaveLength(1);
+    expect(batch()?.[0].items[0].inputSnapshot?.studioSettings?.count).toBe("1");
+});
+
+test("等待期间账号上限下降时保留原张数和失败原因，未自动减张提交", async () => {
+    const original = { ...image("shirt"), metadata: { storageKey: "resource:shirt" } };
+    const row = { id: "creative-row", enabled: true, inputNodeIds: [original.id], prompt: "保留袖口细节" };
+    const source: CanvasNodeData = { ...table, metadata: { batchTable: { operation: "creative", concurrency: 1, rows: [row], generationSettings: { model: batchImageTestConfig.model, count: "2" } } } };
+    const queue = await mountQueue([original, source]);
+    const item = () => queue.api().ref.current.find((node) => node.id === source.id)?.metadata?.generationBatches?.[0].items[0];
+    await act(async () => {
+        queue.api().generateRows(source.id);
+        expect(item()?.status).toBe("waiting");
+        useUserStore.setState(({ runtimeLimits }) => ({ runtimeLimits: { ...runtimeLimits, activeTaskLimit: 1 } }));
+    });
+    await act(async () => queue.tick());
+    expect(item()).toMatchObject({ status: "failed", notSubmitted: true, errorDetails: "生成张数须为 1 张", inputSnapshot: { studioSettings: { count: "2" } } });
+    expect(queue.submitted).toEqual([]);
+});
+
 test("重开画布时未收到回执的批量行不会重复发单，找到原任务后可继续回填", async () => {
     const first = { ...image("disconnected"), metadata: { ...image("disconnected").metadata, status: "loading" as const } };
     const second = image("waiting");
