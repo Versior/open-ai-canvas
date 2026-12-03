@@ -2174,6 +2174,7 @@ function CanvasViewportPage() {
         assets,
         setNodes,
         handleGenerateNode,
+        resumeRetriedTask: resyncGenerationTaskNode,
     });
     const {
         addReferenceColumn: addBatchReferenceColumn,

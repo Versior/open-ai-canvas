@@ -66,7 +66,7 @@ type UseCanvasGenerationRetryOptions = {
     finishGenerationRequest: (targetNodeId: string, controller: AbortController) => void;
     bindGenerationTask: (targetNodeId: string, task: GenerationTask) => void;
     applyGenerationTaskResult: (targetNodeId: string, task: GenerationTask) => Promise<void>;
-    retryFailedBatchItems: (sourceId: string, batchId: string, itemId: string) => void;
+    retryFailedBatchItems: (sourceId: string, batchId: string, itemId: string, originalTaskId?: string) => void;
 };
 
 const NODE_STATUS_LOADING = "loading" as const;
@@ -164,7 +164,7 @@ export function useCanvasGenerationRetry({
             const group = nodesRef.current.find((item) => item.id === node.metadata?.batchRootId);
             const groupedFunctionResult = Boolean(group?.metadata?.batchSourceNodeId);
             if (studioRetry === "requeue" && source && receipt?.state === "retry") {
-                retryFailedBatchItems(source.id, receipt.batchId, receipt.itemId);
+                retryFailedBatchItems(source.id, receipt.batchId, receipt.itemId, sourceTask?.retryInPlaceSupported ? sourceTask.id : undefined);
                 return;
             }
             if (studioRetry && studioRetry !== "restore") {

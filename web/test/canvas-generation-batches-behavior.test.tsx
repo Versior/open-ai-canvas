@@ -100,6 +100,7 @@ async function mountQueue(initial: CanvasNodeData[], realExecutor = false, conne
     useUserStore.setState({ runtimeLimits: { activeTaskLimit: 9, resourceUploadMB: 50 } });
     apiClient.request = (async () => envelope()) as typeof apiClient.request;
     const submitted: Array<{ id: string; prompt: string }> = [];
+    const resumed: Array<{ nodeId: string; taskId: string }> = [];
     const generationRequests = new Map<string, AbortController>();
     let runningNodeId: string | null = null;
     let api!: ReturnType<typeof useCanvasGenerationBatches> &
@@ -158,7 +159,15 @@ async function mountQueue(initial: CanvasNodeData[], realExecutor = false, conne
         const executor = useCanvasGenerationExecutor(executorOptions);
         generateNode = executor;
         const handleGenerateNode = realExecutor ? executor : fakeGenerate;
-        const batches = useCanvasGenerationBatches({ projectId: "test-project", projectLoaded: true, nodes, nodesRef: ref, connectionsRef: executorOptions.connectionsRef, assets: [], setNodes: write, handleGenerateNode });
+        const resumeRetriedTask = useMemo(
+            () =>
+                async (node: CanvasNodeData, { initialTask }: { initialTask: GenerationTask }) => {
+                    resumed.push({ nodeId: node.id, taskId: initialTask.id });
+                    write((current) => current.map((item) => (item.id === node.id ? { ...item, metadata: { ...item.metadata, taskStatus: initialTask.status, status: "loading" } } : item)));
+                },
+            [write],
+        );
+        const batches = useCanvasGenerationBatches({ projectId: "test-project", projectLoaded: true, nodes, nodesRef: ref, connectionsRef: executorOptions.connectionsRef, assets: [], setNodes: write, handleGenerateNode, resumeRetriedTask });
         api = {
             nodes,
             ref,
@@ -193,6 +202,7 @@ async function mountQueue(initial: CanvasNodeData[], realExecutor = false, conne
     return {
         api: () => api,
         submitted,
+        resumed,
         errors,
         generateNode,
         switchScope: setActiveUserScope,
@@ -572,7 +582,7 @@ test("重新保存原任务后，补齐失败行和多图组的回执，不新�
     expect(q.submitted).toEqual([]);
 });
 
-test("详情页只重试原批次的失败屏，已完成两屏保持原资源，费用或回执未定不重发", async () => {
+test.each([false, true])("详情页只重试失败屏，保持已完成原件，后端支持原任务重试=%s", async (retryInPlace) => {
     const outputs = [0, 1, 2].map((i): CanvasNodeData => ({
         ...image(`screen-${i}`),
         metadata: {
@@ -609,13 +619,23 @@ test("详情页只重试原批次的失败屏，已完成两屏保持原资源�
                 concurrency: 1,
                 rows: items.map((i) => ({ id: i.rowId, inputNodeIds: [sku.id], enabled: true, prompt: "展示商品", outputNodeId: i.nodeId })),
             },
-            generationBatches: [{ id: "detail-batch", projectId: "test-project", userScope: "user-a", sourceNodeId: "detail", mode: "batch_image", status: "partial_failed", items, createdAt: "", updatedAt: "" }],
+            generationBatches: [{ id: "detail-batch", projectId: "test-project", userScope: "user-a", sourceNodeId: "detail", mode: "batch_image", status: "partial_failed", items, concurrency: 1, createdAt: "", updatedAt: "" }],
         },
     };
     const q = await mountQueue([suite, sku, ...outputs], false, [{ id: "in", fromNodeId: sku.id, toNodeId: suite.id }]);
+    const retryPosts: string[] = [];
+    apiClient.request = (async (request: { url?: string; method?: string }) => {
+        if (request.method?.toLowerCase() === "post" && request.url) retryPosts.push(request.url);
+        if (request.url === "/tasks/task-1/retry") {
+            const task: GenerationTask = { id: "task-1", projectId: "test-project", type: "canvas_image", status: "queued", prompt: "展示商品", attempts: 1, createdAt: "original", updatedAt: "retry" };
+            return { ...envelope(), data: { code: 0, data: task, msg: "ok" } };
+        }
+        return envelope();
+    }) as typeof apiClient.request;
+    const retryFailedScreen = () => q.api().retryFailedBatchItems("detail", "detail-batch", "item-1", retryInPlace ? "task-1" : undefined);
     const retry = async () => {
         await act(async () => {
-            await q.api().retryFailedBatchItems("detail", "detail-batch", "item-1");
+            await retryFailedScreen();
         });
     };
     const stage = async (taskStage: string | undefined) => {
@@ -626,18 +646,40 @@ test("详情页只重试原批次的失败屏，已完成两屏保持原资源�
     await stage("submission_unknown");
     await retry();
     expect(q.submitted).toEqual([]);
+    expect(retryPosts).toEqual([]);
     expect(q.api().ref.current[0].metadata!.generationBatches![0].items[1].retryCount).toBe(0);
     await stage(undefined);
+    const updateOtherScreen = async (running: boolean) => {
+        await act(async () => {
+            q.api().write((current) =>
+                current.map((node) => {
+                    if (node.id === outputs[2].id) return running ? { ...node, metadata: { ...node.metadata, taskStatus: "running", status: "loading" } } : outputs[2];
+                    if (node.id !== suite.id) return node;
+                    const batch = node.metadata!.generationBatches![0];
+                    return { ...node, metadata: { ...node.metadata, generationBatches: [{ ...batch, items: batch.items.map((item) => (item.id === "item-2" ? { ...item, status: running ? "running" : "succeeded" } : item)) }] } };
+                }),
+            );
+        });
+    };
+    if (retryInPlace) await updateOtherScreen(true);
     await act(async () => {
         q.api().retryFailedBatchItems("detail", "detail-batch", "item-0");
     });
     await act(async () => {
-        await Promise.all([q.api().retryFailedBatchItems("detail", "detail-batch", "item-1"), q.api().retryFailedBatchItems("detail", "detail-batch", "item-1")]);
+        await Promise.all([retryFailedScreen(), retryFailedScreen()]);
     });
+    if (retryInPlace) {
+        await act(async () => q.tick());
+        expect(retryPosts).toEqual([]);
+        expect(q.api().ref.current[0].metadata?.generationBatches?.[0].items[1]).toMatchObject({ status: "waiting", taskId: "task-1", retryCount: 1 });
+        await updateOtherScreen(false);
+    }
     await act(async () => {
         q.tick();
     });
-    expect(q.submitted.map((x) => x.id)).toEqual(["screen-1"]);
+    expect(retryPosts).toEqual(retryInPlace ? ["/tasks/task-1/retry"] : []);
+    expect(q.resumed).toEqual(retryInPlace ? [{ nodeId: "screen-1", taskId: "task-1" }] : []);
+    expect(q.submitted.map((x) => x.id)).toEqual(retryInPlace ? [] : ["screen-1"]);
     expect(q.api().ref.current[0].metadata!.generationBatches![0].items[1].retryCount).toBe(1);
     for (const output of [outputs[0], outputs[2]]) expect(q.api().ref.current.find((n) => n.id === output.id)?.metadata).toEqual(output.metadata);
 });

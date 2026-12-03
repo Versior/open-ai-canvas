@@ -114,6 +114,9 @@ describe("batch table state transitions", () => {
                 handleGenerateNode: async () => {
                     throw new Error("must not submit a model request");
                 },
+                resumeRetriedTask: async () => {
+                    throw new Error("must not resume a task");
+                },
             }).enqueueGenerationBatch;
             return null;
         }

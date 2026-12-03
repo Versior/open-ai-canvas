@@ -294,6 +294,8 @@ export type CanvasGenerationBatchItem = {
     retryCount: number;
     errorDetails?: string;
     costUncertain?: boolean;
+    /** 用户确认按原任务重试，等待本批次有空余并发位。 */
+    retryOriginalTask?: true;
     /** 页面离开时还没收到任务编号。原任务可以恢复，这个结果位不能自动重发。 */
     receiptUnconfirmed?: boolean;
     /** 调度器在调用生成入口前已确认拦下，服务端没有收到该次提交。 */

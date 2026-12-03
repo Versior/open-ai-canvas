@@ -9927,6 +9927,9 @@ components:
         progress: { type: integer, minimum: 0, maximum: 100 }
         provider: { type: string }
         model: { type: string }
+        retryInPlaceSupported:
+          type: boolean
+          description: 任务详情的服务端能力标记。原编号重试仍需通过任务状态和费用校验。
         billing:
           type: object
           description: 列表和单任务详情共用账务摘要；冻结不是扣费，仅 settled 返回 chargedMicrocredits

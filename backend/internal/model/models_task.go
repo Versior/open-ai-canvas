@@ -68,6 +68,8 @@ type Task struct {
 	CreatedAt         time.Time  `json:"createdAt" gorm:"index:idx_tasks_user_created,priority:2;index:idx_tasks_status_created,priority:2;index:idx_tasks_claim,priority:3;index:idx_tasks_user_project_created,priority:3"`
 	CreatedAtEpoch    int64      `json:"-" gorm:"index:idx_tasks_created_epoch"`
 	UpdatedAt         time.Time  `json:"updatedAt"`
+
+	RetryInPlaceSupported bool `json:"retryInPlaceSupported,omitempty" gorm:"-"`
 }
 
 func (t *Task) BeforeCreate(tx *gorm.DB) error {
