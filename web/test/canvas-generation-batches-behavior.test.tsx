@@ -16,7 +16,7 @@ import type { CreateTaskInput, GenerationTask } from "../src/services/api/task-c
 import { setActiveUserScope } from "../src/lib/user-scope";
 import { useConfigStore } from "../src/stores/use-config-store";
 import { useUserStore } from "../src/stores/use-user-store";
-import { CanvasNodeType, type CanvasConnection, type CanvasNodeData } from "../src/types/canvas";
+import { CanvasNodeType, type CanvasConnection, type CanvasGenerationBatch, type CanvasNodeData } from "../src/types/canvas";
 import { createCanvasBatchInputSnapshot } from "../src/lib/canvas/canvas-batch-input-snapshot";
 import { batchRowReceipt } from "../src/lib/canvas/canvas-batch-receipt";
 import { batchImageTestConfig, confirmBatchImage } from "./helpers/confirmed-batch-image";
@@ -84,6 +84,7 @@ async function mountQueue(initial: CanvasNodeData[], realExecutor = false, conne
     });
     setActiveUserScope("user-a");
     const errors: string[] = [];
+    const confirmations: Array<{ onOk?: () => void }> = [];
     const app = {
         message: {
             warning() {},
@@ -93,7 +94,11 @@ async function mountQueue(initial: CanvasNodeData[], realExecutor = false, conne
                 errors.push(value);
             },
         },
-        modal: { confirm() {} },
+        modal: {
+            confirm(options: { onOk?: () => void }) {
+                confirmations.push(options);
+            },
+        },
     };
     App.useApp = (() => app) as typeof App.useApp;
     useConfigStore.setState({ config: batchImageTestConfig });
@@ -204,6 +209,7 @@ async function mountQueue(initial: CanvasNodeData[], realExecutor = false, conne
         submitted,
         resumed,
         errors,
+        confirmations,
         generateNode,
         switchScope: setActiveUserScope,
         activeRequestIds: () => [...generationRequests.keys()],
@@ -220,6 +226,43 @@ async function mountQueue(initial: CanvasNodeData[], realExecutor = false, conne
         },
     };
 }
+
+test("停止批次时取消本地等待项，保留原单和确认期间已收到的任务", async () => {
+    const source = { ...table, type: CanvasNodeType.ProductDetailPage };
+    const waiting = image("waiting");
+    const retry: CanvasNodeData = { ...image("retry"), metadata: { status: "error", taskId: "original-task", taskStatus: "failed" } };
+    const submitted = image("submitted");
+    const outputs = [waiting, retry, submitted].map((node) => ({ ...node, metadata: { ...node.metadata, batchSourceNodeId: source.id, batchRowId: node.id } }));
+    const batch: CanvasGenerationBatch = {
+        id: "stop-batch",
+        projectId: "test-project",
+        userScope: "user-a",
+        sourceNodeId: source.id,
+        mode: "batch_image",
+        status: "queued",
+        items: outputs.map((node) => ({ id: node.id, nodeId: node.id, rowId: node.id, status: "waiting", taskId: node.metadata.taskId, retryOriginalTask: node.id === retry.id ? true : undefined, retryCount: 0 })),
+        createdAt: "",
+        updatedAt: "",
+    };
+    const queue = await mountQueue([source, ...outputs]);
+    await act(async () => {
+        queue.api().write((nodes) => nodes.map((node) => (node.id === source.id ? { ...node, metadata: { generationBatches: [batch] } } : node)));
+    });
+    queue.api().stopRemainingBatchItems(source.id, batch.id);
+    expect(queue.confirmations).toHaveLength(1);
+    await act(async () => {
+        queue.api().updateNode(submitted.id, (node) => ({ ...node, metadata: { ...node.metadata, taskId: "accepted-task", taskStatus: "queued" } }));
+    });
+    await act(async () => queue.confirmations[0].onOk?.());
+    const items = queue.api().ref.current[0].metadata?.generationBatches?.[0].items;
+    expect(items).toMatchObject([
+        { id: waiting.id, status: "cancelled" },
+        { id: retry.id, status: "failed", taskId: "original-task" },
+        { id: submitted.id, status: "queued", taskId: "accepted-task" },
+    ]);
+    expect(items?.[1].retryOriginalTask).toBeUndefined();
+    expect(queue.resumed).toEqual([]);
+});
 
 test("selling point node turns one click into a single batch with the saved settings and no dialog", async () => {
     const original = { ...image("shirt"), metadata: { storageKey: "resource:shirt" } };
