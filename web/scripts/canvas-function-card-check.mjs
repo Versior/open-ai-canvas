@@ -5,8 +5,8 @@ import { interceptStrictRequests } from "./canvas-try-on-check.mjs";
 export async function checkStudioDirectOrder({ page, context, origin, project, fixture, waitForSave, sourceId }) {
     const draft = { ...structuredClone(project), id: "studio-direct-order" };
     const id = "hero";
+    draft.nodes.push({ ...draft.nodes[0], id: "preview-only", metadata: { content: draft.nodes[0].metadata.content } });
     draft.nodes.push({ id, type: "studio-hero", title: "卖点主图", position: { x: 570, y: 110 }, width: 380, height: 560, metadata: {} });
-    draft.connections = [{ id: "hero-input", fromNodeId: "source", toNodeId: id }];
     await context.route(/^https?:/, fixture(draft));
     const { tasks, uploads } = await interceptStrictRequests(context, origin, 1);
     await page.goto(`${origin}/canvas/${draft.id}`, { waitUntil: "domcontentloaded" });
@@ -15,6 +15,12 @@ export async function checkStudioDirectOrder({ page, context, origin, project, f
     await brief.waitFor();
     const guide = page.getByRole("button", { name: "关闭模型配置引导", exact: true });
     if (await guide.isVisible()) await guide.click();
+    const originals = card.getByRole("combobox", { name: "从画布连接原图", exact: true });
+    await originals.waitFor({ timeout: 5000 });
+    assert.deepEqual(await originals.locator("option").evaluateAll((options) => options.map((option) => option.value)), ["", "source"]);
+    await originals.selectOption("source");
+    await waitForSave(() => draft.connections.length === 1 && draft.connections[0].fromNodeId === "source" && draft.connections[0].toNodeId === id, "选择原图应保存一条画布连线");
+    await originals.waitFor({ state: "hidden" });
     assert.equal(await card.getByRole("button", { name: "生成 1 张", exact: true }).isDisabled(), true);
     await brief.fill("棉质短袖，圆领");
     await card.locator('button[aria-haspopup="listbox"]').click();
@@ -429,6 +435,21 @@ export async function checkFunctionCard({ page, context, browser, contextOptions
     if (process.env.CANVAS_CARD_PREVIEW) await page.screenshot({ path: process.env.CANVAS_CARD_PREVIEW });
     console.log("PASS Chrome: functional card resize & viewport zoom, rendered text/control heights:", before, after, zoomed);
     await context.close();
+    for (const [type, title] of [
+        ["multi-model", "一图多模"],
+        ["studio-psd", "PSD 拆分"],
+    ]) {
+        const draft = { ...structuredClone(project), id: `manual-input-${type}` };
+        draft.nodes.push({ id: type, type, title, position: { x: 570, y: 140 }, width: 388, height: 580, metadata: {} });
+        await withProject(draft, async (p) => {
+            const region = p.getByRole("region", { name: `${title}工作区`, exact: true });
+            const picker = region.getByRole("combobox", { name: "从画布连接原图", exact: true });
+            await picker.selectOption("source", { timeout: 5000 });
+            await waitForSave(() => draft.connections.some((edge) => edge.fromNodeId === "source" && edge.toNodeId === type), `${title}应保存从卡片接入的画布连线`);
+            if (type === "studio-psd") assert.ok(await region.getByRole("button", { name: "配置图层拆分", exact: true }).isEnabled());
+            else assert.ok(await region.getByRole("combobox", { name: "同款服装原图", exact: true }).locator('option[value="source"]').count());
+        });
+    }
     async function withProject(draft, inspect, theme = "dark") {
         const ctx = await browser.newContext({ ...contextOptions, viewport: { width: 1680, height: 1100 } });
         try {

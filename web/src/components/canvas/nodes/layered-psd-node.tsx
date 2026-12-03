@@ -5,9 +5,23 @@ import { studioTools } from "@/lib/canvas/commerce-studio";
 import { exportCanvasLayeredPsd } from "@/services/canvas-layered-psd";
 import type { CanvasConnection, CanvasNodeData, PsdInputBinding } from "@/types/canvas";
 import { CanvasFileDownload } from "./canvas-file-download";
-import { FunctionCard, FunctionSource } from "./function-card";
+import { FunctionCard, FunctionOriginalPicker, FunctionSource } from "./function-card";
 
-export function LayeredPsdNode({ node, byId, edges, onOpen }: { node: CanvasNodeData; byId: ReadonlyMap<string, CanvasNodeData>; edges: CanvasConnection[]; onOpen: (source: CanvasNodeData, binding: PsdInputBinding) => void }) {
+export function LayeredPsdNode({
+    node,
+    byId,
+    edges,
+    originals,
+    onConnect,
+    onOpen,
+}: {
+    node: CanvasNodeData;
+    byId: ReadonlyMap<string, CanvasNodeData>;
+    edges: CanvasConnection[];
+    originals: readonly CanvasNodeData[];
+    onConnect: (sourceId: string) => void;
+    onOpen: (source: CanvasNodeData, binding: PsdInputBinding) => void;
+}) {
     const input = edges.find((e) => e.toNodeId === node.id);
     const source = input && byId.get(input.fromNodeId);
     const binding = psdInputBinding(node, byId, edges);
@@ -44,7 +58,7 @@ export function LayeredPsdNode({ node, byId, edges, onOpen }: { node: CanvasNode
             }
         >
             <FunctionSource label={tool.source} input={source} alt="待拆原图预览" empty="连接原图，或从画布选择" />
-            {!input ? <div className="text-right text-xs text-muted-foreground">通过画布连线添加原图</div> : null}
+            {!input && <FunctionOriginalPicker originals={originals} disabled={node.metadata?.locked} onConnect={onConnect} />}
             <p role="status">{status}</p>
         </FunctionCard>
     );

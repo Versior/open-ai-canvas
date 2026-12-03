@@ -107,7 +107,7 @@ import { PairedRegionEditNodeContent } from "@/components/canvas/nodes/paired-re
 import { LocalEditNodeContent } from "@/components/canvas/nodes/local-edit-node";
 import { currentLocalEditInput, localEditSettings, type LocalEditBinding, type LocalEditDraft } from "@/lib/canvas/local-edit";
 import { currentPairedEditInputs, isPairedEditKind, pairedTargetField, type PairedEditSession } from "@/lib/canvas/paired-region-edit";
-import { isFashionBatchType } from "@/lib/canvas/fashion-batch";
+import { isFashionBatchType, isFashionOriginal } from "@/lib/canvas/fashion-batch";
 import { isStudioType } from "@/lib/canvas/commerce-studio";
 import { CommerceStudioNode } from "@/components/canvas/nodes/commerce-studio-node";
 import { LayeredPsdNode } from "@/components/canvas/nodes/layered-psd-node";
@@ -1643,6 +1643,7 @@ function CanvasViewportPage() {
         scriptEditorNodeId,
         dialogNodeId,
     });
+    const canvasOriginals = useMemo(() => nodes.filter(isFashionOriginal), [nodes]);
     const batchSourceNodeIds = useMemo(() => expandBatchSourceNodeIds(selectedNodeIds, nodeById, frameChildrenById), [selectedNodeIds, nodeById, frameChildrenById]);
     const batchSourceNodeIdsRef = useRef(batchSourceNodeIds);
     batchSourceNodeIdsRef.current = batchSourceNodeIds;
@@ -2590,6 +2591,8 @@ function CanvasViewportPage() {
                         kind={contentNode.type}
                         node={contentNode}
                         inputs={inputs}
+                        originals={canvasOriginals}
+                        onConnect={(sourceId) => connectNodes({ nodeId: sourceId, handleType: "source" }, contentNode.id)}
                         onTarget={(id) => updateNodeMetadataFromContent(contentNode.id, { [targetField]: id })}
                         onSubject={(subject) => updateNodeMetadataFromContent(contentNode.id, { transferSubject: subject })}
                         onSettingsChange={(patch) => updateRegionSettings(contentNode.id, patch)}
@@ -2602,7 +2605,9 @@ function CanvasViewportPage() {
                 );
             }
             if (contentNode.type === CanvasNodeType.StudioPsd) {
-                return <LayeredPsdNode node={contentNode} byId={nodeById} edges={connections} onOpen={openLayerDecomposition} />;
+                return (
+                    <LayeredPsdNode node={contentNode} byId={nodeById} edges={connections} originals={canvasOriginals} onConnect={(sourceId) => connectNodes({ nodeId: sourceId, handleType: "source" }, contentNode.id)} onOpen={openLayerDecomposition} />
+                );
             }
             if (isStudioType(contentNode.type)) {
                 const id = contentNode.id;
@@ -2611,7 +2616,9 @@ function CanvasViewportPage() {
                         node={contentNode}
                         kind={contentNode.type}
                         inputs={nodeGraphContext.getUpstreamNodes?.(id) || []}
+                        originals={canvasOriginals}
                         nodeById={nodeById}
+                        onConnect={(sourceId) => connectNodes({ nodeId: sourceId, handleType: "source" }, id)}
                         onPick={(library) => pickCast(contentNode, library)}
                         onPatch={(p) => patchBatchTable(id, p)}
                         onGenerate={(ids, draft) => generateBatchRows(id, ids, draft)}
@@ -2626,7 +2633,9 @@ function CanvasViewportPage() {
                     <FashionBatchNodeContent
                         node={contentNode}
                         inputs={nodeGraphContext.getUpstreamNodes?.(id) || []}
+                        originals={canvasOriginals}
                         nodeById={nodeById}
+                        onConnect={(sourceId) => connectNodes({ nodeId: sourceId, handleType: "source" }, id)}
                         onPatch={(patch) => patchBatchTable(id, patch)}
                         onRow={(rowId, patch) => updateBatchRow(id, rowId, patch)}
                         onPick={(library) => pickCast(contentNode, library)}
@@ -2748,6 +2757,7 @@ function CanvasViewportPage() {
             addBatchRow,
             addScriptRow,
             configInputsById,
+            canvasOriginals,
             nodeGraphContext,
             setRegionEditNodeId,
             updateNodeMetadataFromContent,

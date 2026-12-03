@@ -38,7 +38,8 @@ export async function checkPairedRegionEdit({ page, context, origin, mediaOrigin
     });
     const toolId = `${kind}-tool`;
     draft.nodes.push({ id: toolId, type: kind, title: transfer ? "万物迁移" : "模特换装", position: { x: 570, y: 140 }, width: 388, height: 580, metadata: { [transfer ? "transferTargetId" : "tryOnPersonId"]: "source" } });
-    draft.connections = ["source", garmentId].map((id) => ({ id: `${id}-paired`, fromNodeId: id, toNodeId: toolId }));
+    draft.nodes.push({ ...draft.nodes[0], id: "same-original-copy" });
+    draft.connections = [{ id: "source-paired", fromNodeId: "source", toNodeId: toolId }];
     fashionAssets.set(draft.id, new Map([personAsset, garmentAsset].map((a) => [a.id, a])));
     await context.route(/^https?:/, fixture(draft, personAsset));
     const { uploads, tasks } = await interceptStrictRequests(context, origin, 2);
@@ -107,6 +108,11 @@ async function exercisePairedEdit({ page, origin, files, sourceId, waitForSave, 
     const subject = "右侧的条纹手提包";
     await page.goto(`${origin}/canvas/${draft.id}`, { waitUntil: "domcontentloaded" });
     const card = page.getByRole("region", { name: `${name}工作区` });
+    const originals = card.getByRole("combobox", { name: transfer ? "从画布连接迁移原图" : "从画布连接换装原图", exact: true });
+    await originals.waitFor({ timeout: 5000 });
+    assert.deepEqual(await originals.locator("option").evaluateAll((options) => options.map((option) => option.value)), ["", garmentId]);
+    await originals.selectOption(garmentId);
+    await originals.waitFor({ state: "hidden" });
     const person = card.getByRole("combobox", { name: transfer ? "目标底图 · 图 1" : "人物原图" });
     const consent = card.getByRole("checkbox", { name: /有权使用这两张原图/ });
     const open = card.getByRole("button", { name: transfer ? "AI 迁移" : "框选换装区域", exact: true });
@@ -178,7 +184,11 @@ async function exercisePairedEdit({ page, origin, files, sourceId, waitForSave, 
     await dialog.getByRole("img", { name: "待标注图片" }).evaluate((img) => img.decode());
     await dialog.getByRole("img", { name: transfer ? "本次迁移的来源图" : "本次试穿的指定服装" }).evaluate((img) => img.decode());
     assert.equal(await dialog.getByText("参考重绘", { exact: true }).count(), 0);
-    await surface.hover({ trial: true }); // Wait for the opening transform to settle before taking client coordinates.
+    await surface.hover({ trial: true });
+    await surface.evaluate(async (element) => {
+        const modal = element.closest(".ant-modal");
+        if (modal) await Promise.allSettled(modal.getAnimations().map((animation) => animation.finished));
+    });
     const box = await surface.boundingBox();
     await page.mouse.move(box.x + box.width * 0.32, box.y + box.height * 0.5);
     await page.mouse.down();

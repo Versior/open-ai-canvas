@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Image as ImageIcon, type LucideIcon } from "lucide-react";
+import { Image as ImageIcon, Link2, type LucideIcon } from "lucide-react";
 import { CachedResourceImage } from "@/components/cached-resource-image";
 import type { CanvasNodeData, CanvasNodeTypeId } from "@/types/canvas";
 import { FunctionDiagram } from "../function-diagram";
@@ -56,5 +56,35 @@ export function FunctionSource({ label, input, empty, alt, children }: { label: 
                 )}
             </div>
         </div>
+    );
+}
+
+export function FunctionOriginalPicker({
+    originals,
+    inputs = [],
+    label = "从画布连接原图",
+    disabled,
+    onConnect,
+}: {
+    originals: readonly CanvasNodeData[];
+    inputs?: readonly CanvasNodeData[];
+    label?: string;
+    disabled?: boolean;
+    onConnect: (sourceId: string) => void;
+}) {
+    const linked = new Set(inputs.map((node) => node.metadata?.storageKey));
+    const options = originals.filter((node) => !linked.has(node.metadata?.storageKey));
+    return (
+        <label className="canvas-function-connect" data-canvas-no-zoom onPointerDown={(event) => event.stopPropagation()} onMouseDown={(event) => event.stopPropagation()}>
+            <Link2 aria-hidden className="size-4 shrink-0" />
+            <select aria-label={label} value="" disabled={disabled || !options.length} onChange={(event) => event.target.value && onConnect(event.target.value)}>
+                <option value="">选择画布原图</option>
+                {options.map((source) => (
+                    <option key={source.id} value={source.id}>
+                        {source.title}
+                    </option>
+                ))}
+            </select>
+        </label>
     );
 }

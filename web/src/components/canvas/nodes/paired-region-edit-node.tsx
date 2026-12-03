@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { FunctionCard, FunctionSource } from "./function-card";
+import { FunctionCard, FunctionOriginalPicker, FunctionSource } from "./function-card";
 import { CastLibraryButtons } from "./cast-library-buttons";
 import type { CastLibrary } from "@/lib/canvas/canvas-cast-library";
 import { Button } from "antd";
@@ -12,6 +12,8 @@ type Props = {
     kind: PairedEditKind;
     node: CanvasNodeData;
     inputs: CanvasNodeData[];
+    originals: readonly CanvasNodeData[];
+    onConnect: (sourceId: string) => void;
     onTarget: (id: string) => void;
     onSubject: (subject: string) => void;
     onPick: (library: CastLibrary) => void;
@@ -19,7 +21,7 @@ type Props = {
     onSettingsChange: (patch: Partial<CanvasFunctionImageSettings>) => void;
 };
 
-export function PairedRegionEditNodeContent({ kind, node, inputs, onTarget, onSubject, onPick, onOpen, onSettingsChange }: Props) {
+export function PairedRegionEditNodeContent({ kind, node, inputs, originals, onConnect, onTarget, onSubject, onPick, onOpen, onSettingsChange }: Props) {
     const globalConfig = useEffectiveConfig();
     const [confirmedSubject, setConfirmedSubject] = useState<string | null>(null);
     const transfer = kind === CanvasNodeType.ObjectTransfer;
@@ -80,6 +82,7 @@ export function PairedRegionEditNodeContent({ kind, node, inputs, onTarget, onSu
             <fieldset className="grid gap-2" disabled={node.metadata?.locked} data-canvas-no-zoom onMouseDown={(e) => e.stopPropagation()}>
                 {!transfer && <CastLibraryButtons node={node} inputs={inputs} onPick={onPick} />}
                 <div className="flex items-center justify-end text-xs text-muted-foreground">已连接 {inputs.length} / 2 张原图</div>
+                {inputs.length < 2 && <FunctionOriginalPicker originals={originals} inputs={inputs} label={transfer ? "从画布连接迁移原图" : "从画布连接换装原图"} onConnect={onConnect} />}
                 <FunctionSource label={transfer ? "目标底图 · 图 1" : "人物原图"} input={target} alt={transfer ? "目标底图预览" : "人物原图预览"}>
                     <select aria-label={transfer ? "目标底图 · 图 1" : "人物原图"} className={selectClass} value={target?.id || ""} onChange={(e) => onTarget(e.target.value)}>
                         <option value="">{transfer ? "选择接收物件的图片" : "选择要试穿的人物"}</option>

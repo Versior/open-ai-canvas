@@ -1,7 +1,7 @@
 import { Button } from "antd";
 import { useLayoutEffect, useRef, useState } from "react";
 import { ArrowRight, Play } from "lucide-react";
-import { FunctionCard, FunctionSource } from "./function-card";
+import { FunctionCard, FunctionOriginalPicker, FunctionSource } from "./function-card";
 import { ProductVariationNodeContent } from "./product-variation-node";
 import { PrintExtractionNodeContent } from "./print-extraction-node";
 import { CanvasOriginalImageDialog } from "../canvas-original-image-dialog";
@@ -26,7 +26,9 @@ type Props = {
     kind: Exclude<StudioType, "studio-psd">;
     node: CanvasNodeData;
     inputs: CanvasNodeData[];
+    originals: readonly CanvasNodeData[];
     nodeById: ReadonlyMap<string, CanvasNodeData>;
+    onConnect: (sourceId: string) => void;
     onPick: (library: CastLibrary) => void;
     onPatch: (patch: Partial<CanvasBatchTableData>) => void;
     onGenerate: (ids?: string[], draft?: CanvasBatchTableData) => void;
@@ -81,7 +83,7 @@ function Range({ label, value, min, max, unit, onChange }: { label: string; valu
         </label>
     );
 }
-export function CommerceStudioNode({ kind, node, inputs, nodeById, onPick, onPatch, onGenerate, onRetry, onPlace }: Props) {
+export function CommerceStudioNode({ kind, node, inputs, originals, nodeById, onConnect, onPick, onPatch, onGenerate, onRetry, onPlace }: Props) {
     const globalConfig = useEffectiveConfig();
     const countLimit = Math.min(4, useGenerationBatchLimit());
     const tool = studioTools[kind],
@@ -293,11 +295,7 @@ export function CommerceStudioNode({ kind, node, inputs, nodeById, onPick, onPat
                     ))}
                 </ol>
             )}
-            {!frozen && ordered.length < tool.max ? (
-                <div className="text-right text-xs text-muted-foreground">
-                    通过画布连线添加原图 · {ordered.length} / {tool.max}
-                </div>
-            ) : null}
+            {!frozen && inputs.length < tool.max && <FunctionOriginalPicker originals={originals} inputs={inputs} disabled={locked} onConnect={onConnect} />}
             {frozen ? (
                 <>
                     <ol className="studio-receipts">

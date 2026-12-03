@@ -2,7 +2,7 @@ import { Button } from "antd";
 import { ArrowUp, Images, Play } from "lucide-react";
 import { useLayoutEffect, useState } from "react";
 import { CachedResourceImage } from "@/components/cached-resource-image";
-import { FunctionCard, FunctionSource } from "./function-card";
+import { FunctionCard, FunctionOriginalPicker, FunctionSource } from "./function-card";
 import { CastLibraryButtons } from "./cast-library-buttons";
 import type { CastLibrary } from "@/lib/canvas/canvas-cast-library";
 import { batchReceiptLabel, batchRowReceipt, failedBatchRow } from "@/lib/canvas/canvas-batch-receipt";
@@ -15,15 +15,17 @@ import { useEffectiveConfig } from "@/stores/use-config-store";
 type Props = {
     node: CanvasNodeData;
     inputs: CanvasNodeData[];
+    originals: readonly CanvasNodeData[];
     nodeById: ReadonlyMap<string, CanvasNodeData>;
     onPatch: (patch: Partial<CanvasBatchTableData>) => void;
     onRow: (id: string, patch: Partial<CanvasBatchRow>) => void;
     onPick: (library: CastLibrary) => void;
+    onConnect: (sourceId: string) => void;
     onGenerate: (ids?: string[], draft?: CanvasBatchTableData) => void;
     onRetry: (batchId: string, itemId: string) => void;
 };
 
-export function FashionBatchNodeContent({ node, inputs, nodeById, onPatch, onRow, onPick, onGenerate, onRetry }: Props) {
+export function FashionBatchNodeContent({ node, inputs, originals, nodeById, onPatch, onRow, onPick, onConnect, onGenerate, onRetry }: Props) {
     const globalConfig = useEffectiveConfig();
     const pose = node.type === CanvasNodeType.PoseVariation;
     const action = node.type === CanvasNodeType.ActionVariation;
@@ -199,9 +201,7 @@ export function FashionBatchNodeContent({ node, inputs, nodeById, onPatch, onRow
                             </div>
                         )}
                         <CastLibraryButtons node={node} inputs={inputs} onPick={onPick} />
-                        <div className="text-right text-xs text-muted-foreground">
-                            通过画布连线添加原图 · {inputs.length} / {MAX_FASHION_VARIANTS + 1}
-                        </div>
+                        {inputs.length < MAX_FASHION_VARIANTS + 1 && <FunctionOriginalPicker originals={originals} inputs={inputs} disabled={locked} onConnect={onConnect} />}
                     </div>
                     {!fixedPerson && (
                         <label className="canvas-function-consent">
