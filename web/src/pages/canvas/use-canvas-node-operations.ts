@@ -16,6 +16,7 @@ import { isolateCopiedNodeMetadata, nextCopiedNodeTitle } from "@/lib/canvas/can
 import { getNodeDefinition } from "@/lib/canvas/node-registry";
 import { inheritCanvasNodeSize } from "@/lib/canvas/canvas-node-size";
 import { createCanvasImageEditCopy } from "@/lib/canvas/canvas-image-edit-copy";
+import { canvasFunctionImageResultKind } from "@/lib/canvas/canvas-image-source";
 import { copyImageLayerSources } from "@/lib/canvas/canvas-image-layers";
 import { adoptMediaVersion, createNodeFromMediaVersion, mediaVersionAdoptBlock, removeMediaVersion } from "@/lib/canvas/canvas-media-versions";
 import { canvasEditLeases } from "@/services/canvas-edit-leases";
@@ -512,6 +513,7 @@ export function useCanvasNodeOperations({
                     : undefined;
             const copiedNodes = sources.map((node) => {
                 const metadata = isolateCopiedNodeMetadata(node, idMap, {
+                    sourceNodes: nodesRef.current,
                     clearMediaResult: independentVideoVariant && node.type === CanvasNodeType.Video,
                     preserveExternalReferences: independentVideoVariant && node.type === CanvasNodeType.Video,
                     clearDramaBinding: independentVideoVariant && node.type === CanvasNodeType.Video,
@@ -630,7 +632,7 @@ export function useCanvasNodeOperations({
         (nodeId: string, versionId: string) => {
             const target = nodesRef.current.find((node) => node.id === nodeId);
             if (!target) return null;
-            const extracted = createNodeFromMediaVersion(target, versionId, `${target.type}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`);
+            const extracted = createNodeFromMediaVersion(target, versionId, `${target.type}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, nodesRef.current);
             if (!extracted) {
                 message.error(translate("canvasPage.nodeOps.versionMediaUnavailable"));
                 return null;
@@ -653,7 +655,12 @@ export function useCanvasNodeOperations({
             });
             const copiedNodes = nodesRef.current
                 .filter((node) => copyIds.has(node.id))
-                .map((node) => ({ ...node, position: { ...node.position }, metadata: node.metadata ? { ...node.metadata, frame: node.metadata.frame ? { ...node.metadata.frame } : undefined } : undefined }));
+                .map((node) => {
+                    const metadata = node.metadata ? { ...node.metadata, frame: node.metadata.frame ? { ...node.metadata.frame } : undefined } : undefined;
+                    const functionResultKind = canvasFunctionImageResultKind(node, nodesRef.current);
+                    if (metadata && functionResultKind) metadata.functionResultKind = functionResultKind;
+                    return { ...node, position: { ...node.position }, metadata };
+                });
             if (!copiedNodes.length) return;
             const copiedConnections = connectionsRef.current.filter((connection) => copyIds.has(connection.fromNodeId) && copyIds.has(connection.toNodeId)).map((connection) => ({ ...connection }));
             clipboardRef.current = { nodes: copiedNodes, connections: copiedConnections };
@@ -710,7 +717,7 @@ export function useCanvasNodeOperations({
             const copiedSourceIds = new Set(clipboard.nodes.map((node) => node.id));
             const reservedTitles = new Set(nodesRef.current.map((node) => node.title));
             const nextNodes = clipboard.nodes.map((node) => {
-                const metadata = isolateCopiedNodeMetadata(node, idMap);
+                const metadata = isolateCopiedNodeMetadata(node, idMap, { sourceNodes: clipboard.nodes });
                 const title = nextCopiedNodeTitle(node.title, reservedTitles);
                 reservedTitles.add(title);
                 if (node.type === CanvasNodeType.Drawing && metadata) {

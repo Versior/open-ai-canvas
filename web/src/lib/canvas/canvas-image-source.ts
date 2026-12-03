@@ -1,4 +1,4 @@
-import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
+import { CanvasNodeType, type CanvasNodeData, type CanvasNodeTypeId } from "@/types/canvas";
 
 /** 已有媒体但没有生成配置的图片是输入素材，不提供原地生成入口。 */
 export function isCanvasImageSourceNode(node: CanvasNodeData | null | undefined): boolean {
@@ -8,14 +8,28 @@ export function isCanvasImageSourceNode(node: CanvasNodeData | null | undefined)
     );
 }
 
+function directFunctionImageResultKind(node: CanvasNodeData | null | undefined, nodes?: readonly CanvasNodeData[]): CanvasNodeTypeId | undefined {
+    if (node?.type !== CanvasNodeType.Image) return;
+    const meta = node.metadata;
+    if (meta?.functionResultKind) return meta.functionResultKind;
+    if (meta?.batchSourceNodeId && meta.batchRowId) return CanvasNodeType.BatchTable;
+    if (meta?.transferNodeId) return CanvasNodeType.ObjectTransfer;
+    if (meta?.tryOnNodeId) return CanvasNodeType.ModelTryOn;
+    if (meta?.copiedFromNodeId && meta.mimeType === "image/png" && nodes?.some((source) => source.id === meta.copiedFromNodeId && source.type === CanvasNodeType.PrintExtraction)) return CanvasNodeType.PrintExtraction;
+}
+
+export function canvasFunctionImageResultKind(node: CanvasNodeData | null | undefined, nodes?: readonly CanvasNodeData[]): CanvasNodeTypeId | undefined {
+    if (node?.type !== CanvasNodeType.Image) return;
+    const direct = directFunctionImageResultKind(node, nodes);
+    if (direct) return direct;
+    const rootId = node.metadata?.batchRootId;
+    const root = rootId ? nodes?.find((candidate) => candidate.id === rootId) : undefined;
+    if (root?.metadata?.batchChildIds?.includes(node.id)) return directFunctionImageResultKind(root, nodes);
+}
+
 /** 功能产出图保存订单参数供恢复，编辑入口在创建它的功能节点。 */
 export function isCanvasFunctionImageResult(node: CanvasNodeData | null | undefined, nodes?: readonly CanvasNodeData[]): boolean {
-    if (node?.type !== CanvasNodeType.Image) return false;
-    const meta = node.metadata;
-    if (meta?.functionResultKind || (meta?.batchSourceNodeId && meta.batchRowId) || meta?.transferNodeId || meta?.tryOnNodeId) return true;
-    if (meta?.copiedFromNodeId && meta.mimeType === "image/png" && nodes?.some((source) => source.id === meta.copiedFromNodeId && source.type === CanvasNodeType.PrintExtraction)) return true;
-    const root = meta?.batchRootId ? nodes?.find((candidate) => candidate.id === meta.batchRootId) : undefined;
-    return Boolean(root?.metadata?.batchChildIds?.includes(node.id) && isCanvasFunctionImageResult(root));
+    return Boolean(canvasFunctionImageResultKind(node, nodes));
 }
 
 export function createPortraitTextureNode(source: CanvasNodeData, id: string): CanvasNodeData {

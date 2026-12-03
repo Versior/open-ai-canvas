@@ -303,13 +303,29 @@ async function runChecks() {
     if (checkMode === "function-search") {
         const imageNode = project.nodes[0];
         const internal = "旧批次内部校验词";
+        const versionPrompt = "印花历史内部校验词";
         const ordinary = "普通图片校验词";
+        const oldPrint = "print-archive";
+        files.set(oldPrint, files.get(sourceId));
         const draft = {
             ...project,
             nodes: [
                 { ...imageNode, id: "search-root", title: "旧批次", metadata: { ...imageNode.metadata, batchSourceNodeId: "old-table", batchRowId: "old-row", batchChildIds: ["search-child"] } },
                 { ...imageNode, id: "search-child", title: "旧批次成品", metadata: { ...imageNode.metadata, batchRootId: "search-root", prompt: internal } },
                 { ...imageNode, id: "search-ordinary", title: "普通图片", metadata: { ...imageNode.metadata, prompt: ordinary } },
+                { ...imageNode, id: "print-tool", type: "print-extraction", title: "印花工具", position: { x: 600, y: 550 }, metadata: {} },
+                {
+                    ...imageNode,
+                    id: "print-result",
+                    title: "旧印花成品",
+                    position: { x: 600, y: 140 },
+                    metadata: {
+                        ...imageNode.metadata,
+                        copiedFromNodeId: "print-tool",
+                        mimeType: "image/png",
+                        mediaVersions: [{ id: "print-v1", number: 1, createdAt: date, source: "generate", media: { storageKey: `resource:${oldPrint}`, content: `${mediaOrigin}/${oldPrint}` }, generation: { prompt: versionPrompt } }],
+                    },
+                },
             ],
             connections: [],
         };
@@ -324,13 +340,37 @@ async function runChecks() {
         await result.waitFor();
         assert.ok(!(await result.innerText()).includes(internal));
         assert.equal(await result.getByTitle(internal, { exact: true }).count(), 0);
+        await search.press("Enter");
+        await dialog.waitFor({ state: "hidden" });
+        await page.keyboard.press("Control+c");
+        await page.keyboard.press("Control+v");
+        const copied = () => draft.nodes.find((node) => node.metadata?.copiedFromNodeId === "search-child");
+        await waitForSave(() => copied(), "剪贴板应保存独立的旧批次子图副本");
+        assert.equal(copied().metadata.functionResultKind, "batch-table");
+        assert.equal(copied().metadata.batchRootId, undefined);
+
+        await page
+            .locator('[data-node-id="print-result"]')
+            .getByRole("button", { name: /打开版本历史/ })
+            .click();
+        await page.getByRole("button", { name: "另存为新节点", exact: true }).click();
+        const extracted = () => draft.nodes.find((node) => node.metadata?.copiedFromNodeId === "print-result");
+        await waitForSave(() => extracted(), "历史版本应保存为独立节点");
+        assert.equal(extracted().metadata.functionResultKind, "print-extraction");
+        assert.equal(extracted().metadata.storageKey, `resource:${oldPrint}`);
+
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await page.locator('[data-node-id="search-ordinary"]').waitFor();
+        await page.keyboard.press("Control+f");
         await search.fill(internal);
+        await dialog.getByText("没有匹配节点", { exact: true }).waitFor();
+        await search.fill(versionPrompt);
         await dialog.getByText("没有匹配节点", { exact: true }).waitFor();
         await search.fill(ordinary);
         await dialog.getByRole("option").getByTitle(ordinary, { exact: true }).waitFor();
         assert.deepEqual(unexpected, []);
         assert.deepEqual(pageErrors, []);
-        console.log("PASS Chrome: the canvas search hides legacy function image prompts from summaries and matches, while ordinary image prompts remain searchable.");
+        console.log("PASS Chrome: a copied legacy batch image and a saved print version retain their origins after reload. Their prompts stay hidden in search and ordinary prompts stay searchable.");
         return;
     }
     if (["image-settings", "studio-order", "batch-storyboard-order", "batch-cell-layout", "batch-table-wiring"].includes(checkMode)) {

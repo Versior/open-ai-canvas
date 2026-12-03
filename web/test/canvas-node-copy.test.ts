@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
 import { isolateCopiedNodeMetadata, nextCopiedNodeTitle } from "@/lib/canvas/canvas-node-copy";
+import { createNodeFromMediaVersion } from "@/lib/canvas/canvas-media-versions";
+import { isCanvasFunctionImageResult } from "@/lib/canvas/canvas-image-source";
 import { buildNodeGenerationContext } from "@/components/canvas/canvas-node-generation";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
 
@@ -287,5 +289,48 @@ describe("batch table copy references", () => {
         expect(copied.batchOperation).toBeUndefined();
         expect(copied.batchInputNodeIds).toEqual(["portrait-image"]);
         expect(copied.content).toBe("result.png");
+        expect(isCanvasFunctionImageResult({ ...result, id: "result-copy", metadata: copied })).toBe(true);
+    });
+
+    test("复制旧批次子图后，副本保留功能来源并解除旧任务和图片组绑定", () => {
+        const child: CanvasNodeData = {
+            id: "child",
+            type: CanvasNodeType.Image,
+            title: "旧批次子图",
+            position: { x: 0, y: 0 },
+            width: 340,
+            height: 240,
+            metadata: { storageKey: "resource:original", prompt: "内部参数", batchRootId: "root", taskId: "original-task" },
+        };
+        const root: CanvasNodeData = { ...child, id: "root", metadata: { batchSourceNodeId: "table", batchRowId: "row", batchChildIds: [child.id] } };
+        const copy = isolateCopiedNodeMetadata(child, new Map([[child.id, "copy"]]), { sourceNodes: [root, child] });
+        expect(copy).toMatchObject({ storageKey: "resource:original", functionResultKind: CanvasNodeType.BatchTable });
+        expect(copy.taskId).toBeUndefined();
+        expect(copy.batchRootId).toBeUndefined();
+        expect(child.metadata?.batchRootId).toBe(root.id);
+        const unowned = isolateCopiedNodeMetadata(child, new Map([[child.id, "copy"]]), { sourceNodes: [{ ...root, metadata: { ...root.metadata, batchChildIds: [] } }, child] });
+        expect(unowned.functionResultKind).toBeUndefined();
+    });
+
+    test("旧印花版本另存后沿用功能来源，普通图片版本保留生成设置", () => {
+        const print: CanvasNodeData = {
+            id: "print-result",
+            type: CanvasNodeType.Image,
+            title: "印花成品",
+            position: { x: 0, y: 0 },
+            width: 340,
+            height: 240,
+            metadata: {
+                copiedFromNodeId: "print-tool",
+                mimeType: "image/png",
+                mediaVersions: [{ id: "old", number: 1, createdAt: "", source: "generate", media: { storageKey: "resource:old" }, generation: { prompt: "版本原始参数" } }],
+            },
+        };
+        const tool: CanvasNodeData = { ...print, id: "print-tool", type: CanvasNodeType.PrintExtraction, metadata: {} };
+        const copy = createNodeFromMediaVersion(print, "old", "print-copy", [tool, print]);
+        expect(copy?.metadata).toMatchObject({ storageKey: "resource:old", functionResultKind: CanvasNodeType.PrintExtraction });
+        const ordinary = createNodeFromMediaVersion({ ...print, metadata: { ...print.metadata, copiedFromNodeId: undefined } }, "old", "image-copy", [tool]);
+        expect(ordinary?.metadata?.functionResultKind).toBeUndefined();
+        expect(ordinary?.metadata?.composerContent).toBe("版本原始参数");
     });
 });
