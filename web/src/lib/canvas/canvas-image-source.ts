@@ -22,6 +22,7 @@ function directFunctionImageResultKind(node: CanvasNodeData | null | undefined, 
     if (meta?.batchSourceNodeId && meta.batchRowId) return CanvasNodeType.BatchTable;
     if (meta?.transferNodeId) return CanvasNodeType.ObjectTransfer;
     if (meta?.tryOnNodeId) return CanvasNodeType.ModelTryOn;
+    if (meta?.imageLayerWorkflow?.psdInput) return CanvasNodeType.StudioPsd;
     if (meta?.mimeType === "image/png" && findNode(meta.copiedFromNodeId, nodes)?.type === CanvasNodeType.PrintExtraction) return CanvasNodeType.PrintExtraction;
 }
 

@@ -16,7 +16,7 @@ import { checkCanvasTheme } from "./canvas-theme-check.mjs";
 import { checkPrintEdges } from "./canvas-print-edge-check.mjs";
 import { checkPrintHandoff } from "./canvas-print-handoff-check.mjs";
 import { addFunctionNode } from "./canvas-function-library.mjs";
-import { checkBatchCellAlignment, checkBatchTableWiring, checkFunctionCard, checkStoryboardTableOrder, checkStudioDirectOrder } from "./canvas-function-card-check.mjs";
+import { checkBatchCellAlignment, checkBatchTableWiring, checkFunctionCard, checkPsdImageOrder, checkStoryboardTableOrder, checkStudioDirectOrder } from "./canvas-function-card-check.mjs";
 import { checkMediaCards } from "./canvas-media-card-check.mjs";
 import { checkPngUtilities } from "./canvas-png-utilities-check.mjs";
 
@@ -474,11 +474,12 @@ async function runChecks() {
         console.log("PASS Chrome: a copied legacy batch image and a saved print version retain their origins after reload. Their prompts stay hidden in search and ordinary prompts stay searchable.");
         return;
     }
-    if (["image-settings", "studio-order", "studio-lost-retry", "studio-billing-review", "batch-storyboard-order", "batch-cell-layout", "batch-table-wiring"].includes(checkMode)) {
+    if (["image-settings", "studio-order", "studio-lost-retry", "studio-billing-review", "batch-storyboard-order", "batch-cell-layout", "batch-table-wiring", "psd-image-order"].includes(checkMode)) {
         if (checkMode === "batch-table-wiring") await checkBatchTableWiring({ browser, contextOptions, origin, project, fixture, observe, waitForSave, files, sourceId });
         else if (checkMode === "batch-cell-layout") await checkBatchCellAlignment({ browser, contextOptions, origin, project, fixture, observe });
         else if (checkMode === "image-settings") await checkImageSettingsMatrix({ browser, contextOptions, origin, project, fixture, observe });
         else if (checkMode === "batch-storyboard-order") await checkStoryboardTableOrder({ page, context, origin, project, fixture, waitForSave, sourceId });
+        else if (checkMode === "psd-image-order") await checkPsdImageOrder({ page, context, origin, project, fixture, waitForSave, sourceId, files });
         else await checkStudioDirectOrder({ page, context, browser, contextOptions, observe, origin, project, fixture, waitForSave, sourceId, files, taskScenario: checkMode === "studio-order" ? undefined : checkMode });
         assert.deepEqual(unexpected, []);
         assert.deepEqual(pageErrors, []);

@@ -601,6 +601,7 @@ export async function buildImageLayerTaskResult(node: CanvasNodeData, task: Gene
                 ...imageMetadata(stored),
                 assetId: image.storageKey && image.storageKey === images[index].storageKey ? task.outputs?.find((output) => output.outputIndex === index)?.materializedAssetId : undefined,
                 batchRootId: node.id,
+                ...(node.metadata?.functionResultKind ? { functionResultKind: node.metadata.functionResultKind } : {}),
                 imageLayer: { groupId: node.id, outputIndex: index, kind: decoded.layers[index].transparent ? "transparent" : "base" },
                 model: node.metadata?.model || task.model,
                 producedModel: task.model,

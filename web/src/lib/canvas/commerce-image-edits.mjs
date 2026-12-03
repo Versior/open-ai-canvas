@@ -65,7 +65,7 @@ export const studioTools = /** @type {const} */ ({
         detail: "以原图为参考，生成白底黑线的轮廓或结构线稿",
         prompt: "将图1转换为一幅白底黑线的干净线稿：保持物体的原有比例、方向和结构，区分外轮廓与内部结构线。服饰保留可见的接缝、口袋及褶皱，不推断背面，不保留摄影背景、阴影、填色、灰色底纹或标注。",
     },
-    "studio-psd": { title: "PSD 拆分", searchAlias: "AI 图层拆分", group: "主体与图层", mode: "layers", min: 1, max: 1, source: "待拆原图", detail: "用模型规划和提取图层，再导出可分别编辑的像素层" },
+    "studio-psd": { title: "PSD 拆分", searchAlias: "AI 图层拆分", group: "主体与图层", mode: "layers", min: 1, max: 1, source: "待拆原图", detail: "用图片模型拆出背景和前景，导出可分别编辑的像素层" },
     "studio-flatlay": {
         title: "服装平铺生成",
         group: "电商",

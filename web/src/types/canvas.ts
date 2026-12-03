@@ -600,7 +600,7 @@ export type CanvasNodeMetadata = {
         startedAt: string;
         stage: "planning" | "extract";
         total?: number;
-        plannerModel: string;
+        plannerModel?: string;
         planningTaskId?: string;
         psdInput?: PsdInputBinding;
         stageOrders?: true;

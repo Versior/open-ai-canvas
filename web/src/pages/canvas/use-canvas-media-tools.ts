@@ -37,15 +37,17 @@ import { experimentalLayerPrompt, imageLayerGenerationConfig, imageLayerOrderSet
 import {
     applyImageLayerPlanningPurpose,
     assertImageLayerPlanningModels,
+    buildPsdImageLayerPlan,
     imageLayerOutput,
     imageLayerPlannerError,
     imageLayerPlanningPrompt,
     imageLayerPlanTargets,
     imageLayerTargetName,
     parseImageLayerPlan,
+    type ImageLayerPlan,
     type ImageLayerPlanningOptions,
 } from "@/lib/canvas/canvas-image-layer-plan";
-import { imageLayerBackgroundPatch, imageLayerExtractionTargets, resolveImageLayerExtractions, type ImageLayerExtraction } from "@/lib/canvas/canvas-image-layer-strategy";
+import { imageLayerBackgroundPatch, imageLayerExtractionTargets, resolveImageLayerExtractions } from "@/lib/canvas/canvas-image-layer-strategy";
 import { buildAngleLabel, buildAnglePrompt, createCanvasNode } from "@/lib/canvas/canvas-project-domain";
 import { validateVideoSegmentBatch } from "@/lib/canvas/canvas-video-regeneration";
 import { videoEnhanceTaskInput, type VideoEnhanceParams } from "@/lib/canvas/canvas-video-enhance";
@@ -1382,8 +1384,10 @@ export function useCanvasMediaTools({
                 return;
             }
             const run = { sourceId: node.id, storageKey: reference.storageKey, dataUrl: reference.dataUrl, binding };
+            let psdPlan: ImageLayerPlan | undefined;
             try {
                 assertImageLayerRun(run, nodesRef.current, connectionsRef.current);
+                if (binding) psdPlan = buildPsdImageLayerPlan(payload.foregrounds ?? "", payload.regions);
             } catch (error) {
                 message.error(generationErrorMessage(error));
                 return;
@@ -1394,23 +1398,17 @@ export function useCanvasMediaTools({
             };
             const selectedModel = payload.generationConfig?.model || payload.generationConfig?.imageModel || baseGenerationConfig.model;
             const generationConfig = layerDecompositionConfig(baseGenerationConfig, selectedModel, payload.generationConfig);
-            const plannerError = imageLayerPlannerError(effectiveConfig, payload.plannerModel);
-            if (plannerError) {
-                message.error(plannerError);
-                return;
-            }
-            if (
-                !isAiConfigReady(
-                    {
-                        ...effectiveConfig,
-                        model: payload.plannerModel,
-                        textModel: payload.plannerModel,
-                    },
-                    payload.plannerModel,
-                )
-            ) {
-                message.error(translate("canvasPage.mediaTools.visionPlanModelNoChannel"));
-                return;
+            const plannerModel = payload.plannerModel ?? "";
+            if (!psdPlan) {
+                const plannerError = imageLayerPlannerError(effectiveConfig, plannerModel);
+                if (plannerError) {
+                    message.error(plannerError);
+                    return;
+                }
+                if (!isAiConfigReady({ ...effectiveConfig, model: plannerModel, textModel: plannerModel }, plannerModel)) {
+                    message.error(translate("canvasPage.mediaTools.visionPlanModelNoChannel"));
+                    return;
+                }
             }
             if (!supportsLayerDecomposition(generationConfig, selectedModel) && !supportsExperimentalLayerExtraction(generationConfig, selectedModel)) {
                 message.error(translate("canvasPage.mediaTools.selectLayerModel"));
@@ -1423,7 +1421,8 @@ export function useCanvasMediaTools({
             const taskNodeId = nanoid();
             const startedAt = new Date().toISOString();
             const imageSize = { width: node.width, height: node.height };
-            const position = findAvailableGenerationGroupPosition(nodesRef.current, { x: node.position.x + node.width + 96, y: node.position.y }, imageSize);
+            const origin = binding ? nodesRef.current.find((item) => item.id === binding.toolId)! : node;
+            const position = findAvailableGenerationGroupPosition(nodesRef.current, { x: origin.position.x + origin.width + 96, y: origin.position.y }, imageSize);
             const controller = startGenerationRequest(taskNodeId, node.id, taskNodeId);
             const checkBinding = (childId?: string) => {
                 controller.signal.throwIfAborted();
@@ -1446,12 +1445,13 @@ export function useCanvasMediaTools({
                         ...canvasGenerationPromptMetadata(payload.prompt, payload.prompt),
                         ...buildImageGenerationMetadata("edit", generationConfig, 1, [reference]),
                         status: NODE_STATUS_LOADING,
+                        functionResultKind: binding ? CanvasNodeType.StudioPsd : undefined,
                         imageLayerWorkflow: {
                             sourceNodeId: node.id,
                             psdInput: binding,
                             startedAt,
                             stage: "planning",
-                            plannerModel: payload.plannerModel,
+                            plannerModel: psdPlan ? undefined : plannerModel,
                         },
                     },
                 },
@@ -1466,53 +1466,32 @@ export function useCanvasMediaTools({
                 checkBinding();
                 if (!sourceInfo.nonempty) throw new Error(translate("canvasPage.mediaTools.sourceFullyTransparent"));
                 const sourceCanvas = { width: sourceInfo.width, height: sourceInfo.height };
-                assertImageLayerPixelBudget(sourceCanvas, 2, Boolean(binding));
+                assertImageLayerPixelBudget(sourceCanvas, psdPlan?.layers.length ?? 2, Boolean(binding));
                 generationConfig.size = imageLayerOutput(generationConfig, selectedModel, sourceCanvas, payload.generationConfig?.size, payload.confirmedWire).size;
                 const imageOrder = imageLayerOrderSettings(generationConfig);
                 const dedicated = supportsLayerDecomposition(generationConfig, selectedModel);
                 const beforePlan = () => {
                     checkBinding();
-                    assertImageLayerPlanningModels(effectiveConfig, payload.plannerModel, imageOrder, sourceCanvas, dedicated);
+                    assertImageLayerPlanningModels(effectiveConfig, plannerModel, imageOrder, sourceCanvas, dedicated);
                 };
-                const plan = await planImageLayers(node, payload.plannerModel, payload.prompt, controller.signal, { input: "preview", purpose: "recompose" }, beforePlan);
+                const plan = psdPlan ?? (await planImageLayers(node, plannerModel, payload.prompt, controller.signal, { input: "preview", purpose: "recompose" }, beforePlan));
                 checkBinding();
-                assertImageLayerPixelBudget(sourceCanvas, plan.layers.length, Boolean(binding));
-                payload = {
-                    ...payload,
-                    planning: plan,
-                    ...(dedicated
-                        ? {
-                              prompt: `按以下独立图层规划拆分参考图片，各层只执行自己的 generation；第一层为完整不透明底图，其余层为独立透明素材。保持原图画布尺寸和位置。\n${JSON.stringify(plan.layers)}`,
-                              backgroundRemovalModel: undefined,
-                          }
-                        : {
-                              experimentalTargets: imageLayerPlanTargets(plan),
-                              extractions: plan.layers.map(
-                                  (layer) =>
-                                      layer.extraction || {
-                                          method: "generate",
-                                      },
-                              ),
-                              removeFromBackground: plan.layers.map((layer, index) => index > 0 && Boolean(layer.removeFromBackground)),
-                          }),
-                };
-                const experimental = Boolean(payload.experimentalTargets);
-                let targets: string[] | undefined;
-                let extractions: ImageLayerExtraction[] | undefined;
-                let removeFromBackground: boolean[] | undefined;
-                try {
-                    if (experimental) {
-                        targets = parseExperimentalLayerTargets(payload.experimentalTargets!.join("\n"));
-                        removeFromBackground = targets.map((_, index) => index > 0 && (payload.removeFromBackground?.[index] ?? index === 1));
-                        extractions = resolveImageLayerExtractions(targets.length, payload.extractions, removeFromBackground);
-                        targets = imageLayerExtractionTargets(targets, extractions);
-                    }
-                } catch (error) {
-                    throw new Error(generationErrorMessage(error));
-                }
-                const needsModel = !experimental || extractions!.some((extraction) => extraction.method === "generate");
+                if (!psdPlan) assertImageLayerPixelBudget(sourceCanvas, plan.layers.length, false);
+                const prompt = dedicated
+                    ? `按以下独立图层规划拆分参考图片，输出 ${plan.layers.length} 张独立图层。各层只执行自己的 generation，第一层为完整不透明底图，其余层为独立透明素材。保持原图画布尺寸和位置。\n${JSON.stringify(plan.layers)}`
+                    : payload.prompt.trim();
+                const removeFromBackground = dedicated ? undefined : plan.layers.map((layer, index) => index > 0 && Boolean(layer.removeFromBackground));
+                const extractions = dedicated
+                    ? undefined
+                    : resolveImageLayerExtractions(
+                          plan.layers.length,
+                          plan.layers.map((layer) => layer.extraction ?? { method: "generate" }),
+                          removeFromBackground,
+                      );
+                const targets = extractions && imageLayerExtractionTargets(parseExperimentalLayerTargets(imageLayerPlanTargets(plan).join("\n")), extractions);
+                const needsModel = dedicated || Boolean(extractions?.some((extraction) => extraction.method === "generate"));
                 const hasGeneratedObjects = extractions?.some((extraction, index) => index > 0 && extraction.method === "generate");
-                if (needsModel && !supportsLayerDecomposition(generationConfig, selectedModel) && !(experimental && supportsExperimentalLayerExtraction(generationConfig, selectedModel))) {
+                if (needsModel && !dedicated && !supportsExperimentalLayerExtraction(generationConfig, selectedModel)) {
                     throw new Error(translate("canvasPage.mediaTools.selectTransparentLayerModel"));
                 }
                 if (needsModel && !isAiConfigReady(generationConfig, generationConfig.model)) {
@@ -1525,7 +1504,6 @@ export function useCanvasMediaTools({
                     if (!supportsExperimentalLayerExtraction(removalConfig, removalConfig.model) || !isAiConfigReady(removalConfig, removalConfig.model)) throw new Error(translate("canvasPage.mediaTools.defaultRemovalModelUnavailable"));
                     removalConfig.size = imageLayerOutput(removalConfig, removalConfig.model, sourceCanvas).size;
                 }
-                const prompt = payload.prompt.trim();
                 const order = needsModel ? { reference: await persistImageLayerOrderSource(source, controller.signal), settings: imageOrder, prompt } : undefined;
                 checkBinding();
                 const generationMetadata = buildImageGenerationMetadata("edit", generationConfig, 1, [source]);
@@ -1558,6 +1536,7 @@ export function useCanvasMediaTools({
                         status: NODE_STATUS_LOADING,
                         pluginId: "image-tools",
                         pluginNodeId: "layer-decomposition",
+                        functionResultKind: binding ? CanvasNodeType.StudioPsd : undefined,
                         imageLayerMaterials: payload.independentMaterials ? { auto: true } : undefined,
                         imageLayerWorkflow: {
                             sourceNodeId: node.id,
@@ -1567,7 +1546,7 @@ export function useCanvasMediaTools({
                             stageOrders: order ? true : undefined,
                             order,
                             total: plan.layers.length,
-                            plannerModel: payload.plannerModel,
+                            plannerModel: plan.model,
                             planningTaskId: plan.taskId,
                         },
                         ...(requests
@@ -1575,8 +1554,8 @@ export function useCanvasMediaTools({
                                   experimentalLayerPlan: {
                                       sourceNodeId: node.id,
                                       requests,
-                                      plannerModel: payload.planning?.model,
-                                      planningTaskId: payload.planning?.taskId,
+                                      plannerModel: plan.model,
+                                      planningTaskId: plan.taskId,
                                       progress: translate("canvasPage.mediaTools.layerProgressStart", { total: requests.length }),
                                   },
                                   isBatchRoot: true,
@@ -1612,6 +1591,7 @@ export function useCanvasMediaTools({
                             ...buildImageGenerationMetadata("edit", imageLayerGenerationConfig(generationConfig, request.generation, index), 1, [source]),
                             status: NODE_STATUS_LOADING,
                             batchRootId: taskNodeId,
+                            functionResultKind: binding ? CanvasNodeType.StudioPsd : undefined,
                             layerExtraction: {
                                 sourceNodeId: node.id,
                                 groupId: taskNodeId,

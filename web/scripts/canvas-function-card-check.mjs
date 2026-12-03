@@ -1,7 +1,165 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { encode } from "fast-png";
+import { initializeCanvas, readPsd } from "ag-psd";
 import { addFunctionNode, functionGroups, functionLibrary } from "./canvas-function-library.mjs";
 import { interceptStrictRequests } from "./canvas-try-on-check.mjs";
+
+export async function checkPsdImageOrder({ page, context, origin, project, fixture, waitForSave, sourceId, files }) {
+    const tool = { id: "psd", type: "studio-psd", title: "PSD 拆分", position: { x: 570, y: 110 }, width: 380, height: 360, metadata: {} };
+    const draft = { ...structuredClone(project), id: "psd-image-order" };
+    draft.nodes.push(tool);
+    draft.connections.push({ id: "psd-source", fromNodeId: "source", toNodeId: tool.id });
+    await context.route(/^https?:/, fixture(draft));
+    const model = "gpt-image-2";
+    const channel = "psd-test";
+    const tasks = [];
+    const uploads = [];
+    const receipts = new Map();
+    const ok = (route, data) => route.fulfill({ json: { code: 0, msg: "", data } });
+    await context.route(`${origin}/api/model-catalog`, (route) =>
+        ok(route, {
+            source: "system",
+            channels: [
+                {
+                    id: channel,
+                    name: "图层测试",
+                    models: [
+                        {
+                            id: model,
+                            modelKey: model,
+                            displayName: model,
+                            capability: "image",
+                            protocol: "openai-image",
+                            available: true,
+                            priceTiers: [],
+                            capabilityConfig: {
+                                version: 1,
+                                image: {
+                                    references: { maxImages: 1, promptMaxChars: 32000, maxImageBytes: 3000000 },
+                                    size: { parameter: "aspect_ratio", values: ["16:9"], default: "16:9", allowCustom: false },
+                                    resolution: { supported: false, values: [], default: "auto" },
+                                    quality: { supported: true, values: ["auto", "high"], default: "auto" },
+                                    transparentBackground: { supported: true, default: false },
+                                    responseFormat: { supported: false },
+                                    outputFormat: { supported: false },
+                                    maxOutputs: 1,
+                                },
+                            },
+                        },
+                    ],
+                },
+            ],
+        }),
+    );
+    const width = 640;
+    const height = 360;
+    const colors = { background: [203, 218, 236, 255], foreground: [48, 69, 103, 255] };
+    const outputs = Object.entries(colors).map(([kind, rgba]) => {
+        const id = `psd-test-${kind}`;
+        const data = new Uint8Array(width * height * 4);
+        for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if (kind === "background" || (x >= 200 && x < 340 && y >= 170 && y < 345)) data.set(rgba, 4 * (y * width + x));
+        const png = Buffer.from(encode({ width, height, channels: 4, data }));
+        files.set(id, png);
+        return { storageKey: `resource:${id}`, width, height, bytes: png.length, mimeType: "image/png" };
+    });
+    await context.route(`${origin}/api/tasks`, (route) => {
+        if (route.request().method() !== "POST") return route.fallback();
+        const request = route.request().postDataJSON();
+        tasks.push(request);
+        assert.equal(request.type, "canvas_image");
+        const layer = request.input.config.transparentBackground === "true" ? 1 : 0;
+        const date = new Date().toISOString();
+        const task = {
+            id: `psd-task-${layer}`,
+            projectId: draft.id,
+            type: request.type,
+            prompt: request.prompt,
+            operation: request.operation,
+            attempts: 1,
+            model,
+            inputJson: JSON.stringify(request.input),
+            resultJson: JSON.stringify({ images: [outputs[layer]] }),
+            status: "succeeded",
+            createdAt: date,
+            updatedAt: date,
+        };
+        receipts.set(task.id, task);
+        return ok(route, { ...task, status: "queued", resultJson: undefined });
+    });
+    await context.route(`${origin}/api/tasks/psd-task-*`, (route) => {
+        const task = receipts.get(new URL(route.request().url()).pathname.split("/").at(-1));
+        return task && route.request().method() === "GET" ? ok(route, task) : route.fallback();
+    });
+    await context.route(`${origin}/api/resources`, async (route) => {
+        const request = route.request();
+        if (request.method() !== "POST") return route.fallback();
+        const form = await new Response(request.postDataBuffer(), { headers: { "Content-Type": request.headers()["content-type"] } }).formData();
+        const file = form.get("file");
+        const data = Buffer.from(await file.arrayBuffer());
+        assert.deepEqual([file.type, data.readUInt32BE(16), data.readUInt32BE(20)], ["image/png", width, height]);
+        const id = `psd-composite-${uploads.length}`;
+        uploads.push(file.name);
+        files.set(id, data);
+        return ok(route, { resource: { id, kind: "image", status: "ready", mimeType: file.type, size: data.length, width, height } });
+    });
+    await page.goto(`${origin}/canvas/${draft.id}`, { waitUntil: "domcontentloaded" });
+    const card = page.getByRole("region", { name: "PSD 拆分工作区" });
+    await card.getByRole("button", { name: "配置图层拆分", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "AI 图层拆分", exact: true });
+    await dialog.getByRole("img", { name: "待拆分图片" }).waitFor();
+    assert.equal(await dialog.getByText("视觉规划模型", { exact: true }).count(), 0, "AI 图层拆分节点应只选择图片模型");
+    const foregrounds = dialog.getByRole("textbox", { name: "前景图层" });
+    const submit = dialog.getByRole("button", { name: "开始拆分", exact: true });
+    assert.ok(await submit.isDisabled());
+    await foregrounds.fill("深蓝色矩形主体\n深蓝色矩形主体");
+    assert.ok(await submit.isDisabled(), "重复层不能发单");
+    await foregrounds.fill("深蓝色矩形主体");
+    await submit.click();
+    await waitForSave(() => tasks.length >= 2, "所选图片模型应收到背景与前景订单");
+    assert.equal(tasks.length, 2);
+    for (const task of tasks) {
+        assert.deepEqual([task.type, task.projectId, task.input.mode, task.input.config.channelId, task.input.config.model, task.input.config.count], ["canvas_image", draft.id, "image", channel, model, "1"]);
+        assert.deepEqual(
+            task.input.referenceImages.map((ref) => ref.storageKey),
+            [`resource:${sourceId}`],
+        );
+        assert.equal(task.input.metadata.edit, "layer-extraction");
+        assert.match(task.input.prompt, /深蓝色矩形主体/);
+    }
+    assert.deepEqual(tasks.map((task) => task.input.config.transparentBackground).sort(), ["false", "true"]);
+    const download = card.getByRole("button", { name: "下载分层 PSD", exact: true });
+    await download.waitFor({ timeout: 8000 }).catch(async (error) => {
+        const states = draft.nodes.filter((node) => node.metadata?.functionResultKind === "studio-psd").map((node) => [node.title, node.metadata.status, node.metadata.taskId, node.metadata.errorDetails]);
+        console.error(await card.innerText(), states);
+        throw error;
+    });
+    const exported = page.waitForEvent("download", { timeout: 7000 });
+    const exportFailed = card
+        .getByRole("alert")
+        .waitFor({ timeout: 7000 })
+        .then(async () => {
+            throw new Error(await card.getByRole("alert").innerText());
+        });
+    const [file] = await Promise.all([Promise.race([exported, exportFailed]), download.click({ timeout: 3500 })]);
+    const bytes = await readFile(await file.path());
+    assert.equal(bytes.subarray(0, 4).toString("ascii"), "8BPS");
+    initializeCanvas(
+        () => {
+            throw Error("Unexpected canvas allocation");
+        },
+        (w, h) => ({ width: w, height: h, data: new Uint8ClampedArray(w * h * 4) }),
+    );
+    const psd = readPsd(bytes, { useImageData: true });
+    assert.deepEqual([psd.width, psd.height, ...psd.children.map((child) => child.name)], [width, height, "背景底图", "深蓝色矩形主体"]);
+    const sample = (image, x, y) => Array.from(image.imageData.data.subarray(4 * (y * width + x), 4 * (y * width + x) + 4));
+    assert.deepEqual(sample(psd.children[0], 0, 0), colors.background);
+    assert.deepEqual(sample(psd.children[1], 205, 180), colors.foreground);
+    assert.equal(sample(psd.children[1], 0, 0)[3], 0);
+    assert.equal(uploads.length, 1, "只上传一次成品合成图");
+    await waitForSave(() => draft.nodes.filter((node) => node.metadata?.functionResultKind === "studio-psd" && node.metadata?.status === "success").length === 3, "PSD 组与图层都应保存功能产出来源");
+    console.log("PASS Chrome: PSD uses the chosen image model for both layers, reads existing originals, and exports an actual two-layer PSD with transparent foreground. No text planning task was sent.");
+}
 
 export async function checkStudioDirectOrder({ page, context, browser, contextOptions, observe, origin, project, fixture, waitForSave, sourceId, files, taskScenario }) {
     const draft = { ...structuredClone(project), id: "studio-direct-order" };

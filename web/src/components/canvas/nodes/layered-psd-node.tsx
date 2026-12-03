@@ -29,7 +29,7 @@ export function LayeredPsdNode({
     const busy = root?.metadata?.status === "loading";
     const group = root?.metadata?.imageLayerGroup;
     let plan: ReturnType<typeof psdLayerSnapshot> | undefined;
-    let status = !source ? "先连接一张商品原图" : node.metadata?.locked ? "节点已锁定" : !binding ? "请只连接一张已保存的普通原图" : "可框选主体，或描述需要拆出的部分";
+    let status = !source ? "先连接一张商品原图" : node.metadata?.locked ? "节点已锁定" : !binding ? "请只连接一张已保存的普通原图" : "选择图片模型，填写要拆出的前景";
     if (root && group) {
         try {
             plan = psdLayerSnapshot(root, byId);
@@ -38,7 +38,7 @@ export function LayeredPsdNode({
             status = group.compositeError || (error instanceof Error ? error.message : "图层不可用");
         }
     } else if (root) {
-        status = root.metadata?.errorDetails || root.metadata?.experimentalLayerPlan?.progress || (root.metadata?.imageLayerWorkflow?.stage === "planning" ? "正在规划图层…" : "正在提取图层…");
+        status = root.metadata?.errorDetails || root.metadata?.experimentalLayerPlan?.progress || (root.metadata?.imageLayerWorkflow?.stage === "planning" ? "正在准备拆分…" : "正在提取图层…");
     }
     const tool = studioTools["studio-psd"];
     return (

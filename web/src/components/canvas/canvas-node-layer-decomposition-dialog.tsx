@@ -9,21 +9,17 @@ import { selectableModelsByCapability, type AiConfig } from "@/stores/use-config
 import { defaultImageParamsForModel } from "@/lib/model-selection";
 import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
 import { imageQualityLabel } from "@/lib/image-quality";
-import { imageLayerOutput, imageLayerPlannerError, imageLayerTierSelection, type ImageLayerPlan } from "@/lib/canvas/canvas-image-layer-plan";
+import { buildPsdImageLayerPlan, imageLayerOutput, imageLayerPlannerError, imageLayerTierSelection, type ImageLayerPlan } from "@/lib/canvas/canvas-image-layer-plan";
 import { assertImageLayerPixelBudget, initialLayerModel } from "@/lib/canvas/canvas-image-layer-run.mjs";
 import { layerDecompositionConfig, supportsExperimentalLayerExtraction, supportsLayerDecomposition } from "@/lib/canvas/canvas-image-layers";
-import type { ImageLayerExtraction } from "@/lib/canvas/canvas-image-layer-strategy";
 import { navigateToSettings } from "@/lib/settings-navigation";
 
 export type CanvasImageLayerDecompositionPayload = {
     prompt: string;
-    plannerModel: string;
+    plannerModel?: string;
+    foregrounds?: string;
     regions?: Array<[number, number, number, number]>;
-    experimentalTargets?: string[];
-    extractions?: ImageLayerExtraction[];
-    removeFromBackground?: boolean[];
     backgroundRemovalModel?: string;
-    planning?: Pick<ImageLayerPlan, "model" | "taskId">;
     independentMaterials?: boolean;
     confirmedWire?: ReturnType<typeof imageLayerOutput>["wire"] | null;
     generationConfig?: Partial<Pick<AiConfig, "model" | "imageModel" | "size" | "quality" | "imageResolution" | "imageParameters">>;
@@ -50,6 +46,7 @@ export function CanvasNodeLayerDecompositionDialog({
     onConfirm: (payload: CanvasImageLayerDecompositionPayload) => void;
 }) {
     const [prompt, setPrompt] = useState(DEFAULT_PROMPT);
+    const [foregrounds, setForegrounds] = useState("");
     const [measured, setMeasured] = useState<{ url: string; size?: { width: number; height: number } }>();
     const [selection, setSelection] = useState(() => ({ model: "", ...defaultImageParamsForModel(config, "") }));
     const [requestedTier, setRequestedTier] = useState<string>();
@@ -71,18 +68,29 @@ export function CanvasNodeLayerDecompositionDialog({
         const model = initialLayerModel(models, preferred, (value) => supportsLayerDecomposition(current, value)) || initialLayerModel(models, preferred, (value) => supportsExperimentalLayerExtraction(current, value));
         setSelection({ model, ...defaultImageParamsForModel(current, model) });
         setRequestedTier(undefined);
-        setPlannerModel(initialLayerModel(selectableModelsByCapability(current, "text"), [current.textModel || ""], (value) => !imageLayerPlannerError(current, value)));
+        setPlannerModel(forPsd ? "" : initialLayerModel(selectableModelsByCapability(current, "text"), [current.textModel || ""], (value) => !imageLayerPlannerError(current, value)));
         setAllowRemoval(false);
         setPrompt(DEFAULT_PROMPT);
+        setForegrounds("");
         setRegions([]);
         setDrawing(null);
         setDraft(null);
-    }, [dataUrl, open]);
+    }, [dataUrl, forPsd, open]);
 
     const selectedModel = selection.model;
     const baseConfig = useMemo(() => layerDecompositionConfig(config, selectedModel, selection), [config, selectedModel, selection]);
     const supported = supportsLayerDecomposition(config, selectedModel) || supportsExperimentalLayerExtraction(config, selectedModel);
-    const plannerError = imageLayerPlannerError(config, plannerModel);
+    const plannerError = forPsd ? "" : imageLayerPlannerError(config, plannerModel);
+    const dedicated = supportsLayerDecomposition(config, selectedModel);
+    let psdPlan: ImageLayerPlan | undefined;
+    let foregroundError = "";
+    if (forPsd && foregrounds.trim()) {
+        try {
+            psdPlan = buildPsdImageLayerPlan(foregrounds, regions);
+        } catch (error) {
+            foregroundError = error instanceof Error ? error.message : "前景图层无效";
+        }
+    }
     const profile = supported ? modelCapabilityConfigFor(config, selectedModel).image : undefined;
     const dimensions = sourceSize ?? (measured?.url === dataUrl ? measured.size : undefined);
     const tier = useMemo(() => imageLayerTierSelection(baseConfig, supported ? dimensions : undefined, requestedTier), [baseConfig, supported, dimensions, requestedTier]);
@@ -91,7 +99,7 @@ export function CanvasNodeLayerDecompositionDialog({
     let outputError = measured?.url === dataUrl && !measured.size ? "原图无法解码，请重新选择图片" : "";
     if (supported && dimensions && !outputError) {
         try {
-            assertImageLayerPixelBudget(dimensions, 2, forPsd);
+            assertImageLayerPixelBudget(dimensions, psdPlan?.layers.length ?? 2, forPsd);
             output = imageLayerOutput(generationConfig, selectedModel, dimensions);
         } catch (error) {
             outputError = error instanceof Error ? error.message : "无法确定此型号的请求尺寸";
@@ -162,10 +170,29 @@ export function CanvasNodeLayerDecompositionDialog({
                     </div>
                 </div>
                 <div className="flex min-w-0 flex-col gap-4">
-                    <label className="grid gap-2 text-sm font-medium">
-                        拆层要求
-                        <Input.TextArea rows={3} value={prompt} placeholder="描述需要拆分的内容" onChange={(event) => setPrompt(event.target.value)} />
-                    </label>
+                    {forPsd ? (
+                        <div className="space-y-2">
+                            <label className="grid gap-2 text-sm font-medium">
+                                前景图层
+                                <Input.TextArea rows={3} value={foregrounds} placeholder="每行一个，例如蓝色玻璃杯" onChange={(event) => setForegrounds(event.target.value)} />
+                            </label>
+                            {foregroundError ? (
+                                <p role="alert" className="text-xs text-destructive">
+                                    {foregroundError}
+                                </p>
+                            ) : null}
+                            {psdPlan && supported ? (
+                                <p className="text-xs text-muted-foreground">
+                                    {psdPlan.layers.length} 层，含背景底图。{dedicated ? "提交一次拆分。" : `提交 ${psdPlan.layers.length} 次图片生成。`}
+                                </p>
+                            ) : null}
+                        </div>
+                    ) : (
+                        <label className="grid gap-2 text-sm font-medium">
+                            拆层要求
+                            <Input.TextArea rows={3} value={prompt} placeholder="描述需要拆分的内容" onChange={(event) => setPrompt(event.target.value)} />
+                        </label>
+                    )}
                     <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
                         {regions.length ? (
                             <>
@@ -174,31 +201,35 @@ export function CanvasNodeLayerDecompositionDialog({
                                     清除选区
                                 </Button>
                             </>
+                        ) : forPsd ? (
+                            "可按前景图层的顺序逐一框选。"
                         ) : (
                             "可在原图上框选重点区域；不框选则按描述拆分。"
                         )}
                     </div>
-                    <div className="space-y-2">
-                        <div className="text-sm font-medium opacity-75">视觉规划模型</div>
-                        <ModelPicker
-                            config={config}
-                            value={plannerModel}
-                            capability="text"
-                            fullWidth
-                            showSelectedPrice
-                            showConfiguredModelName
-                            requirements={SOURCE_INPUT}
-                            placeholder="选择视觉规划模型"
-                            modelFilter={(model) => !imageLayerPlannerError(config, model)}
-                            onMissingConfig={() => navigateToSettings({ continueCreation: true })}
-                            onChange={setPlannerModel}
-                        />
-                        {plannerError ? (
-                            <p role="alert" className="text-xs text-red-500">
-                                {plannerError}
-                            </p>
-                        ) : null}
-                    </div>
+                    {!forPsd && (
+                        <div className="space-y-2">
+                            <div className="text-sm font-medium opacity-75">视觉规划模型</div>
+                            <ModelPicker
+                                config={config}
+                                value={plannerModel}
+                                capability="text"
+                                fullWidth
+                                showSelectedPrice
+                                showConfiguredModelName
+                                requirements={SOURCE_INPUT}
+                                placeholder="选择视觉规划模型"
+                                modelFilter={(model) => !imageLayerPlannerError(config, model)}
+                                onMissingConfig={() => navigateToSettings({ continueCreation: true })}
+                                onChange={setPlannerModel}
+                            />
+                            {plannerError ? (
+                                <p role="alert" className="text-xs text-red-500">
+                                    {plannerError}
+                                </p>
+                            ) : null}
+                        </div>
+                    )}
                     <div className="space-y-2">
                         <div className="text-sm font-medium opacity-75">图层拆分模型</div>
                         <ModelPicker
@@ -255,7 +286,7 @@ export function CanvasNodeLayerDecompositionDialog({
                             )}
                         </div>
                     ) : null}
-                    {supported && !supportsLayerDecomposition(config, selectedModel) && (
+                    {supported && !dedicated && (
                         <Checkbox checked={allowRemoval} onChange={(event) => setAllowRemoval(event.target.checked)}>
                             前景不透明时，用所选型号和规格去背景（每个不透明前景另计 1 次生成）
                         </Checkbox>
@@ -265,18 +296,20 @@ export function CanvasNodeLayerDecompositionDialog({
                         <Button
                             type="primary"
                             icon={<Layers3 className="size-4" />}
-                            disabled={!prompt.trim() || !output || !dataUrl || Boolean(drawing) || Boolean(plannerError)}
+                            disabled={(forPsd ? !psdPlan : !prompt.trim() || Boolean(plannerError)) || !output || !dataUrl || Boolean(drawing)}
                             aria-describedby={outputError && profile ? outputId : undefined}
                             onClick={() => {
                                 if (!output) return;
                                 const scopePrompt = `${prompt.trim()}\n自动拆分：根据实际图像结构选择必要图层，不固定题材或层数；保留完整底图，避免过度拆碎。`;
-                                const selectedPrompt = regions.length
-                                    ? `${scopePrompt}\n\n重点处理用户框选的区域。选区坐标（图像 0-1000 坐标系）：${regions.map((region, index) => `区域${index + 1} <bbox>${region.join(" ")}</bbox>`).join("；")}`
-                                    : scopePrompt;
+                                const selectedPrompt = forPsd
+                                    ? foregrounds.trim()
+                                    : regions.length
+                                      ? `${scopePrompt}\n\n重点处理用户框选的区域。选区坐标（图像 0-1000 坐标系）：${regions.map((region, index) => `区域${index + 1} <bbox>${region.join(" ")}</bbox>`).join("；")}`
+                                      : scopePrompt;
                                 onConfirm({
                                     prompt: selectedPrompt,
-                                    plannerModel,
-                                    backgroundRemovalModel: allowRemoval && !supportsLayerDecomposition(config, selectedModel) ? selectedModel : undefined,
+                                    ...(forPsd ? { foregrounds } : { plannerModel }),
+                                    backgroundRemovalModel: allowRemoval && !dedicated ? selectedModel : undefined,
                                     regions,
                                     independentMaterials: false,
                                     confirmedWire: output.wire ?? null,
