@@ -3,19 +3,21 @@ import { addFunctionNode, functionGroups } from "./canvas-function-library.mjs";
 
 export async function checkImageSettingsMatrix({ browser, contextOptions, origin, project, fixture, observe }) {
     let scrolled = false;
+    let swiped = false;
     const placements = new Set();
-    for (const [zoom, width, height, theme, y] of [
+    for (const [zoom, width, height, theme, y, touch = false] of [
         [0.3, 1440, 900, "light", 90],
         [1, 1440, 900, "dark", 145],
         [0.3, 350, 440, "dark", 88],
         [1, 350, 550, "light", -236],
+        [0.3, 350, 440, "dark", 88, true],
     ]) {
-        const ctx = await browser.newContext({ ...contextOptions, viewport: { width, height }, reducedMotion: "reduce" });
+        const ctx = await browser.newContext({ ...contextOptions, viewport: { width, height }, hasTouch: touch, isMobile: touch, reducedMotion: "reduce" });
         try {
             await ctx.addInitScript((theme) => localStorage.setItem("yingce:theme_store", JSON.stringify({ state: { theme }, version: 0 })), theme);
             const data = {
                 ...structuredClone(project),
-                id: `settings-${zoom}-${width}`,
+                id: `settings-${zoom}-${width}${touch ? "-touch" : ""}`,
                 viewport: { x: 14, y: 90, k: zoom },
                 connections: [],
                 nodes: [{ id: "studio", type: "studio-detail", title: "服装工艺细节", position: { x: width < 400 ? 4 : 210, y }, width: 380, height: 530, metadata: {} }],
@@ -31,9 +33,11 @@ export async function checkImageSettingsMatrix({ browser, contextOptions, origin
             if (await guide.isVisible()) await guide.click();
             assert.equal(await page.evaluate(() => document.documentElement.classList.contains("dark")), theme === "dark");
             const view = page.locator("[data-canvas-viewport]");
+            const cdp = touch ? await ctx.newCDPSession(page) : undefined;
+            const open = () => (touch ? settings.tap() : settings.click());
             const committedZoom = () => view.evaluate((el) => Number(el.style.getPropertyValue("--canvas-committed-scale")));
             assert.equal(await committedZoom(), zoom);
-            await settings.click();
+            await open();
             await popup.waitFor();
             const p = await popup.evaluate(async (el) => {
                 await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -57,17 +61,25 @@ export async function checkImageSettingsMatrix({ browser, contextOptions, origin
             placements.add(p.placement);
             if (p.overflow > 2) {
                 const originalAnchor = await settings.boundingBox();
-                await popup.hover();
-                await page.mouse.wheel(0, 150);
+                if (touch) {
+                    const box = await popup.boundingBox();
+                    const x = box.x + box.width / 2,
+                        y = box.y + box.height * 0.8;
+                    await cdp.send("Input.synthesizeScrollGesture", { x, y, yDistance: -Math.floor(box.height * 0.6), gestureSourceType: "touch", preventFling: true });
+                    swiped = true;
+                } else {
+                    await popup.hover();
+                    await page.mouse.wheel(0, 150);
+                    scrolled = true;
+                }
                 await page.waitForFunction((id) => document.getElementById(id)?.scrollTop > 0, await popup.getAttribute("id"), { timeout: 3000 });
                 assert.equal(await committedZoom(), zoom);
                 assert.deepEqual(await settings.boundingBox(), originalAnchor);
-                scrolled = true;
             }
             await page.keyboard.press("Escape");
             await popup.waitFor({ state: "hidden" });
             assert.ok(await settings.evaluate((element) => element === document.activeElement));
-            await settings.click();
+            await open();
             await popup.waitFor();
             const blank = await view.evaluate((el) => {
                 const rect = el.getBoundingClientRect();
@@ -81,20 +93,42 @@ export async function checkImageSettingsMatrix({ browser, contextOptions, origin
                 return null;
             });
             assert.ok(blank, `no accessible blank canvas at ${width}×${height}, ${zoom}`);
-            await page.mouse.move(blank.x, blank.y);
-            await page.mouse.down();
+            if (touch) await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [blank] });
+            else {
+                await page.mouse.move(blank.x, blank.y);
+                await page.mouse.down();
+            }
             try {
                 await popup.waitFor({ state: "hidden", timeout: 2500 });
             } finally {
-                await page.mouse.up();
+                if (touch) await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+                else await page.mouse.up();
             }
-            console.log(`PASS Chrome: ${zoom * 100}% ${theme} ${width}×${height}, ${Math.round(p.width)} px popup opens ${p.placement}, scroll overflow ${p.overflow}, Escape and pointerdown dismiss.`);
+            console.log(`PASS Chrome: ${zoom * 100}% ${theme} ${width}×${height} ${touch ? "touch" : "mouse"}, ${Math.round(p.width)} px popup opens ${p.placement}, scroll overflow ${p.overflow}, Escape and pointerdown dismiss.`);
+            if (touch) {
+                await open();
+                await popup.waitFor();
+                await cdp.send("Emulation.setPageScaleFactor", { pageScaleFactor: 1.25 });
+                await page.waitForFunction(() => window.visualViewport?.scale > 1);
+                const viewportFit = await popup.evaluate(async (el) => {
+                    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                    const bounds = el.closest(".ant-popover").getBoundingClientRect();
+                    const { offsetLeft, offsetTop, width, height } = window.visualViewport;
+                    return { left: bounds.left - offsetLeft, top: bounds.top - offsetTop, right: offsetLeft + width - bounds.right, bottom: offsetTop + height - bounds.bottom };
+                });
+                assert.ok(
+                    Object.values(viewportFit).every((gap) => gap >= -1),
+                    `页面放大后弹层超出可视视口 ${JSON.stringify(viewportFit)}`,
+                );
+                assert.equal(await committedZoom(), zoom);
+                console.log(`PASS Chrome touch: page scale 125% keeps the open settings inside the visual viewport ${JSON.stringify(viewportFit)}; canvas zoom ${zoom * 100}%.`);
+            }
         } finally {
             await ctx.close();
         }
     }
     assert.deepEqual([...placements].sort(), ["above", "below"]);
-    assert.ok(scrolled, "the matrix must exercise a real parameter scroll");
+    assert.ok(scrolled && swiped, "the matrix must scroll parameters with both a wheel and a touch swipe");
 }
 
 // A real saved viewport: no pointer enters a node before its resting appearance is checked.

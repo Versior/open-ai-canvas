@@ -25,7 +25,7 @@ type SettingsPopoverProps = {
 
 export function CanvasSettingsPopover({ label, summary, children, placement = "topLeft", buttonClassName, width = 356, onOpenChange, getPopupContainer, autoAdjustOverflow = true, compact = false }: SettingsPopoverProps) {
     const [open, setOpen] = useState(false);
-    const [layout, setLayout] = useState({ placement, height: COMPACT_MAX_HEIGHT - COMPACT_PADDING * 2 });
+    const [layout, setLayout] = useState({ placement, height: COMPACT_MAX_HEIGHT - COMPACT_PADDING * 2, width: width - COMPACT_PADDING * 2, offsetX: 0 });
     const measure = useCallback(
         (anchor: HTMLElement) => {
             const viewport = window.visualViewport;
@@ -40,9 +40,18 @@ export function CanvasSettingsPopover({ label, summary, children, placement = "t
             const useAbove = preferAbove ? above >= COMPACT_MAX_HEIGHT || above >= below : below < COMPACT_MAX_HEIGHT && above > below;
             const nextPlacement = placement.replace(/^(top|bottom)/, useAbove ? "top" : "bottom") as CanvasSettingsPlacement;
             const height = Math.max(0, Math.floor(Math.min(COMPACT_MAX_HEIGHT, useAbove ? above : below) - COMPACT_PADDING * 2));
-            setLayout((previous) => (previous.placement === nextPlacement && previous.height === height ? previous : { placement: nextPlacement, height }));
+
+            // AntD 的横向避让使用布局视口。页面放大后按实际可见区域约束外框。
+            const viewportLeft = viewport?.offsetLeft ?? 0;
+            const left = viewportLeft + SETTINGS_POPOVER_VIEWPORT_GAP;
+            const right = viewportLeft + (viewport?.width ?? window.innerWidth) - SETTINGS_POPOVER_VIEWPORT_GAP;
+            const popupWidth = Math.max(COMPACT_PADDING * 2, Math.floor(Math.min(width, right - left)));
+            const contentWidth = popupWidth - COMPACT_PADDING * 2;
+            const anchorLeft = placement.endsWith("Left") ? rect.left : placement.endsWith("Right") ? rect.right - popupWidth : rect.left + (rect.width - popupWidth) / 2;
+            const offsetX = Math.round(Math.max(left, Math.min(anchorLeft, right - popupWidth)) - anchorLeft);
+            setLayout((previous) => (previous.placement === nextPlacement && previous.height === height && previous.width === contentWidth && previous.offsetX === offsetX ? previous : { placement: nextPlacement, height, width: contentWidth, offsetX }));
         },
-        [placement],
+        [placement, width],
     );
     const popoverRef = usePopoverAnchorAlign(open, compact ? measure : undefined);
     const contentRef = useRef<HTMLElement>(null);
@@ -90,7 +99,13 @@ export function CanvasSettingsPopover({ label, summary, children, placement = "t
             getPopupContainer={getPopupContainer}
             autoAdjustOverflow={compact ? false : autoAdjustOverflow}
             // 无箭头时不保留 placement 的负间距，避免原生 shift 后仍有边缘越界。
-            align={compact ? { offset: [0, layout.placement.startsWith("top") ? -COMPACT_ANCHOR_GAP : COMPACT_ANCHOR_GAP], overflow: { shiftX: true } } : autoAdjustOverflow ? { offset: [0, 0], overflow: { shiftX: true, shiftY: true } } : undefined}
+            align={
+                compact
+                    ? { offset: [layout.offsetX, layout.placement.startsWith("top") ? -COMPACT_ANCHOR_GAP : COMPACT_ANCHOR_GAP], overflow: { shiftX: true } }
+                    : autoAdjustOverflow
+                      ? { offset: [0, 0], overflow: { shiftX: true, shiftY: true } }
+                      : undefined
+            }
             arrow={false}
             destroyOnHidden
             // shift 只会把浮层推到视口边缘；外层上下留 12px 透明内边距作为与视口、触发按钮的间距，内边距不接收指针。
@@ -107,7 +122,7 @@ export function CanvasSettingsPopover({ label, summary, children, placement = "t
                     data-canvas-wheel-scroll
                     className="canvas-image-settings-popover overflow-y-auto overscroll-contain"
                     // 100px 已覆盖外层上下间距与容器内边距（共 48px），整体始终落在视口内。
-                    style={{ width: `min(${width - (compact ? COMPACT_PADDING * 2 : 0)}px, calc(100vw - 48px))`, maxHeight: compact ? layout.height : "min(560px, calc(100dvh - 100px))", scrollbarGutter: "stable" }}
+                    style={{ width: compact ? layout.width : `min(${width}px, calc(100vw - 48px))`, maxHeight: compact ? layout.height : "min(560px, calc(100dvh - 100px))", scrollbarGutter: "stable" }}
                     onPointerDown={(event) => event.stopPropagation()}
                     onMouseDown={(event) => event.stopPropagation()}
                     onClick={(event) => event.stopPropagation()}
