@@ -50,13 +50,18 @@ export async function checkPairedRegionEdit({ page, context, origin, mediaOrigin
     draft.connections = [{ id: "source-paired", fromNodeId: "source", toNodeId: toolId }];
     fashionAssets.set(draft.id, new Map([personAsset, garmentAsset].map((a) => [a.id, a])));
     await context.route(/^https?:/, fixture(draft, personAsset));
-    if (countLimitOnly) {
-        await context.route(`${origin}/api/auth/session`, (route) =>
-            route.fulfill({ json: { code: 0, data: { user: { id: "region-tester", username: "region-tester", role: "user", status: "active" }, runtimeLimits: { activeTaskLimit: 1, resourceUploadMB: 50, recycleBinRetentionDays: 30 } } } }),
-        );
-    }
+    const features = { creditsEnabled: true };
+    const runtimeLimits = { activeTaskLimit: countLimitOnly ? 1 : 9, resourceUploadMB: 50, recycleBinRetentionDays: 30 };
+    await context.route(`${origin}/api/auth/session`, (route) => route.fulfill({ json: { code: 0, data: { user: { id: "region-tester", username: "region-tester", role: "user", status: "active" }, features, runtimeLimits } } }));
+    await context.route(`${origin}/api/features`, (route) => route.fulfill({ json: { code: 0, data: { features } } }));
+    const quotes = [];
+    await context.route(`${origin}/api/model-catalog/quote`, (route) => {
+        const payload = route.request().postDataJSON();
+        quotes.push(payload);
+        return route.fulfill({ json: { code: 0, data: { quote: { amountMicrocredits: 2_500_000, quantity: 1, billingMode: "fixed_request", estimated: true } } } });
+    });
     const { uploads, tasks } = await interceptStrictRequests(context, origin, 2);
-    await exercisePairedEdit({ page, origin, files, sourceId, waitForSave, draft, uploads, tasks, garmentAsset, garmentId, transfer, kind, countLimitOnly });
+    await exercisePairedEdit({ page, origin, files, sourceId, waitForSave, draft, uploads, tasks, quotes, garmentAsset, garmentId, transfer, kind, countLimitOnly });
 }
 
 export async function interceptStrictRequests(context, origin, maxImages, dimensions = { original: [640, 360], mask: [640, 360] }) {
@@ -116,7 +121,7 @@ export async function interceptRegionWrites(context, origin, dimensions) {
     return { tasks, uploads };
 }
 
-async function exercisePairedEdit({ page, origin, files, sourceId, waitForSave, draft, uploads, tasks, garmentAsset, garmentId, transfer, kind, countLimitOnly }) {
+async function exercisePairedEdit({ page, origin, files, sourceId, waitForSave, draft, uploads, tasks, quotes, garmentAsset, garmentId, transfer, kind, countLimitOnly }) {
     const name = transfer ? "万物迁移" : "模特换装";
     const subject = "右侧的条纹手提包";
     await page.goto(`${origin}/canvas/${draft.id}`, { waitUntil: "domcontentloaded" });
@@ -181,10 +186,13 @@ async function exercisePairedEdit({ page, origin, files, sourceId, waitForSave, 
         assert.equal(await generate.isDisabled(), true, "保存的两张超出当前账号上限，选区编辑器不能提交");
         await dialog.getByText("生成张数须为 1 张", { exact: true }).waitFor();
         assert.deepEqual([tasks.length, uploads.size], [0, 0]);
+        assert.equal(quotes.length, 0);
         await dialog.getByRole("button", { name: "改为 1 张", exact: true }).click();
         await waitForSave(() => tool().metadata.count === 1, "手动调整的张数应写回同一功能节点");
         assert.equal(await dialog.locator(".rgn-box").count(), 1);
     }
+    await dialog.getByText("预计 2.5 积分", { exact: true }).waitFor({ timeout: 4000 });
+    assert.ok(quotes.some(({ channelId, modelKey, intent }) => channelId === "local-try-on" && modelKey === "try-on-false" && intent.operation === "image_to_image" && intent.inputs.image === 2 && intent.options.count === 1));
     await generate.click();
     await waitForSave(() => tasks.length === 1, `${name}应向选定的双参考图模型发出一次请求`);
     const referenceTask = tasks.shift();
@@ -271,12 +279,14 @@ async function exercisePairedEdit({ page, origin, files, sourceId, waitForSave, 
     for (const [i, field] of ["左", "上", "宽", "高"].entries()) await coords.getByRole("spinbutton", { name: field, exact: true }).fill(String(hand[i]));
     await coords.getByRole("button", { name: "添加修改区" }).click();
     assert.equal(await generate.isEnabled(), true);
+    await dialog.getByText("预计 5 积分", { exact: true }).waitFor({ timeout: 4000 });
+    assert.ok(quotes.some(({ channelId, modelKey, intent }) => channelId === "local-try-on" && modelKey === "try-on-true" && intent.inputs.image === 2 && intent.options.quality === "high" && intent.options.count === 1));
     await generate.click();
     try {
         await waitForSave(() => tasks.length === 2, "应截获两个独立图片任务");
     } catch (error) {
         throw new Error(
-            `${error.message}; uploads=${uploads.size}; tasks=${tasks.length}; nodes=${draft.nodes.map((n) => `${n.type}:${n.metadata?.error || n.metadata?.status || ""}`)}; notices=${await page.locator(".ant-message-notice-content").allTextContents()}`,
+            `${error.message}; uploads=${uploads.size}; tasks=${tasks.length}; nodes=${draft.nodes.map((n) => `${n.type}:${n.metadata?.errorDetails || n.metadata?.status || ""}`)}; notices=${await page.locator("[role=alert],.ant-message-notice-content").allTextContents()}`,
         );
     }
     for (const task of tasks) {

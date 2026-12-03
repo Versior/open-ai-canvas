@@ -88,7 +88,10 @@ export async function checkLocalCatalogDraft({ page, context, origin, project, a
     assert.ok(await generate.isEnabled(), "公开目录中的裁片型号在真实前端应可提交");
     assert.equal(tasks.length, 0);
     await generate.click();
-    await waitForSave(() => tasks.length === 1, "未从底部主按钮发出单个裁片请求");
+    await waitForSave(() => tasks.length === 1, "未从底部主按钮发出单个裁片请求").catch(async (error) => {
+        const details = draft.nodes.filter((n) => n.metadata?.errorDetails).map((n) => n.metadata.errorDetails);
+        throw new Error(`${error.message}; canvas=${details}; alerts=${await page.locator("[role=alert],.ant-message-notice-content").allTextContents()}`);
+    });
     assert.deepEqual([tasks[0].input.metadata.edit, tasks[0].input.config.model], ["region-crop", selected.modelKey]);
     await waitForSave(() => draft.nodes.some((n) => n.metadata?.localEditDraft?.settings?.model === selected.key && n.metadata.localEditDraft.editMode === "crop"), "草稿没有记住本次实际采用的型号及模式");
     await page.reload({ waitUntil: "domcontentloaded" });

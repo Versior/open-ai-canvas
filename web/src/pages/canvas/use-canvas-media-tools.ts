@@ -6,9 +6,10 @@ import type { CanvasImageCropRect } from "@/components/canvas/canvas-node-crop-d
 import type { CanvasImageRegionEditPayload } from "@/components/canvas/canvas-node-region-edit-dialog";
 import { buildRegionEditPrompt, localEditCrop, regionsInCrop, regionEditIssue } from "@/lib/canvas/image-region-edit";
 import { currentPairedEditInputs, isPairedEditKind, pairedSourceReference } from "@/lib/canvas/paired-region-edit";
-import { currentLocalEditInput } from "@/lib/canvas/local-edit";
+import { currentLocalEditInput, localEditSettings } from "@/lib/canvas/local-edit";
 import type { CanvasImageEditPayload } from "@/components/canvas/canvas-node-image-edit-dialog";
-import { confirmedImageEditConfig } from "@/lib/canvas/canvas-image-edit-order";
+import { confirmedImageEditConfig, reviewRegionImageEdit } from "@/lib/canvas/canvas-image-edit-order";
+import { assertConfirmedImageRequestSpec } from "@/lib/image-request-size.mjs";
 import type { CanvasImageLayerDecompositionPayload } from "@/components/canvas/canvas-node-layer-decomposition-dialog";
 import { buildCanvasTextEditPrompt, type CanvasImageTextEditPayload, type CanvasImageTextLine } from "@/components/canvas/canvas-node-text-edit-dialog";
 import { canvasTextDetectionModel, canvasTextDetectionSupportError } from "@/components/canvas/canvas-node-text-detection";
@@ -49,7 +50,6 @@ import {
 } from "@/lib/canvas/canvas-image-layer-plan";
 import { imageLayerBackgroundPatch, imageLayerExtractionTargets, resolveImageLayerExtractions } from "@/lib/canvas/canvas-image-layer-strategy";
 import { buildAngleLabel, buildAnglePrompt, createCanvasNode } from "@/lib/canvas/canvas-project-domain";
-import { batchImageCountIssue } from "@/lib/canvas/canvas-batch-image-model";
 import { validateVideoSegmentBatch } from "@/lib/canvas/canvas-video-regeneration";
 import { videoEnhanceTaskInput, type VideoEnhanceParams } from "@/lib/canvas/canvas-video-enhance";
 import { videoDepthTaskInput, type VideoDepthParams } from "@/lib/canvas/canvas-video-depth";
@@ -87,7 +87,7 @@ import { prepareImageLayerPlanningReference, readImageLayerPlanningHistory } fro
 import { resetGenerationTaskMetadata } from "@/lib/canvas/canvas-task-state";
 import type { GenerationTask } from "@/services/api/task-center";
 
-import { currentEffectiveConfig, defaultConfig, useConfigStore, useEffectiveConfig, type AiConfig } from "@/stores/use-config-store";
+import { currentEffectiveConfig, defaultConfig, resolveModelRequestConfig, useConfigStore, useEffectiveConfig, type AiConfig } from "@/stores/use-config-store";
 import { CanvasNodeType, type CanvasConnection, type CanvasNodeData, type ContextMenuState } from "@/types/canvas";
 import type { StartCanvasUploadStatus } from "./use-canvas-upload";
 import { translate } from "@/i18n";
@@ -834,6 +834,7 @@ export function useCanvasMediaTools({
             const paired = payload.pairedEdit;
             const transfer = paired?.kind === CanvasNodeType.ObjectTransfer;
             const localEdit = payload.localEdit;
+            const functionEdit = Boolean(paired || localEdit);
             const owner = node;
             if (localEdit || owner.type === CanvasNodeType.LocalEdit) {
                 if (paired || !localEdit || owner.id !== localEdit.toolId || owner.type !== CanvasNodeType.LocalEdit) return message.error("缺少局部修改原件绑定");
@@ -864,7 +865,8 @@ export function useCanvasMediaTools({
             }
             const composed = payload.editMode !== "reference";
             const crop = !paired && composed ? localEditCrop(payload.size, payload.regions) : undefined;
-            const issue = regionEditIssue(payload.editMode, selectedImageProfile?.references, payload.size, { pairedKind: paired?.kind, hasProtection: payload.regions.length !== editRegionCount, localEdit: !!localEdit, crop });
+            const constraints = { pairedKind: paired?.kind, hasProtection: payload.regions.length !== editRegionCount, localEdit: !!localEdit, crop };
+            const issue = functionEdit ? "" : regionEditIssue(payload.editMode, selectedImageProfile?.references, payload.size, constraints);
             if (issue) {
                 message.error(issue);
                 return;
@@ -874,22 +876,36 @@ export function useCanvasMediaTools({
                 return;
             }
             const useAnnotatedReference = !composed && !paired && maxReferenceImages >= 2;
-            const generationConfig = {
+            let generationConfig: AiConfig = {
                 ...baseGenerationConfig,
                 ...payload.generationConfig,
                 model: selectedModel,
                 imageModel: selectedModel,
                 quality: payload.generationConfig?.quality ?? (selectedModel === baseGenerationConfig.model ? baseGenerationConfig.quality : modelDefaults.quality),
                 imageResolution: payload.generationConfig?.imageResolution ?? (selectedModel === baseGenerationConfig.model ? baseGenerationConfig.imageResolution : modelDefaults.imageResolution),
-                count: paired || localEdit ? (payload.generationConfig?.count ?? baseGenerationConfig.count) : String(payload.generationConfig?.count || 1),
+                count: functionEdit ? (payload.generationConfig?.count ?? baseGenerationConfig.count) : String(payload.generationConfig?.count || 1),
                 // 原图像素尺寸不是模型的输出尺寸合同；非高级设置时使用模型默认尺寸，避免把节点尺寸误发给上游。
                 size: payload.generationConfig?.size || node.metadata?.size || modelDefaults.size,
             };
-            const checkCount = () => (paired || localEdit ? batchImageCountIssue(generationConfig.count, currentGenerationBatchLimit()) : "");
-            const countIssue = checkCount();
-            if (countIssue) {
-                message.error(countIssue);
-                return;
+            const checkFunctionOrder = () => {
+                if (!payload.requestSpec) throw new Error("请重新打开选区确认生成设置");
+                const config = { ...currentEffectiveConfig(), ...localEditSettings(generationConfig), imageModel: generationConfig.model, taskWorkflowProvider: "model" as const };
+                const { issue, spec } = reviewRegionImageEdit(config, paired ? 2 : 1, currentGenerationBatchLimit());
+                if (!spec) throw new Error(issue);
+                assertConfirmedImageRequestSpec(payload.requestSpec, spec);
+                const profile = modelCapabilityConfigFor(config, config.model).image;
+                const modeIssue = regionEditIssue(payload.editMode, profile?.references, payload.size, constraints);
+                if (modeIssue) throw new Error(modeIssue);
+                if (payload.editMode === "crop" && !resolveModelRequestConfig(config, config.model).cropRedraw) throw new Error("当前型号不支持裁片重绘");
+                return config;
+            };
+            if (functionEdit) {
+                try {
+                    generationConfig = checkFunctionOrder();
+                } catch (error) {
+                    message.error(generationErrorMessage(error));
+                    return;
+                }
             }
             if (!isAiConfigReady(generationConfig, generationConfig.model)) {
                 navigateToSettings({ continueCreation: true });
@@ -988,8 +1004,7 @@ export function useCanvasMediaTools({
                                     mask,
                                     signal: controller.signal,
                                     beforeTaskCreate: () => {
-                                        const issue = checkCount();
-                                        if (issue) throw new Error(issue);
+                                        if (functionEdit) checkFunctionOrder();
                                         if (paired) currentPairedEditInputs(paired, nodesRef.current, connectionsRef.current);
                                         if (localEdit) currentLocalEditInput(localEdit, nodesRef.current, connectionsRef.current);
                                     },

@@ -6,7 +6,8 @@ import { AppModal } from "@/components/ui/product/app-modal";
 import { Tooltip } from "@/components/ui/base/tooltip";
 import { ModelPicker } from "@/components/model-picker";
 import { CachedResourceImage } from "@/components/cached-resource-image";
-import { batchImageCountIssue } from "@/lib/canvas/canvas-batch-image-model";
+import { reviewRegionImageEdit } from "@/lib/canvas/canvas-image-edit-order";
+import type { ImageRequestSpec } from "@/lib/image-request-size.mjs";
 import type { PairedEditSession } from "@/lib/canvas/paired-region-edit";
 import { CanvasNodeType } from "@/types/canvas";
 import { canRestoreLocalEditDraft, createLocalEditDraft, localEditSettings, type LocalEditBinding, type LocalEditDraft } from "@/lib/canvas/local-edit";
@@ -48,6 +49,7 @@ import {
 import { imageToDataUrl } from "@/services/image-storage";
 import { resolveModelRequestConfig, selectableModelsByCapability, type AiConfig } from "@/stores/use-config-store";
 import { CanvasImageSettingsPopover } from "./canvas-image-settings-popover";
+import { CanvasBatchImageEstimate } from "./canvas-function-generation-settings";
 import { CanvasResourceMentionTextarea } from "./canvas-resource-mention-textarea";
 import "./canvas-node-region-edit-dialog.css";
 
@@ -65,6 +67,7 @@ export type CanvasImageRegionEditPayload = {
     /** 透明像素为可编辑区域；仅在模型支持蒙版时提交。 */
     maskDataUrl: string;
     generationConfig?: Partial<Pick<AiConfig, "model" | "imageModel" | "size" | "quality" | "imageResolution" | "imageParameters" | "count" | "transparentBackground">>;
+    requestSpec?: ImageRequestSpec;
 };
 
 type RegionEditorProps = {
@@ -272,9 +275,11 @@ function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSave
     const protocol = singleCrop ? resolveModelRequestConfig(submitSettings, submitSettings.model).interfaceType : undefined;
     const frame = singleCrop ? strictCropFrame(imageProfile, protocol, submitSettings) : undefined;
     const outputSizeIssue = singleCrop && !frame ? "请在生成设置选择固定画幅；自动尺寸不能用于裁片。" : "";
-    const countIssue = pairedEdit || localEdit ? batchImageCountIssue(submitSettings.count, countLimit) : "";
+    const referenceCount = pairedEdit || (submitMode === "reference" && (imageProfile?.references.maxImages ?? 0) >= 2) ? 2 : 1;
+    const functionOrder = pairedEdit || localEdit ? reviewRegionImageEdit(submitSettings, referenceCount, countLimit) : undefined;
+    const countIssue = functionOrder?.countIssue;
     const correctedCount = Number(submitSettings.count) > countLimit ? countLimit : 1;
-    const issue = (!cropOffer && modelIssue) || (size ? regionEditIssue(submitMode, imageProfile?.references, size, { pairedKind: pairedEdit?.kind, hasProtection, localEdit: !!localEdit, crop }) : "") || outputSizeIssue || countIssue;
+    const issue = (!cropOffer && modelIssue) || (size ? regionEditIssue(submitMode, imageProfile?.references, size, { pairedKind: pairedEdit?.kind, hasProtection, localEdit: !!localEdit, crop }) : "") || outputSizeIssue || functionOrder?.issue;
     const instructionIssue = regionInstructionIssue(trimmedPrompt);
     const canSubmit = Boolean(source && editRegions.length && !instructionIssue && !issue);
     const frameChoice = outputSizeIssue && !missingModel ? suggestedCropFrame(imageProfile, protocol, settings) : undefined;
@@ -456,6 +461,7 @@ function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSave
                 annotatedDataUrl,
                 maskDataUrl,
                 generationConfig: { ...localEditSettings(submitSettings), imageModel: submitSettings.model },
+                requestSpec: functionOrder?.spec,
             });
         });
 
@@ -856,7 +862,7 @@ function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSave
                                     />
                                     <CanvasImageSettingsPopover
                                         config={settings}
-                                        referenceCounts={[pairedEdit || (submitMode === "reference" && (imageProfile?.references.maxImages ?? 0) >= 2) ? 2 : 1]}
+                                        referenceCounts={[referenceCount]}
                                         countLimit={pairedEdit || localEdit ? countLimit : undefined}
                                         placement="topLeft"
                                         buttonClassName="!h-9 !max-w-full !min-w-0 !justify-start !rounded-[var(--r-lg)] !px-2 !text-[var(--fs-caption)]"
@@ -866,6 +872,7 @@ function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSave
                             </details>
                         )}
                         <div className="rgn-footer-row" role="group" aria-label="编辑器操作">
+                            {canSubmit && functionOrder?.spec && <CanvasBatchImageEstimate config={{ ...submitSettings, count: "1" }} referenceCounts={Array<number>(Number(submitSettings.count)).fill(referenceCount)} />}
                             {localEdit && (
                                 <Button
                                     loading={action === "save"}

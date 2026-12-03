@@ -56,8 +56,6 @@ export function CanvasFunctionGenerationSettings({
     const settings = useMemo<AiConfig>(() => ({ ...config, ...nodeBatchImageSelection(config, values, requireTransparent), taskWorkflowProvider: "model" }), [config, values, requireTransparent]);
     const model = settings.model;
     const theme = canvasThemes[useActiveTheme()];
-    const userId = useUserStore((state) => state.user?.id);
-    const creditsEnabled = useUserStore((state) => state.features.creditsEnabled);
     const effectiveCountLimit = Math.max(1, Math.min(countLimit ?? accountLimit, accountLimit));
     const countPerRow = oneImagePerRow ? 1 : Number(settings.count);
     const needs = orderReferenceCounts?.length ? { references: Math.max(...orderReferenceCounts), referenceCounts: orderReferenceCounts, transparent: requireTransparent } : undefined;
@@ -112,21 +110,24 @@ export function CanvasFunctionGenerationSettings({
                 <p role="alert" className="mt-1 text-xs text-destructive">
                     {issue}
                 </p>
-            ) : needs && creditsEnabled && userId && !disabled ? (
-                <CanvasBatchImageEstimate config={orderConfig} referenceCounts={needs.referenceCounts} userId={userId} />
+            ) : needs && !disabled ? (
+                <CanvasBatchImageEstimate config={orderConfig} referenceCounts={needs.referenceCounts} />
             ) : null}
         </div>
     );
 }
 
-function CanvasBatchImageEstimate({ config, referenceCounts, userId }: { config: AiConfig; referenceCounts: number[]; userId: string }) {
-    const plan = batchImageQuotePlan(referenceCounts, (input) => systemModelQuoteRequest(config, config.model, "image", { input }));
+export function CanvasBatchImageEstimate({ config, referenceCounts }: { config: AiConfig; referenceCounts: number[] }) {
+    const userId = useUserStore((state) => state.user?.id);
+    const creditsEnabled = useUserStore((state) => state.features.creditsEnabled);
+    const plan = creditsEnabled && userId ? batchImageQuotePlan(referenceCounts, (input) => systemModelQuoteRequest(config, config.model, "image", { input })) : undefined;
     const quote = useQuery({
         queryKey: ["canvas-batch-image-quote", userId, config.model, plan],
         enabled: Boolean(plan),
         retry: false,
         queryFn: ({ signal }) => batchImageQuoteTotal(plan!, quoteModel, signal),
     });
+    if (!creditsEnabled || !userId) return null;
     return (
         <p role="status" className="mt-1 text-xs text-muted-foreground">
             {!plan || quote.isError ? "暂无法估算积分" : quote.data === undefined ? "正在估算积分…" : `预计 ${formatCompactCredits(quote.data * Number(config.count))} 积分`}
