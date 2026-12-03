@@ -561,22 +561,22 @@ async function runChecks() {
     context = await browser.newContext(contextOptions);
     page = await context.newPage();
     observe(page);
-    if (!["paired", "transfer"].includes(checkMode)) await checkPalette({ browser, contextOptions, origin, fixture, project, waitForSave });
+    if (!["paired", "transfer", "paired-count-limit"].includes(checkMode)) await checkPalette({ browser, contextOptions, origin, fixture, project, waitForSave });
     assert.deepEqual(unexpected, []);
     if (checkMode === "palette") return;
-    for (const kind of checkMode === "transfer" ? ["object-transfer"] : ["object-transfer", "model-try-on"]) {
+    for (const kind of ["transfer", "paired-count-limit"].includes(checkMode) ? ["object-transfer"] : ["object-transfer", "model-try-on"]) {
         const pairedContext = await browser.newContext(contextOptions);
         try {
             const pairedPage = await pairedContext.newPage();
             observe(pairedPage);
-            await checkPairedRegionEdit({ page: pairedPage, context: pairedContext, origin, mediaOrigin, files, project, asset, sourceId, fixture, fashionAssets, waitForSave }, kind);
+            await checkPairedRegionEdit({ page: pairedPage, context: pairedContext, origin, mediaOrigin, files, project, asset, sourceId, fixture, fashionAssets, waitForSave, countLimitOnly: checkMode === "paired-count-limit" }, kind);
             assert.deepEqual(unexpected, []);
             assert.deepEqual(pageErrors, []);
         } finally {
             await pairedContext.close();
         }
     }
-    if (checkMode === "paired" || checkMode === "transfer") return;
+    if (["paired", "transfer", "paired-count-limit"].includes(checkMode)) return;
     await checkPrintEdges({ browser, contextOptions, origin, mediaOrigin, project, asset, fixture, files, downloadPNG, waitForSave });
     assert.equal(uploadKeys.length, 0, "local print comparison must not upload");
     assert.deepEqual(unexpected, []);

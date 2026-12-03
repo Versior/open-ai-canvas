@@ -51,7 +51,7 @@ export function PairedRegionEditNodeContent({ kind, node, inputs, originals, onC
         <FunctionCard
             tool={kind}
             title={title}
-            detail={transfer ? "将来源物件放入目标底图的选区" : "只替换选区内的衣物"}
+            detail={transfer ? "将来源物件放入目标底图的选区" : "用参考图更换人物衣物"}
             actions={
                 <>
                     <label className="canvas-function-consent">

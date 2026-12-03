@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 
 // The host supplies only loopback media and a disposable project. Never forward a task, quote or upload.
-export async function checkPairedRegionEdit({ page, context, origin, mediaOrigin, files, project, asset, sourceId, fixture, fashionAssets, waitForSave }, kind) {
+export async function checkPairedRegionEdit({ page, context, origin, mediaOrigin, files, project, asset, sourceId, fixture, fashionAssets, waitForSave, countLimitOnly = false }, kind) {
     const transfer = kind === "object-transfer";
     const garmentId = transfer ? "transfer-item" : "try-on-garment";
     const garment = await page.evaluate(() => {
@@ -44,14 +44,19 @@ export async function checkPairedRegionEdit({ page, context, origin, mediaOrigin
         position: { x: 570, y: 140 },
         width: 388,
         height: 580,
-        metadata: { [transfer ? "transferTargetId" : "tryOnPersonId"]: "source", model: "local-try-on::try-on-false" },
+        metadata: { [transfer ? "transferTargetId" : "tryOnPersonId"]: "source", model: "local-try-on::try-on-false", ...(countLimitOnly && { count: 2 }) },
     });
     draft.nodes.push({ ...draft.nodes[0], id: "same-original-copy" });
     draft.connections = [{ id: "source-paired", fromNodeId: "source", toNodeId: toolId }];
     fashionAssets.set(draft.id, new Map([personAsset, garmentAsset].map((a) => [a.id, a])));
     await context.route(/^https?:/, fixture(draft, personAsset));
+    if (countLimitOnly) {
+        await context.route(`${origin}/api/auth/session`, (route) =>
+            route.fulfill({ json: { code: 0, data: { user: { id: "region-tester", username: "region-tester", role: "user", status: "active" }, runtimeLimits: { activeTaskLimit: 1, resourceUploadMB: 50, recycleBinRetentionDays: 30 } } } }),
+        );
+    }
     const { uploads, tasks } = await interceptStrictRequests(context, origin, 2);
-    await exercisePairedEdit({ page, origin, files, sourceId, waitForSave, draft, uploads, tasks, garmentAsset, garmentId, transfer, kind });
+    await exercisePairedEdit({ page, origin, files, sourceId, waitForSave, draft, uploads, tasks, garmentAsset, garmentId, transfer, kind, countLimitOnly });
 }
 
 export async function interceptStrictRequests(context, origin, maxImages, dimensions = { original: [640, 360], mask: [640, 360] }) {
@@ -111,7 +116,7 @@ export async function interceptRegionWrites(context, origin, dimensions) {
     return { tasks, uploads };
 }
 
-async function exercisePairedEdit({ page, origin, files, sourceId, waitForSave, draft, uploads, tasks, garmentAsset, garmentId, transfer, kind }) {
+async function exercisePairedEdit({ page, origin, files, sourceId, waitForSave, draft, uploads, tasks, garmentAsset, garmentId, transfer, kind, countLimitOnly }) {
     const name = transfer ? "万物迁移" : "模特换装";
     const subject = "右侧的条纹手提包";
     await page.goto(`${origin}/canvas/${draft.id}`, { waitUntil: "domcontentloaded" });
@@ -167,11 +172,19 @@ async function exercisePairedEdit({ page, origin, files, sourceId, waitForSave, 
     await consent.check();
     assert.equal(await card.getByRole("button", { name: "透明素材贴入", exact: true }).count(), 0);
     await open.click();
-    await dialog.getByText(/选区提供位置，图片模型生成整张成品/).waitFor();
+    if (!countLimitOnly) await dialog.getByText(/选区提供位置，图片模型生成整张成品/).waitFor();
     await dialog.getByText("按像素添加区域", { exact: true }).click();
     const referenceCoords = dialog.getByRole("group", { name: "原图像素坐标" });
     for (const [i, field] of ["左", "上", "宽", "高"].entries()) await referenceCoords.getByRole("spinbutton", { name: field, exact: true }).fill(String([205, 180, 121, 148][i]));
     await referenceCoords.getByRole("button", { name: "添加修改区" }).click();
+    if (countLimitOnly) {
+        assert.equal(await generate.isDisabled(), true, "保存的两张超出当前账号上限，选区编辑器不能提交");
+        await dialog.getByText("生成张数须为 1 张", { exact: true }).waitFor();
+        assert.deepEqual([tasks.length, uploads.size], [0, 0]);
+        await dialog.getByRole("button", { name: "改为 1 张", exact: true }).click();
+        await waitForSave(() => tool().metadata.count === 1, "手动调整的张数应写回同一功能节点");
+        assert.equal(await dialog.locator(".rgn-box").count(), 1);
+    }
     await generate.click();
     await waitForSave(() => tasks.length === 1, `${name}应向选定的双参考图模型发出一次请求`);
     const referenceTask = tasks.shift();
@@ -184,6 +197,10 @@ async function exercisePairedEdit({ page, origin, files, sourceId, waitForSave, 
     );
     assert.equal(uploads.size, 0);
     await dialog.waitFor({ state: "hidden" });
+    if (countLimitOnly) {
+        console.log(`PASS Chrome: ${name} blocked the old two-image selection under a one-task limit and sent exactly one image with both originals after an explicit count change.`);
+        return;
+    }
     await card.locator('button[aria-haspopup="listbox"]').click();
     const menu = page.getByRole("listbox");
     await menu.getByRole("button", { name: /回环试穿/ }).click();

@@ -49,6 +49,7 @@ import {
 } from "@/lib/canvas/canvas-image-layer-plan";
 import { imageLayerBackgroundPatch, imageLayerExtractionTargets, resolveImageLayerExtractions } from "@/lib/canvas/canvas-image-layer-strategy";
 import { buildAngleLabel, buildAnglePrompt, createCanvasNode } from "@/lib/canvas/canvas-project-domain";
+import { batchImageCountIssue } from "@/lib/canvas/canvas-batch-image-model";
 import { validateVideoSegmentBatch } from "@/lib/canvas/canvas-video-regeneration";
 import { videoEnhanceTaskInput, type VideoEnhanceParams } from "@/lib/canvas/canvas-video-enhance";
 import { videoDepthTaskInput, type VideoDepthParams } from "@/lib/canvas/canvas-video-depth";
@@ -67,6 +68,7 @@ import { buildVideoFrameNodes } from "@/lib/canvas/canvas-video-frame-nodes";
 import { mergeVideos, type MergeVideoProgress } from "@/lib/canvas/canvas-video-merge";
 import { extractVideoAudio, trimVideoSegment } from "@/lib/canvas/canvas-video-segment";
 import { generationErrorMessage } from "@/lib/generation-error";
+import { currentGenerationBatchLimit } from "@/lib/generation-batch-limit";
 import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
 import { defaultImageParamsForModel } from "@/lib/model-selection";
 import { navigateToSettings } from "@/lib/settings-navigation";
@@ -879,10 +881,16 @@ export function useCanvasMediaTools({
                 imageModel: selectedModel,
                 quality: payload.generationConfig?.quality ?? (selectedModel === baseGenerationConfig.model ? baseGenerationConfig.quality : modelDefaults.quality),
                 imageResolution: payload.generationConfig?.imageResolution ?? (selectedModel === baseGenerationConfig.model ? baseGenerationConfig.imageResolution : modelDefaults.imageResolution),
-                count: String(payload.generationConfig?.count || 1),
+                count: paired || localEdit ? (payload.generationConfig?.count ?? baseGenerationConfig.count) : String(payload.generationConfig?.count || 1),
                 // 原图像素尺寸不是模型的输出尺寸合同；非高级设置时使用模型默认尺寸，避免把节点尺寸误发给上游。
                 size: payload.generationConfig?.size || node.metadata?.size || modelDefaults.size,
             };
+            const checkCount = () => (paired || localEdit ? batchImageCountIssue(generationConfig.count, currentGenerationBatchLimit()) : "");
+            const countIssue = checkCount();
+            if (countIssue) {
+                message.error(countIssue);
+                return;
+            }
             if (!isAiConfigReady(generationConfig, generationConfig.model)) {
                 navigateToSettings({ continueCreation: true });
                 return;
@@ -980,6 +988,8 @@ export function useCanvasMediaTools({
                                     mask,
                                     signal: controller.signal,
                                     beforeTaskCreate: () => {
+                                        const issue = checkCount();
+                                        if (issue) throw new Error(issue);
                                         if (paired) currentPairedEditInputs(paired, nodesRef.current, connectionsRef.current);
                                         if (localEdit) currentLocalEditInput(localEdit, nodesRef.current, connectionsRef.current);
                                     },

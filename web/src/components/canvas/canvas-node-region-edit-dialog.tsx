@@ -6,12 +6,14 @@ import { AppModal } from "@/components/ui/product/app-modal";
 import { Tooltip } from "@/components/ui/base/tooltip";
 import { ModelPicker } from "@/components/model-picker";
 import { CachedResourceImage } from "@/components/cached-resource-image";
+import { batchImageCountIssue } from "@/lib/canvas/canvas-batch-image-model";
 import type { PairedEditSession } from "@/lib/canvas/paired-region-edit";
 import { CanvasNodeType } from "@/types/canvas";
 import { canRestoreLocalEditDraft, createLocalEditDraft, localEditSettings, type LocalEditBinding, type LocalEditDraft } from "@/lib/canvas/local-edit";
 import { configuredModelDisplayName, defaultImageParamsForModel } from "@/lib/model-selection";
 import { exactModelOptionLabel } from "@/lib/model-picker-groups";
 import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
+import { useGenerationBatchLimit } from "@/lib/generation-batch-limit";
 import { loadRasterImage } from "@/lib/image-raster";
 import type { PixelSize } from "@/lib/canvas/image-operation-plan";
 import type { CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
@@ -115,6 +117,7 @@ function focusEditorEnd(container: HTMLElement | null) {
 }
 
 function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSaveDraft, onSettingsChange, onClose, onConfirm }: RegionEditorProps) {
+    const countLimit = Math.min(15, useGenerationBatchLimit());
     const transfer = pairedEdit?.kind === CanvasNodeType.ObjectTransfer;
     const title = transfer ? "万物迁移" : pairedEdit ? "模特换装" : localEdit ? "局部修改" : "区域标注";
     const surfaceRef = useRef<HTMLDivElement>(null);
@@ -269,7 +272,9 @@ function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSave
     const protocol = singleCrop ? resolveModelRequestConfig(submitSettings, submitSettings.model).interfaceType : undefined;
     const frame = singleCrop ? strictCropFrame(imageProfile, protocol, submitSettings) : undefined;
     const outputSizeIssue = singleCrop && !frame ? "请在生成设置选择固定画幅；自动尺寸不能用于裁片。" : "";
-    const issue = (!cropOffer && modelIssue) || (size ? regionEditIssue(submitMode, imageProfile?.references, size, { pairedKind: pairedEdit?.kind, hasProtection, localEdit: !!localEdit, crop }) : "") || outputSizeIssue;
+    const countIssue = pairedEdit || localEdit ? batchImageCountIssue(submitSettings.count, countLimit) : "";
+    const correctedCount = Number(submitSettings.count) > countLimit ? countLimit : 1;
+    const issue = (!cropOffer && modelIssue) || (size ? regionEditIssue(submitMode, imageProfile?.references, size, { pairedKind: pairedEdit?.kind, hasProtection, localEdit: !!localEdit, crop }) : "") || outputSizeIssue || countIssue;
     const instructionIssue = regionInstructionIssue(trimmedPrompt);
     const canSubmit = Boolean(source && editRegions.length && !instructionIssue && !issue);
     const frameChoice = outputSizeIssue && !missingModel ? suggestedCropFrame(imageProfile, protocol, settings) : undefined;
@@ -692,6 +697,18 @@ function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSave
                                         使用固定画幅 · {frameChoice.width} × {frameChoice.height}
                                     </button>
                                 )}
+                                {countIssue && issue === countIssue && (
+                                    <button
+                                        type="button"
+                                        className="rgn-verified-choice"
+                                        onClick={() => {
+                                            updateOptions({ count: String(correctedCount) });
+                                            setError("");
+                                        }}
+                                    >
+                                        改为 {correctedCount} 张
+                                    </button>
+                                )}
                             </div>
                             {!localEdit && hasProtection && <small>移除全部保护区后才能切换参考重绘。</small>}
                         </section>
@@ -840,6 +857,7 @@ function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSave
                                     <CanvasImageSettingsPopover
                                         config={settings}
                                         referenceCounts={[pairedEdit || (submitMode === "reference" && (imageProfile?.references.maxImages ?? 0) >= 2) ? 2 : 1]}
+                                        countLimit={pairedEdit || localEdit ? countLimit : undefined}
                                         placement="topLeft"
                                         buttonClassName="!h-9 !max-w-full !min-w-0 !justify-start !rounded-[var(--r-lg)] !px-2 !text-[var(--fs-caption)]"
                                         onConfigChange={(key, value) => updateOptions({ [key]: value })}
