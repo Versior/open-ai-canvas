@@ -123,15 +123,19 @@ html:not(.dark) .canvas-node-shell[data-node-state="idle"]:has(> .canvas-functio
     gap: var(--space-2);
     justify-content: space-between;
 }
-.studio-controls :is(input:not([type]), select) {
+.studio-controls :is(input:not([type]), select, textarea) {
     border: 1px solid var(--border);
     border-radius: var(--r-md);
     background: var(--background);
     padding: var(--space-1) var(--space-2);
 }
-.studio-controls input:not([type]) {
+.studio-controls :is(input:not([type]), textarea) {
     flex: 1 0 100%;
     min-width: 0;
+}
+.studio-controls textarea {
+    resize: none;
+    overscroll-behavior: contain;
 }
 .studio-range input {
     min-width: 0;

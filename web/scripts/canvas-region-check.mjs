@@ -479,7 +479,7 @@ async function runChecks() {
         else if (checkMode === "batch-cell-layout") await checkBatchCellAlignment({ browser, contextOptions, origin, project, fixture, observe });
         else if (checkMode === "image-settings") await checkImageSettingsMatrix({ browser, contextOptions, origin, project, fixture, observe });
         else if (checkMode === "batch-storyboard-order") await checkStoryboardTableOrder({ page, context, origin, project, fixture, waitForSave, sourceId });
-        else await checkStudioDirectOrder({ page, context, origin, project, fixture, waitForSave, sourceId, files, taskScenario: checkMode === "studio-order" ? undefined : checkMode });
+        else await checkStudioDirectOrder({ page, context, browser, contextOptions, observe, origin, project, fixture, waitForSave, sourceId, files, taskScenario: checkMode === "studio-order" ? undefined : checkMode });
         assert.deepEqual(unexpected, []);
         assert.deepEqual(pageErrors, []);
         return;

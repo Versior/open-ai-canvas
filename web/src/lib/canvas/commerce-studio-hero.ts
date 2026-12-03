@@ -2,7 +2,10 @@ import { STUDIO_TYPE_STACK, wrapStudioText } from "@/lib/ecommerce-studio/typese
 import { checkRasterSize } from "./commerce-studio-raster";
 
 export async function renderStudioHeroPng(photo: Blob, copy: string) {
-    if (!copy.trim() || Array.from(copy.trim()).length > 60) throw new Error("主图需要 1–60 字已核实的卖点");
+    const text = copy.trim();
+    if (!text || Array.from(text).length > 60) throw new Error("主图需要 1–60 字已核实的卖点");
+    // 粘贴的换行保留词间距，成品按实际画幅重新断行。
+    const typesetText = text.replace(/\s+/gu, " ");
     const bitmap = await createImageBitmap(photo);
     try {
         const { width, height } = bitmap;
@@ -19,7 +22,7 @@ export async function renderStudioHeroPng(photo: Blob, copy: string) {
         for (let fontSize = Math.min(112, Math.floor(width * 0.07), Math.floor(height * 0.07)); fontSize >= 6; fontSize--) {
             ctx.font = `600 ${fontSize}px ${STUDIO_TYPE_STACK}`;
             const measure = (value: string) => ctx.measureText(value);
-            const lines = wrapStudioText(copy.trim(), textWidth, (value) => measure(value).width);
+            const lines = wrapStudioText(typesetText, textWidth, (value) => measure(value).width);
             const glyphBounds = lines.map(measure);
             const ascent = Math.max(0, ...glyphBounds.map((metrics) => metrics.actualBoundingBoxAscent));
             const descent = Math.max(0, ...glyphBounds.map((metrics) => metrics.actualBoundingBoxDescent));

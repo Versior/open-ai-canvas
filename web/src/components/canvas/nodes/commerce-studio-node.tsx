@@ -257,25 +257,22 @@ export function CommerceStudioNode({ kind, node, inputs, originals, nodeById, on
                 </>
             ) : (
                 <fieldset className="studio-controls" disabled={locked} data-canvas-no-zoom onMouseDown={(e) => e.stopPropagation()}>
-                    <label>
-                        {kind === "studio-hero" ? "已核实的卖点" : kind === "studio-detail" ? "特写部位" : kind === "studio-lineart" ? "线稿要求" : kind === "studio-scene" ? "新场景" : "拍摄要求（可选）"}
-                        <input
-                            value={brief}
-                            maxLength={kind === "studio-hero" ? 60 : 500}
-                            onChange={(e) => set({ brief: e.target.value })}
-                            placeholder={
-                                kind === "studio-hero"
-                                    ? "例如：双侧拉链口袋"
-                                    : kind === "studio-detail"
-                                      ? "例如：袖口双排明线与包边"
-                                      : kind === "studio-lineart"
-                                        ? "例如：细黑线，强调裁片和接缝"
-                                        : kind === "studio-scene"
-                                          ? "例如：临窗陈列桌，柔和侧光"
-                                          : "背景、光线或展示风格"
-                            }
-                        />
-                    </label>
+                    {kind === "studio-hero" ? (
+                        <label>
+                            已核实的卖点
+                            <textarea rows={3} value={brief} maxLength={60} onChange={(e) => set({ brief: e.target.value })} placeholder="例如：双侧拉链口袋" data-canvas-wheel-scroll />
+                        </label>
+                    ) : (
+                        <label>
+                            {kind === "studio-detail" ? "特写部位" : kind === "studio-lineart" ? "线稿要求" : kind === "studio-scene" ? "新场景" : "拍摄要求（可选）"}
+                            <input
+                                value={brief}
+                                maxLength={500}
+                                onChange={(e) => set({ brief: e.target.value })}
+                                placeholder={kind === "studio-detail" ? "例如：袖口双排明线与包边" : kind === "studio-lineart" ? "例如：细黑线，强调裁片和接缝" : kind === "studio-scene" ? "例如：临窗陈列桌，柔和侧光" : "背景、光线或展示风格"}
+                            />
+                        </label>
+                    )}
                     {angles && (
                         <div className="studio-choices" role="group" aria-label="拍摄角度">
                             {(Object.entries(studioViews) as [StudioView, string][]).map(([v, label]) => (

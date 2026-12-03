@@ -3,10 +3,10 @@ import { encode } from "fast-png";
 import { addFunctionNode, functionGroups, functionLibrary } from "./canvas-function-library.mjs";
 import { interceptStrictRequests } from "./canvas-try-on-check.mjs";
 
-export async function checkStudioDirectOrder({ page, context, origin, project, fixture, waitForSave, sourceId, files, taskScenario }) {
+export async function checkStudioDirectOrder({ page, context, browser, contextOptions, observe, origin, project, fixture, waitForSave, sourceId, files, taskScenario }) {
     const draft = { ...structuredClone(project), id: "studio-direct-order" };
     const id = "hero";
-    const copy = "棉质短袖，圆领。轻软透气，领口包边，双层走线，宽松直筒，双侧口袋，袖口明线，日常通勤。";
+    const copy = ["纯棉", "圆领", "包边", "短袖", "清爽", "透气", "叠穿", "通勤", "休闲", "明线", "收口", "弹力", "柔软", "宽松", "简洁", "亲肤", "耐洗", "好搭", "口袋", "轻薄"].join("\n");
     if (taskScenario) {
         await page.addInitScript(() => {
             window.studioDrawnCopy = [];
@@ -76,7 +76,7 @@ export async function checkStudioDirectOrder({ page, context, origin, project, f
         assert.deepEqual([task.type, task.projectId], ["canvas_image", draft.id]);
         const { config, referenceImages, prompt } = task.input;
         assert.deepEqual([config.channelId, config.model, config.size, config.quality, String(config.count)], ["local-try-on", "try-on-true", "1024x1024", "high", "1"]);
-        assert.match(prompt, /棉质短袖，圆领/);
+        assert.ok(prompt.includes(copy));
         assert.match(prompt, /只输出商品照片.*后续排版/);
         assert.deepEqual(
             referenceImages.map((ref) => ref.storageKey),
@@ -137,11 +137,55 @@ export async function checkStudioDirectOrder({ page, context, origin, project, f
         }
         const lines = await page.evaluate(() => window.studioDrawnCopy);
         assert.ok(lines.every((line) => line.left >= Math.ceil(line.width * 0.07) && line.right <= line.width * 0.93 && line.top >= line.height * 0.6 && line.bottom < line.height));
-        assert.equal(lines.map((line) => line.text).join(""), copy.repeat(2));
-        await card.getByRole("button", { name: "再做一版", exact: true }).click();
-        assert.equal(await brief.inputValue(), copy);
-        assert.equal(tasks.length, 2, "重新打开编辑不会自动提交订单");
-        console.log("PASS Chrome: the complete Chinese copy fits in saved 640×360 and 314×400 PNGs. Lost-response retry recovered the original task and its batch. Revising keeps the original copy without submitting another order.");
+        assert.equal(
+            lines
+                .map((line) => line.text)
+                .join("")
+                .replace(/\s/gu, ""),
+            copy.replace(/\s/gu, "").repeat(2),
+        );
+
+        const reopened = await browser.newContext(contextOptions);
+        try {
+            const saved = structuredClone(draft);
+            await reopened.route(/^https?:/, fixture(saved));
+            await reopened.route(
+                (url) => url.origin === origin && url.pathname === "/api/tasks",
+                (route) => {
+                    const request = route.request();
+                    if (request.method() !== "GET") return route.fallback();
+                    const activeOnly = new URL(request.url()).searchParams.has("activeOnly");
+                    return route.fulfill({ json: { code: 0, msg: "", data: activeOnly ? [] : [...retry.records.values()] } });
+                },
+            );
+            const writes = [];
+            reopened.on("request", (request) => {
+                const url = new URL(request.url());
+                if (request.method() === "POST" && /^\/api\/(tasks|resources)(?:$|\/[^/]+\/retry$)/.test(url.pathname)) writes.push(url.pathname);
+            });
+            const freshPage = await reopened.newPage();
+            observe(freshPage);
+            const imageResponses = batch().items.map((item) => freshPage.waitForResponse((response) => new URL(response.url()).pathname === `/${item.resultStorageKey.slice("resource:".length)}`));
+            await freshPage.goto(`${origin}/canvas/${saved.id}`, { waitUntil: "domcontentloaded" });
+            const freshCard = freshPage.getByRole("region", { name: "卖点主图工作区" });
+            await freshCard.getByText("已就绪", { exact: true }).first().waitFor();
+            for (const [index, item] of batch().items.entries()) {
+                const output = saved.nodes.find((node) => node.id === item.nodeId)?.metadata;
+                assert.deepEqual([output?.taskId, output?.storageKey, output?.taskBillingStatus], [item.taskId, item.resultStorageKey, "settled"]);
+                assert.deepEqual(await (await imageResponses[index]).body(), retry.heroRenders.get(item.taskId));
+            }
+            await freshPage.getByRole("navigation", { name: "画布左侧菜单" }).getByRole("button", { name: "历史", exact: true }).click();
+            const history = freshPage.locator("#canvas-workspace-details");
+            await history.locator('button[aria-expanded="false"]').filter({ hasText: "已完成" }).first().click();
+            await history.getByText("已结算 3 积分", { exact: true }).waitFor();
+            await freshPage.getByRole("navigation", { name: "画布左侧菜单" }).getByRole("button", { name: "历史", exact: true }).click();
+            await freshCard.getByRole("button", { name: "再做一版", exact: true }).click();
+            assert.equal(await freshCard.getByRole("textbox", { name: "已核实的卖点" }).inputValue(), copy);
+            assert.deepEqual(writes, [], "重开画布及重新编辑时不应再次创建任务、重试或上传成品");
+        } finally {
+            await reopened.close();
+        }
+        console.log("PASS Chrome: both saved PNGs contain the full Chinese copy. A fresh browser reopens the original batch and its settled receipts, reads the same PNG bytes and can revise the same copy without submitting or uploading again.");
         return;
     }
     console.log("PASS Chrome: a saved hero card generated directly after reload; rapid double click saved one two-image batch with the selected model, size, quality and original. Requests stopped at the loopback task interface.");
@@ -155,6 +199,7 @@ async function interceptStudioTaskReceipts({ context, origin, files, sourceId, t
     const posts = [];
     const reads = [];
     const heroRenders = new Map();
+    const settled = { status: "settled", amountMicrocredits: 3_000_000, reservedMicrocredits: 3_000_000, chargedMicrocredits: 3_000_000, refundedMicrocredits: 0 };
     let showBilling = taskScenario !== "studio-billing-review";
     const ready = (id) => {
         const portrait = id === "hero-retry-recovered";
@@ -199,7 +244,7 @@ async function interceptStudioTaskReceipts({ context, origin, files, sourceId, t
                       retryInPlaceSupported: true,
                       billing: { status: uncertain ? "uncertain" : "refunded", amountMicrocredits: 3_000_000, reservedMicrocredits: 3_000_000, refundedMicrocredits: uncertain ? 0 : 3_000_000 },
                   }
-                : { ...queued, status: "succeeded", resultJson: ready("hero-retry-ready") },
+                : { ...queued, status: "succeeded", billing: settled, resultJson: ready("hero-retry-ready") },
         );
         return ok(route, queued);
     });
@@ -209,7 +254,7 @@ async function interceptStudioTaskReceipts({ context, origin, files, sourceId, t
         assert.equal(route.request().method(), "POST");
         assert.equal(task.status, "failed");
         posts.push(id);
-        records.set(id, { ...task, status: "succeeded", updatedAt: retriedAt, attempts: 2, error: undefined, resultJson: ready("hero-retry-recovered") });
+        records.set(id, { ...task, status: "succeeded", updatedAt: retriedAt, attempts: 2, error: undefined, billing: settled, resultJson: ready("hero-retry-recovered") });
         return route.abort("connectionreset");
     });
     await context.route(`${origin}/api/tasks/hero-qa-task-*`, (route) => {
@@ -224,6 +269,7 @@ async function interceptStudioTaskReceipts({ context, origin, files, sourceId, t
         posts,
         reads,
         heroRenders,
+        records,
         revealBilling() {
             showBilling = true;
         },
