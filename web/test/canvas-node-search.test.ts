@@ -105,6 +105,29 @@ describe("canvas node search", () => {
         for (const keyword of ["卖点主图成品", "hero-model", "服装成品"]) expect(searchCanvasNodes(nodes, keyword).map((item) => item.id)).toEqual([marked.id]);
     });
 
+    test("recognizes saved copies and archived versions only when they retain the source original", () => {
+        const prompt = "可能来自旧副本的提示词";
+        const original = node("hero", {
+            metadata: {
+                functionResultKind: CanvasNodeType.StudioHero,
+                storageKey: "resource:hero",
+                mediaVersions: [{ id: "v1", number: 1, createdAt: "", source: "generate", media: { storageKey: "resource:older-hero" } }],
+            },
+        });
+        const copy = (id: string, copiedFromNodeId: string, storageKey: string) => node(id, { metadata: { copiedFromNodeId, storageKey, prompt } });
+        const saved = copy("saved", original.id, "resource:hero");
+        const nested = copy("nested", saved.id, "resource:hero");
+        const version = copy("archived", original.id, "resource:older-hero");
+        const regenerated = copy("regenerated", original.id, "resource:new-picture");
+        const missing = copy("missing", "missing-source", "resource:hero");
+        const cycle = [copy("loop-1", "loop-2", "resource:hero"), copy("loop-2", "loop-1", "resource:hero")];
+        const nodes = [original, saved, nested, version, regenerated, missing, ...cycle];
+
+        expect(searchCanvasNodes(nodes, prompt).map((item) => item.id)).toEqual([regenerated.id, missing.id, ...cycle.map((item) => item.id)]);
+        for (const result of [saved, nested, version]) expect(canvasNodeSearchContext(result, nodes)).toBe("图片节点");
+        expect(canvasNodeSearchContext(regenerated, nodes)).toBe(prompt);
+    });
+
     test("search results expose distinct media types", () => {
         expect(canvasNodeSearchType(node("image", { type: CanvasNodeType.Image }))).toEqual({ kind: "image", label: "图片" });
         expect(canvasNodeSearchType(node("video", { type: CanvasNodeType.Video }))).toEqual({ kind: "video", label: "视频" });

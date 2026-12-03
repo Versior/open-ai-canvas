@@ -303,6 +303,7 @@ async function runChecks() {
     if (checkMode === "function-search") {
         const imageNode = project.nodes[0];
         const internal = "旧批次内部校验词";
+        const storedCopyPrompt = "旧副本内部校验词";
         const versionPrompt = "印花历史内部校验词";
         const ordinary = "普通图片校验词";
         const oldPrint = "print-archive";
@@ -313,6 +314,7 @@ async function runChecks() {
                 { ...imageNode, id: "search-root", title: "旧批次", metadata: { ...imageNode.metadata, batchSourceNodeId: "old-table", batchRowId: "old-row", batchChildIds: ["search-child"] } },
                 { ...imageNode, id: "search-child", title: "旧批次成品", metadata: { ...imageNode.metadata, batchRootId: "search-root", prompt: internal } },
                 { ...imageNode, id: "search-ordinary", title: "普通图片", metadata: { ...imageNode.metadata, prompt: ordinary } },
+                { ...imageNode, id: "stored-copy", title: "已保存的旧副本", metadata: { ...imageNode.metadata, copiedFromNodeId: "search-child", prompt: storedCopyPrompt } },
                 { ...imageNode, id: "print-tool", type: "print-extraction", title: "印花工具", position: { x: 600, y: 550 }, metadata: {} },
                 {
                     ...imageNode,
@@ -335,6 +337,10 @@ async function runChecks() {
         await page.keyboard.press("Control+f");
         const dialog = page.getByRole("dialog", { name: "搜索画布节点" });
         const search = dialog.getByRole("textbox");
+        await search.fill("已保存的旧副本");
+        const legacyCopy = dialog.getByRole("option").filter({ hasText: "已保存的旧副本" });
+        await legacyCopy.waitFor();
+        assert.equal(await legacyCopy.getByTitle(storedCopyPrompt, { exact: true }).count(), 0, "读取已有副本时应隐藏内部提示词");
         await search.fill("旧批次成品");
         const result = dialog.getByRole("option").filter({ hasText: "旧批次成品" });
         await result.waitFor();
@@ -344,7 +350,7 @@ async function runChecks() {
         await dialog.waitFor({ state: "hidden" });
         await page.keyboard.press("Control+c");
         await page.keyboard.press("Control+v");
-        const copied = () => draft.nodes.find((node) => node.metadata?.copiedFromNodeId === "search-child");
+        const copied = () => draft.nodes.find((node) => node.id !== "stored-copy" && node.metadata?.copiedFromNodeId === "search-child");
         await waitForSave(() => copied(), "剪贴板应保存独立的旧批次子图副本");
         assert.equal(copied().metadata.functionResultKind, "batch-table");
         assert.equal(copied().metadata.batchRootId, undefined);
@@ -363,6 +369,8 @@ async function runChecks() {
         await page.locator('[data-node-id="search-ordinary"]').waitFor();
         await page.keyboard.press("Control+f");
         await search.fill(internal);
+        await dialog.getByText("没有匹配节点", { exact: true }).waitFor();
+        await search.fill(storedCopyPrompt);
         await dialog.getByText("没有匹配节点", { exact: true }).waitFor();
         await search.fill(versionPrompt);
         await dialog.getByText("没有匹配节点", { exact: true }).waitFor();

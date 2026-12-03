@@ -4,7 +4,7 @@ import type { AiConfig } from "@/stores/use-config-store";
 import { canvasNodeCreatedAt, canvasNodeUpdatedAt } from "@/lib/canvas/canvas-node-timestamps";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
 import { nodeGenerationPrompt } from "@/lib/canvas/generation-contract";
-import { isCanvasFunctionImageResult } from "@/lib/canvas/canvas-image-source";
+import { isCanvasFunctionImageResult, type CanvasNodeLookup } from "@/lib/canvas/canvas-image-source";
 const searchTimeFormatter = new Intl.DateTimeFormat("zh-CN", {
     month: "2-digit",
     day: "2-digit",
@@ -15,13 +15,15 @@ const searchTimeFormatter = new Intl.DateTimeFormat("zh-CN", {
 
 export function searchCanvasNodes(nodes: CanvasNodeData[], query: string, limit = 80, config?: AiConfig) {
     const keyword = query.trim().toLocaleLowerCase();
-    return nodes
-        .filter((node) => !keyword || canvasNodeSearchTerms(node, nodes, config).some((value) => value.toLocaleLowerCase().includes(keyword)))
-        .toSorted((left, right) => timestampValue(canvasNodeUpdatedAt(right)) - timestampValue(canvasNodeUpdatedAt(left)))
-        .slice(0, keyword ? limit : Math.min(limit, 40));
+    let matches = nodes;
+    if (keyword) {
+        const nodeById = new Map(nodes.map((node) => [node.id, node]));
+        matches = nodes.filter((node) => canvasNodeSearchTerms(node, nodeById, config).some((value) => value.toLocaleLowerCase().includes(keyword)));
+    }
+    return matches.toSorted((left, right) => timestampValue(canvasNodeUpdatedAt(right)) - timestampValue(canvasNodeUpdatedAt(left))).slice(0, keyword ? limit : Math.min(limit, 40));
 }
 
-function searchableNodePrompt(node: CanvasNodeData, nodes?: readonly CanvasNodeData[]) {
+function searchableNodePrompt(node: CanvasNodeData, nodes?: CanvasNodeLookup) {
     return isCanvasFunctionImageResult(node, nodes) ? "" : nodeGenerationPrompt(node);
 }
 
@@ -68,12 +70,12 @@ export function canvasNodeSearchTimes(node: CanvasNodeData) {
     };
 }
 
-function canvasNodeSearchTerms(node: CanvasNodeData, nodes: readonly CanvasNodeData[], config?: AiConfig) {
+function canvasNodeSearchTerms(node: CanvasNodeData, nodeById: ReadonlyMap<string, CanvasNodeData>, config?: AiConfig) {
     return [
         node.title,
         node.type,
         getNodeListLabel(node.type),
-        searchableNodePrompt(node, nodes),
+        searchableNodePrompt(node, nodeById),
         node.metadata?.model,
         ...producedModelSearchTerms(node.metadata, config),
         node.metadata?.chapterTitle,

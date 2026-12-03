@@ -8,27 +8,53 @@ export function isCanvasImageSourceNode(node: CanvasNodeData | null | undefined)
     );
 }
 
-function directFunctionImageResultKind(node: CanvasNodeData | null | undefined, nodes?: readonly CanvasNodeData[]): CanvasNodeTypeId | undefined {
+export type CanvasNodeLookup = readonly CanvasNodeData[] | ReadonlyMap<string, CanvasNodeData>;
+
+function findNode(id: string | undefined, nodes?: CanvasNodeLookup) {
+    if (!id || !nodes) return;
+    return "get" in nodes ? nodes.get(id) : nodes.find((candidate) => candidate.id === id);
+}
+
+function directFunctionImageResultKind(node: CanvasNodeData | null | undefined, nodes?: CanvasNodeLookup): CanvasNodeTypeId | undefined {
     if (node?.type !== CanvasNodeType.Image) return;
     const meta = node.metadata;
     if (meta?.functionResultKind) return meta.functionResultKind;
     if (meta?.batchSourceNodeId && meta.batchRowId) return CanvasNodeType.BatchTable;
     if (meta?.transferNodeId) return CanvasNodeType.ObjectTransfer;
     if (meta?.tryOnNodeId) return CanvasNodeType.ModelTryOn;
-    if (meta?.copiedFromNodeId && meta.mimeType === "image/png" && nodes?.some((source) => source.id === meta.copiedFromNodeId && source.type === CanvasNodeType.PrintExtraction)) return CanvasNodeType.PrintExtraction;
+    if (meta?.mimeType === "image/png" && findNode(meta.copiedFromNodeId, nodes)?.type === CanvasNodeType.PrintExtraction) return CanvasNodeType.PrintExtraction;
 }
 
-export function canvasFunctionImageResultKind(node: CanvasNodeData | null | undefined, nodes?: readonly CanvasNodeData[]): CanvasNodeTypeId | undefined {
-    if (node?.type !== CanvasNodeType.Image) return;
+function knownFunctionImageResultKind(node: CanvasNodeData, nodes?: CanvasNodeLookup): CanvasNodeTypeId | undefined {
     const direct = directFunctionImageResultKind(node, nodes);
     if (direct) return direct;
-    const rootId = node.metadata?.batchRootId;
-    const root = rootId ? nodes?.find((candidate) => candidate.id === rootId) : undefined;
+    const root = findNode(node.metadata?.batchRootId, nodes);
     if (root?.metadata?.batchChildIds?.includes(node.id)) return directFunctionImageResultKind(root, nodes);
 }
 
+export function canvasFunctionImageResultKind(node: CanvasNodeData | null | undefined, nodes?: CanvasNodeLookup): CanvasNodeTypeId | undefined {
+    if (node?.type !== CanvasNodeType.Image) return;
+    const known = knownFunctionImageResultKind(node, nodes);
+    const storageKey = node.metadata?.storageKey;
+    let sourceId = node.metadata?.copiedFromNodeId;
+    if (known || !nodes || !storageKey || !sourceId) return known;
+
+    // 旧副本只记录上一个节点；重新出图后仍可能有复制关系，所以每一步都核对原件。
+    const visited = new Set([node.id]);
+    while (sourceId && !visited.has(sourceId)) {
+        const source = findNode(sourceId, nodes);
+        if (source?.type !== CanvasNodeType.Image) return;
+        const meta = source.metadata;
+        if (meta?.storageKey !== storageKey && !meta?.mediaVersions?.some(({ media }) => media.storageKey === storageKey)) return;
+        const kind = knownFunctionImageResultKind(source, nodes);
+        if (kind) return kind;
+        visited.add(sourceId);
+        sourceId = meta?.copiedFromNodeId;
+    }
+}
+
 /** 功能产出图保存订单参数供恢复，编辑入口在创建它的功能节点。 */
-export function isCanvasFunctionImageResult(node: CanvasNodeData | null | undefined, nodes?: readonly CanvasNodeData[]): boolean {
+export function isCanvasFunctionImageResult(node: CanvasNodeData | null | undefined, nodes?: CanvasNodeLookup): boolean {
     return Boolean(canvasFunctionImageResultKind(node, nodes));
 }
 
