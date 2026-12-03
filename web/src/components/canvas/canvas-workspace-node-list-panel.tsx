@@ -4,7 +4,7 @@ import { AudioLines, Clock3, FileText, Image, Layers, Pencil, Search, X } from "
 
 import { CanvasVideoPreviewImage } from "@/components/canvas/canvas-video-preview-image";
 import { WorkspaceState } from "@/components/layout/workspace-state";
-import { canvasNodeMaterialSummary, canvasNodeSearchContext, canvasNodeSearchTimes } from "@/lib/canvas/canvas-node-search";
+import { canvasNodeMaterialSummary, canvasNodeSearchTimes } from "@/lib/canvas/canvas-node-search";
 import type { AiConfig } from "@/stores/use-config-store";
 import { getNodeListLabel } from "@/lib/canvas/node-registry";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
@@ -70,7 +70,6 @@ export function CanvasWorkspaceNodeListPanel({
 const CanvasNodeListItem = memo(function CanvasNodeListItem({ node, config, active, onSelect }: { node: CanvasNodeData; config: AiConfig; active: boolean; onSelect: () => void }) {
     const times = canvasNodeSearchTimes(node);
     const materialSummary = canvasNodeMaterialSummary(node, config);
-    const context = canvasNodeSearchContext(node);
     return (
         <button
             type="button"

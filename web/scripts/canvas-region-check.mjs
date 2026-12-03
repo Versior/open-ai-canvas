@@ -300,6 +300,39 @@ async function runChecks() {
             return route.fulfill({ json: { code: 0, msg: "", data } });
         };
     const checkMode = process.argv[3];
+    if (checkMode === "function-search") {
+        const imageNode = project.nodes[0];
+        const internal = "旧批次内部校验词";
+        const ordinary = "普通图片校验词";
+        const draft = {
+            ...project,
+            nodes: [
+                { ...imageNode, id: "search-root", title: "旧批次", metadata: { ...imageNode.metadata, batchSourceNodeId: "old-table", batchRowId: "old-row", batchChildIds: ["search-child"] } },
+                { ...imageNode, id: "search-child", title: "旧批次成品", metadata: { ...imageNode.metadata, batchRootId: "search-root", prompt: internal } },
+                { ...imageNode, id: "search-ordinary", title: "普通图片", metadata: { ...imageNode.metadata, prompt: ordinary } },
+            ],
+            connections: [],
+        };
+        await context.route(/^https?:/, fixture(draft));
+        await page.goto(`${origin}/canvas/${draft.id}`, { waitUntil: "domcontentloaded" });
+        await page.locator('[data-node-id="search-ordinary"]').waitFor();
+        await page.keyboard.press("Control+f");
+        const dialog = page.getByRole("dialog", { name: "搜索画布节点" });
+        const search = dialog.getByRole("textbox");
+        await search.fill("旧批次成品");
+        const result = dialog.getByRole("option").filter({ hasText: "旧批次成品" });
+        await result.waitFor();
+        assert.ok(!(await result.innerText()).includes(internal));
+        assert.equal(await result.getByTitle(internal, { exact: true }).count(), 0);
+        await search.fill(internal);
+        await dialog.getByText("没有匹配节点", { exact: true }).waitFor();
+        await search.fill(ordinary);
+        await dialog.getByRole("option").getByTitle(ordinary, { exact: true }).waitFor();
+        assert.deepEqual(unexpected, []);
+        assert.deepEqual(pageErrors, []);
+        console.log("PASS Chrome: the canvas search hides legacy function image prompts from summaries and matches, while ordinary image prompts remain searchable.");
+        return;
+    }
     if (["image-settings", "studio-order", "batch-cell-layout", "batch-table-wiring"].includes(checkMode)) {
         if (checkMode === "batch-table-wiring") await checkBatchTableWiring({ browser, contextOptions, origin, project, fixture, observe, waitForSave, files, sourceId });
         else if (checkMode === "batch-cell-layout") await checkBatchCellAlignment({ browser, contextOptions, origin, project, fixture, observe });

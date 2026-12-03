@@ -86,7 +86,9 @@ export function CanvasNodeSearchModal({ open, nodes, onClose, onFocus }: { open:
             </div>
             <div id={RESULT_LIST_ID} role="listbox" aria-label="画布节点搜索结果" className="thin-scrollbar max-h-[54vh] overflow-y-auto overscroll-contain py-2">
                 {results.length ? (
-                    results.map((node, index) => <CanvasNodeSearchResult key={node.id} node={node} config={config} active={index === activeIndex} onActivate={() => setActiveIndex(index)} onSelect={() => focusNode(node)} />)
+                    results.map((node, index) => (
+                        <CanvasNodeSearchResult key={node.id} node={node} config={config} context={canvasNodeSearchContext(node, nodes)} active={index === activeIndex} onActivate={() => setActiveIndex(index)} onSelect={() => focusNode(node)} />
+                    ))
                 ) : (
                     <WorkspaceState icon="canvas" compact title="没有匹配节点" description="换一个节点、章节、镜头、模型或标签继续搜索。" />
                 )}
@@ -95,10 +97,9 @@ export function CanvasNodeSearchModal({ open, nodes, onClose, onFocus }: { open:
     );
 }
 
-const CanvasNodeSearchResult = memo(function CanvasNodeSearchResult({ node, config, active, onActivate, onSelect }: { node: CanvasNodeData; config: AiConfig; active: boolean; onActivate: () => void; onSelect: () => void }) {
+const CanvasNodeSearchResult = memo(function CanvasNodeSearchResult({ node, config, context, active, onActivate, onSelect }: { node: CanvasNodeData; config: AiConfig; context: string; active: boolean; onActivate: () => void; onSelect: () => void }) {
     const times = canvasNodeSearchTimes(node);
     const materialSummary = canvasNodeMaterialSummary(node, config);
-    const context = canvasNodeSearchContext(node);
     const nodeType = canvasNodeSearchType(node);
     return (
         <button

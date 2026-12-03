@@ -89,6 +89,22 @@ describe("canvas node search", () => {
         expect(canvasNodeSearchTimes(image)).toMatchObject({ createdAt: image.createdAt, updatedAt: image.updatedAt });
     });
 
+    test("hides function image prompts while keeping titles, models, tags and ordinary prompts searchable", () => {
+        const internal = "共用提示词";
+        const marked = node("hero", { title: "卖点主图成品", metadata: { functionResultKind: CanvasNodeType.StudioHero, prompt: internal, model: "hero-model", assetTags: ["服装成品"] } });
+        const root = node("batch-root", { metadata: { batchSourceNodeId: "table", batchRowId: "row", batchChildIds: ["batch-child"] } });
+        const child = node("batch-child", { metadata: { batchRootId: root.id, composerContent: internal } });
+        const printTool = node("print-tool", { type: CanvasNodeType.PrintExtraction });
+        const print = node("print-result", { metadata: { copiedFromNodeId: printTool.id, mimeType: "image/png", prompt: internal } });
+        const ordinary = node("image", { metadata: { prompt: internal } });
+        const nodes = [marked, root, child, printTool, print, ordinary];
+
+        expect(searchCanvasNodes(nodes, internal).map((item) => item.id)).toEqual([ordinary.id]);
+        for (const result of [marked, child, print]) expect(canvasNodeSearchContext(result, nodes)).toBe("图片节点");
+        expect(canvasNodeSearchContext(ordinary, nodes)).toBe(internal);
+        for (const keyword of ["卖点主图成品", "hero-model", "服装成品"]) expect(searchCanvasNodes(nodes, keyword).map((item) => item.id)).toEqual([marked.id]);
+    });
+
     test("search results expose distinct media types", () => {
         expect(canvasNodeSearchType(node("image", { type: CanvasNodeType.Image }))).toEqual({ kind: "image", label: "图片" });
         expect(canvasNodeSearchType(node("video", { type: CanvasNodeType.Video }))).toEqual({ kind: "video", label: "视频" });

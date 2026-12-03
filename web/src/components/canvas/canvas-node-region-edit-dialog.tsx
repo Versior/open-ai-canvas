@@ -132,6 +132,7 @@ function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSave
     const surfaceRef = useRef<HTMLDivElement>(null);
     const editorRef = useRef<HTMLDivElement>(null);
     const primaryRef = useRef<HTMLButtonElement>(null);
+    const transferPreviewRef = useRef<HTMLDivElement>(null);
     const offerDescriptionId = useId();
     const dragRef = useRef<DragState | null>(null);
     const dragBeforeRef = useRef<ImageEditRegion[] | null>(null);
@@ -168,6 +169,9 @@ function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSave
         setCutoutUrl(url);
         return () => URL.revokeObjectURL(url);
     }, [cutout]);
+    useEffect(() => {
+        if (cutoutUrl) transferPreviewRef.current?.scrollIntoView({ block: "nearest" });
+    }, [cutoutUrl]);
     useEffect(() => {
         if (!transparentSource) return;
         const controller = new AbortController();
@@ -695,7 +699,7 @@ function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSave
                         <section className="rgn-section">
                             <h3 className="rgn-label">{localEdit ? "修改方式" : pairedEdit ? "来源素材" : "成品保护"}</h3>
                             {transparentTransfer && cutout && cutoutUrl ? (
-                                <div className="rgn-transfer-preview">
+                                <div ref={transferPreviewRef} className="rgn-transfer-preview">
                                     <div className="flex items-center justify-between gap-2">
                                         <strong>去背预览 · 图 2</strong>
                                         <Button
@@ -772,14 +776,7 @@ function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSave
                                     )}
                                     {localEdit && issue && <span className="block">选区仍可保存为草稿，不会扣费。</span>}
                                 </p>
-                                {transparentTransfer && transferSourceNeedsCutout && (
-                                    <div className="flex flex-wrap items-center gap-2">
-                                        <Button loading={action === "cutout"} onClick={removeTransferBackground}>
-                                            本地去背
-                                        </Button>
-                                        <p>在浏览器里分离整个前景，免费。</p>
-                                    </div>
-                                )}
+                                {transferSourceNeedsCutout && <p>去背会在浏览器里分离整个前景。</p>}
                                 {transparentTransfer && transferSourceNeedsCutout && onSwitchTransferToAi ? (
                                     <div className="mt-2 grid gap-2">
                                         <label className="grid gap-1">
@@ -1028,11 +1025,11 @@ function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSave
                                 type="primary"
                                 shape="round"
                                 icon={<ArrowUp className="size-4" strokeWidth={2.4} />}
-                                loading={action === "submit"}
-                                disabled={!canSubmit || !!action}
-                                onClick={submit}
+                                loading={action === "submit" || action === "cutout"}
+                                disabled={!!action || (!transferSourceNeedsCutout && !canSubmit)}
+                                onClick={transferSourceNeedsCutout ? removeTransferBackground : submit}
                             >
-                                {cropOffer ? "用裁片重绘生成" : recolor ? "生成到画布" : transparentTransfer ? "贴入" : "生成"}
+                                {cropOffer ? "用裁片重绘生成" : recolor ? "生成到画布" : transferSourceNeedsCutout ? "去背并预览" : transparentTransfer ? "贴入" : "生成"}
                             </Button>
                         </div>
                     </footer>

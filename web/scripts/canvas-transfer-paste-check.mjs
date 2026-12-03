@@ -61,10 +61,11 @@ export async function checkTransparentTransfer({ page, context, origin, mediaOri
         const boxes = (scope) => scope.locator(".rgn-box").evaluateAll((items) => items.map((item) => ({ css: item.getAttribute("style"), protect: item.classList.contains("is-protect") })));
         const selected = await boxes(dialog);
         assert.equal(selected.length, 2);
-        assert.equal(await paste.isDisabled(), true);
         if (cutout) {
-            const removeBackground = dialog.getByRole("button", { name: "本地去背", exact: true });
-            assert.ok(await removeBackground.isVisible(), "图 2 为不透明 PNG 时，能在选区编辑器里本地去背");
+            const actions = dialog.getByRole("group", { name: "编辑器操作" });
+            const removeBackground = actions.getByRole("button", { name: "去背并预览", exact: true });
+            assert.ok(await removeBackground.isVisible(), "图 2 为不透明 PNG 时，右下角应提供去背入口");
+            assert.equal(await paste.count(), 0);
             await removeBackground.click();
             const preview = dialog.getByRole("img", { name: "来源图去背预览" });
             const operationError = dialog.locator(".rgn-error");
@@ -87,6 +88,7 @@ export async function checkTransparentTransfer({ page, context, origin, mediaOri
             assert.deepEqual(await boxes(dialog), selected);
             assert.deepEqual(uploads, []);
             assert.deepEqual(modelWrites, []);
+            assert.ok(await actions.getByRole("button", { name: "贴入", exact: true }).isEnabled());
             await paste.click();
             await waitForSave(() => result()?.metadata.assetId && draft.connections.some((c) => c.fromNodeId === "paste-tool" && c.toNodeId === result().id), "去背贴入的成品和连线必须写入项目");
             assert.equal(uploads.length, 1);
