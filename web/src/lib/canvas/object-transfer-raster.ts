@@ -89,6 +89,25 @@ async function visibleRaster(blob: Blob, expected: PixelSize | undefined, maxPix
     }
 }
 
+async function assertSrgbTarget({ data, size }: ReturnType<typeof pngRaster>, channels: 1 | 3, metadata: ReturnType<typeof inspectStaticPNG>) {
+    // An opaque copy keeps low alpha from rounding different RGB values to the same canvas sample.
+    const opaque = new Uint8Array(size.width * size.height * channels);
+    for (let i = 0, j = 0; i < data.length; i += 4, j += channels) {
+        opaque[j] = data[i];
+        if (channels === 3) {
+            opaque[j + 1] = data[i + 1];
+            opaque[j + 2] = data[i + 2];
+        }
+    }
+    const png = new Uint8Array(encode({ ...size, channels, depth: 8, data: opaque }));
+    const chunks = [...metadata.values()].map((chunk) => new Uint8Array(chunk.buffer, chunk.byteOffset - 8, chunk.byteLength + 12).slice());
+    const tagged = new Blob([png.subarray(0, 33), ...chunks, png.subarray(33)], { type: "image/png" });
+    const { data: srgb } = await visibleRaster(tagged, size, MAX_ORIGINAL_PIXELS);
+    for (let i = 0; i < data.length; i += 4) {
+        if (data[i + 3] && (data[i] !== srgb[i] || data[i + 1] !== srgb[i + 1] || data[i + 2] !== srgb[i + 2])) throw new Error("色彩配置与 sRGB 不等价，请另存为 sRGB PNG 后重新框选");
+    }
+}
+
 async function transferRaster(blob: Blob, role: "目标底图" | "透明来源图", expected?: PixelSize) {
     try {
         if (!blob.size || blob.size > MAX_ORIGINAL_BYTES) throw new Error("原件必须非空且不超过 40 MiB");
@@ -96,7 +115,8 @@ async function transferRaster(blob: Blob, role: "目标底图" | "透明来源�
         if (!hasPngSignature(header)) return await originalRaster(blob, expected);
         const bytes = new Uint8Array(await blob.arrayBuffer());
         const metadata = inspectStaticPNG(bytes, expected, MAX_ORIGINAL_PIXELS);
-        const raw = pngRaster(decode(bytes, { checkCrc: true }));
+        const png = decode(bytes, { checkCrc: true });
+        const raw = pngRaster(png);
         const srgb = metadata.get("sRGB"),
             gamma = metadata.get("gAMA"),
             chromaticities = metadata.get("cHRM");
@@ -107,14 +127,9 @@ async function transferRaster(blob: Blob, role: "目标底图" | "透明来源�
             !["eXIf", "iCCP", "cICP", "mDCV", "cLLI"].some((tag) => metadata.has(tag));
         if (standardColor) return raw;
 
-        if (expected && metadata.has("eXIf")) throw new Error("含方向信息，请按当前显示方向另存为 sRGB PNG 后重新框选");
-        const visible = await visibleRaster(blob, expected, MAX_ORIGINAL_PIXELS);
-        if (!expected) return visible;
-
-        // Prove that treating the stored samples as sRGB leaves the bottom image unchanged.
-        const untagged = encode({ ...raw.size, channels: 4, depth: 8, data: raw.data });
-        const reference = await visibleRaster(new Blob([untagged.slice().buffer], { type: "image/png" }), expected, MAX_ORIGINAL_PIXELS);
-        if (reference.data.some((value, index) => value !== visible.data[index])) throw new Error("色彩配置与 sRGB 不等价，请另存为 sRGB PNG 后重新框选");
+        if (!expected) return await visibleRaster(blob, undefined, MAX_ORIGINAL_PIXELS);
+        if (metadata.has("eXIf")) throw new Error("含方向信息，请按当前显示方向另存为 sRGB PNG 后重新框选");
+        await assertSrgbTarget(raw, png.channels <= 2 && !png.palette ? 1 : 3, metadata);
         return raw;
     } catch (error) {
         throw new Error(`${role}：${error instanceof Error ? error.message : "无法读取原图"}`);

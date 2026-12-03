@@ -1,10 +1,23 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { crc32 } from "node:zlib";
 import { addFunctionNode } from "./canvas-function-library.mjs";
 import { decode, encode } from "fast-png";
 
+function withDisplayP3Chromaticities(bytes) {
+    const chunks = Object.entries({ gAMA: [45455], cHRM: [31270, 32900, 68000, 32000, 26500, 69000, 15000, 6000] }).map(([tag, values]) => {
+        const chunk = Buffer.alloc(12 + values.length * 4);
+        chunk.writeUInt32BE(values.length * 4);
+        chunk.write(tag, 4, "ascii");
+        values.forEach((value, index) => chunk.writeUInt32BE(value, 8 + index * 4));
+        chunk.writeUInt32BE(crc32(chunk.subarray(4, -4)), chunk.length - 4);
+        return chunk;
+    });
+    return Buffer.concat([bytes.subarray(0, 33), ...chunks, bytes.subarray(33)]);
+}
+
 // Real editor and codecs; the fixture serves original bytes and never forwards a write to a real project or provider.
-export async function checkTransparentTransfer({ page, context, origin, mediaOrigin, files, project, asset, fixture, fashionAssets, accesses, waitForSave, opaque, cutout, originals: originalFiles }) {
+export async function checkTransparentTransfer({ page, context, origin, mediaOrigin, files, project, asset, fixture, fashionAssets, accesses, waitForSave, opaque, cutout, wideGamutTarget, originals: originalFiles }) {
     const draft = { ...structuredClone(project), id: "transfer-paste-check" };
     const originals = new Map();
     const makeInput = (id, label, bytes, x) => {
@@ -20,11 +33,12 @@ export async function checkTransparentTransfer({ page, context, origin, mediaOri
         h = 96,
         target = new Uint8Array(w * h * 4),
         source = new Uint8Array(32 * 32 * 4);
-    for (let i = 0; i < target.length; i += 4) target.set([19, 173, 81, [0, 7, 255][(i / 4) % 3]], i);
+    for (let i = 0; i < target.length; i += 4) target.set(wideGamutTarget ? [173, 80, 99, 1] : [19, 173, 81, [0, 7, 255][(i / 4) % 3]], i);
     if (opaque) source.fill(255);
     else for (let y = 1; y < 31; y++) for (let x = 1; x < 31; x++) source.set([220, 40, 80, 255], (y * 32 + x) * 4);
+    const base = Buffer.from(encode({ width: w, height: h, channels: 4, data: target }));
     const [targetBytes, sourceBytes] = originalFiles || [
-        Buffer.from(encode({ width: w, height: h, channels: 4, data: target })),
+        wideGamutTarget ? withDisplayP3Chromaticities(base) : base,
         cutout ? await readFile(new URL("../public/commerce/examples/diffuser-white-v1.png", import.meta.url)) : Buffer.from(encode({ width: 32, height: 32, channels: 4, data: source })),
     ];
     draft.nodes = [makeInput("paste-target", "半透明底图", targetBytes, 180), makeInput("paste-source", opaque ? "带背景的商品照" : "透明商品", sourceBytes, 2200)];
@@ -133,6 +147,14 @@ export async function checkTransparentTransfer({ page, context, origin, mediaOri
     await paste.click();
     const alert = dialog.getByRole("alert");
     await alert.waitFor();
+    if (wideGamutTarget) {
+        assert.match(await alert.innerText(), /目标底图.*色彩配置与 sRGB 不等价/);
+        assert.deepEqual(uploads, []);
+        assert.deepEqual(modelWrites, []);
+        assert.equal(result(), undefined);
+        console.log("PASS Chrome: low-alpha non-equivalent target PNG is rejected before upload.");
+        return;
+    }
     assert.match(await alert.innerText(), /成品存储暂不可用/, `贴入失败应显示存储原因；已开始上传 ${uploads.length} 次`);
     assert.equal(draft.nodes.filter((n) => n.metadata?.transferNodeId).length, 0);
     await paste.click();

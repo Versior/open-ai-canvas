@@ -466,11 +466,12 @@ async function runChecks() {
     if (!["palette", "paired", "transfer"].includes(checkMode)) {
         const cutout = checkMode === "cutout-paste";
         const opaque = cutout || checkMode === "opaque-paste";
+        const wideGamutTarget = checkMode === "color-paste";
         const originals = opaque && process.argv[4] && process.argv[5] ? await Promise.all([readFile(process.argv[4]), readFile(process.argv[5])]) : undefined;
-        await checkTransparentTransfer({ page, context, origin, mediaOrigin, files, project, asset, fixture, fashionAssets, accesses, waitForSave, opaque, cutout, originals });
+        await checkTransparentTransfer({ page, context, origin, mediaOrigin, files, project, asset, fixture, fashionAssets, accesses, waitForSave, opaque, cutout, wideGamutTarget, originals });
         assert.deepEqual(unexpected, []);
         assert.deepEqual(pageErrors, []);
-        if (checkMode === "paste" || opaque) return;
+        if (checkMode === "paste" || opaque || wideGamutTarget) return;
     }
     await context.close();
     context = await browser.newContext(contextOptions);
