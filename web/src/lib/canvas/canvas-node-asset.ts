@@ -95,8 +95,8 @@ export function canvasNodeToAsset(node: CanvasNodeData, options: CanvasNodeAsset
 export function requiresMaterializedCanvasAsset(node: CanvasNodeData, taskId?: string) {
     const metadata = node.metadata;
     if (!(taskId || metadata?.taskId) || !metadata?.storageKey?.startsWith("resource:")) return false;
-    // 图层组合成与情绪局部融合保存的是浏览器加工后的文件，不是模型原始输出。
-    if (metadata.imageLayerGroup || metadata.emotionEdit?.editRegion) return false;
+    // 这些节点登记浏览器完成排版或合成后的文件，原始模型文件仍由任务保管。
+    if (metadata.imageLayerGroup || metadata.emotionEdit?.editRegion || (metadata.functionResultKind === "studio-hero" && metadata.studioHeroCopy)) return false;
     const sourceKey = metadata.layerExtraction?.sourceResultStorageKey;
     return !sourceKey || sourceKey === metadata.storageKey;
 }

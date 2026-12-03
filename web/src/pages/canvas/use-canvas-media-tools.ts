@@ -23,15 +23,9 @@ import type { PanoramaGenerateConfig } from "@/components/canvas/canvas-panorama
 import type { CanvasVideoFrameParams } from "@/components/canvas/canvas-video-frame-dialog";
 import { NODE_DEFAULT_SIZE } from "@/constant/canvas";
 import { cropDataUrl, splitDataUrl, upscaleDataUrl } from "@/lib/canvas/canvas-image-data";
-import { uploadLocalPngResult } from "@/services/canvas-local-png-result";
-import { renderStudioFile } from "@/services/canvas-commerce-studio";
-import { isStudioType, studioFileMode, studioTools } from "@/lib/canvas/commerce-studio";
 import { assertImageLayerPixelBudget, assertImageLayerRun, markImageLayerBatchFailure } from "@/lib/canvas/canvas-image-layer-run.mjs";
 import { runCanvasImageLayerOrder } from "./retry-canvas-image-layer";
 import type { PsdInputBinding } from "@/types/canvas";
-import { studioInputIssue } from "@/lib/canvas/commerce-studio-generation";
-import { uploadResourceFile as uploadStudioResource, resourceFileUrl as studioResourceUrl, resourceStorageKey as studioResourceKey } from "@/services/api/resources";
-import { captureUserSession, assertCurrentUserSession } from "@/lib/user-scope";
 import { isValidGridSplit, layoutGridSplitCells } from "@/lib/canvas/canvas-grid-split";
 import { audioMetadata, buildSourceImageLayerNodeResult, imageMetadata, videoMetadata } from "@/lib/canvas/canvas-generation-task-sync";
 import { commitProducedModel } from "@/lib/canvas/produced-model";
@@ -96,7 +90,6 @@ import { translate } from "@/i18n";
 
 type UseCanvasMediaToolsOptions = {
     projectId: string;
-    saveCanvasToServer: () => Promise<void>;
     domainProjectId?: string;
     nodesRef: { current: CanvasNodeData[] };
     connectionsRef: { current: CanvasConnection[] };
@@ -124,7 +117,6 @@ const NODE_STATUS_IDLE = "idle" as const;
 
 export function useCanvasMediaTools({
     projectId,
-    saveCanvasToServer,
     domainProjectId,
     nodesRef,
     connectionsRef,
@@ -833,113 +825,10 @@ export function useCanvasMediaTools({
         [message, persistMediaNodes, setConnections, setDialogNodeId, setNodes, setSelectedConnectionId, setSelectedNodeIds],
     );
 
-    const placeStudioResult = useCallback(
-        async (nodeId: string, requestSignal: AbortSignal) => {
-            const session = captureUserSession(),
-                signal = AbortSignal.any([session.signal, requestSignal]);
-            const read = () => {
-                signal.throwIfAborted();
-                assertCurrentUserSession(session);
-                const node = nodesRef.current.find((n) => n.id === nodeId);
-                const options = node?.metadata?.batchTable?.studioOptions ?? {};
-                const kind = isStudioType(node?.type) ? studioFileMode(node.type, options) : undefined;
-                if (!node || node.metadata?.locked || !kind || kind === "studio-mesh") throw Error("功能节点已变化");
-                const sources = connectionsRef.current.filter((e) => e.toNodeId === nodeId).map((e) => nodesRef.current.find((n) => n.id === e.fromNodeId));
-                if (sources.some((n) => !n)) throw Error("原图已断开");
-                const inputs = sources as CanvasNodeData[],
-                    issue = studioInputIssue(kind, inputs, options);
-                if (issue) throw Error(issue);
-                const first = inputs.find((n) => n.id === options.leadId) || inputs[0];
-                const keys = [first, ...inputs.filter((n) => n !== first)].map((n) => n.metadata!.storageKey!);
-                return { node, kind, options, keys, signature: JSON.stringify([kind, options, keys]) };
-            };
-            const { node, kind, options, keys, signature } = read();
-            const check = () => {
-                if (read().signature !== signature) throw Error("原图或参数已变化，未添加过期结果");
-            };
-            const { blob, width, height } = await renderStudioFile(kind, keys, options, signal);
-            check();
-            if (!width || !height) throw Error("缺少成品尺寸");
-            const id = nanoid(),
-                title = studioTools[kind].title;
-            const resource = await uploadStudioResource(blob, "image", { fileName: `${title}.png`, width, height, idempotencyKey: `studio:${id}` }, undefined, { expectedScope: session.scope, signal });
-            check();
-            if (!resource.id || resource.status !== "ready" || resource.kind !== "image" || resource.width !== width || resource.height !== height || resource.size !== blob.size || resource.mimeType !== "image/png")
-                throw Error("没有就绪的 PNG 回执，未添加结果");
-            const size = fitImageNodeSize(width, height),
-                child: CanvasNodeData = {
-                    id,
-                    type: CanvasNodeType.Image,
-                    title: `${title} · 成品`,
-                    position: findAvailableGenerationGroupPosition(nodesRef.current, { x: node.position.x + node.width + 96, y: node.position.y }, size),
-                    ...size,
-                    metadata: { ...imageMetadata({ url: studioResourceUrl(resource.id), storageKey: studioResourceKey(resource.id), width, height, bytes: blob.size, mimeType: "image/png" }), functionResultKind: node.type, manualTitle: true },
-                };
-            const asset = await ensureCanvasNodeAsset({ canvasId: projectId, domainProjectId, node: child, source: "canvas-manual", signal });
-            check();
-            setNodes((items) => [...items, { ...child, metadata: { ...child.metadata, assetId: asset.assetId } }]);
-            setConnections((es) => [...es, { id: nanoid(), fromNodeId: nodeId, toNodeId: id }]);
-            setSelectedNodeIds(new Set([id]));
-            if (asset.syncPending) message.warning("PNG 已上传，素材库仍在同步");
-            try {
-                await saveCanvasToServer();
-            } catch {
-                throw Error("成品已添加，画布尚未同步，请重新保存画布");
-            }
-        },
-        [nodesRef, connectionsRef, projectId, domainProjectId, message, setNodes, setConnections, setSelectedNodeIds, saveCanvasToServer],
-    );
-
     const regionEditImageNode = useCallback(
         async (node: CanvasNodeData, payload: CanvasImageRegionEditPayload) => {
-            if (payload.operation === "paste" || payload.operation === "recolor") {
-                const session = captureUserSession();
-                const check = () => {
-                    payload.signal.throwIfAborted();
-                    assertCurrentUserSession(session);
-                    if (payload.operation === "paste") {
-                        const binding = payload.pairedEdit;
-                        if (node.type !== CanvasNodeType.ObjectTransfer || binding.kind !== node.type || node.id !== binding.toolId || binding.objectTransferMode !== "transparent") throw new Error("请重新确认本次贴入的两张原图");
-                        currentPairedEditInputs(binding, nodesRef.current, connectionsRef.current);
-                        return `贴入 · ${binding.subject || binding.source.title}`;
-                    }
-                    if (node.id !== payload.localEdit.toolId) throw new Error("当前局改会话已变化");
-                    return `换色 · ${currentLocalEditInput(payload.localEdit, nodesRef.current, connectionsRef.current).title}`;
-                };
-                const title = check();
-                const id = payload.submissionId;
-                if (!nodesRef.current.some((item) => item.id === id)) {
-                    const image = await uploadLocalPngResult(payload, check);
-                    const size = fitImageNodeSize(image.width, image.height);
-                    const child: CanvasNodeData = {
-                        id,
-                        type: CanvasNodeType.Image,
-                        title,
-                        position: findAvailableGenerationGroupPosition(nodesRef.current, { x: node.position.x + node.width + 96, y: node.position.y }, size),
-                        ...size,
-                        metadata: { ...imageMetadata(image), functionResultKind: node.type, ...(payload.operation === "paste" && { transferNodeId: node.id }) },
-                    };
-                    check();
-                    const asset = await ensureCanvasNodeAsset({ canvasId: projectId, domainProjectId, node: child, source: "canvas-manual", signal: AbortSignal.any([session.signal, payload.signal]) });
-                    check();
-                    setNodes((items) => [...items, { ...child, metadata: { ...child.metadata, assetId: asset.assetId } }]);
-                    setConnections((edges) => [...edges, { id: nanoid(), fromNodeId: node.id, toNodeId: id }]);
-                    if (asset.syncPending) message.warning("成品 PNG 已上传，素材库仍在同步");
-                }
-                try {
-                    await saveCanvasToServer();
-                } catch (error) {
-                    throw new Error(`成品已生成，画布尚未同步：${error instanceof Error ? error.message : "请重试"}`);
-                }
-                check();
-                setSelectedNodeIds(new Set([id]));
-                setSelectedConnectionId(null);
-                setRegionEditNodeId(null);
-                return;
-            }
             const paired = payload.pairedEdit;
             const transfer = paired?.kind === CanvasNodeType.ObjectTransfer;
-            if (paired?.objectTransferMode === "transparent") return message.error("透明素材贴入不能提交模型任务");
             const localEdit = payload.localEdit;
             const owner = node;
             if (localEdit || owner.type === CanvasNodeType.LocalEdit) {
@@ -1099,7 +988,7 @@ export function useCanvasMediaTools({
                                         ...(crop ? { regionCrop: crop } : {}),
                                         regionCount: editRegionCount,
                                         annotationReference: useAnnotatedReference || undefined,
-                                        ...(paired ? (transfer ? { objectTransfer: true, transferRightsConfirmed: true } : { modelTryOn: true, tryOnRightsConfirmed: true }) : {}),
+                                        ...(paired && payload.editMode === "strict" ? (transfer ? { objectTransfer: true, transferRightsConfirmed: true } : { modelTryOn: true, tryOnRightsConfirmed: true }) : {}),
                                     },
                                 },
                                 {
@@ -1160,7 +1049,6 @@ export function useCanvasMediaTools({
             applyGenerationTaskResult,
             bindGenerationTask,
             connectionsRef,
-            domainProjectId,
             effectiveConfig,
             finishGenerationRequest,
             isAiConfigReady,
@@ -1168,7 +1056,6 @@ export function useCanvasMediaTools({
             nodesRef,
             projectId,
             resolveImageEditStyle,
-            saveCanvasToServer,
             setConnections,
             setDialogNodeId,
             setNodes,
@@ -2286,7 +2173,6 @@ export function useCanvasMediaTools({
         panoramaConfigNodeId,
         setPanoramaConfigNodeId,
         regionEditImageNode,
-        placeStudioResult,
         regionEditNodeId,
         imageEditNodeId,
         imageEditPreset,

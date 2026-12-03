@@ -21,8 +21,6 @@ type CanvasProjectMediaDialogsProps = {
     localEdit?: LocalEditBinding;
     onSaveLocalDraft: (draft: LocalEditDraft) => Promise<void>;
     onRegionSettingsChange: (nodeId: string, patch: LocalEditDraft["settings"]) => void;
-    onSwitchTransferToAi: (session: PairedEditSession, subject: string) => void;
-    checkLocalBinding: () => void;
     imageEditNode: CanvasNodeData | null;
     layerDecompositionNode: CanvasNodeData | null;
     forPsd: boolean;
@@ -58,8 +56,6 @@ export function CanvasProjectMediaDialogs({
     localEdit,
     onSaveLocalDraft,
     onRegionSettingsChange,
-    onSwitchTransferToAi,
-    checkLocalBinding,
     imageEditNode,
     layerDecompositionNode,
     forPsd,
@@ -129,10 +125,8 @@ export function CanvasProjectMediaDialogs({
                     pairedEdit={pairedEdit}
                     localEdit={localEdit}
                     localDraft={regionEditNode.metadata?.localEditDraft}
-                    checkLocalBinding={checkLocalBinding}
                     onSaveDraft={onSaveLocalDraft}
                     onSettingsChange={toolSettings ? (patch) => onRegionSettingsChange(regionEditNode.id, patch) : undefined}
-                    onSwitchTransferToAi={onSwitchTransferToAi}
                     config={
                         toolSettings
                             ? { ...config, ...toolSettings }

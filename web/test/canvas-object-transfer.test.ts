@@ -34,10 +34,6 @@ test("冻结时依据明确角色而非连线顺序，提交前重验版本、�
     const nodes = [source, tool, target];
     expect(session).toMatchObject({ kind, target: { id: "target" }, source: { id: "source" }, subject: "红色手提包" });
     expect(currentPairedEditInputs(session, nodes, edges)).toEqual({ target, source });
-    const transparent = freezePairedEditInputs(kind, tool, [source, target], true, "transparent");
-    const switched = { ...transparent, objectTransferMode: "ai" as const, boundSubject: transparent.subject, subject: "米色上衣" };
-    expect(currentPairedEditInputs(switched, nodes, edges)).toEqual({ target, source });
-    expect(() => currentPairedEditInputs(switched, [source, { ...tool, metadata: { ...tool.metadata, transferSubject: "其它物件" } }, target], edges)).toThrow(/节点已变化/);
     expect(pairedSourceReference(session)).toEqual({ id: source.id, storageKey: "resource:source", name: "transfer-source", type: "image/png", dataUrl: "" });
     for (const changed of [source, target])
         expect(() =>
@@ -51,7 +47,7 @@ test("冻结时依据明确角色而非连线顺序，提交前重验版本、�
     expect(() => currentPairedEditInputs(session, nodes, edges.slice(1))).toThrow();
 });
 
-test("只允许实测蒙版和双图，迁移提示区分来源与目标，不套用试穿或标注参考", () => {
+test("双参考图型号可按选区迁移，严格模式需要实测蒙版", () => {
     const refs = { strictRegionVerified: true, maskSupported: true, maxImages: 2 };
     for (const bad of [
         { ...refs, maxImages: 1 },
@@ -59,20 +55,13 @@ test("只允许实测蒙版和双图，迁移提示区分来源与目标，不�
         { ...refs, maskSupported: false },
     ])
         expect(regionEditIssue("strict", bad, size, { pairedKind: kind })).not.toBe("");
-    expect(regionEditIssue("reference", refs, size, { pairedKind: kind })).toMatch(/迁移/);
+    expect(regionEditIssue("reference", { ...refs, strictRegionVerified: false }, size, { pairedKind: kind })).toBe("");
+    expect(regionEditIssue("reference", { ...refs, maxImages: 1 }, size, { pairedKind: kind })).toMatch(/两张参考图/);
+    expect(regionEditIssue("reference", refs, size, { pairedKind: kind, hasProtection: true })).toMatch(/保护区/);
     expect(regionEditIssue("strict", refs, size, { pairedKind: kind })).toBe("");
     const prompt = buildRegionEditPrompt({ prompt: "@区域1 放在桌上", size, regions: [{ index: 1, x: 2, y: 2, width: 80, height: 90 }], mask: true, annotatedReference: false, pairedEdit: { kind, subject: "红色手提包" } });
     for (const text of ["第一张参考图是目标底图", "第二张参考图是来源图", "红色手提包", "【区域1】"]) expect(prompt).toContain(text);
     expect(prompt).not.toMatch(/试穿|指定服装|编号矩形框/);
-});
-
-test("透明贴入处理整张已抠素材，不必描述对象；AI 迁移仍需对象，两种模式都需确认原图", async () => {
-    const { freezePairedEditInputs, currentPairedEditInputs } = await import("@/lib/canvas/paired-region-edit");
-    const unnamed = { ...tool, metadata: { transferTargetId: target.id } };
-    expect(() => freezePairedEditInputs(kind, unnamed, [source, target], true, "ai")).toThrow(/迁移对象/);
-    expect(() => freezePairedEditInputs(kind, unnamed, [source, target], false, "transparent")).toThrow(/使用权/);
-    const paste = freezePairedEditInputs(kind, unnamed, [source, target], true, "transparent");
-    expect(currentPairedEditInputs(paste, [source, target, unnamed], edges)).toEqual({ target, source });
 });
 
 test("透明素材贴入只合成到目标框，保护区和框外 RGBA 原样保留", () => {

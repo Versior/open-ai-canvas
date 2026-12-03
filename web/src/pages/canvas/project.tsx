@@ -106,9 +106,9 @@ import { FashionBatchNodeContent } from "@/components/canvas/nodes/fashion-batch
 import { PairedRegionEditNodeContent } from "@/components/canvas/nodes/paired-region-edit-node";
 import { LocalEditNodeContent } from "@/components/canvas/nodes/local-edit-node";
 import { currentLocalEditInput, localEditSettings, type LocalEditBinding, type LocalEditDraft } from "@/lib/canvas/local-edit";
-import { currentPairedEditInputs, isPairedEditKind, pairedTargetField, type PairedEditSession } from "@/lib/canvas/paired-region-edit";
+import { isPairedEditKind, pairedTargetField, type PairedEditSession } from "@/lib/canvas/paired-region-edit";
 import { isFashionBatchType, isFashionOriginal } from "@/lib/canvas/fashion-batch";
-import { isStudioType } from "@/lib/canvas/commerce-studio";
+import { isStudioModel, isStudioType } from "@/lib/canvas/commerce-studio";
 import { CommerceStudioNode } from "@/components/canvas/nodes/commerce-studio-node";
 import { LayeredPsdNode } from "@/components/canvas/nodes/layered-psd-node";
 import { psdRetryInput } from "@/lib/canvas/layered-psd-plan.mjs";
@@ -1023,7 +1023,6 @@ function CanvasViewportPage() {
         generateEmotionNode,
         handleSegmentConfirm,
         regionEditImageNode,
-        placeStudioResult,
         regionEditNodeId,
         imageEditNodeId,
         imageEditPreset,
@@ -1070,7 +1069,6 @@ function CanvasViewportPage() {
         processVideoNode,
     } = useCanvasMediaTools({
         projectId,
-        saveCanvasToServer: saveForSharing,
         domainProjectId: linkedProjectId,
         nodesRef,
         connectionsRef,
@@ -2618,7 +2616,7 @@ function CanvasViewportPage() {
                     <LayeredPsdNode node={contentNode} byId={nodeById} edges={connections} originals={canvasOriginals} onConnect={(sourceId) => connectNodes({ nodeId: sourceId, handleType: "source" }, contentNode.id)} onOpen={openLayerDecomposition} />
                 );
             }
-            if (isStudioType(contentNode.type)) {
+            if (isStudioModel(contentNode.type)) {
                 const id = contentNode.id;
                 return (
                     <CommerceStudioNode
@@ -2632,7 +2630,6 @@ function CanvasViewportPage() {
                         onPatch={(p) => patchBatchTable(id, p)}
                         onGenerate={(ids, draft) => generateBatchRows(id, ids, draft)}
                         onRetry={(batch, item) => retryFunctionOutput(id, batch, item)}
-                        onPlace={(signal) => placeStudioResult(id, signal)}
                     />
                 );
             }
@@ -2771,7 +2768,6 @@ function CanvasViewportPage() {
             setRegionEditNodeId,
             updateNodeMetadataFromContent,
             nodeById,
-            placeStudioResult,
             openLayerDecomposition,
             pickCast,
             connectNodes,
@@ -4180,14 +4176,6 @@ function CanvasViewportPage() {
                                 pairedEdit={pairedEdit && regionEditNode?.type === pairedEdit.kind && regionEditNode.id === pairedEdit.toolId ? pairedEdit : undefined}
                                 localEdit={regionEditNode?.type === CanvasNodeType.LocalEdit && localEdit?.toolId === regionEditNode.id ? localEdit : undefined}
                                 onRegionSettingsChange={updateRegionSettings}
-                                onSwitchTransferToAi={(session, subject) => {
-                                    currentPairedEditInputs(session, nodesRef.current, connectionsRef.current);
-                                    setPairedEdit({ ...session, boundSubject: session.subject, subject, objectTransferMode: "ai" });
-                                }}
-                                checkLocalBinding={() => {
-                                    if (!localEdit || localEdit.toolId !== regionEditNode?.id) throw new Error("当前局改会话已关闭");
-                                    currentLocalEditInput(localEdit, nodesRef.current, connectionsRef.current);
-                                }}
                                 onSaveLocalDraft={async (draft) => {
                                     if (!localEdit || localEdit.toolId !== regionEditNode?.id) throw new Error("当前局改会话已关闭");
                                     const session = captureUserSession();

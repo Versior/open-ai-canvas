@@ -1,12 +1,35 @@
 import assert from "node:assert/strict";
+import { encode } from "fast-png";
 import { addFunctionNode, functionGroups, functionLibrary } from "./canvas-function-library.mjs";
 import { interceptStrictRequests } from "./canvas-try-on-check.mjs";
 
 export async function checkStudioDirectOrder({ page, context, origin, project, fixture, waitForSave, sourceId, files, taskScenario }) {
     const draft = { ...structuredClone(project), id: "studio-direct-order" };
     const id = "hero";
+    const copy = "棉质短袖，圆领。轻软透气，领口包边，双层走线，宽松直筒，双侧口袋，袖口明线，日常通勤。";
+    if (taskScenario) {
+        await page.addInitScript(() => {
+            window.studioDrawnCopy = [];
+            const fillText = CanvasRenderingContext2D.prototype.fillText;
+            CanvasRenderingContext2D.prototype.fillText = function (text, x, y, ...rest) {
+                if (this.fillStyle === "#202625") {
+                    const m = this.measureText(text);
+                    window.studioDrawnCopy.push({
+                        text,
+                        width: this.canvas.width,
+                        height: this.canvas.height,
+                        left: x - m.actualBoundingBoxLeft,
+                        right: x + m.actualBoundingBoxRight,
+                        top: y - m.actualBoundingBoxAscent,
+                        bottom: y + m.actualBoundingBoxDescent,
+                    });
+                }
+                return Reflect.apply(fillText, this, [text, x, y, ...rest]);
+            };
+        });
+    }
     draft.nodes.push({ ...draft.nodes[0], id: "preview-only", metadata: { content: draft.nodes[0].metadata.content } });
-    draft.nodes.push({ id, type: "studio-hero", title: "卖点主图", position: { x: 570, y: 110 }, width: 380, height: 560, metadata: {} });
+    draft.nodes.push({ id, type: "studio-hero", title: "卖点主图", position: { x: 570, y: 110 }, width: 380, height: 560, metadata: { batchTable: { operation: "creative", rows: [], concurrency: 1, studioOptions: { execution: "local" } } } });
     await context.route(/^https?:/, fixture(draft));
     const { tasks, uploads } = await interceptStrictRequests(context, origin, 1);
     const retry = taskScenario && (await interceptStudioTaskReceipts({ context, origin, files, sourceId, tasks, taskScenario }));
@@ -23,7 +46,8 @@ export async function checkStudioDirectOrder({ page, context, origin, project, f
     await waitForSave(() => draft.connections.length === 1 && draft.connections[0].fromNodeId === "source" && draft.connections[0].toNodeId === id, "选择原图应保存一条画布连线");
     await originals.waitFor({ state: "hidden" });
     assert.equal(await card.getByRole("button", { name: "生成 1 张", exact: true }).isDisabled(), true);
-    await brief.fill("棉质短袖，圆领");
+    assert.equal(await card.getByRole("combobox", { name: "处理方式" }).count(), 0);
+    await brief.fill(copy);
     await card.locator('button[aria-haspopup="listbox"]').click();
     const menu = page.getByRole("listbox");
     await menu.getByRole("button", { name: /回环试穿/ }).click();
@@ -40,7 +64,7 @@ export async function checkStudioDirectOrder({ page, context, origin, project, f
     const order = () => draft.nodes.find((n) => n.id === id)?.metadata;
     await waitForSave(() => Number(order()?.batchTable?.generationSettings?.count) === 2, "选定张数应保存到节点");
     await page.reload({ waitUntil: "domcontentloaded" });
-    assert.equal(await brief.inputValue(), "棉质短袖，圆领");
+    assert.equal(await brief.inputValue(), copy);
     await card.getByRole("button", { name: "生成 2 张", exact: true }).dblclick();
     await waitForSave(() => tasks.length >= 2, "卖点主图应直接向任务接口提交两张图");
     await waitForSave(() => order()?.generationBatches?.length > 0, "提交应保存批次快照");
@@ -53,6 +77,7 @@ export async function checkStudioDirectOrder({ page, context, origin, project, f
         const { config, referenceImages, prompt } = task.input;
         assert.deepEqual([config.channelId, config.model, config.size, config.quality, String(config.count)], ["local-try-on", "try-on-true", "1024x1024", "high", "1"]);
         assert.match(prompt, /棉质短袖，圆领/);
+        assert.match(prompt, /只输出商品照片.*后续排版/);
         assert.deepEqual(
             referenceImages.map((ref) => ref.storageKey),
             [`resource:${sourceId}`],
@@ -104,8 +129,19 @@ export async function checkStudioDirectOrder({ page, context, origin, project, f
         const recovered = batch().items.find((item) => item.id === failed.id);
         assert.equal(recovered.taskId, failed.taskId);
         assert.equal(recovered.nodeId, failed.nodeId);
-        assert.equal(recovered.resultStorageKey, "resource:hero-retry-recovered");
-        console.log("PASS Chrome: a lost retry response recovered the original task and saved its PNG in the original batch. One retry POST, no further generation POST, and the other output receipt stayed intact.");
+        assert.equal(recovered.resultStorageKey, `resource:hero-typeset-${failed.taskId}`);
+        for (const item of batch().items) {
+            const png = retry.heroRenders.get(item.taskId);
+            assert.equal(png.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
+            assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], item.taskId === failed.taskId ? [314, 400] : [640, 360]);
+        }
+        const lines = await page.evaluate(() => window.studioDrawnCopy);
+        assert.ok(lines.every((line) => line.left >= Math.ceil(line.width * 0.07) && line.right <= line.width * 0.93 && line.top >= line.height * 0.6 && line.bottom < line.height));
+        assert.equal(lines.map((line) => line.text).join(""), copy.repeat(2));
+        await card.getByRole("button", { name: "再做一版", exact: true }).click();
+        assert.equal(await brief.inputValue(), copy);
+        assert.equal(tasks.length, 2, "重新打开编辑不会自动提交订单");
+        console.log("PASS Chrome: the complete Chinese copy fits in saved 640×360 and 314×400 PNGs. Lost-response retry recovered the original task and its batch. Revising keeps the original copy without submitting another order.");
         return;
     }
     console.log("PASS Chrome: a saved hero card generated directly after reload; rapid double click saved one two-image batch with the selected model, size, quality and original. Requests stopped at the loopback task interface.");
@@ -118,12 +154,32 @@ async function interceptStudioTaskReceipts({ context, origin, files, sourceId, t
     const records = new Map();
     const posts = [];
     const reads = [];
+    const heroRenders = new Map();
     let showBilling = taskScenario !== "studio-billing-review";
     const ready = (id) => {
-        files.set(id, original);
-        return JSON.stringify({ images: [{ storageKey: `resource:${id}`, width: 640, height: 360, bytes: original.length, mimeType: "image/png" }] });
+        const portrait = id === "hero-retry-recovered";
+        const width = portrait ? 314 : 640;
+        const height = portrait ? 400 : 360;
+        const photo = portrait ? Buffer.from(encode({ width, height, channels: 3, data: new Uint8Array(width * height * 3).fill(130) })) : original;
+        files.set(id, photo);
+        return JSON.stringify({ images: [{ storageKey: `resource:${id}`, width, height, bytes: photo.length, mimeType: "image/png" }] });
     };
     const ok = (route, data) => route.fulfill({ json: { code: 0, msg: "", data } });
+    await context.route(`${origin}/api/resources`, async (route) => {
+        const request = route.request();
+        if (request.method() !== "POST") return route.fallback();
+        const key = request.headers()["x-idempotency-key"] || "";
+        const match = key.match(/^studio-hero:(hero-qa-task-\d+):0$/);
+        if (!match) return route.fallback();
+        const form = await new Response(request.postDataBuffer(), { headers: { "Content-Type": request.headers()["content-type"] } }).formData();
+        const file = form.get("file");
+        assert.deepEqual([file.name, file.type], ["studio-hero.png", "image/png"]);
+        const id = `hero-typeset-${match[1]}`;
+        const png = Buffer.from(await file.arrayBuffer());
+        files.set(id, png);
+        heroRenders.set(match[1], png);
+        return ok(route, { resource: { id, kind: "image", status: "ready", mimeType: "image/png", size: png.length, width: png.readUInt32BE(16), height: png.readUInt32BE(20) } });
+    });
     await context.route(`${origin}/api/tasks`, (route) => {
         const request = route.request();
         if (request.method() !== "POST") return route.fallback();
@@ -167,6 +223,7 @@ async function interceptStudioTaskReceipts({ context, origin, files, sourceId, t
     return {
         posts,
         reads,
+        heroRenders,
         revealBilling() {
             showBilling = true;
         },

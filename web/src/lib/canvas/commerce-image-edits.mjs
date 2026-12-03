@@ -40,7 +40,7 @@ export const studioTools = /** @type {const} */ ({
         min: 1,
         max: 1,
         source: "画面原图",
-        detail: "图片模型生成画外景物；需要保留原像素时选本地延展",
+        detail: "图片模型延展构图与画外场景",
         local: "原像素延展",
         prompt: "以图1为原始构图向画面四周扩展取景，拉远镜头，让原有主体完整地位于画面内并为画外场景留出空间。自然续接透视、光线与地面纹理，不复制主体、不做镜像边框。",
     },
@@ -51,7 +51,7 @@ export const studioTools = /** @type {const} */ ({
         min: 1,
         max: 1,
         source: "服装原图",
-        detail: "用图片模型生成工艺特写。核实针脚请看原图取样",
+        detail: "用图片模型生成服装工艺特写",
         local: "原图取样",
         prompt: "根据图1服装生成单幅电商微距工艺特写。优先选择原图清晰可见的领口、袖口、包边、缝线或织纹，按用户指定的部位构图。保留实际可见的针线走向、材料、配色和花纹；不虚构工法、标签、尺寸或针数。不画说明字、放大镜框或拼版。",
     },
@@ -135,7 +135,7 @@ export const studioTools = /** @type {const} */ ({
         min: 1,
         max: 1,
         source: "商品原图",
-        detail: "按已核实的卖点生成主视觉；逐字准确请选本地排版",
+        detail: "用图片模型生成画面，完整排入已核实的卖点",
         local: "精确排字",
         prompt: "以图1的商品为主体，围绕下方已核实的卖点生成一幅电商主图。只使用给出的卖点，不编造价格、活动、商标或功效；主标题清晰且不遮挡商品。",
     },
@@ -146,7 +146,7 @@ export const studioTools = /** @type {const} */ ({
         min: 1,
         max: 1,
         source: "正面平铺图",
-        detail: "图片模型出立体效果图；需要可旋转的文件请选择薄壳 GLB",
+        detail: "用图片模型生成商品立体效果图",
         local: "导出薄壳 GLB",
         prompt: "将图1平铺商品表现为单件立体棚拍效果图，用体积、褶皱和柔和阴影展示版型。保留原有图案、颜色与比例，不虚构背面细节、人物或配件。只输出一幅图片。",
     },
@@ -184,16 +184,6 @@ export const studioTools = /** @type {const} */ ({
 
 export function defaultStudioExecution(tool, choice = "model") {
     return tool.mode === "file" || (tool.mode === "hybrid" && choice === "local") ? "local" : "model";
-}
-
-/** Existing file drafts predate the execution selector. Opening one is not consent to a model order. */
-export function studioNodeExecution(kind, metadata) {
-    const table = metadata?.batchTable;
-    const choice = table?.studioOptions?.execution;
-    if (choice === "model" || choice === "local") return choice;
-    if (table?.studioInputs?.length && table.rows?.some((row) => row.id.startsWith(`${kind}:`))) return "model";
-    if ((kind === "print-extraction" && metadata?.printExtraction) || (kind === "product-variation" && Array.isArray(metadata?.productScenes))) return "local";
-    return "model";
 }
 
 export const studioViews = { front: "正面", threeQuarter: "斜前方 45°", side: "侧面", back: "背面", overhead: "俯拍" };
@@ -313,18 +303,7 @@ export function bindStudioOrder(output, graph, refs, config, snapshot, draftCurr
             m = current?.metadata;
         const table = tool?.metadata?.batchTable,
             row = table?.rows.find((r) => r.id === rowId);
-        if (
-            !kind ||
-            tool?.type !== kind ||
-            tool.metadata?.locked ||
-            studioNodeExecution(kind, tool.metadata) !== "model" ||
-            !row?.enabled ||
-            row.outputNodeId !== output.id ||
-            current?.type !== "image" ||
-            m?.locked ||
-            m?.batchSourceNodeId !== sourceId ||
-            m?.batchRowId !== rowId
-        )
+        if (!kind || tool?.type !== kind || tool.metadata?.locked || !row?.enabled || row.outputNodeId !== output.id || current?.type !== "image" || m?.locked || m?.batchSourceNodeId !== sourceId || m?.batchRowId !== rowId)
             throw Error("功能节点、草稿或结果连接已变化，请回到原节点核对");
         const supportsMultipleOutputs = ["multi-model", "pose-variation", "action-variation"].includes(kind);
         if (

@@ -14,19 +14,6 @@ test("原有节点默认走图片模型，本地处理必须明确选择", () =>
     assert.equal(defaultStudioExecution({ mode: "model" }, "local"), "model");
 });
 
-test("重开已有本地印花选区或商品背景方案不产生模型订单；显式切换和已保存的模型行优先", () => {
-    for (const [kind, legacy] of [
-        ["print-extraction", { printExtraction: { crop: {} } }],
-        ["product-variation", { productScenes: ["white"] }],
-    ]) {
-        assert.equal(edits.studioNodeExecution(kind, {}), "model");
-        assert.equal(edits.studioNodeExecution(kind, legacy), "local");
-        assert.equal(edits.studioNodeExecution(kind, { ...legacy, batchTable: { studioOptions: { execution: "model" } } }), "model");
-        assert.equal(edits.studioNodeExecution(kind, { ...legacy, batchTable: { rows: [{ id: `${kind}:1` }], studioInputs: [{}] } }), "model");
-        assert.equal(edits.studioNodeExecution(kind, { batchTable: { studioOptions: { execution: "local" } } }), "local");
-    }
-});
-
 test("单任务 PNG 堆叠按原单恢复，多任务拼成的父节点不能用其子任务冒充原单", async () => {
     const { isPngTaskStack } = await import("../src/lib/canvas/canvas-transparent-png.mjs");
     const root = { id: "root", type: "image", metadata: { batchRowId: "studio-cutout:1", isBatchRoot: true, taskId: "t", batchChildIds: ["root:task:t:image:0", "root:task:t:image:1"] } };

@@ -79,12 +79,12 @@ test("生成式工艺细节和线稿绑定原件、数量及方向；显式本�
         expect(studioBindingsCurrent(kind, draft, inputs)).toBe(true);
         expect(studioBindingsCurrent(kind, { ...draft, studioOptions: { ...draft.studioOptions, brief: "不同方案" } }, inputs)).toBe(false);
     }
-    expect(() => studioDraft("studio-detail", inputs, { execution: "local" })).toThrow(/本地/);
+    expect(studioDraft("studio-detail", inputs, { execution: "local" }).studioOptions?.execution).toBe("model");
     expect(() => studioDraft("studio-hero", inputs, {})).toThrow(/卖点/);
     expect(isStudioModel("studio-psd")).toBe(false);
 });
 
-test("原商品裂变、印花、抠图的模型草稿可用普通原图；换图、切到本地后不得提交", () => {
+test("原商品裂变、印花、抠图的旧草稿明确提交时使用图片模型并校验原件", () => {
     const inputs = [image("original")];
     for (const kind of ["product-variation", "print-extraction", "studio-cutout"] as const) {
         expect(isStudioModel(kind)).toBe(true);
@@ -93,7 +93,7 @@ test("原商品裂变、印花、抠图的模型草稿可用普通原图；换�
         expect(draft.rows[0].inputNodeIds).toEqual(["original"]);
         expect(studioBindingsCurrent(kind, draft, inputs)).toBe(true);
         expect(studioBindingsCurrent(kind, draft, [{ ...inputs[0], metadata: { storageKey: "resource:replacement" } }])).toBe(false);
-        expect(() => studioDraft(kind, inputs, { execution: "local" })).toThrow(/本地/);
+        expect(studioDraft(kind, inputs, { execution: "local" }).studioOptions?.execution).toBe("model");
     }
 });
 

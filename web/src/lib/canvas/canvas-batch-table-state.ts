@@ -108,7 +108,10 @@ export function prepareCanvasBatchTableGeneration({
         const existingIndex = row.outputNodeId && !replacement?.preserveOutput ? nextNodes.findIndex((node) => node.id === row.outputNodeId && node.type === CanvasNodeType.Image) : -1;
         const existingOutput = existingIndex >= 0 ? nextNodes[existingIndex] : undefined;
         lastResultSignatureByRowId.set(row.id, existingOutput?.metadata?.batchResultInputSignature || row.generatedInputSignature);
-        const prompt = batchPromptForRow(table, row).trim();
+        const studioHeroCopy = sourceNode.type === "studio-hero" ? table.studioOptions?.brief?.trim() : undefined;
+        const prompt = studioHeroCopy
+            ? `以图1的商品为主体生成一张清晰的电商主图照片。完整呈现商品，保留商品本身的颜色、结构、材质和印字。背景简洁，光线自然，主体四周留出空间。构图可以突出这些已核实的卖点：${studioHeroCopy}。\n只输出商品照片。海报标题和卖点文案会在后续排版时添加，画面中请移除参考图原有的广告文字，避免任何新增文字、标注和水印。`
+            : batchPromptForRow(table, row).trim();
         const metadata = {
             ...(existingIndex >= 0 ? resetGenerationTaskMetadata(nextNodes[existingIndex].metadata) : {}),
             generationSpec: undefined,
@@ -126,6 +129,7 @@ export function prepareCanvasBatchTableGeneration({
                 .filter(Boolean)
                 .join("\n\n"),
             model,
+            studioHeroCopy,
             ...(sourceNode.type === "print-extraction" && { printInput: freezePrintInput(inputNodes.get(row.inputNodeIds[0]), table.studioOptions?.printRegion) }),
             size: mergedConfig.size,
             imageResolution: mergedConfig.imageResolution,

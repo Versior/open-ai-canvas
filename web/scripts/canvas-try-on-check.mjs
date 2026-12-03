@@ -165,14 +165,29 @@ async function exercisePairedEdit({ page, origin, files, sourceId, waitForSave, 
     const dialog = page.getByRole("dialog", { name: `${name}选区` });
     const generate = dialog.getByRole("button", { name: "生成", exact: true });
     await consent.check();
-    await card.getByText(/请选择通过双图蒙版实测的型号/).waitFor({ timeout: 5000 });
-    assert.ok(await open.isDisabled(), "保存的未验型号应在节点上拦住进入选区");
-    if (transfer) assert.ok(await card.getByRole("button", { name: "透明素材贴入", exact: true }).isEnabled());
-    assert.deepEqual([uploads.size, tasks.length], [0, 0]);
+    assert.equal(await card.getByRole("button", { name: "透明素材贴入", exact: true }).count(), 0);
+    await open.click();
+    await dialog.getByText(/选区提供位置，图片模型生成整张成品/).waitFor();
+    await dialog.getByText("按像素添加区域", { exact: true }).click();
+    const referenceCoords = dialog.getByRole("group", { name: "原图像素坐标" });
+    for (const [i, field] of ["左", "上", "宽", "高"].entries()) await referenceCoords.getByRole("spinbutton", { name: field, exact: true }).fill(String([205, 180, 121, 148][i]));
+    await referenceCoords.getByRole("button", { name: "添加修改区" }).click();
+    await generate.click();
+    await waitForSave(() => tasks.length === 1, `${name}应向选定的双参考图模型发出一次请求`);
+    const referenceTask = tasks.shift();
+    assert.equal(referenceTask.input.config.model, "try-on-false");
+    assert.equal(referenceTask.input.metadata.edit, "region-reference");
+    assert.equal(referenceTask.input.mask, undefined);
+    assert.deepEqual(
+        referenceTask.input.referenceImages.map((ref) => ref.storageKey),
+        [`resource:${sourceId}`, `resource:${garmentId}`],
+    );
+    assert.equal(uploads.size, 0);
+    await dialog.waitFor({ state: "hidden" });
     await card.locator('button[aria-haspopup="listbox"]').click();
     const menu = page.getByRole("listbox");
     await menu.getByRole("button", { name: /回环试穿/ }).click();
-    assert.ok(await menu.getByRole("option", { name: /未验双图/ }).isDisabled());
+    assert.ok(await menu.getByRole("option", { name: /未验双图/ }).isEnabled());
     await menu.getByRole("option", { name: /已验双图/ }).click();
     const settings = card.locator(".canvas-generation-settings-trigger");
     const panel = page.locator(".canvas-image-settings-popover");
@@ -183,6 +198,7 @@ async function exercisePairedEdit({ page, origin, files, sourceId, waitForSave, 
     await panel.waitFor({ state: "hidden" });
     await consent.check();
     await open.click();
+    await dialog.getByText("严格蒙版", { exact: true }).click();
     const surface = dialog.getByRole("application");
     await dialog.getByRole("img", { name: "待标注图片" }).evaluate((img) => img.decode());
     await dialog.getByRole("img", { name: transfer ? "本次迁移的来源图" : "本次试穿的指定服装" }).evaluate((img) => img.decode());
@@ -220,7 +236,7 @@ async function exercisePairedEdit({ page, origin, files, sourceId, waitForSave, 
     assert.equal(await instructions.innerText(), originalPrompt, "保护区不能增加或删改用户的修改要求");
     await dialog
         .getByRole("status")
-        .filter({ hasText: /框外像素/ })
+        .filter({ hasText: /框外和保护区的原图像素/ })
         .waitFor();
     await dialog.getByText("按像素添加区域", { exact: true }).click();
     const coords = dialog.getByRole("group", { name: "原图像素坐标" });
@@ -279,7 +295,7 @@ async function exercisePairedEdit({ page, origin, files, sourceId, waitForSave, 
         assert.equal(draft.nodes.find((n) => n.id === garmentId).metadata.storageKey, garmentAsset.data.storageKey);
     }
     console.log(
-        `PASS Chrome: ${kind} inherited its model, high quality and two-image count from the node; rejected the unverified model and fully covered edit. Each intercepted mask was pixel-exact at 640x360 with ${hand[2] * hand[3]} protected pixels inside the edit area. No provider or bill.`,
+        `PASS Chrome: ${kind} sent the two ordered originals to the selected image model without a mask in reference mode. The verified strict model sent two high-quality requests; each 640×360 mask preserved ${hand[2] * hand[3]} protected pixels.`,
     );
 }
 

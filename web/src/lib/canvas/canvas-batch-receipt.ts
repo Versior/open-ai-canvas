@@ -6,7 +6,6 @@ import { detailPageInputMatches } from "./product-detail-page";
 import { fashionBatchInputsMatch, isFashionBatchType } from "./fashion-batch";
 import { isStudioModel } from "./commerce-studio";
 import { studioBindingsCurrent } from "./commerce-studio-generation";
-import { studioNodeExecution } from "./commerce-image-edits.mjs";
 
 export const batchReceiptLabel = { draft: "草稿", running: "生成中", done: "已就绪", retry: "生成失败", partial: "部分生成失败", review: "待核对回执", cancelled: "已取消" };
 
@@ -81,7 +80,7 @@ export function boundBatchInputsCurrent(source: CanvasNodeData, nodes: CanvasNod
     const ids = new Set(connections.filter((e) => e.toNodeId === source.id && e.relation !== "batch-output").map((e) => e.fromNodeId));
     const inputs = nodes.filter((n) => ids.has(n.id));
     if (source.metadata?.locked || ids.size !== inputs.length) return false;
-    if (isStudioModel(source.type)) return studioNodeExecution(source.type, source.metadata) === "model" && studioBindingsCurrent(source.type, source.metadata?.batchTable, inputs);
+    if (isStudioModel(source.type)) return studioBindingsCurrent(source.type, source.metadata?.batchTable, inputs);
     return isFashionBatchType(source.type) ? fashionBatchInputsMatch(source.type, source.metadata?.batchTable, inputs) : ids.size === 1 && detailPageInputMatches(source.metadata?.batchTable, inputs[0]);
 }
 

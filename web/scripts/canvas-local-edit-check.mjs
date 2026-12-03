@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
-import { decode, encode } from "fast-png";
-import { readFile } from "node:fs/promises";
+import { encode } from "fast-png";
 import { addFunctionNode } from "./canvas-function-library.mjs";
 import { assertMaskPixels, interceptRegionWrites, interceptStrictRequests } from "./canvas-try-on-check.mjs";
 
@@ -97,8 +96,7 @@ export async function checkLocalCatalogDraft({ page, context, origin, project, a
     assert.equal(await dialog.getByRole("radio", { name: "裁片重绘" }).isChecked(), true);
     await dialog.getByText(/原图裁片 204 × 222 px → 模型输入 \d+ × \d+ px/).waitFor();
     assert.ok(await generate.isEnabled());
-    await dialog.getByText("本地换色", { exact: true }).click();
-    assert.ok(await dialog.getByRole("button", { name: "生成到画布" }).isEnabled());
+    assert.equal(await dialog.getByText("本地换色", { exact: true }).count(), 0);
     console.log(`PASS Chrome through ${origin}: actual catalog, ${eligible.length} crop, ${verified.length} verified mask. Footer sent one intercepted crop request; its draft reopened in crop mode. All writes intercepted; no live task or charge.`);
 }
 
@@ -230,55 +228,8 @@ export async function checkLocalEdit({ page, context, origin, files, project, as
         assert.deepEqual(saved(), before);
         assert.deepEqual([uploads.size, tasks.length], [0, 0]);
         await open();
-        await dialog.getByText("本地换色", { exact: true }).click();
-        const color = dialog.getByLabel("目标颜色");
-        await color.fill("#2450a0");
-        assert.equal(await generate.count(), 0);
-        await save();
-        await waitForSave(() => saved()?.recolor?.color === "#2450a0", "本地换色的颜色和模式应能存草稿");
-        await page.reload({ waitUntil: "domcontentloaded" });
-        await open();
-        assert.equal(await color.inputValue(), "#2450a0");
-        const [download] = await Promise.all([page.waitForEvent("download", { timeout: 60000 }), dialog.getByRole("button", { name: "下载换色 PNG" }).click()]);
-        const png = decode(await readFile(await download.path()), { checkCrc: true });
-        assert.deepEqual([png.width, png.height, png.channels, png.depth], [4000, 3000, 4, 8]);
-        const inside = ([l, t, w, h], x, y) => x >= l && x < l + w && y >= t && y < t + h;
-        let changed = 0;
-        for (let y = 0, i = 0; y < png.height; y++)
-            for (let x = 0; x < png.width; x++, i += 4) {
-                const [r, g, b, a] = png.data.subarray(i, i + 4);
-                if (a !== 255) throw Error(`unexpected alpha at ${x},${y}`);
-                if (inside(rect, x, y) && !inside(hand, x, y)) {
-                    if (!(r < g && g < b)) throw Error(`not recolored at ${x},${y}`);
-                    changed++;
-                } else if (r !== 160 || g !== 160 || b !== 160) throw Error(`protected pixel changed at ${x},${y}`);
-            }
-        assert.equal(changed, rect[2] * rect[3] - hand[2] * hand[3]);
-        assert.equal(await dialog.getByRole("button", { name: "生成到画布", exact: true }).isEnabled(), true);
-        const path = `${origin}/api/resources`,
-            receipts = [];
-        const rejectOutput = (route) => {
-            const key = route.request().headers()["x-idempotency-key"];
-            if (!key?.startsWith("recolor:")) return route.fallback();
-            receipts.push(key);
-            return route.fulfill({ status: 503, json: { code: 503, msg: "成品存储暂不可用" } });
-        };
-        await context.route(path, rejectOutput);
-        for (let i = 0; i < 2; i++) {
-            await dialog.getByRole("button", { name: "生成到画布", exact: true }).click();
-            await waitForSave(() => receipts.length === i + 1, "应上传本地成品，而不是调用图片模型");
-            await dialog
-                .getByRole("alert")
-                .filter({ hasText: /成品存储暂不可用/ })
-                .waitFor();
-        }
-        assert.equal(receipts[0], receipts[1]);
-        assert.equal(draft.nodes.filter((n) => n.type === "image").length, 1, "上传失败不能出现假成品");
-        await context.unroute(path, rejectOutput);
-        await dialog.getByText("严格蒙版", { exact: true }).click();
-        assert.equal(await generate.isDisabled(), true);
-        assert.deepEqual([uploads.size, tasks.length], [0, 0]);
-        console.log(`PASS Chrome: 4000×3000 draft round-trip including failed save and retry; decoded local PNG, ${changed} edited pixels, protection verified. Two rejected output uploads reused one key; no result or model task.`);
+        assert.equal(await dialog.getByText("本地换色", { exact: true }).count(), 0);
+        console.log("PASS Chrome: 4000×3000 edit and protection regions survive save and reopen with the image model settings.");
     }
     if (!large) await open();
     if (redraw) {

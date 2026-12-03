@@ -829,6 +829,7 @@ export type CanvasNodeMetadata = {
     functionResultKind?: CanvasNodeTypeId;
     batchRowId?: string;
     printInput?: PrintInput;
+    studioHeroCopy?: string;
     batchOperation?: CanvasBatchOperation;
     batchInputNodeIds?: string[];
     /**

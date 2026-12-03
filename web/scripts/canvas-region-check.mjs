@@ -7,7 +7,6 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { unzipSync } from "fflate";
 import { checkPairedRegionEdit, interceptStrictRequests } from "./canvas-try-on-check.mjs";
-import { checkTransparentTransfer } from "./canvas-transfer-paste-check.mjs";
 import { checkPrintVector } from "./canvas-print-vector-check.mjs";
 import { checkLocalEdit, checkLocalCatalogDraft } from "./canvas-local-edit-check.mjs";
 import { checkImageToolbar } from "./canvas-toolbar-region-check.mjs";
@@ -490,7 +489,7 @@ async function runChecks() {
         await context.route(/^https?:/, fixture(project));
         const detailRequests = checkMode === "detail-order" ? (await interceptStrictRequests(context, origin, 1)).tasks : undefined;
         await page.goto(`${origin}/canvas/${project.id}`, { waitUntil: "domcontentloaded" });
-        const check = checkMode === "print-delivery" ? checkLocalPrintDelivery : checkFileDelivery;
+        const check = checkMode === "print-delivery" ? checkModelPrintEntry : checkFileDelivery;
         await check({ ...deliveryInputs, page, context, detailRequests });
         assert.deepEqual(unexpected, []);
         assert.deepEqual(pageErrors, []);
@@ -556,16 +555,6 @@ async function runChecks() {
         assert.deepEqual(unexpected, []);
         assert.deepEqual(pageErrors, []);
         return;
-    }
-    if (!["palette", "paired", "transfer"].includes(checkMode)) {
-        const cutout = checkMode === "cutout-paste";
-        const opaque = cutout || checkMode === "opaque-paste";
-        const wideGamutTarget = checkMode === "color-paste";
-        const originals = opaque && process.argv[4] && process.argv[5] ? await Promise.all([readFile(process.argv[4]), readFile(process.argv[5])]) : undefined;
-        await checkTransparentTransfer({ page, context, origin, mediaOrigin, files, project, asset, fixture, fashionAssets, accesses, waitForSave, opaque, cutout, wideGamutTarget, originals });
-        assert.deepEqual(unexpected, []);
-        assert.deepEqual(pageErrors, []);
-        if (checkMode === "paste" || opaque || wideGamutTarget) return;
     }
     await context.close();
     context = await browser.newContext(contextOptions);
@@ -900,75 +889,18 @@ async function runChecks() {
     await page.locator(`[data-node-id="${placedId}"]`).waitFor();
     console.log("PASS Chrome: left rail search, keyboard/click, cancel, zoomed drop, undo/redo, save and reopen; no generation or billing write.");
 
-    await checkLocalPrintDelivery({ ...deliveryInputs, page });
+    await checkModelPrintEntry({ ...deliveryInputs, page });
     await checkFileDelivery({ ...deliveryInputs, page, context });
 }
 
-async function checkLocalPrintDelivery({ page, contextOptions, project, fixture, savedId, sourceId, accesses, uploadKeys, unexpected }) {
+async function checkModelPrintEntry({ page }) {
     await page.locator('[data-node-id="source"]').click({ position: { x: 18, y: 24 } });
     await addFunctionNode(page, "印花提取");
-    const print = page.getByRole("region", { name: "印花提取工作区" });
-    const printMode = print.getByRole("combobox", { name: "处理方式" });
-    assert.equal(await printMode.inputValue(), "model");
-    await printMode.selectOption("local");
-    await print.getByRole("button", { name: "选择区域" }).click();
-    const crop = page.getByRole("dialog", { name: "选择印花区域" });
-    await crop.getByRole("button", { name: "1:1", exact: true }).click();
-    await crop.getByText("输出 360 × 360 px").waitFor();
-    await crop.getByRole("button", { name: "应用选区" }).click();
-    const slider = print.getByRole("slider", { name: "底色容差" });
-    await slider.press("ArrowRight");
-    assert.equal(await slider.inputValue(), "25");
-    await print.getByRole("button", { name: "提取预览" }).click();
-    const png = print.getByRole("button", { name: "下载 PNG", exact: true });
-    const bytes = await downloadPNG(page, png);
-    const pixels = await page.evaluate(async (base64) => {
-        const file = new Blob([Uint8Array.from(atob(base64), (v) => v.charCodeAt(0))], { type: "image/png" });
-        const bmp = await createImageBitmap(file);
-        const ctx = new OffscreenCanvas(bmp.width, bmp.height).getContext("2d");
-        ctx.drawImage(bmp, 0, 0);
-        const { data } = ctx.getImageData(0, 0, bmp.width, bmp.height);
-        let foreground = 0,
-            transparent = 0,
-            wrong = 0;
-        for (let i = 0; i < data.length; i += 4) {
-            const x = (i / 4) % bmp.width,
-                y = Math.floor(i / 4 / bmp.width);
-            if (x >= 60 && x < 200 && y >= 170 && y < 345) {
-                if (data[i] === 48 && data[i + 1] === 69 && data[i + 2] === 103 && data[i + 3] === 255) foreground++;
-                else wrong++;
-            } else if (data[i + 3] === 0) transparent++;
-            else wrong++;
-        }
-        return [bmp.width, bmp.height, foreground, transparent, wrong];
-    }, bytes.toString("base64"));
-    assert.deepEqual(pixels, [360, 360, 24500, 105100, 0]);
-    const save = print.getByRole("button", { name: "保存到节点" });
-    assert.equal(await print.getByRole("button", { name: "使用结果图" }).count(), 0, "an unsaved preview cannot be handed off");
-    assert.equal(uploadKeys.length, 0, "preview and download must not upload a file");
-    await save.click();
-    await print.getByRole("alert").waitFor();
-    assert.equal(files.has(savedId), false);
-    assert.deepEqual(await downloadPNG(page, png), bytes, "failed upload must not discard local PNG");
-    await save.click();
-    await print.getByText(/360 × 360 px · 已保存到节点/).waitFor();
-    const output = () => project.nodes.find((n) => n.type === "print-extraction");
-    await waitForSave(() => output()?.metadata?.storageKey === `resource:${savedId}`, "saved resource must reach project operations");
-    assert.deepEqual(files.get(savedId), bytes, "upload must contain the actual downloaded PNG");
-    assert.ok(uploadKeys[0]);
-    assert.deepEqual(uploadKeys, [uploadKeys[0], uploadKeys[0]], "retry must reuse the upload idempotency key");
-    assert.deepEqual(output().metadata.printExtraction.crop, { x: 0.21875, y: 0, width: 0.5625, height: 1 });
-    assert.equal(output().metadata.printExtraction.tolerance, 25);
-    assert.ok(project.connections.some((c) => c.fromNodeId === "source" && c.toNodeId === output().id));
-    await page.reload({ waitUntil: "domcontentloaded" });
-    await print.getByRole("img", { name: "已保存的印花" }).evaluate((img) => img.decode());
-    assert.equal(await slider.inputValue(), "25");
-    assert.deepEqual(await downloadPNG(page, png), bytes, "reopened node must download the same stored file");
-    assert.ok(accesses.some((a) => a.resourceId === sourceId && a.purpose === "browser-process" && a.variant === "original"));
-    assert.ok(accesses.some((a) => a.resourceId === savedId && a.purpose === "download" && a.variant === "original"));
-    console.log("PASS Chrome: original -> cropped print PNG 360x360; 24,500 foreground / 105,100 transparent / 0 wrong pixels; upload failure, retry, same bytes after reopening.");
-    await checkPrintHandoff({ browser, contextOptions, origin, project, fixture, savedId, bytes, uploadKeys, waitForSave, unexpected });
-    assert.deepEqual(unexpected, []);
+    const card = page.getByRole("region", { name: "印花提取工作区" });
+    await card.locator('button[aria-haspopup="listbox"]').waitFor();
+    await card.getByRole("button", { name: "生成 1 张", exact: true }).waitFor();
+    assert.equal(await card.getByRole("combobox", { name: "处理方式" }).count(), 0);
+    console.log("PASS Chrome: print extraction uses the image model picker directly.");
 }
 
 async function checkFileDelivery({ page, context, contextOptions, fixture, project, asset, date, mediaOrigin, sourceId, image, observe, accesses, uploadKeys, unexpected, pageErrors, detailRequests }) {
@@ -1322,115 +1254,13 @@ async function checkFileDelivery({ page, context, contextOptions, fixture, proje
     assert.equal(uploadKeys.length, beforeUploads, "SKU exports must not upload or replace the original");
     console.log("PASS Chrome: saved/reopened SKU settings; decoded 3 PNG sizes on both white and transparent backgrounds. All corner markers, inner alpha and padding preserved; empty selection blocked and original unchanged.");
 
-    const cutout = await page.evaluate(() => {
-        const sheet = document.createElement("canvas");
-        sheet.width = 73;
-        sheet.height = 49;
-        const ctx = sheet.getContext("2d");
-        ctx.fillStyle = "#405a87";
-        ctx.fillRect(15, 8, 43, 31);
-        ctx.fillStyle = "#e2c51c";
-        ctx.fillRect(20, 11, 3, 21);
-        ctx.fillStyle = "#112233";
-        ctx.fillRect(21, 23, 29, 2);
-        ctx.clearRect(33, 19, 6, 7);
-        ctx.fillStyle = "rgba(64,96,192,0.5)";
-        ctx.fillRect(12, 8, 3, 31);
-        return sheet.toDataURL("image/png").split(",")[1];
-    });
-    const sceneKey = "cutout-73x49";
-    files.set(sceneKey, Buffer.from(cutout, "base64"));
-    const sceneURL = `${mediaOrigin}/${sceneKey}`;
-    const sceneAsset = { ...structuredClone(asset), id: "verified-cutout", title: "透明底商品", coverUrl: sceneURL, data: { ...asset.data, dataUrl: sceneURL, storageKey: `resource:${sceneKey}`, width: 73, height: 49, bytes: files.get(sceneKey).length } };
-    const sceneSource = {
-        ...structuredClone(skuProject.nodes.find((n) => n.id === "source")),
-        title: sceneAsset.title,
-        metadata: { assetId: sceneAsset.id, storageKey: sceneAsset.data.storageKey, content: sceneURL, naturalWidth: 73, naturalHeight: 49, manualSize: true },
-    };
-    const sceneProject = { ...structuredClone(skuProject), id: "scene-check", revision: 1, connections: [], nodes: [sceneSource] };
-    await context.close();
-    context = await browser.newContext(contextOptions);
-    await context.route(/^https?:/, fixture(sceneProject, sceneAsset));
-    page = await context.newPage();
-    observe(page);
-    await page.goto(`${origin}/canvas/${sceneProject.id}`, { waitUntil: "domcontentloaded" });
     await page.locator('[data-node-id="source"]').click({ position: { x: 18, y: 24 } });
     await addFunctionNode(page, "商品裂变");
-    const sceneCard = () => page.getByRole("region", { name: "商品裂变工作区" });
-    const sceneMode = sceneCard().getByRole("combobox", { name: "处理方式" });
-    assert.equal(await sceneMode.inputValue(), "model");
-    await sceneMode.selectOption("local");
-    for (const label of ["棚拍白", "暖砂", "雾蓝"]) await sceneCard().getByRole("checkbox", { name: label }).check();
-    await waitForSave(() => sceneProject.nodes.find((n) => n.type === "product-variation")?.metadata.productScenes.length === 3, "background selections must reach actual save");
-    await page.reload({ waitUntil: "domcontentloaded" });
-    await sceneCard().getByText("已选 3 个背景 · PNG").waitFor();
-    assert.equal(await sceneMode.inputValue(), "local");
-    const [scenesZip] = await Promise.all([page.waitForEvent("download"), sceneCard().getByRole("button", { name: "下载换景 ZIP" }).click()]);
-    assert.match(scenesZip.suggestedFilename(), /保真换景\.zip$/);
-    const sceneFiles = unzipSync(await readFile(await scenesZip.path()));
-    assert.deepEqual(Object.keys(sceneFiles).sort(), ["棚拍白.png", "雾蓝.png", "暖砂.png"].sort());
-    const totals = await page.evaluate(
-        async ({ cutout, result }) => {
-            async function decode(base64) {
-                const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${base64}`)).blob());
-                const { width, height } = image,
-                    c = document.createElement("canvas");
-                c.width = width;
-                c.height = height;
-                const ctx = c.getContext("2d");
-                ctx.drawImage(image, 0, 0);
-                image.close();
-                return { width, height, data: ctx.getImageData(0, 0, width, height).data };
-            }
-            const source = await decode(cutout);
-            const stats = { opaque: 0, translucent: 0, background: 0, wrong: 0 };
-            for (const [name, top, bottom] of [
-                ["棚拍白", [255, 255, 255], [255, 255, 255]],
-                ["雾蓝", [240, 247, 252], [164, 191, 210]],
-                ["暖砂", [255, 245, 227], [215, 181, 151]],
-            ]) {
-                const pic = await decode(result[`${name}.png`]);
-                if (pic.width !== 73 || pic.height !== 49) throw new Error("换景改变了原件尺寸");
-                for (let y = 0; y < 49; y++)
-                    for (let x = 0; x < 73; x++) {
-                        const i = (y * 73 + x) * 4,
-                            alpha = source.data[i + 3] / 255;
-                        const expected = top.map((a, ch) => Math.round(source.data[i + ch] * alpha + Math.round(a + ((bottom[ch] - a) * y) / 48) * (1 - alpha)));
-                        stats[alpha === 1 ? "opaque" : alpha === 0 ? "background" : "translucent"]++;
-                        if (expected.some((v, ch) => v !== pic.data[i + ch]) || pic.data[i + 3] !== 255) stats.wrong++;
-                    }
-            }
-            return stats;
-        },
-        { cutout, result: Object.fromEntries(Object.entries(sceneFiles).map(([name, data]) => [name, Buffer.from(data).toString("base64")])) },
-    );
-    assert.equal(totals.wrong, 0);
-    assert.ok(totals.opaque > 0 && totals.translucent > 0 && totals.background > 0);
-    assert.ok(accesses.some((a) => a.resourceId === sceneKey && a.purpose === "browser-process" && a.variant === "original"));
-    for (const box of await sceneCard().getByRole("checkbox").all()) await box.uncheck();
-    assert.equal(await sceneCard().getByRole("button", { name: "下载换景 ZIP" }).isDisabled(), true);
-    assert.deepEqual(files.get(sceneKey), Buffer.from(cutout, "base64"));
-    // Now connect a saved ordinary photo with opaque edges and an internal transparent hole. The tool must refuse it, not repaint the product.
-    const flat = {
-        ...structuredClone(sceneProject),
-        id: "scene-opaque",
-        nodes: [structuredClone(project.nodes.find((n) => n.id === "source")), { ...structuredClone(sceneProject.nodes.find((n) => n.type === "product-variation")), metadata: { productScenes: ["white"] } }],
-    };
-    await context.close();
-    context = await browser.newContext(contextOptions);
-    await context.route(/^https?:/, fixture(flat));
-    page = await context.newPage();
-    observe(page);
-    await page.goto(`${origin}/canvas/${flat.id}`, { waitUntil: "domcontentloaded" });
-    const refused = [];
-    page.on("download", (d) => refused.push(d.suggestedFilename()));
-    await sceneCard().getByRole("button", { name: "下载换景 ZIP" }).click();
-    await sceneCard().getByRole("alert").filter({ hasText: "未检测到透明外缘" }).waitFor();
-    assert.deepEqual(refused, []);
-    assert.equal(uploadKeys.length, beforeUploads);
-    console.log(
-        `PASS Chrome: reopened scene selection, decoded 3 x 73x49 original-size PNGs; ${totals.opaque} opaque, ${totals.translucent} partial and ${totals.background} transparent pixel checks, ${totals.wrong} differing. Refused opaque photo and empty selection, no upload.`,
-    );
+    const product = page.getByRole("region", { name: "商品裂变工作区" });
+    await product.locator('button[aria-haspopup="listbox"]').waitFor();
+    await product.getByRole("button", { name: "生成 1 张", exact: true }).waitFor();
+    assert.equal(await product.getByRole("combobox", { name: "处理方式" }).count(), 0);
+    console.log("PASS Chrome: product variation opens with direct image generation settings.");
     assert.deepEqual(unexpected, [], "unexpected API write (generation or billing must never run)");
     assert.deepEqual(pageErrors, [], "uncaught errors in the real editor");
 }

@@ -15,8 +15,7 @@ export function orderedStudioInputs(kind: StudioType, inputs: CanvasNodeData[], 
 }
 
 export function studioInputIssue(kind: StudioType, inputs: CanvasNodeData[], o: StudioOptions = {}) {
-    const { max, source } = studioTools[kind];
-    const min = kind === "studio-scene" && o.execution === "local" ? 2 : studioTools[kind].min;
+    const { min, max, source } = studioTools[kind];
     if (inputs.length < min || inputs.length > max) return min === max && min === 1 ? `请连接${source}` : `请连接 ${min === max ? min : `${min}–${max}`} 张不同的原图`;
     if (!inputs.every(isFashionOriginal)) return "需要已保存的普通图片原件，不接受预览或角色卡";
     if (new Set(inputs.map((n) => n.id)).size !== inputs.length || new Set(inputs.map((n) => n.metadata?.storageKey)).size !== inputs.length) return "每个输入须为不同的原件";
@@ -32,7 +31,6 @@ export function studioInputIssue(kind: StudioType, inputs: CanvasNodeData[], o: 
 }
 
 export function studioDraft(kind: StudioModel, inputs: CanvasNodeData[], options: StudioOptions): CanvasBatchTableData {
-    if (options.execution === "local") throw Error("本地处理不能提交图片模型任务");
     const issue = studioInputIssue(kind, inputs, options);
     if (issue) throw Error(issue);
     if (needsStudioConsent(kind, inputs.length) && !options.consent) throw Error("请先确认人物及服装素材的使用权");

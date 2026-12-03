@@ -3,7 +3,6 @@ import { FunctionCard, FunctionOriginalPicker, FunctionSource } from "./function
 import { CastLibraryButtons } from "./cast-library-buttons";
 import type { CastLibrary } from "@/lib/canvas/canvas-cast-library";
 import { Button } from "antd";
-import { supportsStrictEdit } from "@/lib/canvas/image-region-edit";
 import { freezePairedEditInputs, pairedEditIssue, pairedTargetField, type PairedEditKind, type PairedEditSession } from "@/lib/canvas/paired-region-edit";
 import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
@@ -32,11 +31,11 @@ export function PairedRegionEditNodeContent({ kind, node, inputs, originals, onC
     const title = transfer ? "万物迁移" : "模特换装";
     const target = inputs.find((n) => n.id === node.metadata?.[pairedTargetField(kind)]);
     const source = target && inputs.find((n) => n.id !== target.id);
-    const inputIssue = pairedEditIssue(kind, node, inputs, "transparent");
+    const inputIssue = pairedEditIssue(kind, node, inputs, false);
     const aiIssue = pairedEditIssue(kind, node, inputs);
-    const verifiedModels = useMemo(() => selectableModelsByCapability(globalConfig, "image").filter((model) => supportsStrictEdit(modelCapabilityConfigFor(globalConfig, model).image?.references, true)), [globalConfig]);
+    const imageModels = useMemo(() => selectableModelsByCapability(globalConfig, "image").filter((model) => (modelCapabilityConfigFor(globalConfig, model).image?.references.maxImages ?? 0) >= 2), [globalConfig]);
     const selectedModel = normalizeModelOptionValue(node.metadata?.model || globalConfig.imageModel || globalConfig.model, globalConfig.channels);
-    const modelIssue = !verifiedModels.length ? "当前没有通过双图蒙版实测的可用型号。" : !verifiedModels.includes(selectedModel) ? "请选择通过双图蒙版实测的型号。" : "";
+    const modelIssue = !imageModels.length ? "当前没有支持两张参考图的可用图片型号。" : !imageModels.includes(selectedModel) ? "请选择支持两张参考图的图片型号。" : "";
     const selectClass = "w-full rounded-md border border-border bg-background px-2 py-1.5 text-foreground";
     const generationSettings = {
         model: node.metadata?.model,
@@ -69,17 +68,6 @@ export function PairedRegionEditNodeContent({ kind, node, inputs, originals, onC
                     >
                         {transfer ? "AI 迁移" : "框选换装区域"}
                     </Button>
-                    {transfer && (
-                        <Button
-                            disabled={node.metadata?.locked || !!inputIssue || !confirmed}
-                            onClick={() => {
-                                onOpen(freezePairedEditInputs(kind, node, inputs, confirmed, "transparent"));
-                                setConfirmedSubject(null);
-                            }}
-                        >
-                            透明素材贴入
-                        </Button>
-                    )}
                 </>
             }
         >
@@ -87,7 +75,7 @@ export function PairedRegionEditNodeContent({ kind, node, inputs, originals, onC
                 config={globalConfig}
                 values={generationSettings}
                 referenceCount={2}
-                modelDisabledReason={(model) => (verifiedModels.includes(model) ? "" : "未通过双图蒙版实测")}
+                modelDisabledReason={(model) => (imageModels.includes(model) ? "" : "需要支持两张参考图")}
                 disabled={node.metadata?.locked}
                 onChange={onSettingsChange}
             />
@@ -112,7 +100,7 @@ export function PairedRegionEditNodeContent({ kind, node, inputs, originals, onC
                         <input
                             className={selectClass}
                             maxLength={120}
-                            placeholder="仅 AI 迁移必填，如：左侧的红色手提包"
+                            placeholder="例如，来源图左侧的红色手提包"
                             value={node.metadata?.transferSubject || ""}
                             onChange={(e) => {
                                 setConfirmedSubject(null);
@@ -123,7 +111,7 @@ export function PairedRegionEditNodeContent({ kind, node, inputs, originals, onC
                 )}
             </fieldset>
             <p className="text-muted-foreground" role="status">
-                {inputIssue || (modelIssue ? `${modelIssue}${transfer ? " 可使用透明素材贴入。" : ""}` : transfer ? "AI 迁移可指定物件。透明素材贴入在本地合成，带背景的 PNG 可先去背。" : "框住要换的衣物，并将要保留的手或脸标为保护区。")}
+                {inputIssue || modelIssue || (transfer ? "填写要迁移的物件，再框选它在底图中的位置。" : "框选要替换的衣物区域。")}
             </p>
         </FunctionCard>
     );
