@@ -18,6 +18,7 @@ import { useConfigStore } from "../src/stores/use-config-store";
 import { useUserStore } from "../src/stores/use-user-store";
 import { CanvasNodeType, type CanvasConnection, type CanvasNodeData } from "../src/types/canvas";
 import { createCanvasBatchInputSnapshot } from "../src/lib/canvas/canvas-batch-input-snapshot";
+import { batchRowReceipt } from "../src/lib/canvas/canvas-batch-receipt";
 import { batchImageTestConfig, confirmBatchImage } from "./helpers/confirmed-batch-image";
 
 const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
@@ -469,6 +470,68 @@ test("详情页等同一任务的原件真正落地才封存存储键，后续�
     expect(item()).toMatchObject({ status: "succeeded", taskId: "task-a", resultStorageKey: "resource:original" });
     await patch({ storageKey: "resource:replacement" });
     expect(item().resultStorageKey).toBe("resource:original");
+    expect(q.submitted).toEqual([]);
+});
+
+test("重新保存原任务后，补齐失败行和多图组的回执，不新建批次", async () => {
+    const rows = ["screen", "group"].map((id) => ({ id, outputNodeId: id, enabled: true, inputNodeIds: [], prompt: "原图" }));
+    const source: CanvasNodeData = {
+        ...table,
+        type: CanvasNodeType.ProductDetailPage,
+        metadata: {
+            batchTable: { operation: "product", concurrency: 1, rows },
+            generationBatches: [
+                {
+                    id: "original-batch",
+                    projectId: "test-project",
+                    userScope: "user-a",
+                    sourceNodeId: table.id,
+                    mode: "batch_image",
+                    status: "partial_failed",
+                    createdAt: "",
+                    updatedAt: "",
+                    items: rows.map((row) => ({
+                        id: row.id,
+                        nodeId: row.outputNodeId,
+                        rowId: row.id,
+                        status: "failed",
+                        errorDetails: "费用状态不确定",
+                        costUncertain: true,
+                        retryCount: 0,
+                        taskId: row.id === "screen" ? "screen-task" : undefined,
+                    })),
+                },
+            ],
+        },
+    };
+    const screen: CanvasNodeData = { ...image("screen"), metadata: { batchSourceNodeId: source.id, batchRowId: "screen", status: "error", taskStatus: "failed", taskId: "screen-task", taskCanRecoverMedia: true } };
+    const group: CanvasNodeData = {
+        ...image("group"),
+        metadata: { batchSourceNodeId: source.id, batchRowId: "group", status: "success", isBatchRoot: true, batchChildIds: ["ready", "save-failed"], primaryImageId: "ready", content: "/ready.png", storageKey: "resource:ready" },
+    };
+    const ready: CanvasNodeData = { ...image("ready"), metadata: { batchRootId: group.id, status: "success", taskStatus: "succeeded", taskId: "ready-task", content: "/ready.png", storageKey: "resource:ready" } };
+    const failed: CanvasNodeData = { ...image("save-failed"), metadata: { batchRootId: group.id, status: "error", taskStatus: "failed", taskId: "save-task", taskCanRecoverMedia: true } };
+    const q = await mountQueue([source, screen, group, ready, failed]);
+    const live = (id: string) => q.api().ref.current.find((node) => node.id === id)!;
+    const batches = () => live(source.id).metadata!.generationBatches!;
+    const patch = async (id: string, metadata: CanvasNodeData["metadata"]) => {
+        await act(async () => {
+            q.api().write((current) => current.map((node) => (node.id === id ? { ...node, metadata: { ...node.metadata, ...metadata } } : node)));
+        });
+    };
+    await patch(screen.id, { status: "success", taskStatus: "succeeded", taskId: "another-task", content: "/another.png", storageKey: "resource:another" });
+    expect(batches()[0].items[0]).toMatchObject({ status: "failed", taskId: "screen-task" });
+    await patch(screen.id, { taskId: "screen-task", content: "/screen.png", storageKey: undefined });
+    expect(batches()[0].items[0].status).toBe("failed");
+    await patch(screen.id, { storageKey: "resource:screen" });
+    expect(batches()[0].items[0]).toMatchObject({ status: "succeeded", taskId: "screen-task", resultStorageKey: "resource:screen", costUncertain: false });
+    expect(batches()[0].items[1].status).toBe("failed");
+    await patch(failed.id, { status: "success", taskStatus: "succeeded", content: "/saved.png", storageKey: "resource:saved" });
+    expect(batches()).toHaveLength(1);
+    expect(batches()[0]).toMatchObject({ id: "original-batch", status: "completed" });
+    expect(batches()[0].items[1]).toMatchObject({ status: "succeeded", resultStorageKey: "resource:ready", costUncertain: false });
+    expect(batches()[0].items[1].errorDetails).toBeUndefined();
+    for (const row of rows) expect(batchRowReceipt(live(source.id), row, live(row.outputNodeId)).state).toBe("done");
     expect(q.submitted).toEqual([]);
 });
 

@@ -17,7 +17,7 @@ import { listGenerationTasks } from "@/services/api/task-center";
 import { useConfigStore, useEffectiveConfig } from "@/stores/use-config-store";
 import { useUserStore } from "@/stores/use-user-store";
 import type { Asset } from "@/stores/use-asset-store";
-import type { CanvasConnection, CanvasGenerationBatch, CanvasGenerationBatchItem, CanvasGenerationBatchMode, CanvasNodeData } from "@/types/canvas";
+import { CanvasNodeType, type CanvasConnection, type CanvasGenerationBatch, type CanvasGenerationBatchItem, type CanvasGenerationBatchMode, type CanvasNodeData } from "@/types/canvas";
 
 import type { CanvasNodeGenerationOptions } from "./use-canvas-generation-executor";
 import type { CanvasNodeGenerationMode } from "@/components/canvas/canvas-node-prompt-panel";
@@ -133,6 +133,7 @@ export function useCanvasGenerationBatches({ projectId, projectLoaded, nodes, no
     );
 
     const reconcileBatches = useCallback(() => {
+        const userScope = getActiveUserScope();
         setNodes((current) => {
             const nodeById = new Map(current.map((node) => [node.id, node]));
             let changed = false;
@@ -144,17 +145,27 @@ export function useCanvasGenerationBatches({ projectId, projectLoaded, nodes, no
                     if (batch.projectId !== projectId) return batch;
                     let batchChanged = false;
                     const nextItems = batch.items.map((item) => {
-                        if (item.status === "succeeded" || (item.status === "failed" && !item.receiptUnconfirmed) || item.status === "cancelled") return item;
+                        if (item.status === "succeeded" || item.status === "cancelled") return item;
                         const node = nodeById.get(item.nodeId);
                         const bound = isBoundImageBatch(sourceNode.type);
                         const meta = node?.metadata;
+                        const imageGroup = batch.mode === "batch_image" && !meta?.taskId && meta?.isBatchRoot && meta.batchChildIds?.length;
+                        const belongsToRow = meta?.batchSourceNodeId === sourceNode.id && meta.batchRowId === item.rowId && (!item.taskId || item.taskId === meta.taskId);
                         if (item.receiptUnconfirmed && node && !meta?.taskId && !meta?.batchChildIds?.length) return item;
                         // 电商组图只封存本次任务的原件；仅有预览、或同一节点换了任务，不能冒认回执。
-                        if (bound && node && (meta?.batchSourceNodeId !== sourceNode.id || meta.batchRowId !== item.rowId || (item.taskId && item.taskId !== meta.taskId))) return item;
+                        if (bound && node && !belongsToRow) return item;
+                        const recordedFailure = item.status === "failed" && !item.receiptUnconfirmed;
+                        if (recordedFailure) {
+                            if (batch.mode !== "batch_image" || batch.sourceNodeId !== sourceNode.id || batch.userScope !== userScope || !belongsToRow || item.notSubmitted || node?.type !== CanvasNodeType.Image) return item;
+                            if (meta?.status !== "success" || !meta.storageKey || (!imageGroup && (!item.taskId || meta.taskStatus !== "succeeded"))) return item;
+                            if (!sourceNode.metadata?.batchTable?.rows.some((row) => row.id === item.rowId && row.outputNodeId === node.id)) return item;
+                            // 图片组没有组级任务编号，只能回填当前行的最新批次。
+                            if (imageGroup && batches.findLast((candidate) => candidate.mode === "batch_image" && candidate.sourceNodeId === sourceNode.id && candidate.items.some((entry) => entry.rowId === item.rowId)) !== batch) return item;
+                        }
                         let patch: Partial<CanvasGenerationBatchItem> | null = null;
                         if (!node) {
                             patch = { status: "failed", errorDetails: translate("canvasPage.batches.targetMissing") };
-                        } else if (batch.mode === "batch_image" && !meta?.taskId && meta?.isBatchRoot && meta.batchChildIds?.length) {
+                        } else if (imageGroup) {
                             patch = batchGroupItemState(node, nodeById);
                         } else if (meta?.status === "success" && meta.content && !batchOutputResultPending(meta) && (!bound || (meta.taskId && meta.taskStatus === "succeeded" && meta.storageKey))) {
                             patch = { status: "succeeded", taskId: meta.taskId, errorDetails: undefined, costUncertain: false, ...(bound ? { resultStorageKey: meta.storageKey } : {}) };
@@ -181,6 +192,7 @@ export function useCanvasGenerationBatches({ projectId, projectLoaded, nodes, no
                             patch.receiptUnconfirmed = undefined;
                             patch.costUncertain = patch.costUncertain ?? false;
                         }
+                        if (recordedFailure && patch?.status !== "succeeded") return item;
                         if (!patch || !itemChanged(item, patch)) return item;
                         batchChanged = true;
                         return { ...item, ...patch };

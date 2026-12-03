@@ -876,7 +876,7 @@ async function checkFileDelivery({ page, context, contextOptions, fixture, proje
     }
     console.log("PASS Chrome: independent detail node, connected SKU, 3-screen draft, checked facts, editable copy, selected counts and saved draft after reopening.");
 
-    // Seed completed task receipts as HTTP fixtures, not model calls. Export must use
+    // Simulate reopening the project after its first screen was saved by task recovery. Export must use
     // the real renderer, real original bytes, local headline and real browser download.
     // A separate project AND storage context: late saves from the editable draft must
     // never overwrite the completed fixture between seeding receipts and reading them.
@@ -898,7 +898,16 @@ async function checkFileDelivery({ page, context, contextOptions, fixture, proje
         }, colors[i]);
         files.set(key, Buffer.from(png, "base64"));
         row.outputNodeId = key;
-        items.push({ id: `item-${key}`, nodeId: key, rowId: row.id, status: "succeeded", taskId: `task-${key}`, resultStorageKey: `resource:${key}`, costUncertain: false, retryCount: 0 });
+        items.push({
+            id: `item-${key}`,
+            nodeId: key,
+            rowId: row.id,
+            status: i === 0 ? "failed" : "succeeded",
+            taskId: `task-${key}`,
+            resultStorageKey: i === 0 ? undefined : `resource:${key}`,
+            costUncertain: i === 0,
+            retryCount: 0,
+        });
         delivery.nodes.push({
             id: key,
             type: "image",
@@ -910,7 +919,7 @@ async function checkFileDelivery({ page, context, contextOptions, fixture, proje
         });
         delivery.connections.push({ id: `edge-${key}`, fromNodeId: revision.id, toNodeId: key, relation: "batch-output", storyboardRowId: row.id });
     }
-    revision.metadata.generationBatches = [{ id: "detail-suite-batch", mode: "batch_image", sourceNodeId: revision.id, projectId: delivery.id, userScope: "region-tester", status: "completed", items, createdAt: date, updatedAt: date }];
+    revision.metadata.generationBatches = [{ id: "detail-suite-batch", mode: "batch_image", sourceNodeId: revision.id, projectId: delivery.id, userScope: "region-tester", status: "partial_failed", items, createdAt: date, updatedAt: date }];
     await context.close();
     context = await browser.newContext(contextOptions);
     await context.route(/^https?:/, fixture(delivery));
@@ -919,6 +928,11 @@ async function checkFileDelivery({ page, context, contextOptions, fixture, proje
     await page.goto(`${origin}/canvas/${delivery.id}`, { waitUntil: "domcontentloaded" });
     const deliveryCard = page.getByRole("region", { name: "一键详情页工作区" });
     const zipButton = deliveryCard.getByRole("button", { name: "下载详情页 ZIP" });
+    const recoveredReceipts = () => revision.metadata.generationBatches[0];
+    await waitForSave(() => recoveredReceipts().status === "completed", "详情页重新打开后应使用已恢复原件更新原批次");
+    assert.equal(revision.metadata.generationBatches.length, 1);
+    assert.equal(recoveredReceipts().items[0].taskId, items[0].taskId);
+    assert.equal(recoveredReceipts().items[0].resultStorageKey, "resource:detail-output-1");
     await zipButton.click({ trial: true }).catch(async (cause) => {
         const state = delivery.nodes.filter((n) => n.id.startsWith("detail-output")).map(({ id, metadata: m }) => ({ id, status: m.status, task: m.taskStatus, key: m.storageKey, owner: m.batchSourceNodeId, row: m.batchRowId }));
         const cards = delivery.nodes.filter((n) => n.type === "product-detail-page").map((n) => ({ id: n.id, rows: n.metadata.batchTable.rows.map((r) => r.outputNodeId), batches: n.metadata.generationBatches?.length }));
@@ -1003,8 +1017,10 @@ async function checkFileDelivery({ page, context, contextOptions, fixture, proje
     ]);
     assert.ok(decoded.marked > 100, "local text should actually be painted on the first screen");
     assert.ok(decoded.heights.every((h) => h <= 1500));
-    assert.ok(items.every((i) => accesses.some((a) => `resource:${a.resourceId}` === i.resultStorageKey && a.purpose === "browser-process" && a.variant === "original")));
-    console.log(`PASS Chrome: downloaded and decoded all 6 PNGs; three ordered 750px screens, local headline, 750x2250 long image, ${decoded.heights.join("+")} slices matching every output pixel.`);
+    assert.ok(recoveredReceipts().items.every((i) => accesses.some((a) => `resource:${a.resourceId}` === i.resultStorageKey && a.purpose === "browser-process" && a.variant === "original")));
+    console.log(
+        `PASS Chrome: the recovered task keeps its original receipt and unlocks ZIP export. Six decoded PNGs include three 750px screens, the local headline, a 750x2250 long image and ${decoded.heights.join("+")} slices matching every output pixel.`,
+    );
 
     // Separate anonymous browser. Match the public Go projection, not the editor's private graph.
     await context.close();

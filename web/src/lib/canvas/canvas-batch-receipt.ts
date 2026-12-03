@@ -41,7 +41,7 @@ export function batchGroupItemState(output: CanvasNodeData, nodes: ReadonlyMap<s
     if (children.some((child) => child.metadata?.taskStatus === "cancelled")) return { status: "cancelled" };
     const primary = children.find((child) => child.id === output.metadata?.primaryImageId)?.metadata;
     if (primary?.storageKey && primary.storageKey === output.metadata?.storageKey && !batchOutputResultPending(output.metadata) && children.every(({ metadata }) => metadata?.taskId && metadata.taskStatus === "succeeded" && metadata.storageKey)) {
-        return { status: "succeeded", resultStorageKey: primary.storageKey, costUncertain: false };
+        return { status: "succeeded", resultStorageKey: primary.storageKey, costUncertain: false, errorDetails: undefined };
     }
     return { status: "running" };
 }
