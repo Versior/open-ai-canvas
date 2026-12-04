@@ -49,6 +49,11 @@ export type FunctionCopyAssistContext =
           scene: "region-edit";
           regionCount: number;
           currentValue?: string;
+      }
+    | {
+          scene: "layer-foregrounds";
+          regionCount?: number;
+          currentValue?: string;
       };
 
 const BATCH_OP_LABELS: Record<CanvasBatchOperation, string> = {
@@ -117,6 +122,22 @@ export function buildFunctionCopyAssistPrompt(ctx: FunctionCopyAssistContext, im
             .join("\n");
     }
 
+    if (ctx.scene === "layer-foregrounds") {
+        const countGuide =
+            ctx.regionCount && ctx.regionCount > 0
+                ? `用户已在图上框选了 ${ctx.regionCount} 处区域，请严格输出 ${ctx.regionCount} 行前景名称与框选逐一对应。`
+                : "请识别画面中 2–5 个最适合拆为独立可编辑 PSD 前景图层的核心元素（如商品主体、装饰特写圆标、主标题与卖点文字块、前景道具等），按视觉主次列出。";
+        return [
+            visionLead,
+            "当前功能：「AI 图层拆分（PSD 分层）」。背景底图会自动保留，只需列出要拆出的前景图层名称。",
+            `任务：${countGuide}`,
+            existing,
+            "输出格式：每行只写 1 个简洁准确的中文前景图层名称（4–18字，不要编号、不要符号前缀、不要引号、不要包含「背景底图」、不要重复，也不要输出多余解释）。",
+        ]
+            .filter(Boolean)
+            .join("\n");
+    }
+
     // scene === "studio"
     const tool = studioTools[ctx.kind];
     if (ctx.kind === "studio-hero") {
@@ -178,4 +199,24 @@ export function cleanFunctionCopyAssistOutput(raw: string, maxLength = 120): str
         .replace(/\s*\n+\s*/g, " ")
         .trim();
     return Array.from(cleaned).slice(0, maxLength).join("");
+}
+
+/** 清洗 AI 识图输出的多行前景图层名称，保留 1–7 行去重且合规的图层项。 */
+export function cleanLayerForegroundsOutput(raw: string, maxLines = 7): string {
+    const stripped = raw.replace(/```[\s\S]*?```/g, (block) => block.replace(/```[a-z]*\n?/gi, "").replace(/```/g, ""));
+    const seen = new Set<string>();
+    const lines: string[] = [];
+    for (const part of stripped.split(/\r?\n+/)) {
+        const line = part
+            .replace(/^\s*(?:[-*•·]|\d+[.)、.]|[（(]\d+[）)]|图层\s*\d+[：:]?)\s*/u, "")
+            .replace(/^["'“”「」『』]+|["'“”「」『』]+$/g, "")
+            .trim();
+        if (!line || line === "背景底图" || line === "背景") continue;
+        const normalized = Array.from(line).slice(0, 60).join("");
+        if (!normalized || seen.has(normalized)) continue;
+        seen.add(normalized);
+        lines.push(normalized);
+        if (lines.length >= maxLines) break;
+    }
+    return lines.join("\n");
 }

@@ -137,7 +137,12 @@ export const studioTools = /** @type {const} */ ({
         source: "商品原图",
         detail: "AI 自动识图提炼卖点并完成商业海报级排版设计",
         local: "精确排字",
-        prompt: "你是一位顶级商业电商视觉总监与平面排版设计师。请深度识别图1商品的品类、版型轮廓、面料肌理、图案元素、色彩气质与核心工艺亮点，严格保持图1商品外观、图案、版型和颜色 100% 真实还原，创作一张具备一线品牌大片质感的高转化电商主图海报：1）围绕商品调性设计协调精致的商业场景或质感渐变棚拍背景、柔和立体光影与空间层次；2）主动提炼 1 句高级感短主标题（4–8 字）与 2–3 个精炼核心卖点短标签/微图标，采用错落有致的专业商业平面版式（字体大小对比、精致对齐、留白呼吸感、细腻装饰线或磨砂胶囊），严禁生硬单调地把两个大字直接贴在顶部；3）文字层级清晰醒目且完全不遮挡商品主体；4）不编造具体价格、折扣数字、虚假认证或不存在的品牌商标。",
+        prompt: [
+            "为电商平台制作商品主图成品海报（由图片模型看图1商品实拍，自行分析商品真实卖点、设计商业美术视觉、摄影光影、字体版式与视觉特效，一次完成最终设计成品，绝不是只交白底摆拍照片或给原图加白边框贴黑字条）。",
+            "【商品真值与重新取景】图1是商品外观唯一依据，100% 保持商品形色、版型轮廓、面料肌理、图案花纹、工艺细节与原有印字不变；彻底摆脱图1原有的白底平铺或普通素材摆位，围绕商品调性重新构建契合品类的高级商业场景或层次感棚拍氛围，面料与材质用柔和侧光/轮廓光打出立体纹理和空间景深，实物靠真实接触面或自然陈列承重。",
+            "【主视觉美术与商业排版设计（对齐电商生图台标准）】先选定一个能吸引停留的主视觉构成钩子：例如杂志感不对称图文穿插、字形与商品轮廓呼应、完整主体与柔和场景纵深的尺度差，坚决拒绝死板单调的「白底框＋底部黑字条」或「顶部两个大字＋居中平铺」。将主标题按语义拆出核心视觉词与辅助支持词，建立清晰的字号尺度差、字重对比、对齐轴线与留白呼吸感，配合克制的微标签、纤细分隔线或呼应商品色板的低饱和强调色；字块与摄影边界共同构图，深底浅字/浅底深字保证高对比，缩到手机缩略图依然一眼清晰可读，文字绝不遮挡商品核心识别部位。",
+            "【真实卖点原则】仅提炼图1肉眼可见的真实品类、材质、图案、剪裁与工艺亮点，不写「品质之选/一眼心动」等空洞套话，严禁编造虚假价格、折扣数字、权威认证或不存在的品牌商标。",
+        ].join("\n"),
     },
     "studio-mesh": {
         title: "平铺转3D",
@@ -245,6 +250,13 @@ const studioMeshStyleRules = {
     render: "3D 呈现形态：将图1平铺商品重构为高精度 3D CG 立体布料渲染效果图，立体悬浮微斜角展示，展现真实的物理级立体褶皱、三维厚度、轮廓高光与细腻环境光遮蔽（AO），干净纯净棚拍浅色背景，严禁输出 2D 平铺图。",
 };
 
+const studioHeroShotVariants = [
+    "时尚杂志式不对称构图：商品立体展示占据主视觉重心，字块沿自然留白与摄影边界排布，主副标题层次分明、光影柔和有空气感。",
+    "满版氛围角落题签构图：结合契合商品气质的真实生活/精致棚拍光影场景，商品主体饱满立体，左上或右上自然负空间排布高级感题签与核心卖点。",
+    "品牌大片层次构图：采用呼应商品色板的质感渐变与柔和侧逆光，将主标题大字与商品轮廓巧妙形成前后景层次呼应，克制呈现2个核心卖点标签。",
+    "框景与材质细节呼应构图：突出商品真实织纹/材质工艺的立体光影与高级留白排版，信息层级利落高级、具备一线品牌旗舰店视觉调性。",
+];
+
 const studioMultiShotVariants = ["主推经典商业构图，主体居中突出，柔和均匀主光。", "微侧立体角度构图，增强空间景深与侧向轮廓光。", "精致氛围场景或质感层次构图，光影过渡柔和高级。", "特写与整体兼顾的构图变化，突出商品核心卖点与材质。"];
 
 /** @param {import('./commerce-studio').StudioModel} kind @param {string[]} ids @param {import('./commerce-studio').StudioOptions} options */
@@ -260,7 +272,15 @@ export function studioImageRows(kind, ids, options) {
     const shots =
         kind === "studio-angles"
             ? views.map((v) => `${studioViews[v]}。${studioViewDirections[v]}`)
-            : Array.from({ length: count }, (_, i) => (kind === "product-variation" ? variationShots[i % variationShots.length] : count > 1 ? `方案 ${i + 1}（${studioMultiShotVariants[i % studioMultiShotVariants.length]}）` : ""));
+            : Array.from({ length: count }, (_, i) =>
+                  kind === "product-variation"
+                      ? variationShots[i % variationShots.length]
+                      : kind === "studio-hero"
+                        ? studioHeroShotVariants[i % studioHeroShotVariants.length]
+                        : count > 1
+                          ? `方案 ${i + 1}（${studioMultiShotVariants[i % studioMultiShotVariants.length]}）`
+                          : "",
+              );
     const basePrompt =
         kind === "studio-on-model" && ids.length > 1
             ? [
@@ -284,7 +304,7 @@ export function studioImageRows(kind, ids, options) {
         ? kind === "studio-hero"
             ? heroLanguage === "none"
                 ? `画面氛围与视觉参考方向（仅用于构图与风格，不要将文字画入图内）：${brief}`
-                : `用户提供的重点卖点方向（请结合你对图1商品的视觉识别结果，将其延展润色为更有商业美感与购买吸引力的主标题与精炼卖点标签进行高级海报排版，切忌机械死板地只印这两个原词）：${brief}`
+                : `【卖点线索参考】「${brief}」。请由图片模型直接结合图1实拍，把上述线索与商品真实可见特征重新拆解、凝练为主副标题层级与极简可视化卖点标签，融入海报级商业美术与排版构图；切忌把整段原话做成底部黑字条死板拼贴。`
             : kind === "studio-detail"
               ? `重点特写部位：${brief}`
               : kind === "studio-scene"

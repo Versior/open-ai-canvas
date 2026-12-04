@@ -37,7 +37,7 @@ export function LayeredPsdNode({
     const locked = Boolean(node.metadata?.locked);
     const group = root?.metadata?.imageLayerGroup;
     let plan: ReturnType<typeof psdLayerSnapshot> | undefined;
-    let status = !source ? "先连接一张商品原图" : locked ? "节点已锁定" : !binding ? "请只连接一张已保存的普通原图" : "选择图片模型，填写要拆出的前景";
+    let status = !source ? "先连接一张商品原图" : locked ? "节点已锁定" : !binding ? "请只连接一张已保存的普通原图" : "点击下方配置即可自动规划并拆分图层";
     if (root && group) {
         try {
             plan = psdLayerSnapshot(root, byId);
@@ -68,7 +68,9 @@ export function LayeredPsdNode({
             readOnly={locked}
             actions={
                 <>
-                    <span role="status">{status}</span>
+                    <span role="status" className="line-clamp-2 max-w-full break-words" title={status}>
+                        {status}
+                    </span>
                     <Button type={plan ? "default" : "primary"} icon={<Layers3 size={15} />} disabled={!binding || busy || locked} onClick={() => binding && source && onOpen(source, binding)}>
                         {root ? "重新配置拆分" : "配置图层拆分"}
                     </Button>

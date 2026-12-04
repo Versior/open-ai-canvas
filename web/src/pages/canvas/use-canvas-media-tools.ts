@@ -1650,7 +1650,7 @@ export function useCanvasMediaTools({
             let psdPlan: ImageLayerPlan | undefined;
             try {
                 assertImageLayerRun(run, nodesRef.current, connectionsRef.current);
-                if (binding) psdPlan = buildPsdImageLayerPlan(payload.foregrounds ?? "", payload.regions);
+                if (binding && payload.foregrounds?.trim()) psdPlan = buildPsdImageLayerPlan(payload.foregrounds, payload.regions);
             } catch (error) {
                 message.error(generationErrorMessage(error));
                 return;
@@ -1740,7 +1740,7 @@ export function useCanvasMediaTools({
                 };
                 const plan = psdPlan ?? (await planImageLayers(node, plannerModel, payload.prompt, controller.signal, { input: "preview", purpose: "recompose" }, beforePlan));
                 checkBinding();
-                if (!psdPlan) assertImageLayerPixelBudget(sourceCanvas, plan.layers.length, false);
+                if (!psdPlan) assertImageLayerPixelBudget(sourceCanvas, plan.layers.length, Boolean(binding));
                 const prompt = dedicated
                     ? `按以下独立图层规划拆分参考图片，输出 ${plan.layers.length} 张独立图层。各层只执行自己的 generation，第一层为完整不透明底图，其余层为独立透明素材。保持原图画布尺寸和位置。\n${JSON.stringify(plan.layers)}`
                     : payload.prompt.trim();

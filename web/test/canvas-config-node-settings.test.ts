@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { isCanvasNodePromptHidden, visibleNodeGenerationPrompt } from "@/lib/canvas/generation-contract";
+import { isCanvasNodeGenerating } from "@/lib/canvas/canvas-node-task-state";
 import { writeCanvasNodePrompt } from "@/lib/canvas/canvas-node-prompt";
 import { batchImageDefaults, reviewBatchImageSettings } from "@/lib/canvas/canvas-batch-image-model";
 import { batchImageSettings, freezeStudioSettings } from "@/lib/canvas/commerce-image-edits.mjs";
@@ -198,4 +199,27 @@ test("所有带文案输入的功能节点均接入统一文本模型分析填�
     expect(assistSrc).toContain("useStudioTextEstimate");
     expect(assistSrc).toContain("priceTierSummaryLabel");
     expect(assistSrc).toContain("识图 · 图×");
+});
+
+test("功能节点入队的新输出节点不触发 isCanvasNodeGenerating 拦截，且在渲染层仍保持排队动效不闪空白", () => {
+    const queuedOutput: CanvasNodeData = {
+        id: "img-queued-1",
+        type: CanvasNodeType.Image,
+        title: "卖点主图 · 1",
+        position: { x: 0, y: 0 },
+        width: 512,
+        height: 512,
+        metadata: {
+            status: "idle",
+            taskStatus: "queued",
+            taskStage: "排队提交中",
+        },
+    };
+    expect(isCanvasNodeGenerating(queuedOutput)).toBe(false);
+
+    const stateSrc = readFileSync(resolve(import.meta.dir, "../src/lib/canvas/canvas-batch-table-state.ts"), "utf8");
+    expect(stateSrc).toContain('status: "idle" as const');
+    expect(stateSrc).toContain('taskStatus: "queued" as const');
+    const mediaSrc = readFileSync(resolve(import.meta.dir, "../src/components/canvas/canvas-node-media-content.tsx"), "utf8");
+    expect(mediaSrc).toContain('props.node.metadata?.taskStatus === "queued"');
 });

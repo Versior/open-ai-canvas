@@ -37,7 +37,7 @@ const CanvasResultImage = memo(ImageContent);
 
 export function ImageNodeContent(props: CanvasNodeContentProps) {
     const hasImage = Boolean(props.node.metadata?.content || props.node.metadata?.storageKey);
-    const pending = props.node.metadata?.status === "loading";
+    const pending = props.node.metadata?.status === "loading" || (!hasImage && !props.node.metadata?.errorDetails && props.node.metadata?.status !== "error" && !props.node.metadata?.taskId && props.node.metadata?.taskStatus === "queued");
     const failed = props.node.metadata?.status === "error";
     // 拖拽时的 preview 不会卸载图片，不能因此取消整次开包。离屏结果由开包组件跳过。
     const packDisabled = props.disableMediaEffects || props.renderLOD === "shell";

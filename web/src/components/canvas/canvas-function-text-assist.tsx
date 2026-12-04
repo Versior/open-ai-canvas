@@ -3,7 +3,7 @@ import { App, Button } from "antd";
 import { AlertCircle, Brain, Coins, Eye, EyeOff, FileText, LoaderCircle, Sparkles, Wand2 } from "lucide-react";
 
 import { ModelPicker } from "@/components/model-picker";
-import { buildFunctionCopyAssistPrompt, cleanFunctionCopyAssistOutput, formatContextTokens, pickDefaultVisionTextModel, type FunctionCopyAssistContext } from "@/lib/canvas/canvas-function-text-assist";
+import { buildFunctionCopyAssistPrompt, cleanFunctionCopyAssistOutput, cleanLayerForegroundsOutput, formatContextTokens, pickDefaultVisionTextModel, type FunctionCopyAssistContext } from "@/lib/canvas/canvas-function-text-assist";
 import { buildEcommerceAnalysisGeneration } from "@/lib/ecommerce/ecommerce-analysis-generation";
 import { studioAnalysisMetadata, STUDIO_DOSSIER_CAPABILITY } from "@/lib/ecommerce-studio/dossier-tasks";
 import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
@@ -133,7 +133,7 @@ export function CanvasFunctionTextAssist({ nodeId, referenceNodes, textModel, on
                     source: "canvas-function-text-assist",
                 },
             });
-            const text = cleanFunctionCopyAssistOutput(result.text || "", maxLength);
+            const text = assistContext.scene === "layer-foregrounds" ? cleanLayerForegroundsOutput(result.text || "", 7) : cleanFunctionCopyAssistOutput(result.text || "", maxLength);
             if (!text) {
                 message.warning("文字模型未返回有效文案，请重试或换一个视觉文本模型");
                 return;

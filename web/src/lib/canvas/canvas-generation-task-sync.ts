@@ -3,7 +3,6 @@ import { commitCanvasGenerationResult } from "@/lib/canvas/canvas-generation-res
 import { keepsImageEditOrigin } from "./canvas-image-measurement.mjs";
 import { batchOutputResultPending } from "@/lib/canvas/canvas-batch-references";
 import { requiresTransparentPng } from "@/lib/canvas/commerce-image-edits.mjs";
-import { renderStudioHeroPng } from "@/lib/canvas/commerce-studio-hero";
 import { pngDeliveryMatches, verifyCanvasPngOutput } from "@/lib/canvas/canvas-transparent-png.mjs";
 import { readCanvasOriginalBlob } from "@/services/canvas-original-image";
 import { findCanvasNodeAsset } from "@/lib/canvas/canvas-node-asset";
@@ -12,7 +11,6 @@ import { fitImageNodeSize, fitNodeSize, imageNodeSizeFromRatio, preserveImageNod
 import { compositeEmotionImage } from "@/lib/canvas/canvas-emotion";
 import { storeGeneratedAudio } from "@/services/api/audio";
 import { storeGeneratedVideo } from "@/services/api/video";
-import { resourceFileUrl, resourceStorageKey, uploadResourceFile } from "@/services/api/resources";
 import { parseBackendGenerationResult } from "@/services/api/generation-task";
 import type { GenerationTask, GenerationTaskOutput } from "@/services/api/task-center";
 import { resolveMediaUrl, resolveVideoMediaUrl, type UploadedFile } from "@/services/file-storage";
@@ -30,7 +28,6 @@ import { patchImageLayerBackground } from "@/services/canvas-image-layer-source"
 import { imageLayerTargetName } from "@/lib/canvas/canvas-image-layer-plan";
 import { canvasResultTool, generationTaskInput, resetGenerationTaskMetadata } from "@/lib/canvas/canvas-task-state";
 import { CanvasNodeType, type CanvasGenerationMode, type CanvasNodeData, type CanvasNodeMetadata } from "@/types/canvas";
-import { assertCurrentUserSession, captureUserSession } from "@/lib/user-scope";
 
 export { generationTaskInput };
 
@@ -154,30 +151,6 @@ async function uploadDerivedImageResult(input: string | Blob, size?: { width: nu
     }
 }
 
-async function storeStudioHero(image: { storageKey?: string; dataUrl: string }, copy: string, taskId: string, outputIndex: number): Promise<UploadedImage> {
-    const session = captureUserSession();
-    try {
-        let photo: Blob;
-        if (image.storageKey) photo = await readCanvasOriginalBlob(image.storageKey);
-        else {
-            const response = await fetch(image.dataUrl, { credentials: "same-origin", signal: session.signal });
-            if (!response.ok) throw new Error("无法读取图片模型成品");
-            photo = await response.blob();
-        }
-        const { blob, width, height } = await renderStudioHeroPng(photo, copy);
-        assertCurrentUserSession(session);
-        const resource = await uploadResourceFile(blob, "image", { fileName: "studio-hero.png", width, height, idempotencyKey: `studio-hero:${taskId}:${outputIndex}` }, undefined, {
-            expectedScope: session.scope,
-            signal: session.signal,
-        });
-        assertCurrentUserSession(session);
-        if (!resource.id || resource.kind !== "image" || resource.status !== "ready" || resource.mimeType !== "image/png" || resource.width !== width || resource.height !== height || !(resource.size > 0)) throw new Error("主图 PNG 尚未保存完成");
-        return { url: resourceFileUrl(resource.id), storageKey: resourceStorageKey(resource.id), width, height, bytes: resource.size, mimeType: "image/png" };
-    } catch (error) {
-        throw new CanvasGenerationDurableAckError(error);
-    }
-}
-
 export async function buildSourceImageLayerNodeResult(node: CanvasNodeData, image: { dataUrl: string }, signal: AbortSignal): Promise<CanvasNodeData> {
     const extraction = node.metadata?.layerExtraction;
     if (!extraction?.strategy || extraction.strategy.method === "generate") throw new Error("本层不是原图提取结果");
@@ -233,23 +206,21 @@ export async function buildGenerationTaskNodeResult(node: CanvasNodeData, task: 
             if (!sourceDataUrl) throw new Error("无法读取情绪编辑源图片，未使用整图重绘结果");
             resultDataUrl = await compositeEmotionImage(sourceDataUrl, image.dataUrl, emotionEdit.editRegion, emotionEdit.faceBox);
         }
-        const heroCopy = node.metadata?.functionResultKind === "studio-hero" && node.metadata.studioHeroCopy;
-        const uploaded = heroCopy
-            ? await storeStudioHero({ storageKey: key, dataUrl: image.dataUrl }, heroCopy, task.id, outputIndex)
-            : image.storageKey && !emotionEdit
-              ? {
-                    url: verified ? image.dataUrl : await resolveImageUrl(image.storageKey, image.dataUrl),
-                    storageKey: image.storageKey,
-                    width: image.width || 0,
-                    height: image.height || 0,
-                    bytes: image.bytes || 0,
-                    mimeType: image.mimeType || "image/png",
-                }
-              : verified
-                ? await uploadDerivedImageResult(verified.blob.slice(0, verified.blob.size, "image/png"), verified.info)
-                : extraction || emotionEdit
-                  ? await uploadDerivedImageResult(resultDataUrl)
-                  : await uploadImage(resultDataUrl);
+        const uploaded =
+            image.storageKey && !emotionEdit
+                ? {
+                      url: verified ? image.dataUrl : await resolveImageUrl(image.storageKey, image.dataUrl),
+                      storageKey: image.storageKey,
+                      width: image.width || 0,
+                      height: image.height || 0,
+                      bytes: image.bytes || 0,
+                      mimeType: image.mimeType || "image/png",
+                  }
+                : verified
+                  ? await uploadDerivedImageResult(verified.blob.slice(0, verified.blob.size, "image/png"), verified.info)
+                  : extraction || emotionEdit
+                    ? await uploadDerivedImageResult(resultDataUrl)
+                    : await uploadImage(resultDataUrl);
         if (verified) Object.assign(uploaded, verified.info);
         const imageConfig = NODE_DEFAULT_SIZE[CanvasNodeType.Image];
         if (extraction)

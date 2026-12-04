@@ -180,6 +180,7 @@ export function CanvasProjectMediaDialogs({
                     {(url) => (
                         <CanvasNodeLayerDecompositionDialog
                             dataUrl={url}
+                            sourceNode={layerDecompositionNode}
                             forPsd={forPsd}
                             config={{
                                 ...config,
