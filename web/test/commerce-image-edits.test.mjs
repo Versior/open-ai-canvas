@@ -339,6 +339,25 @@ test("摄影草稿按实际订单分行：细节保留参数，三件搭配同�
         [["shirt"], ["shirt"], ["shirt"]],
     );
     for (const [i, view] of ["正面", "侧面", "背面"].entries()) assert.ok(angles[i].prompt.includes(`机位：${view}`));
+    assert.match(angles[1].prompt, /90°/);
+    assert.match(angles[2].prompt, /180°/);
+
+    const heroZh = edits.studioImageRows("studio-hero", ["sweater"], { brief: "保暖针织毛衣" });
+    assert.equal(heroZh.length, 1);
+    assert.match(heroZh[0].prompt, /简体中文/);
+    assert.match(heroZh[0].prompt, /严禁出现任何英文/);
+    assert.match(heroZh[0].prompt, /保暖针织毛衣/);
+    assert.doesNotMatch(heroZh[0].prompt, /画面：方案 1/);
+
+    const heroPlatform = edits.studioImageRows("studio-hero", ["sweater"], { brief: "保暖针织毛衣", heroLanguage: "none", heroPlatform: "xiaohongshu" });
+    assert.match(heroPlatform[0].prompt, /小红书/);
+    assert.match(heroPlatform[0].prompt, /严禁绘制任何文字/);
+
+    const meshGhost = edits.studioImageRows("studio-mesh", ["sweater"], {});
+    assert.match(meshGhost[0].prompt, /隐形假模|ghost mannequin/);
+    assert.match(meshGhost[0].prompt, /严禁.*平铺/);
+    const meshThreeQuarter = edits.studioImageRows("studio-mesh", ["sweater"], { meshStyle: "threeQuarter" });
+    assert.match(meshThreeQuarter[0].prompt, /45°/);
 });
 
 test("印花结果发单必须同时匹配草稿、入队快照、结果连线和当前原件", () => {

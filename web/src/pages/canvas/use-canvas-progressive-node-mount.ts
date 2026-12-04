@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { canvasNodeBounds, type CanvasSpatialBounds } from "@/lib/canvas/canvas-spatial-index";
 import type { CanvasNodeData } from "@/types/canvas";
@@ -12,18 +12,23 @@ const MOUNT_FRAME_BUDGET_MS = 4;
  */
 export function useCanvasProgressiveNodeMount(candidateNodes: CanvasNodeData[], immediateNodeIds: ReadonlySet<string>, view: CanvasSpatialBounds) {
     const [mountedNodeIds, setMountedNodeIds] = useState<Set<string>>(() => new Set());
+    const mountedNodeIdsRef = useRef(mountedNodeIds);
+    mountedNodeIdsRef.current = mountedNodeIds;
+
     useEffect(() => {
         const candidateIds = new Set(candidateNodes.map((node) => node.id));
-        setMountedNodeIds((current) => {
-            const next = new Set<string>();
-            current.forEach((id) => {
-                if (candidateIds.has(id)) next.add(id);
-            });
-            immediateNodeIds.forEach((id) => next.add(id));
-            return next.size === current.size && [...next].every((id) => current.has(id)) ? current : next;
+        const currentMounted = mountedNodeIdsRef.current;
+        const retained = new Set<string>();
+        currentMounted.forEach((id) => {
+            if (candidateIds.has(id)) retained.add(id);
         });
+        immediateNodeIds.forEach((id) => retained.add(id));
+        if (retained.size !== currentMounted.size || ![...retained].every((id) => currentMounted.has(id))) {
+            mountedNodeIdsRef.current = retained;
+            setMountedNodeIds(retained);
+        }
         const queue = candidateNodes
-            .filter((node) => !immediateNodeIds.has(node.id))
+            .filter((node) => !retained.has(node.id))
             .map((node) => ({ id: node.id, distance: distanceToBounds(canvasNodeBounds(node), view) }))
             .sort((left, right) => left.distance - right.distance);
         let cursor = 0;
@@ -38,6 +43,7 @@ export function useCanvasProgressiveNodeMount(candidateNodes: CanvasNodeData[], 
                         if (additions.every((id) => current.has(id))) return current;
                         const next = new Set(current);
                         additions.forEach((id) => next.add(id));
+                        mountedNodeIdsRef.current = next;
                         return next;
                     });
                 }

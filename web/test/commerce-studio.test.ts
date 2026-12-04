@@ -80,7 +80,14 @@ test("生成式工艺细节和线稿绑定原件、数量及方向；显式本�
         expect(studioBindingsCurrent(kind, { ...draft, studioOptions: { ...draft.studioOptions, brief: "不同方案" } }, inputs)).toBe(false);
     }
     expect(studioDraft("studio-detail", inputs, { execution: "local" }).studioOptions?.execution).toBe("model");
-    expect(() => studioDraft("studio-hero", inputs, {})).toThrow(/卖点/);
+    const autoHero = studioDraft("studio-hero", inputs, {});
+    expect(autoHero.rows[0].prompt).toContain("自主构思");
+    expect(autoHero.rows[0].prompt).toContain("简体中文");
+    const textlessHero = studioDraft("studio-hero", inputs, { heroLanguage: "none", heroPlatform: "taobao" });
+    expect(textlessHero.rows[0].prompt).toContain("淘宝");
+    expect(textlessHero.rows[0].prompt).toContain("严禁绘制任何文字");
+    expect(studioBindingsCurrent("studio-hero", textlessHero, inputs)).toBe(true);
+    expect(studioBindingsCurrent("studio-hero", { ...textlessHero, studioOptions: { ...textlessHero.studioOptions, heroPlatform: "douyin" } }, inputs)).toBe(false);
     expect(isStudioModel("studio-psd")).toBe(false);
 });
 

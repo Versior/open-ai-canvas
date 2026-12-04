@@ -540,6 +540,8 @@ export type CanvasNodeMetadata = {
     generationType?: CanvasImageGenerationType;
     /** 选用模型：下一次生成将使用的模型，随提示词面板下拉变化。 */
     model?: string;
+    /** 节点内用于 AI 识图分析与自动填写文案的文本模型。 */
+    textModel?: string;
     /** 产出模型：当前图片、视频或音频内容生成成功时冻结的模型身份。 */
     producedModel?: string;
     /** 本次生成已提交、尚未成功落盘的模型身份。失败或改下拉都不改产出模型。 */
@@ -817,6 +819,8 @@ export type CanvasNodeMetadata = {
     manualSizeOrder?: number;
     /** true 表示保留节点名称，false 表示由生成提示词自动命名。 */
     manualTitle?: boolean;
+    /** true 表示内部系统提示词（如功能节点模板）不在画布 UI 中暴露；false 表示用户已手动改写为公开提示词。 */
+    hidePrompt?: boolean;
     storyboard?: StoryboardData;
     storyboardShotDuration?: StoryboardShotDuration;
     storyboardShotCount?: StoryboardShotCount;

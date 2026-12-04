@@ -112,6 +112,10 @@ export function useCanvasConnectionController({
     const pointerMoveFrameRef = useRef<number | null>(null);
     const latestPointerMoveRef = useRef<PointerEvent | null>(null);
     const hoveredReplaceElRef = useRef<HTMLElement | null>(null);
+    const scriptScrollTopByIdRef = useRef(scriptScrollTopById);
+    scriptScrollTopByIdRef.current = scriptScrollTopById;
+    const batchScrollByIdRef = useRef(batchScrollById);
+    batchScrollByIdRef.current = batchScrollById;
     const connectionHitIndexCacheRef = useRef<ReturnType<typeof createCanvasConnectionHitIndexCache> | null>(null);
     connectionHitIndexCacheRef.current ??= createCanvasConnectionHitIndexCache();
     const connectionHitIndexCache = connectionHitIndexCacheRef.current;
@@ -261,7 +265,7 @@ export function useCanvasConnectionController({
             if (exists) {
                 setConnections((currentConnections) => currentConnections.map((item) => (item.id === exists.id ? { ...item, fromAnchorRatio, toAnchorRatio } : item)));
             } else {
-                setConnections((currentConnections) => [...currentConnections, { id: `conn-${Date.now()}`, fromNodeId, toNodeId, fromHandleId, toHandleId, fromAnchorRatio, toAnchorRatio }]);
+                setConnections((currentConnections) => [...currentConnections, { id: `conn-${nanoid()}`, fromNodeId, toNodeId, fromHandleId, toHandleId, fromAnchorRatio, toAnchorRatio }]);
                 setNodes((currentNodes) => attachNodeToStoryboardRow(currentNodes, { fromNodeId, toNodeId, fromHandleId, toHandleId }));
             }
             setContextMenu(null);
@@ -518,15 +522,15 @@ export function useCanvasConnectionController({
                 point,
                 radius,
                 bodyNodeId,
-                scriptScrollTopById,
-                batchScrollById,
+                scriptScrollTopById: scriptScrollTopByIdRef.current,
+                batchScrollById: batchScrollByIdRef.current,
                 canConnect: (node) => {
                     const normalized = node.id === current.nodeId ? null : normalizeConnection(current.nodeId, node.id, nodesRef.current, current.handleType);
                     return Boolean(normalized && !canvasConnectionError(config, nodesRef.current, connectionsRef.current, normalized));
                 },
             });
         },
-        [batchScrollById, config, connectionHitIndexCache, connectionsRef, nodesRef, screenToCanvas, scriptScrollTopById, viewportRef],
+        [config, connectionHitIndexCache, connectionsRef, nodesRef, screenToCanvas, viewportRef],
     );
 
     const getBatchConnectionDropTarget = useCallback(
@@ -551,12 +555,12 @@ export function useCanvasConnectionController({
                 point,
                 radius,
                 bodyNodeId,
-                scriptScrollTopById,
-                batchScrollById,
+                scriptScrollTopById: scriptScrollTopByIdRef.current,
+                batchScrollById: batchScrollByIdRef.current,
                 canConnect: (node) => hasBatchConnectionCandidate(sourceNodeIds, node.id, nodesRef.current),
             });
         },
-        [batchScrollById, connectionHitIndexCache, nodesRef, screenToCanvas, scriptScrollTopById, viewportRef],
+        [connectionHitIndexCache, nodesRef, screenToCanvas, viewportRef],
     );
 
     const startBatchConnection = useCallback(
@@ -848,6 +852,8 @@ export function useCanvasConnectionController({
             setMouseWorld(point);
         };
         const handlePointerMove = (event: PointerEvent) => {
+            // 未处于连线或批量连线预览态时直接早退，避免日常移动鼠标持续调度空转 rAF。
+            if (!connectingParamsRef.current && !batchConnectionPreviewRef.current) return;
             // Pointer events can arrive faster than the canvas can paint. Keep
             // only the latest position and update the preview once per frame,
             // which prevents redundant React/Leafer work and visible jitter.

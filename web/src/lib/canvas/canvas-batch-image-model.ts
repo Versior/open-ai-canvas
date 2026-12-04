@@ -17,7 +17,8 @@ export type BatchImageSelection = Pick<AiConfig, "model" | "imageModel" | "image
 export function batchImageDefaults(config: AiConfig, model: string, transparent: boolean, source?: ImageSettings) {
     const profile = modelCapabilityConfigFor(config, model).image!;
     const protocol = resolveModelRequestConfig(config, model).interfaceType;
-    const defaults = preserveImageSettings(profile, { ...defaultImageParamsForModel(config, model), ...source, count: "1" }, protocol);
+    const definedSource = source ? (Object.fromEntries(Object.entries(source).filter(([, value]) => value !== undefined && value !== null && value !== "")) as Partial<ImageSettings>) : undefined;
+    const defaults = preserveImageSettings(profile, { ...defaultImageParamsForModel(config, model), ...definedSource, count: "1" }, protocol);
     const initial = initialBatchImageSize(profile, defaults.size, profile.resolution.supported && profile.size.parameter === "size" ? imageSizePresets(profile) : undefined);
     const legacy1k = imageResolutionUsesQuality(profile) && imageTierAvailable(profile, "1k") && imageQualityForTier(profile, "1k");
     const first = legacy1k ? { ...defaults, quality: legacy1k } : undefined;

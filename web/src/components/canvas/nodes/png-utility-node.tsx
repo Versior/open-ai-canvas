@@ -1,7 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { Button } from "antd";
 import { Contrast, Crop, FlipHorizontal2, Grid2X2, Layers2, PaintBucket, Rows3, Ruler, ScanLine, Square, SwatchBook } from "lucide-react";
-import { CachedResourceImage } from "@/components/cached-resource-image";
 import { NODE_DEFAULT_SIZE } from "@/constant/canvas";
 import { isFashionOriginal } from "@/lib/canvas/fashion-batch";
 import { detailSliceLayout } from "@/lib/canvas/detail-slices";
@@ -14,7 +13,7 @@ import { CanvasNodeType, isPngUtilityNode, type CanvasNodeData } from "@/types/c
 import { useCanvasNodeActions } from "../canvas-node-action-context";
 import { useNodeInputs } from "../canvas-node-graph-context";
 import { CanvasFileDownload } from "./canvas-file-download";
-import { FunctionCard } from "./function-card";
+import { FunctionCard, FunctionSource } from "./function-card";
 
 const utilities = {
     [CanvasNodeType.TrimTransparent]: { icon: Crop, kind: "trim", detail: "裁去全透明外边，保留半透明像素和内部镂空。", input: "8 位静态 PNG", action: "下载裁边 PNG", file: "裁边.png" },
@@ -30,7 +29,7 @@ const utilities = {
     [CanvasNodeType.PrintDensity300]: { icon: Ruler, kind: "density-300", detail: "按 300 PPI 标记印刷尺寸，不放大像素。", input: "8 位静态 PNG · 最多 1200 万像素", action: "下载 300 PPI PNG", file: "300ppi.png" },
 } as const;
 
-function WhiteEdgeCheck({ storageKey, size }: { storageKey?: string; size?: PixelSize }) {
+function WhiteEdgeCheckCard({ title, detail, specInput, input, storageKey, size, readOnly }: { title: string; detail: string; specInput: string; input?: CanvasNodeData; storageKey?: string; size?: PixelSize; readOnly: boolean }) {
     const active = useRef<AbortController | null>(null);
     const [report, setReport] = useState<WhiteEdgeReport>();
     const [error, setError] = useState("");
@@ -61,39 +60,59 @@ function WhiteEdgeCheck({ storageKey, size }: { storageKey?: string; size?: Pixe
     }
 
     return (
-        <>
-            {report && (
-                <div className="canvas-function-well" role="status">
-                    <strong>{report.white === report.total ? "四边均为纯白" : "四边并非全纯白"}</strong>
-                    <p>共 {report.total} 个边缘像素；近白指不透明且各通道均 ≥ 245 的非纯白像素。</p>
-                    <dl className="canvas-edge-counts">
-                        {(
-                            [
-                                ["纯白", report.white],
-                                ["近白", report.nearWhite],
-                                ["非白", report.nonWhite],
-                                ["含透明度", report.nonOpaque],
-                            ] as const
-                        ).map(([label, count]) => (
-                            <div key={label}>
-                                <dt>{label}</dt>
-                                <dd>{count}</dd>
-                            </div>
-                        ))}
-                    </dl>
-                </div>
+        <FunctionCard
+            icon={ScanLine}
+            title={title}
+            detail={readOnly ? "只读预览" : detail}
+            badge="本地检查"
+            badgeTone="local"
+            readOnly={readOnly}
+            actions={
+                !readOnly && (
+                    <>
+                        <span role="status">{report ? (report.white === report.total ? "四边均为纯白" : "四边并非全纯白") : storageKey ? "就绪，点击检查" : "等待原图"}</span>
+                        <Button type="primary" loading={busy} disabled={!storageKey} onClick={() => void check()}>
+                            {report ? "重新检查" : "检查四边"}
+                        </Button>
+                    </>
+                )
+            }
+        >
+            {readOnly ? (
+                <p className="text-xs text-muted-foreground">只展示节点，不读取原件。</p>
+            ) : (
+                <>
+                    <FunctionSource label="待检原图" input={storageKey ? input : undefined} alt="输入原图" empty="连接一张商品原图" meta={size ? `${size.width} × ${size.height}` : undefined} />
+                    <p className="text-[11.5px] text-muted-foreground">{specInput}</p>
+                    {report && (
+                        <div className="canvas-function-well" role="status">
+                            <strong className="text-xs">{report.white === report.total ? "四边均为纯白" : "四边并非全纯白"}</strong>
+                            <p className="mt-1 text-[11.5px] text-muted-foreground">共 {report.total} 个边缘像素；近白指不透明且各通道均 ≥ 245 的非纯白像素。</p>
+                            <dl className="canvas-edge-counts">
+                                {(
+                                    [
+                                        ["纯白", report.white],
+                                        ["近白", report.nearWhite],
+                                        ["非白", report.nonWhite],
+                                        ["含透明度", report.nonOpaque],
+                                    ] as const
+                                ).map(([label, count]) => (
+                                    <div key={label}>
+                                        <dt>{label}</dt>
+                                        <dd>{count}</dd>
+                                    </div>
+                                ))}
+                            </dl>
+                        </div>
+                    )}
+                    {error && (
+                        <p role="alert" className="text-xs text-destructive">
+                            {error}
+                        </p>
+                    )}
+                </>
             )}
-            {error && (
-                <p role="alert" className="text-destructive">
-                    {error}
-                </p>
-            )}
-            <footer data-canvas-no-zoom onMouseDown={(e) => e.stopPropagation()}>
-                <Button type="primary" loading={busy} disabled={!storageKey} onClick={() => void check()}>
-                    {report ? "重新检查" : "检查四边"}
-                </Button>
-            </footer>
-        </>
+        </FunctionCard>
     );
 }
 
@@ -114,73 +133,72 @@ export function PngUtilityNodeContent({ node, contentReadOnly }: { node: CanvasN
     const slices = spec.kind === "detail-slices" && size ? detailSliceLayout(size, platform) : undefined;
     const identity = JSON.stringify([getActiveUserScope(), key, input?.id, size, node.type, platform]);
     const readOnly = !updateMetadata || !!contentReadOnly || !!node.metadata?.locked;
+
+    if (spec.kind === "white-edge") {
+        return <WhiteEdgeCheckCard key={identity} title={title} detail={spec.detail} specInput={spec.input} input={input} storageKey={key} size={size} readOnly={readOnly} />;
+    }
+
+    const sizeMeta = size ? `${size.width} × ${size.height}${spec.kind === "tile-proof" ? ` → ${size.width * 2} × ${size.height * 2}` : ""}${square !== undefined ? ` → ${square} × ${square}` : ""}` : undefined;
+    const emptyPrompt = spec.kind === "detail-slices" ? "连接已排好的详情长图" : spec.kind === "trim" || spec.kind === "alpha-plate" || spec.kind === "color-plates" ? "连接一张透明 PNG" : "连接一张商品原图";
+
     return (
-        <FunctionCard icon={spec.icon} title={title} detail={readOnly ? "只读预览" : spec.detail} readOnly={readOnly}>
+        <FunctionCard
+            icon={spec.icon}
+            title={title}
+            detail={readOnly ? "只读预览" : spec.detail}
+            badge="本地像素"
+            badgeTone="local"
+            readOnly={readOnly}
+            actions={
+                !readOnly &&
+                (spec.kind === "detail-slices" ? (
+                    <>
+                        <span role="status">{slices?.issue ?? (slices ? `${slices.pieces.length} 张 PNG · 原宽 ${size!.width} px` : key ? "缺少原图尺寸" : "等待长图")}</span>
+                        <CanvasFileDownload
+                            primary
+                            key={identity}
+                            label="下载切片 ZIP"
+                            filename={`${input?.title || title}-切片.zip`}
+                            disabled={!key || !slices || !!slices.issue}
+                            makeFile={(signal) => runPngUtility(key!, { kind: "detail-slices", size: size!, platform }, signal)}
+                        />
+                    </>
+                ) : (
+                    <>
+                        <span role="status">{tooLarge ? PRODUCT_SQUARE_TOO_LARGE : key ? "就绪，本地无损导出" : "等待原图"}</span>
+                        <CanvasFileDownload primary key={identity} disabled={!key || tooLarge} label={spec.action} filename={`${input?.title || title}-${spec.file}`} makeFile={(signal) => runPngUtility(key!, { kind: spec.kind, size }, signal)} />
+                    </>
+                ))
+            }
+        >
             {readOnly ? (
-                <p className="text-muted-foreground">只展示节点，不读取原件。</p>
+                <p className="text-xs text-muted-foreground">只展示节点，不读取原件。</p>
             ) : (
                 <>
-                    <div className="canvas-function-well flex items-center gap-3">
-                        {key && <CachedResourceImage alt="输入原图" storageKey={key} src={input?.metadata?.content} variant="thumbnail" draggable={false} className="size-12 shrink-0 rounded object-contain" />}
-                        <div className="min-w-0">
-                            <p className="truncate font-medium">
-                                {input?.title || (spec.kind === "detail-slices" ? "连接已排好的详情长图" : spec.kind === "trim" || spec.kind === "alpha-plate" || spec.kind === "color-plates" ? "连接一张透明 PNG" : "连接一张商品原图")}
-                            </p>
-                            <p className="text-muted-foreground">{spec.input}</p>
-                            {size && (
-                                <p className="text-muted-foreground">
-                                    {size.width} × {size.height}
-                                    {spec.kind === "tile-proof" && ` → ${size.width * 2} × ${size.height * 2}`}
-                                    {square !== undefined && ` → ${square} × ${square}`}
-                                </p>
-                            )}
-                        </div>
-                    </div>
-                    {tooLarge && <p role="status">{PRODUCT_SQUARE_TOO_LARGE}</p>}
+                    <FunctionSource label="输入原图" input={key ? input : undefined} alt="输入原图" empty={emptyPrompt} meta={sizeMeta} />
+                    <p className="text-[11.5px] text-muted-foreground">{spec.input}</p>
                     {spec.kind === "density-300" && size && (
-                        <p role="status">
-                            印刷尺寸约 {((size.width * 25.4) / 300).toFixed(1)} × {((size.height * 25.4) / 300).toFixed(1)} mm
+                        <p role="status" className="canvas-function-well text-xs font-medium">
+                            印刷尺寸约 {((size.width * 25.4) / 300).toFixed(1)} × {((size.height * 25.4) / 300).toFixed(1)} mm（300 PPI）
                         </p>
                     )}
-                    {spec.kind === "detail-slices" ? (
-                        <>
-                            <label className="flex flex-col gap-1" data-canvas-no-zoom onMouseDown={(e) => e.stopPropagation()}>
-                                <span className="text-muted-foreground">切片规格</span>
-                                <select
-                                    className="rounded border border-border bg-background px-2"
-                                    value={platform}
-                                    onChange={(e) => {
-                                        const next = ECOMMERCE_SLICE_SPECS.find((s) => s.id === e.target.value);
-                                        if (next) updateMetadata(node.id, { detailSlicePlatform: next.id });
-                                    }}
-                                >
-                                    {ECOMMERCE_SLICE_SPECS.map((s) => (
-                                        <option key={s.id} value={s.id}>
-                                            {s.name} · 单张 ≤ {s.maxSliceHeight} px
-                                        </option>
-                                    ))}
-                                </select>
-                            </label>
-                            <footer data-canvas-no-zoom onMouseDown={(e) => e.stopPropagation()}>
-                                <span role="status" className="mr-auto text-muted-foreground">
-                                    {slices?.issue ?? (slices ? `${slices.pieces.length} 张 PNG · 原宽 ${size!.width} px` : key ? "缺少原图尺寸" : "等待长图")}
-                                </span>
-                                <CanvasFileDownload
-                                    primary
-                                    key={identity}
-                                    label="下载切片 ZIP"
-                                    filename={`${input?.title || title}-切片.zip`}
-                                    disabled={!key || !slices || !!slices.issue}
-                                    makeFile={(signal) => runPngUtility(key!, { kind: "detail-slices", size: size!, platform }, signal)}
-                                />
-                            </footer>
-                        </>
-                    ) : spec.kind === "white-edge" ? (
-                        <WhiteEdgeCheck key={identity} storageKey={key} size={size} />
-                    ) : (
-                        <footer data-canvas-no-zoom onMouseDown={(e) => e.stopPropagation()}>
-                            <CanvasFileDownload primary key={identity} disabled={!key || tooLarge} label={spec.action} filename={`${input?.title || title}-${spec.file}`} makeFile={(signal) => runPngUtility(key!, { kind: spec.kind, size }, signal)} />
-                        </footer>
+                    {spec.kind === "detail-slices" && (
+                        <label className="grid gap-1.5 text-xs font-medium text-muted-foreground" data-canvas-no-zoom onMouseDown={(e) => e.stopPropagation()}>
+                            <span>切片规格</span>
+                            <select
+                                value={platform}
+                                onChange={(e) => {
+                                    const next = ECOMMERCE_SLICE_SPECS.find((s) => s.id === e.target.value);
+                                    if (next) updateMetadata(node.id, { detailSlicePlatform: next.id });
+                                }}
+                            >
+                                {ECOMMERCE_SLICE_SPECS.map((s) => (
+                                    <option key={s.id} value={s.id}>
+                                        {s.name} · 单张 ≤ {s.maxSliceHeight} px
+                                    </option>
+                                ))}
+                            </select>
+                        </label>
                     )}
                 </>
             )}

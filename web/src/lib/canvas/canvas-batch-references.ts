@@ -106,6 +106,8 @@ export function syncBatchColumnReferences(nodes: CanvasNodeData[], connections: 
 export function filterBatchCellConnections<T extends { connection: CanvasConnection; to: CanvasNodeData }>(entries: T[], scrolls: Record<string, BatchScroll>, selectedId: string | null) {
     const visible = (entry: T) => {
         if (entry.connection.id === selectedId || !parseBatchCellHandle(entry.connection.toHandleId)) return true;
+        // 批量表被折叠背板代理时，由背板承接外连线，不能按单元格锚点丢弃。
+        if (entry.to.id !== entry.connection.toNodeId) return true;
         const anchor = batchCellAnchor(entry.to, entry.connection.toHandleId, scrolls[entry.to.id]);
         return Boolean(anchor && !anchor.clipped);
     };

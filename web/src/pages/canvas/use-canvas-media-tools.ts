@@ -27,6 +27,11 @@ import { cropDataUrl, splitDataUrl, upscaleDataUrl } from "@/lib/canvas/canvas-i
 import { assertImageLayerPixelBudget, assertImageLayerRun, markImageLayerBatchFailure } from "@/lib/canvas/canvas-image-layer-run.mjs";
 import { runCanvasImageLayerOrder } from "./retry-canvas-image-layer";
 import type { PsdInputBinding } from "@/types/canvas";
+import { isStudioType, studioFileMode, studioTools } from "@/lib/canvas/commerce-studio";
+import { orderedStudioInputs, studioInputIssue } from "@/lib/canvas/commerce-studio-generation";
+import { renderStudioFile } from "@/services/canvas-commerce-studio";
+import { uploadResourceFile as uploadStudioResource, resourceFileUrl as studioResourceUrl, resourceStorageKey as studioResourceKey } from "@/services/api/resources";
+import { captureUserSession, assertCurrentUserSession } from "@/lib/user-scope";
 import { isValidGridSplit, layoutGridSplitCells } from "@/lib/canvas/canvas-grid-split";
 import { audioMetadata, buildSourceImageLayerNodeResult, imageMetadata, videoMetadata } from "@/lib/canvas/canvas-generation-task-sync";
 import { commitProducedModel } from "@/lib/canvas/produced-model";
@@ -112,6 +117,7 @@ type UseCanvasMediaToolsOptions = {
     finishGenerationRequest: (targetNodeId: string, controller: AbortController) => void;
     bindGenerationTask: (targetNodeId: string, task: GenerationTask) => void;
     applyGenerationTaskResult: (targetNodeId: string, task: GenerationTask) => Promise<void>;
+    saveCanvasToServer?: () => Promise<unknown>;
 };
 
 const NODE_STATUS_LOADING = "loading" as const;
@@ -139,6 +145,7 @@ export function useCanvasMediaTools({
     finishGenerationRequest,
     bindGenerationTask,
     applyGenerationTaskResult,
+    saveCanvasToServer,
 }: UseCanvasMediaToolsOptions) {
     const { message } = App.useApp();
     const effectiveConfig = useEffectiveConfig();
@@ -829,6 +836,63 @@ export function useCanvasMediaTools({
         [message, persistMediaNodes, setConnections, setDialogNodeId, setNodes, setSelectedConnectionId, setSelectedNodeIds],
     );
 
+    const placeStudioResult = useCallback(
+        async (nodeId: string, requestSignal: AbortSignal) => {
+            const session = captureUserSession(),
+                signal = AbortSignal.any([session.signal, requestSignal]);
+            const read = () => {
+                signal.throwIfAborted();
+                assertCurrentUserSession(session);
+                const node = nodesRef.current.find((n) => n.id === nodeId);
+                const options = node?.metadata?.batchTable?.studioOptions ?? {};
+                const kind = node && isStudioType(node.type) ? studioFileMode(node.type, options) : undefined;
+                if (!node || node.metadata?.locked || !kind || kind === "studio-mesh") throw Error("功能节点已变化");
+                const sources = connectionsRef.current.filter((e) => e.toNodeId === nodeId && e.relation !== "batch-output").map((e) => nodesRef.current.find((n) => n.id === e.fromNodeId));
+                if (sources.some((n) => !n)) throw Error("原图已断开");
+                const inputs = orderedStudioInputs(kind, sources as CanvasNodeData[], options),
+                    issue = studioInputIssue(kind, inputs, options);
+                if (issue) throw Error(issue);
+                const keys = inputs.map((n) => n.metadata!.storageKey!);
+                return { node, kind, options, keys, signature: JSON.stringify([kind, options, keys]) };
+            };
+            const { node, kind, options, keys, signature } = read();
+            const check = () => {
+                if (read().signature !== signature) throw Error("原图或参数已变化，未添加过期结果");
+            };
+            const { blob, width, height } = await renderStudioFile(kind, keys, options, signal);
+            check();
+            if (!width || !height) throw Error("缺少成品尺寸");
+            const id = nanoid(),
+                title = studioTools[kind].title;
+            const resource = await uploadStudioResource(blob, "image", { fileName: `${title}.png`, width, height, idempotencyKey: `studio:${id}` }, undefined, { expectedScope: session.scope, signal });
+            check();
+            if (!resource.id || resource.status !== "ready" || resource.kind !== "image" || resource.width !== width || resource.height !== height || resource.size !== blob.size || resource.mimeType !== "image/png")
+                throw Error("没有就绪的 PNG 回执，未添加结果");
+            const size = fitImageNodeSize(width, height),
+                child: CanvasNodeData = {
+                    id,
+                    type: CanvasNodeType.Image,
+                    title: `${title} · 成品`,
+                    position: findAvailableGenerationGroupPosition(nodesRef.current, { x: node.position.x + node.width + 96, y: node.position.y }, size),
+                    ...size,
+                    metadata: { ...imageMetadata({ url: studioResourceUrl(resource.id), storageKey: studioResourceKey(resource.id), width, height, bytes: blob.size, mimeType: "image/png" }), manualTitle: true },
+                };
+            const asset = await ensureCanvasNodeAsset({ canvasId: projectId, domainProjectId, node: child, source: "canvas-manual", signal });
+            check();
+            setNodes((items) => [...items, { ...child, metadata: { ...child.metadata, assetId: asset.assetId } }]);
+            setConnections((es) => [...es, { id: nanoid(), fromNodeId: nodeId, toNodeId: id }]);
+            setSelectedNodeIds(new Set([id]));
+            if (asset.syncPending) message.warning("PNG 已上传，素材库仍在同步");
+            if (saveCanvasToServer) {
+                try {
+                    await saveCanvasToServer();
+                } catch {
+                    throw Error("成品已添加，画布尚未同步，请重新保存画布");
+                }
+            }
+        },
+        [nodesRef, connectionsRef, projectId, domainProjectId, message, setNodes, setConnections, setSelectedNodeIds, saveCanvasToServer],
+    );
     const regionEditImageNode = useCallback(
         async (node: CanvasNodeData, payload: CanvasImageRegionEditPayload) => {
             const paired = payload.pairedEdit;
@@ -938,6 +1002,7 @@ export function useCanvasMediaTools({
                 ...(functionResultKind && { functionResultKind, manualTitle: true }),
                 strictRegionSourceId: composed ? node.id : undefined,
                 ...(paired ? (transfer ? { transferNodeId: paired.toolId } : { tryOnNodeId: paired.toolId }) : {}),
+                ...(paired || localEdit ? { hidePrompt: true } : {}),
             };
             setRegionEditNodeId(null);
             const rootId = nanoid();
@@ -984,7 +1049,7 @@ export function useCanvasMediaTools({
             setConnections((current) => [...current, { id: nanoid(), fromNodeId: owner.id, toNodeId: rootId }, ...childIds.map((childId) => ({ id: nanoid(), fromNodeId: rootId, toNodeId: childId }))]);
             setSelectedNodeIds(new Set([rootId, ...childIds]));
             setSelectedConnectionId(null);
-            setDialogNodeId(rootId);
+            setDialogNodeId(paired || localEdit ? null : rootId);
             const controller = startGenerationRequest(rootId, node.id, rootId);
             targetIds.forEach((targetId) => startGenerationRequest(targetId, node.id, rootId, controller));
             const taskIds = new Map<string, string>();
@@ -1069,7 +1134,7 @@ export function useCanvasMediaTools({
                 );
             } finally {
                 if (requestedCount > 1) finishGenerationRequest(rootId, controller);
-                setRunningNodeId(null);
+                setRunningNodeId((current) => (current === rootId ? null : current));
             }
         },
         [
@@ -1085,6 +1150,179 @@ export function useCanvasMediaTools({
             resolveImageEditStyle,
             setConnections,
             setDialogNodeId,
+            setNodes,
+            setRunningNodeId,
+            setSelectedConnectionId,
+            setSelectedNodeIds,
+            startGenerationRequest,
+        ],
+    );
+
+    const generatePairedDirect = useCallback(
+        async (owner: CanvasNodeData, payload: { target: CanvasNodeData; source: CanvasNodeData; subject: string }) => {
+            if (owner.metadata?.locked) return;
+            const transfer = owner.type === CanvasNodeType.ObjectTransfer;
+            const subject = payload.subject.trim();
+            if (transfer && !subject) {
+                message.warning("请先填写要迁移的物件名称");
+                return;
+            }
+            const targetRef = nodeReferenceImage(payload.target);
+            const sourceRef = nodeReferenceImage(payload.source);
+            if (!targetRef || !sourceRef) {
+                message.warning("请确保两张原图已保存完成");
+                return;
+            }
+            const baseConfig = buildGenerationConfig(effectiveConfig, owner, "image");
+            const selectedModel = owner.metadata?.model || baseConfig.imageModel || baseConfig.model;
+            const modelDefaults = defaultImageParamsForModel(baseConfig, selectedModel);
+            const selectedProfile = modelCapabilityConfigFor(baseConfig, selectedModel).image;
+            if ((selectedProfile?.references.maxImages ?? 0) < 2) {
+                message.warning("当前所选图片模型不支持双图参考，请换用支持多图的图片模型");
+                return;
+            }
+            const requestedCount = Math.max(1, Math.min(15, Number(owner.metadata?.count) || 1));
+            const generationConfig = {
+                ...baseConfig,
+                model: selectedModel,
+                imageModel: selectedModel,
+                quality: owner.metadata?.quality || modelDefaults.quality,
+                imageResolution: owner.metadata?.imageResolution || modelDefaults.imageResolution,
+                imageParameters: owner.metadata?.imageParameters || "{}",
+                transparentBackground: owner.metadata?.transparentBackground || "false",
+                size: owner.metadata?.size || modelDefaults.size,
+                count: String(requestedCount),
+            };
+            if (!isAiConfigReady(generationConfig, generationConfig.model)) {
+                navigateToSettings({ continueCreation: true });
+                return;
+            }
+            const prompt = transfer
+                ? `万物迁移：图1是目标底图，图2是来源图。请精准识别图2中的「${subject}」，将其自然无缝地迁移融合到图1中的合理位置（如人物穿戴、桌面摆放或场景主体位）。严格保留图1原有底图场景、人物身份、姿态与背景不变，完整还原图2该物件的款式、图案、材质、颜色和细节，自动匹配图1的透视比例、遮挡关系、光影色温与自然阴影。严禁复制图2的背景或其他无关物体，严禁添加任何文字或水印。`
+                : "模特换装：图1是目标人物原图，图2是指定服装图。只将图1人物身上的对应服装完整替换为图2中的服装款式，严格保留图1人物的面部身份、发型、姿态、手部动作与原始背景，精准还原图2服装的版型、领口袖口结构、面料质感、花纹图案与颜色，自然处理肢体遮挡与衣物垂坠褶皱。严禁引入图2的人物或背景，严禁添加文字或水印。";
+            const styleExecution = resolveImageEditStyle(owner, prompt, generationConfig);
+            if (!styleExecution) return;
+            const { prompt: effectivePrompt, metadata: styleMetadata } = styleExecution;
+            const referenceImages = [targetRef, sourceRef];
+            const generationMetadata = {
+                ...buildImageGenerationMetadata("edit", generationConfig, requestedCount, referenceImages),
+                ...(transfer ? { transferNodeId: owner.id } : { tryOnNodeId: owner.id }),
+                hidePrompt: true,
+            };
+            const titleBase = transfer ? `万物迁移 · ${subject.slice(0, 18)}` : "模特换装";
+            const rootId = nanoid();
+            const childIds = requestedCount > 1 ? Array.from({ length: requestedCount }, () => nanoid()) : [];
+            const targetIds = requestedCount > 1 ? childIds : [rootId];
+            const imageSize = { width: payload.target.width, height: payload.target.height };
+            const preferredPosition = { x: owner.position.x + owner.width + 96, y: owner.position.y };
+            const rootPosition = findAvailableGenerationGroupPosition(nodesRef.current, preferredPosition, imageGenerationGroupSize(imageSize, imageSize, childIds.length));
+            const now = new Date().toISOString();
+            const rootNode: CanvasNodeData = {
+                id: rootId,
+                type: CanvasNodeType.Image,
+                title: titleBase,
+                position: rootPosition,
+                width: payload.target.width,
+                height: payload.target.height,
+                metadata: {
+                    ...canvasGenerationPromptMetadata(subject || titleBase, effectivePrompt),
+                    status: NODE_STATUS_LOADING,
+                    taskStatus: "queued",
+                    taskCreatedAt: now,
+                    isBatchRoot: requestedCount > 1,
+                    batchChildIds: requestedCount > 1 ? childIds : undefined,
+                    batchFailedCount: requestedCount > 1 ? 0 : undefined,
+                    imageBatchExpanded: requestedCount > 1 ? true : undefined,
+                    ...generationMetadata,
+                    ...styleMetadata,
+                },
+            };
+            const childNodes: CanvasNodeData[] = childIds.map((id, index) => ({
+                id,
+                type: CanvasNodeType.Image,
+                title: `${titleBase} · ${index + 1}`,
+                position: imageGenerationChildPosition(rootNode.position, rootNode.width, imageSize, index),
+                width: payload.target.width,
+                height: payload.target.height,
+                metadata: {
+                    ...canvasGenerationPromptMetadata(subject || titleBase, effectivePrompt),
+                    status: NODE_STATUS_LOADING,
+                    taskStatus: "queued",
+                    taskCreatedAt: now,
+                    batchRootId: rootId,
+                    ...generationMetadata,
+                    ...styleMetadata,
+                },
+            }));
+            setRunningNodeId(rootId);
+            setNodes((current) => [...current, rootNode, ...childNodes]);
+            setConnections((current) => [...current, { id: nanoid(), fromNodeId: owner.id, toNodeId: rootId }, ...childIds.map((childId) => ({ id: nanoid(), fromNodeId: rootId, toNodeId: childId }))]);
+            setSelectedNodeIds(new Set([rootId, ...childIds]));
+            setSelectedConnectionId(null);
+            const controller = startGenerationRequest(rootId, owner.id, rootId);
+            targetIds.forEach((targetId) => startGenerationRequest(targetId, owner.id, rootId, controller));
+            const taskIds = new Map<string, string>();
+            let representativeError: string | undefined;
+            try {
+                await Promise.all(
+                    targetIds.map(async (targetId) => {
+                        try {
+                            await runCanvasGenerationTaskToConsumer(
+                                {
+                                    projectId,
+                                    nodeId: targetId,
+                                    mode: "image",
+                                    prompt: effectivePrompt,
+                                    config: { ...generationConfig, count: "1" },
+                                    referenceImages,
+                                    signal: controller.signal,
+                                    metadata: {
+                                        ...styleMetadata,
+                                        sourceNodeId: payload.target.id,
+                                        edit: "image-edit",
+                                        pairedDirectWorkflow: transfer ? "object-transfer" : "model-try-on",
+                                    },
+                                },
+                                {
+                                    bindTask: (task) => {
+                                        taskIds.set(targetId, task.id);
+                                        bindGenerationTask(targetId, task);
+                                    },
+                                    consumeTask: (task) => applyGenerationTaskResult(targetId, task),
+                                },
+                            );
+                        } catch (error) {
+                            if (controller.signal.aborted || isGenerationCanceled(error)) return;
+                            const details = generationErrorMessage(error);
+                            representativeError ||= details;
+                            setNodes((current) =>
+                                current.map((item) =>
+                                    item.id === targetId && (!taskIds.get(targetId) || item.metadata?.taskId === taskIds.get(targetId)) ? { ...item, metadata: { ...item.metadata, status: NODE_STATUS_ERROR, errorDetails: details } } : item,
+                                ),
+                            );
+                        } finally {
+                            finishGenerationRequest(targetId, controller);
+                        }
+                    }),
+                );
+                if (representativeError) message.error(representativeError);
+                setNodes((current) => current.map((item) => (item.id === rootId && requestedCount > 1 ? reconcileImageBatchRoot(item, current) : item)));
+            } finally {
+                if (requestedCount > 1) finishGenerationRequest(rootId, controller);
+                setRunningNodeId((current) => (current === rootId ? null : current));
+            }
+        },
+        [
+            applyGenerationTaskResult,
+            bindGenerationTask,
+            effectiveConfig,
+            finishGenerationRequest,
+            isAiConfigReady,
+            message,
+            nodesRef,
+            projectId,
+            resolveImageEditStyle,
+            setConnections,
             setNodes,
             setRunningNodeId,
             setSelectedConnectionId,
@@ -1469,6 +1707,7 @@ export function useCanvasMediaTools({
                     metadata: {
                         ...canvasGenerationPromptMetadata(payload.prompt, payload.prompt),
                         ...buildImageGenerationMetadata("edit", generationConfig, 1, [reference]),
+                        ...(binding ? { hidePrompt: true } : {}),
                         status: NODE_STATUS_LOADING,
                         functionResultKind: binding ? CanvasNodeType.StudioPsd : undefined,
                         imageLayerWorkflow: {
@@ -1558,6 +1797,7 @@ export function useCanvasMediaTools({
                     height: imageSize.height,
                     metadata: {
                         ...canvasGenerationPromptMetadata(prompt, prompt),
+                        ...(binding ? { hidePrompt: true } : {}),
                         status: NODE_STATUS_LOADING,
                         pluginId: "image-tools",
                         pluginNodeId: "layer-decomposition",
@@ -1614,6 +1854,7 @@ export function useCanvasMediaTools({
                         metadata: {
                             ...canvasGenerationPromptMetadata(extractionPrompt, extractionPrompt),
                             ...buildImageGenerationMetadata("edit", imageLayerGenerationConfig(generationConfig, request.generation, index), 1, [source]),
+                            ...(binding ? { hidePrompt: true } : {}),
                             status: NODE_STATUS_LOADING,
                             batchRootId: taskNodeId,
                             functionResultKind: binding ? CanvasNodeType.StudioPsd : undefined,
@@ -2178,6 +2419,8 @@ export function useCanvasMediaTools({
         panoramaConfigNodeId,
         setPanoramaConfigNodeId,
         regionEditImageNode,
+        generatePairedDirect,
+        placeStudioResult,
         regionEditNodeId,
         imageEditNodeId,
         imageEditPreset,

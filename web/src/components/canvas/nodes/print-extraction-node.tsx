@@ -29,33 +29,24 @@ export function PrintExtractionNodeContent({ node, contentReadOnly, executionCon
     const settings = draft && draft.source === source ? draft : { source, crop: FULL_PRINT_CROP, tolerance: 24 };
     const edgesOnly = settings.edgesOnly !== false;
     const signature = printExtractionSignature(settings);
-    const readOnly = contentReadOnly || !updateMetadata;
+    const readOnly = Boolean(contentReadOnly || node.metadata?.locked || !updateMetadata);
+    const [busy, setBusy] = useState(false);
     const change = (patch: Partial<PrintExtractionSettings>) => {
-        if (!readOnly) updateMetadata(node.id, { printExtraction: { ...settings, ...patch } });
+        if (!readOnly && !busy) updateMetadata?.(node.id, { printExtraction: { ...settings, ...patch } });
     };
     return (
-        <PrintWork key={`${getActiveUserScope()}:${source}:${!!readOnly}`} node={node} input={input} settings={settings} signature={signature} readOnly={!!readOnly} onChange={change} executionControl={executionControl}>
-            <label className="flex items-start gap-2 rounded-md bg-foreground/5 px-2.5 py-2" data-canvas-no-zoom onMouseDown={(e) => e.stopPropagation()}>
-                <input type="checkbox" aria-label="仅移除连通布底" checked={edgesOnly} disabled={!source || readOnly} onChange={(e) => change({ edgesOnly: e.target.checked })} className="mt-0.5 accent-primary" />
+        <PrintWork key={`${getActiveUserScope()}:${source}:${readOnly}`} node={node} input={input} settings={settings} signature={signature} readOnly={readOnly} onBusyChange={setBusy} onChange={change} executionControl={executionControl}>
+            <label className="canvas-function-consent" data-canvas-no-zoom onMouseDown={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>
+                <input type="checkbox" aria-label="仅移除连通布底" checked={edgesOnly} disabled={!source || readOnly || busy} onChange={(e) => change({ edgesOnly: e.target.checked })} />
                 <span>
-                    <strong className="block font-medium">仅移除连通布底</strong>
+                    <strong className="block font-medium text-foreground">仅移除连通布底</strong>
                     <span className="text-muted-foreground">{edgesOnly ? "保留被轮廓围住的同色文字与印花。" : "将移除所有匹配的不透明颜色，包括封闭图案内的同色部分。"}</span>
                 </span>
             </label>
-            <label className="flex items-center gap-3" data-canvas-no-zoom onMouseDown={(e) => e.stopPropagation()}>
-                底色容差
-                <input
-                    type="range"
-                    aria-label="底色容差"
-                    min={0}
-                    max={64}
-                    step={1}
-                    value={settings.tolerance}
-                    disabled={!source || readOnly}
-                    className="min-w-12 flex-1 accent-primary"
-                    onChange={(e) => change({ tolerance: e.currentTarget.valueAsNumber })}
-                />
-                <output className="w-6 text-right tabular-nums">{settings.tolerance}</output>
+            <label className="studio-range" data-canvas-no-zoom onMouseDown={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>
+                <span>底色容差</span>
+                <input type="range" aria-label="底色容差" min={0} max={64} step={1} value={settings.tolerance} disabled={!source || readOnly || busy} onChange={(e) => change({ tolerance: e.currentTarget.valueAsNumber })} />
+                <output>{settings.tolerance}</output>
             </label>
         </PrintWork>
     );
@@ -67,16 +58,21 @@ function PrintWork({
     settings,
     signature,
     readOnly,
+    onBusyChange,
     onChange,
     children,
     executionControl,
-}: Item & { input?: CanvasNodeData; settings: PrintExtractionSettings; signature: string; readOnly: boolean; onChange: (patch: Partial<PrintExtractionSettings>) => void; children: ReactNode }) {
+}: Item & { input?: CanvasNodeData; settings: PrintExtractionSettings; signature: string; readOnly: boolean; onBusyChange: (busy: boolean) => void; onChange: (patch: Partial<PrintExtractionSettings>) => void; children: ReactNode }) {
     const { updateMetadata, placePrintResult } = useCanvasNodeActions();
     const active = useRef<AbortController | null>(null);
     const [busy, setBusy] = useState("");
     const [error, setError] = useState("");
     const [original, setOriginal] = useState<Awaited<ReturnType<typeof resolveProcessableImageSource>> | null>(null);
     const [preview, setPreview] = useState<Preview | null>(null);
+    useEffect(() => {
+        onBusyChange(Boolean(busy));
+        return () => onBusyChange(false);
+    }, [busy, onBusyChange]);
     // 改容差或选区时清除旧预览与任务，不重挂滑杆，否则拖动会在第一步丢失焦点。
     useLayoutEffect(() => {
         setPreview(null);
@@ -159,6 +155,9 @@ function PrintWork({
             tool={node.type}
             title="印花提取"
             detail="去除单色布底，导出透明 PNG"
+            badge="本地去背"
+            badgeTone="local"
+            readOnly={readOnly}
             actions={
                 (!readOnly || ready || stored) && (
                     <>
@@ -187,7 +186,7 @@ function PrintWork({
                                 size="small"
                                 type={ready ? "primary" : "default"}
                                 disabled={!!busy}
-                                onClick={() => (preview ? startBrowserDownload(preview.url, filename) : void run("准备下载", () => downloadBrowserMedia({ fileName: filename, storageKey: stored })))}
+                                onClick={() => (preview ? startBrowserDownload(preview.url, filename) : void run("准备下载", (signal) => downloadBrowserMedia({ fileName: filename, storageKey: stored, signal })))}
                             >
                                 {ready ? "下载 PNG" : "下载上次 PNG"}
                             </Button>
@@ -220,7 +219,7 @@ function PrintWork({
             </figure>
             {children}
             {error && (
-                <p role="alert" className="text-destructive">
+                <p role="alert" className="text-xs text-destructive">
                     {error}
                 </p>
             )}

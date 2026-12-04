@@ -39,7 +39,7 @@ export function createFashionBatchDraft(type: FashionBatchType, anchor: CanvasNo
     const prompt = fashionImagePrompt(fixedPerson ? "pose" : "multi-model");
     return {
         operation: fixedPerson ? "creative" : "try_on",
-        concurrency: 1,
+        concurrency: Math.min(10, Math.max(4, variants.length)),
         ...(fixedPerson ? { poseSubjectId: anchor.id, poseInputs: bindings } : { multiModel: { garmentId: anchor.id, confirmedInputs: bindings } }),
         ...(action ? { actionStepIds: variants.map((n) => n.id) } : {}),
         rows: variants.map((v, i) => ({
@@ -56,6 +56,7 @@ export function fashionBatchInputsMatch(type: FashionBatchType, table: CanvasBat
     const fixedPerson = type !== CanvasNodeType.MultiModel;
     const bindings = fixedPerson ? table?.poseInputs : table?.multiModel?.confirmedInputs;
     const anchorId = fixedPerson ? table?.poseSubjectId : table?.multiModel?.garmentId;
+    const variantCount = (bindings?.length || 0) - 1;
     if (
         !table ||
         table.operation !== (fixedPerson ? "creative" : "try_on") ||
@@ -63,16 +64,22 @@ export function fashionBatchInputsMatch(type: FashionBatchType, table: CanvasBat
         bindings.length < (type === CanvasNodeType.PoseVariation ? 2 : 3) ||
         bindings.length > MAX_FASHION_VARIANTS + 1 ||
         inputs.length !== bindings.length ||
-        table.rows.length !== bindings.length - 1
+        table.rows.length < variantCount ||
+        table.rows.length % variantCount !== 0
     )
         return false;
-    if (type === CanvasNodeType.ActionVariation && (table.actionStepIds?.length !== bindings.length - 1 || !table.actionStepIds.every((id, i) => id === bindings[i + 1].id))) return false;
+    if (type === CanvasNodeType.ActionVariation && (table.actionStepIds?.length !== variantCount || !table.actionStepIds.every((id, i) => id === bindings[i + 1].id))) return false;
     const current = new Map(inputs.map((n) => [n.id, n]));
+    const isSingleRound = table.rows.length === variantCount;
     return (
         anchorId === bindings[0].id &&
         new Set(bindings.map((b) => b.id)).size === bindings.length &&
         new Set(bindings.map((b) => b.storageKey)).size === bindings.length &&
         bindings.every((b) => isFashionOriginal(current.get(b.id)) && current.get(b.id)?.metadata?.storageKey === b.storageKey) &&
-        table.rows.every((r, i) => r.id === `${type}:${i + 1}` && r.inputNodeIds.length === 2 && r.inputNodeIds[fixedPerson ? 0 : 1] === anchorId && r.inputNodeIds[fixedPerson ? 1 : 0] === bindings[i + 1].id)
+        table.rows.every((r, i) => {
+            const slotIndex = i % variantCount;
+            const idOk = isSingleRound ? r.id === `${type}:${slotIndex + 1}` : r.id.startsWith(`${type}:`);
+            return idOk && r.inputNodeIds.length === 2 && r.inputNodeIds[fixedPerson ? 0 : 1] === anchorId && r.inputNodeIds[fixedPerson ? 1 : 0] === bindings[slotIndex + 1].id;
+        })
     );
 }

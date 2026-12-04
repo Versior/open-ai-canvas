@@ -5,7 +5,7 @@ import { canvasThemes } from "@/lib/canvas-theme";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
 import { usePopoverAnchorAlign } from "@/hooks/use-popover-anchor-align";
 
-export type CanvasSettingsPlacement = "topLeft" | "top" | "topRight" | "bottomLeft" | "bottom" | "bottomRight";
+export type CanvasSettingsPlacement = "topLeft" | "top" | "topRight" | "bottomLeft" | "bottom" | "bottomRight" | "leftTop" | "rightTop";
 const SETTINGS_POPOVER_VIEWPORT_GAP = 12;
 const COMPACT_PADDING = 12;
 const COMPACT_ANCHOR_GAP = 8;
@@ -18,12 +18,13 @@ type SettingsPopoverProps = {
     buttonClassName?: string;
     width?: number;
     onOpenChange?: (open: boolean) => void;
-    getPopupContainer?: (trigger: HTMLElement) => HTMLElement;
+    getPopupContainer?: (triggerNode: HTMLElement) => HTMLElement;
     autoAdjustOverflow?: boolean;
     compact?: boolean;
+    disabled?: boolean;
 };
 
-export function CanvasSettingsPopover({ label, summary, children, placement = "topLeft", buttonClassName, width = 356, onOpenChange, getPopupContainer, autoAdjustOverflow = true, compact = false }: SettingsPopoverProps) {
+export function CanvasSettingsPopover({ label, summary, children, placement = "topLeft", buttonClassName, width = 356, onOpenChange, getPopupContainer, autoAdjustOverflow = true, compact = false, disabled = false }: SettingsPopoverProps) {
     const [open, setOpen] = useState(false);
     const [layout, setLayout] = useState({ placement, height: COMPACT_MAX_HEIGHT - COMPACT_PADDING * 2, width: width - COMPACT_PADDING * 2, offsetX: 0 });
     const measure = useCallback(
@@ -54,25 +55,39 @@ export function CanvasSettingsPopover({ label, summary, children, placement = "t
         [placement, width],
     );
     const popoverRef = usePopoverAnchorAlign(open, compact ? measure : undefined);
+    const triggerWrapRef = useRef<HTMLSpanElement>(null);
     const contentRef = useRef<HTMLElement>(null);
     const id = useId();
     const theme = canvasThemes[useActiveTheme()];
     const change = useCallback(
         (next: boolean) => {
+            if (disabled && next) return;
+            if (next) window.dispatchEvent(new CustomEvent("model-picker-open", { detail: id }));
             setOpen(next);
             onOpenChange?.(next);
         },
-        [onOpenChange],
+        [disabled, id, onOpenChange],
     );
+    useEffect(() => {
+        const closeOther = (event: Event) => {
+            if ((event as CustomEvent<string>).detail !== id) {
+                setOpen(false);
+                onOpenChange?.(false);
+            }
+        };
+        window.addEventListener("model-picker-open", closeOther);
+        return () => window.removeEventListener("model-picker-open", closeOther);
+    }, [id, onOpenChange]);
     useLayoutEffect(() => {
         if (open && compact) popoverRef.current?.forceAlign();
     }, [open, compact, layout, popoverRef]);
 
     useEffect(() => {
         if (!open) return;
-        const dismiss = (event: PointerEvent) => {
+        const closeOnOutsidePointer = (event: PointerEvent) => {
             const target = event.target;
-            if (!(target instanceof Node) || popoverRef.current?.nativeElement?.contains(target) || contentRef.current?.closest(".ant-popover")?.contains(target)) return;
+            if (!(target instanceof Node) || triggerWrapRef.current?.contains(target) || popoverRef.current?.nativeElement?.contains(target) || contentRef.current?.closest(".ant-popover")?.contains(target)) return;
+            if (target instanceof Element && target.closest(".ant-select-dropdown")) return;
             change(false);
         };
         const escape = (event: KeyboardEvent) => {
@@ -82,17 +97,17 @@ export function CanvasSettingsPopover({ label, summary, children, placement = "t
             change(false);
             popoverRef.current?.nativeElement?.focus({ preventScroll: true });
         };
-        window.addEventListener("pointerdown", dismiss, true);
+        window.addEventListener("pointerdown", closeOnOutsidePointer, true);
         window.addEventListener("keydown", escape, true);
         return () => {
-            window.removeEventListener("pointerdown", dismiss, true);
+            window.removeEventListener("pointerdown", closeOnOutsidePointer, true);
             window.removeEventListener("keydown", escape, true);
         };
     }, [open, change, popoverRef]);
     return (
         <Popover
             ref={popoverRef}
-            open={open}
+            open={disabled ? false : open}
             onOpenChange={change}
             trigger="click"
             placement={compact ? layout.placement : placement}
@@ -132,18 +147,21 @@ export function CanvasSettingsPopover({ label, summary, children, placement = "t
                 </section>
             }
         >
-            <Button
-                type="text"
-                size="small"
-                aria-expanded={open}
-                aria-controls={open ? id : undefined}
-                aria-label={`${label}：${summary}`}
-                title={`${label} · ${summary}`}
-                className={`canvas-generation-settings-trigger ${buttonClassName || "!h-8 !max-w-[180px] !justify-start !rounded-full !px-2"}`}
-                icon={<Settings2 className="size-3.5" />}
-            >
-                <span className="truncate">{summary}</span>
-            </Button>
+            <span ref={triggerWrapRef} className="inline-flex max-w-full">
+                <Button
+                    type="text"
+                    size="small"
+                    disabled={disabled}
+                    aria-expanded={disabled ? false : open}
+                    aria-controls={open && !disabled ? id : undefined}
+                    aria-label={`${label}：${summary}`}
+                    title={`${label} · ${summary}`}
+                    className={`canvas-generation-settings-trigger ${buttonClassName || "!h-8 !max-w-[180px] !justify-start !rounded-full !px-2"}`}
+                    icon={<Settings2 className="size-3.5" />}
+                >
+                    <span className="truncate">{summary}</span>
+                </Button>
+            </span>
         </Popover>
     );
 }

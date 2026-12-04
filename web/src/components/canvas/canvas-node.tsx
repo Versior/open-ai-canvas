@@ -169,7 +169,7 @@ export const CanvasNode = React.memo(function CanvasNode({
     const [titleDraft, setTitleDraft] = useState(data.title);
     const { download: downloadNode, duplicate: duplicateNode, deleteNode, openMediaVersions, dramaStaleNodeIds, refreshFromDrama } = useCanvasNodeActions();
     const hasImageContent = data.type === CanvasNodeType.Image && hasImageBatchResult(data);
-    const hasVideoContent = data.type === CanvasNodeType.Video && Boolean(data.metadata?.content);
+    const hasVideoContent = data.type === CanvasNodeType.Video && Boolean(data.metadata?.content || data.metadata?.storageKey);
     const hasAudioContent = data.type === CanvasNodeType.Audio && Boolean(data.metadata?.content || data.metadata?.storageKey);
     const mediaDimensionLabel = formatMediaDimensionLabel(data, hasImageContent || hasVideoContent);
     const isComposerNode = data.type === CanvasNodeType.Config;
@@ -198,7 +198,7 @@ export const CanvasNode = React.memo(function CanvasNode({
     const shellRef = useRef<HTMLDivElement>(null);
     const resizeMotion = useCanvasNodeResizeStyle(nodeRef, data, dragOffset, functionBase);
     const toggleBatch = useCallback(() => onToggleBatch?.(data.id), [data.id, onToggleBatch]);
-    const handleResizePointerDown = useCanvasNodeResize(data, scale, scriptMinHeight, onResize, readOnly);
+    const handleResizePointerDown = useCanvasNodeResize(data, scale, scriptMinHeight, onResize, readOnly, nodeRef);
     const generationStatus = data.metadata?.status;
     const generationRevealing = useGenerationReveal(generationStatus, disableMediaEffects);
     const statusShownInContent = canvasNodeRendersStatusContent(data, { isBatchRoot, isEditingContent, hasCustomRenderer: Boolean(renderNodeContent) });
@@ -300,9 +300,11 @@ export const CanvasNode = React.memo(function CanvasNode({
                     theme={theme}
                     onDraftChange={(value) => {
                         setTitleDraft(value);
-                        onTitleChange?.(data.id, value);
                     }}
-                    onEdit={() => setIsEditingTitle(true)}
+                    onEdit={() => {
+                        setTitleDraft(data.title);
+                        setIsEditingTitle(true);
+                    }}
                     onCommit={commitTitle}
                     onCancel={() => {
                         setTitleDraft(data.title);
@@ -348,7 +350,7 @@ export const CanvasNode = React.memo(function CanvasNode({
                         onOpenDrawing?.(data);
                         return;
                     }
-                    if (!readOnly && data.type === CanvasNodeType.Text && data.metadata?.workflowKind === "character" && (data.metadata.characterAssetId || data.metadata.officialAssetId)) {
+                    if (!readOnly && !data.metadata?.locked && data.type === CanvasNodeType.Text && data.metadata?.workflowKind === "character" && (data.metadata.characterAssetId || data.metadata.officialAssetId)) {
                         event.stopPropagation();
                         onOpenTextEditor?.(data);
                         return;
@@ -408,7 +410,7 @@ export const CanvasNode = React.memo(function CanvasNode({
                     />
                 </div>
 
-                {showChrome && data.type === CanvasNodeType.Text && data.metadata?.workflowKind !== "character" && !readOnly ? (
+                {showChrome && data.type === CanvasNodeType.Text && data.metadata?.workflowKind !== "character" && !readOnly && !data.metadata?.locked ? (
                     <div
                         className={`absolute bottom-[10%] left-1/2 z-[var(--node-z-overlay)] -translate-x-1/2 motion-safe:transition motion-safe:duration-200 ${isSelected ? "translate-y-0 opacity-100" : "pointer-events-none translate-y-3 opacity-0"}`}
                         onMouseDown={(event) => event.stopPropagation()}
@@ -437,7 +439,7 @@ export const CanvasNode = React.memo(function CanvasNode({
                         {hasMediaContent && !readOnly ? <ResourceStorageBadge storageKey={data.metadata?.storageKey} active={isActive} theme={theme} /> : null}
                         {isBatchRoot ? <BatchToggleBadge count={batchCount} expanded={batchExpanded} theme={theme} onToggle={() => onToggleBatch?.(data.id)} /> : null}
                         {data.metadata?.imageLayerGroup && !readOnly ? <CanvasImageLayerControls node={data} /> : null}
-                        {isBatchChild && hasImageContent && !data.metadata?.imageLayer && !data.metadata?.layerExtraction && !readOnly ? (
+                        {isBatchChild && hasImageContent && !data.metadata?.imageLayer && !data.metadata?.layerExtraction && !readOnly && !data.metadata?.locked ? (
                             <BatchPrimaryBadge visible={batchPrimary || hovered || isSelected} selected={batchPrimary} theme={theme} onSelect={() => onSetBatchPrimary?.(data)} />
                         ) : null}
                         {dramaStale ? <DramaStaleBadge theme={theme} onRefresh={refreshFromDrama ? () => refreshFromDrama(data) : undefined} /> : null}
@@ -454,7 +456,7 @@ export const CanvasNode = React.memo(function CanvasNode({
                     </div>
                 ) : null}
                 {/* 拆层操作有独立的常驻入口；悬停只补充下载、副本等通用操作。 */}
-                {showChrome && isBatchChild && !readOnly && (hasImageContent || data.metadata?.status === "error") && (hovered || isSelected) ? (
+                {showChrome && isBatchChild && !readOnly && !data.metadata?.locked && (hasImageContent || data.metadata?.status === "error") && (hovered || isSelected) ? (
                     <div className={`absolute z-[var(--node-z-overlay)] flex justify-center ${layer ? "left-2 top-2" : "inset-x-0 bottom-2"}`} onMouseDown={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()}>
                         <div className="flex items-center gap-0.5 rounded-[var(--r-md)] border px-1 py-1 backdrop-blur-xl" style={{ background: `${theme.toolbar.panel}e6`, borderColor: theme.toolbar.border }}>
                             {hasImageContent ? <BatchChildActionButton theme={theme} label="下载图片" icon={<Download className="size-3.5" />} onClick={() => downloadNode?.(data)} /> : null}
@@ -564,6 +566,7 @@ function areCanvasNodePropsEqual(previous: CanvasNodeProps, next: CanvasNodeProp
         previous.onOpenTextEditor === next.onOpenTextEditor &&
         previous.onOpenPrevis === next.onOpenPrevis &&
         previous.onOpenDrawing === next.onOpenDrawing &&
+        previous.onMediaPlayRequest === next.onMediaPlayRequest &&
         previous.onContextMenu === next.onContextMenu
     );
 }
@@ -841,8 +844,14 @@ function NodeExternalHeader({
                         onFocus={(event) => event.currentTarget.select()}
                         onBlur={onCommit}
                         onKeyDown={(event) => {
-                            if (event.key === "Enter") event.currentTarget.blur();
-                            if (event.key === "Escape") onCancel();
+                            if (event.key === "Enter") {
+                                event.stopPropagation();
+                                event.currentTarget.blur();
+                            }
+                            if (event.key === "Escape") {
+                                event.stopPropagation();
+                                onCancel();
+                            }
                         }}
                         aria-label="节点名称"
                     />

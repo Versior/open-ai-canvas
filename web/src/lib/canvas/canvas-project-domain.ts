@@ -581,6 +581,23 @@ export function isHiddenBatchChild(node: CanvasNodeData, nodes: CanvasNodeData[]
     return Boolean(root && !root.metadata?.imageBatchExpanded);
 }
 
+/** O(N) 过滤可见画布节点：排除折叠背板子节点与未展开批次子图，避免大画布下 O(N²) 线性查找。 */
+export function filterVisibleCanvasNodes(nodes: CanvasNodeData[], predicate?: (node: CanvasNodeData) => boolean) {
+    const collapsedFrameIds = new Set<string>();
+    const collapsedBatchRootIds = new Set<string>();
+    for (const node of nodes) {
+        if (node.type === CanvasNodeType.Frame && node.metadata?.frame?.collapsed) collapsedFrameIds.add(node.id);
+        if (!node.metadata?.imageBatchExpanded) collapsedBatchRootIds.add(node.id);
+    }
+    return nodes.filter((node) => {
+        if (predicate && !predicate(node)) return false;
+        if (node.parentId && collapsedFrameIds.has(node.parentId)) return false;
+        const batchRootId = node.metadata?.batchRootId;
+        if (batchRootId && collapsedBatchRootIds.has(batchRootId)) return false;
+        return true;
+    });
+}
+
 export function sameStringSet(left: Set<string>, right: Set<string>) {
     if (left.size !== right.size) return false;
     for (const value of left) if (!right.has(value)) return false;

@@ -51,6 +51,7 @@ import { resolveModelRequestConfig, selectableModelsByCapability, type AiConfig 
 import { CanvasImageSettingsPopover } from "./canvas-image-settings-popover";
 import { CanvasBatchImageEstimate } from "./canvas-function-generation-settings";
 import { CanvasResourceMentionTextarea } from "./canvas-resource-mention-textarea";
+import { CanvasFunctionTextAssist } from "./canvas-function-text-assist";
 import "./canvas-node-region-edit-dialog.css";
 
 export type CanvasImageRegionEditPayload = {
@@ -790,6 +791,36 @@ function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSave
                         </section>
                         <section className="rgn-section">
                             <h3 className="rgn-label">修改要求</h3>
+                            <CanvasFunctionTextAssist
+                                nodeId={pairedEdit?.toolId || localEdit?.toolId || "region-edit"}
+                                referenceNodes={
+                                    storageKey || source?.url
+                                        ? [
+                                              {
+                                                  id: "region-target",
+                                                  type: CanvasNodeType.Image,
+                                                  title: pairedEdit?.target.title || "当前原图",
+                                                  position: { x: 0, y: 0 },
+                                                  width: size?.width || 512,
+                                                  height: size?.height || 512,
+                                                  metadata: { storageKey, content: storageKey ? undefined : source?.url },
+                                              },
+                                          ]
+                                        : []
+                                }
+                                assistContext={{ scene: "region-edit", regionCount: editRegions.length, currentValue: prompt }}
+                                maxLength={240}
+                                actionLabel="AI 识图填要求"
+                                title="AI 文本分析模型"
+                                disabled={action !== null}
+                                onApplyText={(text) => {
+                                    const firstEdit = editRegions[0];
+                                    const token = firstEdit ? regionMentionToken(firstEdit.index) : "";
+                                    const nextPrompt = token && !text.includes(token) ? `${token} ${text}` : text;
+                                    setPrompt(nextPrompt);
+                                    setError("");
+                                }}
+                            />
                             <div ref={editorRef} className="rgn-editor">
                                 <CanvasResourceMentionTextarea
                                     value={prompt}

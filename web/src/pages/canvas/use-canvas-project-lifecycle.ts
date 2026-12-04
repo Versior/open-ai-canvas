@@ -145,6 +145,8 @@ export function useCanvasProjectLifecycle({
         }
         const applyRestoredProject = (targetProject: CanvasProject) => {
             if (cancelled) return;
+            // 缓存秒开后如果用户正在拖拽节点，不能被异步回填强行覆盖节点位置并重置历史栈。
+            if (editorReadyRef.current && historyPausedRef.current) return;
             const fallbackTheme = useThemeStore.getState().theme;
             const restoredAppearance = targetProject.appearance ? normalizeCanvasAppearance(targetProject.appearance, fallbackTheme) : canvasAppearanceForTheme(fallbackTheme);
             const initialNodes = normalizeCanvasNodeTimestamps(resetInterruptedGeneration(targetProject.nodes), {

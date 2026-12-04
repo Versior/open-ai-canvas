@@ -134,21 +134,39 @@ export function useCanvasHistory({
         [clearCommitTimer, restoreHistoryNodes, setCanvasAppearance, setThemeOverride, setActiveChatId, setBackgroundMode, setChatSessions, setConnections, setContextMenu, setSelectedConnectionId, setSelectedNodeIds, setShowImageInfo],
     );
 
+    const flushPendingHistory = useCallback(() => {
+        if (!historyCommitTimerRef.current) return;
+        clearCommitTimer();
+        const previous = lastHistoryRef.current;
+        if (!previous) return;
+        const next = createHistorySnapshot();
+        if (snapshotsShareReferences(previous, next)) return;
+        const patch = createCanvasHistoryPatch(previous, next);
+        lastHistoryRef.current = next;
+        if (!patch) return;
+        historyRef.current.past = [...historyRef.current.past.slice(-49), patch];
+        historyRef.current.future = [];
+    }, [clearCommitTimer, createHistorySnapshot]);
+
     const undoCanvas = useCallback(() => {
+        if (historyPausedRef.current) return;
+        flushPendingHistory();
         const patch = historyRef.current.past.pop();
         const current = lastHistoryRef.current;
         if (!patch || !current) return;
         historyRef.current.future.push(patch);
         applyHistorySnapshot(applyCanvasHistoryPatch(current, patch, "before"));
-    }, [applyHistorySnapshot]);
+    }, [applyHistorySnapshot, flushPendingHistory]);
 
     const redoCanvas = useCallback(() => {
+        if (historyPausedRef.current) return;
+        flushPendingHistory();
         const patch = historyRef.current.future.pop();
         const current = lastHistoryRef.current;
         if (!patch || !current) return;
         historyRef.current.past.push(patch);
         applyHistorySnapshot(applyCanvasHistoryPatch(current, patch, "after"));
-    }, [applyHistorySnapshot]);
+    }, [applyHistorySnapshot, flushPendingHistory]);
 
     const getHistoryCleanupContext = useCallback(() => ({ history: historyRef.current, lastHistory: lastHistoryRef.current }), []);
 
@@ -168,9 +186,9 @@ export function useCanvasHistory({
             historyRef.current.future = [];
             setHistoryState({ canUndo: true, canRedo: false });
         };
-        // Node insertions/removals are discrete commands. Never merge two rapid drops
-        // or leave a newly added node outside the immediately available undo stack.
-        if (previous.nodes.length !== next.nodes.length) record();
+        // Node/connection insertions and removals are discrete commands. Never merge rapid structural edits
+        // or leave a newly added node/connection outside the immediately available undo stack.
+        if (previous.nodes.length !== next.nodes.length || previous.connections.length !== next.connections.length) record();
         else historyCommitTimerRef.current = setTimeout(record, 180);
 
         return clearCommitTimer;

@@ -27,8 +27,9 @@ export function useCanvasViewportTransition(viewportRef: MutableRefObject<Viewpo
         (target: ViewportTransform, options: CanvasViewportTransitionOptions = {}) => {
             cancel();
             const from = viewportRef.current;
+            const duration = options.duration ?? 220;
             const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-            if (reducedMotion) {
+            if (reducedMotion || !Number.isFinite(duration) || duration <= 0) {
                 viewportRef.current = target;
                 onPreview(target);
                 onCommit(target);
@@ -37,7 +38,6 @@ export function useCanvasViewportTransition(viewportRef: MutableRefObject<Viewpo
             }
 
             const startedAt = performance.now();
-            const duration = options.duration ?? 220;
             const interpolate = options.interpolate ?? interpolateViewport;
             // 新导航指令会取消上一段动画，避免快捷键、滚轮和双击争夺视口。
             const step = (now: number) => {

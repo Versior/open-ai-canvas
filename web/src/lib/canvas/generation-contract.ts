@@ -165,6 +165,23 @@ export function nodeGenerationPrompt(node: Pick<CanvasNodeData, "type" | "metada
     return typeof metadata.composerContent === "string" ? metadata.composerContent : typeof metadata.prompt === "string" ? metadata.prompt : "";
 }
 
+/** 功能节点生成的图片携带的是内部系统模板提示词，不在画布 UI 中暴露；用户手动改写后（hidePrompt === false）恢复展示。 */
+export function isCanvasNodePromptHidden(node?: Pick<CanvasNodeData, "metadata"> | null): boolean {
+    const metadata = node?.metadata;
+    if (!metadata) return false;
+    if (metadata.hidePrompt === true) return true;
+    if (metadata.hidePrompt === false) return false;
+    return Boolean(
+        (metadata.batchSourceNodeId && metadata.workflowKind === "final" && metadata.manualTitle) || metadata.tryOnNodeId || metadata.transferNodeId || metadata.strictRegionSourceId || metadata.imageLayerWorkflow?.psdInput || metadata.layerExtraction,
+    );
+}
+
+/** 面向画布 UI 展示/复制/编辑的安全提示词：功能节点内部提示词返回空串，不影响底层执行读取 nodeGenerationPrompt。 */
+export function visibleNodeGenerationPrompt(node?: Pick<CanvasNodeData, "type" | "metadata"> | null): string {
+    if (!node || isCanvasNodePromptHidden(node)) return "";
+    return nodeGenerationPrompt(node);
+}
+
 export function canonicalGenerationMetadata(node: CanvasNodeData, mode: string): CanvasNodeMetadata {
     if (!canvasGenerationMode(mode)) return { ...node.metadata };
     const spec = readNodeGenerationSpec(node);

@@ -3,7 +3,7 @@ import { producedModelLabel, producedModelSearchTerms } from "@/lib/canvas/produ
 import type { AiConfig } from "@/stores/use-config-store";
 import { canvasNodeCreatedAt, canvasNodeUpdatedAt } from "@/lib/canvas/canvas-node-timestamps";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
-import { nodeGenerationPrompt } from "@/lib/canvas/generation-contract";
+import { visibleNodeGenerationPrompt } from "@/lib/canvas/generation-contract";
 import { isCanvasFunctionImageResult, type CanvasNodeLookup } from "@/lib/canvas/canvas-image-source";
 const searchTimeFormatter = new Intl.DateTimeFormat("zh-CN", {
     month: "2-digit",
@@ -24,7 +24,7 @@ export function searchCanvasNodes(nodes: CanvasNodeData[], query: string, limit 
 }
 
 function searchableNodePrompt(node: CanvasNodeData, nodes?: CanvasNodeLookup) {
-    return isCanvasFunctionImageResult(node, nodes) ? "" : nodeGenerationPrompt(node);
+    return isCanvasFunctionImageResult(node, nodes) ? "" : visibleNodeGenerationPrompt(node);
 }
 
 export function canvasNodeSearchContext(node: CanvasNodeData, nodes?: readonly CanvasNodeData[]) {

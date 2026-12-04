@@ -23,6 +23,7 @@ type CanvasProjectMediaDialogsProps = {
     onRegionSettingsChange: (nodeId: string, patch: LocalEditDraft["settings"]) => void;
     imageEditNode: CanvasNodeData | null;
     layerDecompositionNode: CanvasNodeData | null;
+    layerDecompositionToolNode?: CanvasNodeData | null;
     forPsd: boolean;
     textEditNode: CanvasNodeData | null;
     imageEditPreset?: "remove-background" | null;
@@ -58,6 +59,7 @@ export function CanvasProjectMediaDialogs({
     onRegionSettingsChange,
     imageEditNode,
     layerDecompositionNode,
+    layerDecompositionToolNode,
     forPsd,
     textEditNode,
     imageEditPreset,
@@ -179,7 +181,15 @@ export function CanvasProjectMediaDialogs({
                         <CanvasNodeLayerDecompositionDialog
                             dataUrl={url}
                             forPsd={forPsd}
-                            config={{ ...config, model: layerDecompositionNode.metadata?.model || config.model, imageModel: layerDecompositionNode.metadata?.model || config.imageModel }}
+                            config={{
+                                ...config,
+                                model: layerDecompositionToolNode?.metadata?.model || layerDecompositionNode.metadata?.model || config.model,
+                                imageModel: layerDecompositionToolNode?.metadata?.model || layerDecompositionNode.metadata?.model || config.imageModel,
+                                imageResolution: layerDecompositionToolNode?.metadata?.imageResolution || layerDecompositionNode.metadata?.imageResolution || config.imageResolution,
+                                imageParameters: layerDecompositionToolNode?.metadata?.imageParameters || layerDecompositionNode.metadata?.imageParameters || config.imageParameters,
+                                quality: layerDecompositionToolNode?.metadata?.quality || layerDecompositionNode.metadata?.quality || config.quality,
+                                size: layerDecompositionToolNode?.metadata?.size || layerDecompositionNode.metadata?.size || config.size,
+                            }}
                             open
                             onClose={onCloseLayerDecomposition}
                             onConfirm={(payload) => onLayerDecomposition(layerDecompositionNode, payload)}

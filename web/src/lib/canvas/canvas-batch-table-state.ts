@@ -8,7 +8,7 @@ import { CanvasNodeType, type CanvasBatchRow, type CanvasBatchTableData, type Ca
 import { createCanvasBatchInputSnapshot } from "./canvas-batch-input-snapshot";
 import { batchRowInputSignature } from "./canvas-batch-references";
 import { batchGenerationRows, batchOperationLabel, batchPromptForRow, batchRowReady, isBoundImageBatch } from "./canvas-batch-table";
-import { detailPageSlots } from "./product-detail-page";
+import { DETAIL_PAGE_ALL_SLOTS } from "./product-detail-page";
 import { boundBatchInputsCurrent, failedBatchRow, type FailedBatchRow } from "./canvas-batch-receipt";
 import { isFashionBatchType } from "./fashion-batch";
 import { isStudioModel, studioTools, studioViews } from "./commerce-studio";
@@ -95,13 +95,15 @@ export function prepareCanvasBatchTableGeneration({
     if (!review.spec) throw new Error(review.issue);
     assertConfirmedImageRequestSpec(settings.spec, review.spec);
 
+    const angleViews = table.studioOptions?.views ?? (["front", "threeQuarter", "side"] as const);
     rows.forEach((row, index) => {
-        const slot = detail ? detailPageSlots.find((item) => item.id === row.id) : undefined;
+        const slot = detail ? DETAIL_PAGE_ALL_SLOTS.find((item) => item.id === row.id || row.id.startsWith(`${item.id}:`)) : undefined;
+        const customSlotTitle = detail ? row.cells?.slotTitle?.trim() : "";
         const positionIndex = bound ? table.rows.indexOf(row) : index;
-        const title = slot
-            ? `${positionIndex + 1} · ${slot.title}`
+        const title = detail
+            ? `${positionIndex + 1} · ${customSlotTitle || slot?.title || `第 ${positionIndex + 1} 屏`}`
             : isStudioModel(sourceNode.type)
-              ? `${studioTools[sourceNode.type].title} · ${sourceNode.type === "studio-angles" ? studioViews[(table.studioOptions?.views ?? (["front", "threeQuarter", "side"] as const))[positionIndex]] : positionIndex + 1}`
+              ? `${studioTools[sourceNode.type].title} · ${sourceNode.type === "studio-angles" ? studioViews[angleViews[positionIndex % Math.max(1, angleViews.length)]] : positionIndex + 1}`
               : isFashionBatchType(sourceNode.type)
                 ? `${sourceNode.type === CanvasNodeType.PoseVariation ? "姿势" : sourceNode.type === CanvasNodeType.ActionVariation ? "动作关键帧" : "模特"} ${positionIndex + 1}`
                 : `${batchOperationLabel(table.operation)} · ${index + 1}`;
@@ -141,8 +143,10 @@ export function prepareCanvasBatchTableGeneration({
             generationType: "edit" as const,
             workflowKind: "final" as const,
             workflowTitle: bound ? title : `${batchOperationLabel(table.operation)}任务 ${index + 1}`,
-            ...(bound ? { manualTitle: true } : {}),
-            status: "idle" as const,
+            ...(bound ? { manualTitle: true, hidePrompt: true } : {}),
+            status: "loading" as const,
+            taskStatus: "queued" as const,
+            taskCreatedAt: new Date().toISOString(),
             batchSourceNodeId: sourceNodeId,
             functionResultKind: sourceNode.type,
             batchRowId: row.id,
@@ -153,9 +157,28 @@ export function prepareCanvasBatchTableGeneration({
             batchResultInputSignature: undefined,
             cameraControl: settings.cameraControl,
         };
-        const outputPosition = { x: sourceNode.position.x + sourceNode.width + 120, y: sourceNode.position.y + positionIndex * (imageSpec.height + 32) };
-        const availablePosition = replacement?.preserveOutput ? findAvailableGenerationGroupPosition(nextNodes, outputPosition, imageSpec) : outputPosition;
-        const output = existingIndex >= 0 ? { ...nextNodes[existingIndex], metadata } : createCanvasNode(CanvasNodeType.Image, { x: availablePosition.x + imageSpec.width / 2, y: availablePosition.y + imageSpec.height / 2 }, metadata);
+        let output: CanvasNodeData;
+        if (existingIndex >= 0) {
+            output = { ...nextNodes[existingIndex], metadata };
+        } else {
+            const outputPosition = { x: sourceNode.position.x + sourceNode.width + 120, y: sourceNode.position.y + positionIndex * (imageSpec.height + 32) };
+            const availablePosition = replacement?.preserveOutput ? findAvailableGenerationGroupPosition(nextNodes, outputPosition, imageSpec) : outputPosition;
+            const baseX = availablePosition.x + imageSpec.width / 2;
+            const baseY = availablePosition.y + imageSpec.height / 2;
+            const siblingOutputs = nextNodes.filter((n) => n.type === CanvasNodeType.Image && n.metadata?.batchSourceNodeId === sourceNode.id);
+            const occupied = (x: number, y: number) => siblingOutputs.some((n) => Math.abs(n.position.x + n.width / 2 - x) < imageSpec.width * 0.65 && Math.abs(n.position.y + n.height / 2 - y) < imageSpec.height * 0.65);
+            let targetX = baseX;
+            let targetY = baseY;
+            let step = 0;
+            while (occupied(targetX, targetY) && step < 40) {
+                step += 1;
+                const col = Math.floor(step / 4);
+                const rowSlot = step % 4;
+                targetX = baseX + col * (imageSpec.width + 44);
+                targetY = sourceNode.position.y + (positionIndex + rowSlot) * (imageSpec.height + 32) + imageSpec.height / 2;
+            }
+            output = createCanvasNode(CanvasNodeType.Image, { x: targetX, y: targetY }, metadata);
+        }
         output.title = title;
         if (existingIndex >= 0) nextNodes[existingIndex] = output;
         else nextNodes.push(output);

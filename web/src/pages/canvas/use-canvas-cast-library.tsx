@@ -54,7 +54,10 @@ export function useCanvasCastLibrary({
         (node: CanvasNodeData, library: CastLibrary) => {
             try {
                 const byId = new Map(nodesRef.current.map((n) => [n.id, n]));
-                const inputs = connectionsRef.current.filter((e) => e.toNodeId === node.id && e.relation !== "batch-output").map((e) => byId.get(e.fromNodeId)!);
+                const inputs = connectionsRef.current
+                    .filter((e) => e.toNodeId === node.id && e.relation !== "batch-output")
+                    .map((e) => byId.get(e.fromNodeId))
+                    .filter((item): item is CanvasNodeData => Boolean(item));
                 show({ library, session: captureUserSession(), target: canvasCastRequest(node, library, inputs) });
             } catch (e) {
                 message.error(e instanceof Error ? e.message : "无法打开图库");

@@ -276,7 +276,7 @@ export const CanvasProjectWorldLayers = memo(function CanvasProjectWorldLayers(p
 const BatchConnectionTails = memo(function BatchConnectionTails(props: CanvasProjectWorldLayersProps) {
     const groups = new Map<string, CanvasDisplayConnection[]>();
     for (const item of props.displayConnections) {
-        if (!parseBatchCellHandle(item.connection.toHandleId)) continue;
+        if (!parseBatchCellHandle(item.connection.toHandleId) || item.to.id !== item.connection.toNodeId) continue;
         const items = groups.get(item.to.id) || [];
         items.push(item);
         groups.set(item.to.id, items);
@@ -286,34 +286,64 @@ const BatchConnectionTails = memo(function BatchConnectionTails(props: CanvasPro
             {Array.from(groups, ([tableId, items]) => {
                 const node = props.nodeById.get(tableId);
                 if (!node) return null;
-                const scroll = props.batchScrollById?.[tableId];
-                const top = batchTableRowsTop(node, scroll);
-                const height = Math.max(0, node.position.y + node.height - top);
                 return (
-                    <svg
+                    <BatchConnectionTableTailGroup
                         key={tableId}
-                        data-batch-cell-connections={tableId}
-                        className="pointer-events-none absolute overflow-hidden"
-                        viewBox={`${node.position.x} ${top} ${node.width} ${height}`}
-                        style={{ left: node.position.x, top, width: node.width, height, zIndex: "var(--z-node-active)" }}
-                    >
-                        {items.map((item) => (
-                            <BatchConnectionTail
-                                key={item.connection.id}
-                                item={item}
-                                top={top}
-                                scroll={scroll}
-                                fromScrollTop={props.scriptScrollTopById[item.from.id] || 0}
-                                fromBatchScroll={props.batchScrollById?.[item.from.id]}
-                                active={props.selectedConnectionId === item.connection.id || props.relatedConnectionIds.has(item.connection.id)}
-                            />
-                        ))}
-                    </svg>
+                        node={node}
+                        items={items}
+                        scroll={props.batchScrollById?.[tableId]}
+                        scriptScrollTopById={props.scriptScrollTopById}
+                        batchScrollById={props.batchScrollById}
+                        selectedConnectionId={props.selectedConnectionId}
+                        relatedConnectionIds={props.relatedConnectionIds}
+                    />
                 );
             })}
         </>
     );
 });
+
+function BatchConnectionTableTailGroup({
+    node,
+    items,
+    scroll,
+    scriptScrollTopById,
+    batchScrollById,
+    selectedConnectionId,
+    relatedConnectionIds,
+}: {
+    node: CanvasNodeData;
+    items: CanvasDisplayConnection[];
+    scroll?: BatchScroll;
+    scriptScrollTopById: Record<string, number>;
+    batchScrollById?: Record<string, BatchScroll>;
+    selectedConnectionId: string | null;
+    relatedConnectionIds: Set<string>;
+}) {
+    const visualNode = useCanvasVisualNode(node);
+    const top = batchTableRowsTop(visualNode, scroll);
+    const height = Math.max(0, visualNode.position.y + visualNode.height - top);
+    return (
+        <svg
+            data-batch-cell-connections={visualNode.id}
+            className="pointer-events-none absolute overflow-hidden"
+            viewBox={`${visualNode.position.x} ${top} ${visualNode.width} ${height}`}
+            style={{ left: visualNode.position.x, top, width: visualNode.width, height, zIndex: "var(--z-node-active)" }}
+        >
+            {items.map((item) => (
+                <BatchConnectionTail
+                    key={item.connection.id}
+                    item={item}
+                    top={top}
+                    scroll={scroll}
+                    fromScrollTop={scriptScrollTopById[item.from.id] || 0}
+                    fromBatchScroll={batchScrollById?.[item.from.id]}
+                    active={selectedConnectionId === item.connection.id || relatedConnectionIds.has(item.connection.id)}
+                />
+            ))}
+        </svg>
+    );
+}
 
 function BatchConnectionTail({ item, top, scroll, fromScrollTop, fromBatchScroll, active }: { item: CanvasDisplayConnection; top: number; scroll?: BatchScroll; fromScrollTop: number; fromBatchScroll?: BatchScroll; active: boolean }) {
     const { t } = useTranslation();

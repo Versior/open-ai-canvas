@@ -49,7 +49,9 @@ type DragState = {
 };
 
 type SelectionGestureState =
-    { phase: "idle" } | { phase: "pending"; initialSelection: Set<string>; selection: SelectionBox } | { phase: "selecting"; initialSelection: Set<string>; selection: SelectionBox; hitNodesSource: CanvasNodeData[]; hitNodeIds: Set<string> };
+    | { phase: "idle" }
+    | { phase: "pending"; pointerId: number; initialSelection: Set<string>; selection: SelectionBox }
+    | { phase: "selecting"; pointerId: number; initialSelection: Set<string>; selection: SelectionBox; hitNodesSource: CanvasNodeData[]; hitNodeIds: Set<string> };
 
 const EMPTY_DRAG_STATE: DragState = {
     isDraggingNode: false,
@@ -167,12 +169,30 @@ export function useCanvasSelectionController({
     const deselectCanvas = useCallback(() => {
         cancelPendingConnectionCreate();
         cancelSelectionBox();
+        if (dragRef.current.isDraggingNode) {
+            if (dragFrameRef.current) {
+                cancelAnimationFrame(dragFrameRef.current);
+                dragFrameRef.current = null;
+            }
+            historyPausedRef.current = false;
+            nodeDraggingRef.current = false;
+            stopDragCursorRef.current?.();
+            stopDragCursorRef.current = null;
+            applyCanvasNodeDragPreview(containerRef.current, null);
+            setIsNodeDragging(false);
+            setDragPreview(null);
+            setFrameDropTargetId(null);
+            frameDropIndexRef.current = EMPTY_FRAME_DROP_INDEX;
+            alignmentContextRef.current = null;
+            draggedNodesRef.current = [];
+            dragRef.current = { ...EMPTY_DRAG_STATE };
+        }
         const emptySelection = new Set<string>();
         selectedNodeIdsRef.current = emptySelection;
         setSelectedNodeIds(emptySelection);
         setSelectedConnectionId(null);
         onDeselect();
-    }, [cancelPendingConnectionCreate, cancelSelectionBox, onDeselect, selectedNodeIdsRef, setSelectedConnectionId, setSelectedNodeIds]);
+    }, [cancelPendingConnectionCreate, cancelSelectionBox, containerRef, historyPausedRef, onDeselect, selectedNodeIdsRef, setSelectedConnectionId, setSelectedNodeIds]);
 
     const handleCanvasMouseDown = useCallback(
         (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -189,7 +209,7 @@ export function useCanvasSelectionController({
                 strategy,
                 hitMode: "contain",
             };
-            selectionGestureRef.current = { phase: "pending", initialSelection: selectedNodeIdsRef.current, selection: nextSelectionBox };
+            selectionGestureRef.current = { phase: "pending", pointerId: event.pointerId, initialSelection: selectedNodeIdsRef.current, selection: nextSelectionBox };
             setSelectedConnectionId(null);
         },
         [cancelPendingConnectionCreate, onCanvasSelectionStart, screenToCanvas, selectedNodeIdsRef, setSelectedConnectionId],
@@ -382,7 +402,7 @@ export function useCanvasSelectionController({
                     if (canvasSelectionHitsBounds(bounds, canvasNodeBounds(node), selection.hitMode)) hitNodeIds.add(node.id);
                 }
                 if (!commit) {
-                    selectionGestureRef.current = { phase: "selecting", initialSelection: gesture.initialSelection, selection, hitNodesSource: nodes, hitNodeIds };
+                    selectionGestureRef.current = { phase: "selecting", pointerId: gesture.pointerId, initialSelection: gesture.initialSelection, selection, hitNodesSource: nodes, hitNodeIds };
                     if (gesture.phase === "pending") setSelectionBox(selection);
                     applyCanvasSelectionPreview(containerRef.current, selection);
                     applyCanvasNodeSelectionPreview(containerRef.current, resolveCanvasSelectionPreviewDelta(gesture.initialSelection, hitNodeIds, selection.strategy));
@@ -406,7 +426,7 @@ export function useCanvasSelectionController({
                 return;
             }
             const currentGesture = selectionGestureRef.current;
-            if (currentGesture.phase === "idle") return;
+            if (currentGesture.phase === "idle" || (event.pointerId !== undefined && currentGesture.pointerId !== event.pointerId)) return;
             pendingSelectionPointRef.current = { x: event.clientX, y: event.clientY };
             if (selectionFrameRef.current) return;
             selectionFrameRef.current = requestAnimationFrame(() => {
@@ -439,11 +459,22 @@ export function useCanvasSelectionController({
 
     useEffect(() => {
         const handleMouseUp = (event: MouseEvent) => {
+            if (event.button !== 0) return;
             gestureHandlersRef.current.finishNodeDrag(event.clientX, event.clientY);
         };
         const handlePointerUp = (event: PointerEvent) => {
-            gestureHandlersRef.current.finishNodeDrag(event.clientX, event.clientY);
-            gestureHandlersRef.current.finishSelection(event.clientX, event.clientY);
+            if (event.button === 0) gestureHandlersRef.current.finishNodeDrag(event.clientX, event.clientY);
+            const gesture = selectionGestureRef.current;
+            if (gesture.phase !== "idle" && (event.pointerId === undefined || gesture.pointerId === event.pointerId)) {
+                gestureHandlersRef.current.finishSelection(event.clientX, event.clientY);
+            }
+        };
+        const handlePointerCancel = (event: PointerEvent) => {
+            gestureHandlersRef.current.finishNodeDrag();
+            const gesture = selectionGestureRef.current;
+            if (gesture.phase !== "idle" && (event.pointerId === undefined || gesture.pointerId === event.pointerId)) {
+                gestureHandlersRef.current.cancelSelectionBox();
+            }
         };
         const cancel = () => {
             gestureHandlersRef.current.finishNodeDrag();
@@ -455,7 +486,7 @@ export function useCanvasSelectionController({
         window.addEventListener("mouseup", handleMouseUp);
         window.addEventListener("pointermove", onPointerMove);
         window.addEventListener("pointerup", handlePointerUp);
-        window.addEventListener("pointercancel", cancel);
+        window.addEventListener("pointercancel", handlePointerCancel);
         window.addEventListener("blur", cancel);
         return () => {
             if (dragFrameRef.current) cancelAnimationFrame(dragFrameRef.current);
@@ -463,11 +494,12 @@ export function useCanvasSelectionController({
             stopDragCursorRef.current?.();
             stopDragCursorRef.current = null;
             applyCanvasNodeDragPreview(containerRef.current, null);
+            applyCanvasNodeSelectionPreview(containerRef.current, null);
             window.removeEventListener("mousemove", onMouseMove);
             window.removeEventListener("mouseup", handleMouseUp);
             window.removeEventListener("pointermove", onPointerMove);
             window.removeEventListener("pointerup", handlePointerUp);
-            window.removeEventListener("pointercancel", cancel);
+            window.removeEventListener("pointercancel", handlePointerCancel);
             window.removeEventListener("blur", cancel);
         };
     }, [containerRef]);

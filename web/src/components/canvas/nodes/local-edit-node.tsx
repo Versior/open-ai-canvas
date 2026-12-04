@@ -117,30 +117,27 @@ export function LocalEditNodeContent({ node, inputs, onOpen, onSettingsChange }:
         transparentBackground: node.metadata?.transparentBackground,
         count: node.metadata?.count === undefined ? undefined : String(node.metadata.count),
     };
+    const locked = Boolean(node.metadata?.locked);
     return (
         <FunctionCard
             tool={node.type}
             title="局部修改"
             detail="只改选区，框外和保护区不变"
+            badge="AI 局改"
+            badgeTone="ai"
+            readOnly={locked}
             actions={
                 <>
                     <span role="status" className="local-edit-state" data-connected={!!binding}>
                         {!binding ? "未接入原图" : saved ? "草稿已保存" : "原图已连接"}
                     </span>
-                    <Button type="primary" icon={<Scan className="size-4" />} disabled={!binding || node.metadata?.locked} onClick={() => binding && onOpen(binding)}>
+                    <Button type="primary" icon={<Scan className="size-4" />} disabled={!binding || locked} onClick={() => binding && onOpen(binding)}>
                         {saved ? "继续编辑选区" : "编辑选区"}
                     </Button>
                 </>
             }
         >
-            {binding && input ? (
-                <>
-                    <SourcePlate key={`${binding.storageKey}:${!!saved}`} input={input} draft={saved} />
-                    <CanvasFunctionGenerationSettings config={globalConfig} values={generationSettings} referenceCount={1} disabled={node.metadata?.locked} onChange={onSettingsChange} />
-                </>
-            ) : (
-                <InputGuide />
-            )}
+            {binding && input ? <SourcePlate key={`${binding.storageKey}:${!!saved}`} input={input} draft={saved} /> : <InputGuide />}
             {saved ? (
                 <div className="local-edit-record">
                     <strong>
@@ -149,8 +146,14 @@ export function LocalEditNodeContent({ node, inputs, onOpen, onSettingsChange }:
                     {saved.prompt && <p className="line-clamp-2 break-words">{saved.prompt}</p>}
                 </div>
             ) : (
-                binding && draft && <p role="status">原件或选区已变化，请重新框选</p>
+                binding &&
+                draft && (
+                    <p role="status" className="text-xs text-muted-foreground">
+                        原件或选区已变化，请重新框选
+                    </p>
+                )
             )}
+            <CanvasFunctionGenerationSettings disabled={locked} config={globalConfig} values={generationSettings} referenceCount={1} onChange={onSettingsChange} />
         </FunctionCard>
     );
 }

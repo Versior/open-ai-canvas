@@ -1,13 +1,32 @@
-import { Button, Input } from "antd";
-import { Play } from "lucide-react";
+import { useState } from "react";
+import { App, Button, Input } from "antd";
+import { ArrowLeft, Plus, ScanSearch, Sparkles, Trash2 } from "lucide-react";
+import { nanoid } from "nanoid";
 import { FunctionCard, FunctionSource } from "./function-card";
-import { createDetailPageDraft, detailPageInputMatches, detailPageSlots } from "@/lib/canvas/product-detail-page";
+import { isFashionOriginal } from "@/lib/canvas/fashion-batch";
+import {
+    buildCanvasDetailPagePlanPrompt,
+    createDetailPageDraft,
+    DETAIL_PAGE_ALL_SLOTS,
+    DETAIL_PAGE_SCREEN_PRESETS,
+    detailPageInputMatches,
+    detailPageSlots,
+    detailPageSlotsForCount,
+    parseCanvasDetailPagePlan,
+    type DetailPageScreenCount,
+} from "@/lib/canvas/product-detail-page";
+import { studioHeroLanguages, studioHeroPlatforms, type StudioHeroLanguage, type StudioHeroPlatform } from "@/lib/canvas/commerce-studio";
+import { pickDefaultVisionTextModel } from "@/lib/canvas/canvas-function-text-assist";
 import { batchReceiptLabel, batchRowReceipt, failedBatchRow } from "@/lib/canvas/canvas-batch-receipt";
 import { getActiveUserScope } from "@/lib/user-scope";
 import { exportDetailPage } from "@/services/canvas-detail-page-export";
+import { buildEcommerceAnalysisGeneration } from "@/lib/ecommerce/ecommerce-analysis-generation";
+import { runBackendGenerationTask } from "@/services/api/generation-task";
+import { studioAnalysisMetadata, STUDIO_DOSSIER_CAPABILITY } from "@/lib/ecommerce-studio/dossier-tasks";
 import { CanvasFileDownload } from "./canvas-file-download";
-import { CanvasNodeType, type CanvasBatchRow, type CanvasBatchTableData, type CanvasNodeData } from "@/types/canvas";
+import type { CanvasBatchRow, CanvasBatchTableData, CanvasNodeData } from "@/types/canvas";
 import { CanvasFunctionGenerationSettings } from "../canvas-function-generation-settings";
+import { CanvasFunctionTextAssist } from "../canvas-function-text-assist";
 import { useEffectiveConfig } from "@/stores/use-config-store";
 
 type Props = {
@@ -17,95 +36,246 @@ type Props = {
     readOnly?: boolean;
     onPatch?: (patch: Partial<CanvasBatchTableData>) => void;
     onRow?: (id: string, patch: Partial<CanvasBatchRow>) => void;
-    onGenerate?: (ids: string[]) => void;
+    onGenerate?: (ids?: string[], draftPatch?: Partial<CanvasBatchTableData>) => void;
     onRetry?: (batchId: string, itemId: string) => void;
 };
 
 export function SharedProductDetailPage({ node }: { node: CanvasNodeData }) {
     const screens = node.metadata?.sharedDetailScreens || [];
     return (
-        <FunctionCard tool={node.type} title="一键详情页" detail="只读预览" readOnly>
+        <FunctionCard tool={node.type} title="一键详情页" detail="只读预览" badge="只读预览" badgeTone="neutral" readOnly>
             {screens.length ? (
                 <ol className="grid gap-2">
                     {screens.map((screen, i) => (
-                        <li key={screen.id} className="rounded-lg border border-border p-3">
-                            <span className="text-muted-foreground">
-                                {String(i + 1).padStart(2, "0")} · {detailPageSlots.find((slot) => slot.id === screen.id)?.title}
+                        <li key={screen.id} className="canvas-function-well">
+                            <span className="text-xs text-muted-foreground">
+                                {String(i + 1).padStart(2, "0")} · {DETAIL_PAGE_ALL_SLOTS.find((slot) => slot.id === screen.id)?.title || detailPageSlots.find((slot) => slot.id === screen.id)?.title || `第 ${i + 1} 屏`}
                             </span>
-                            <p className="mt-1 break-words">{screen.headline || "未设置标题"}</p>
+                            <p className="mt-1 break-words text-xs font-medium">{screen.headline || "未设置标题"}</p>
                         </li>
                     ))}
                 </ol>
             ) : (
-                <p className="text-muted-foreground">暂无可展示的分屏。</p>
+                <p className="text-xs text-muted-foreground">暂无可展示的分屏。</p>
             )}
         </FunctionCard>
     );
 }
 
 export function ProductDetailPageNodeContent({ node, inputs, nodeById, readOnly, onPatch, onRow, onGenerate, onRetry }: Props) {
+    const { message } = App.useApp();
     const globalConfig = useEffectiveConfig();
-    const storedTable = node.metadata?.batchTable;
-    const input = inputs.length === 1 && inputs[0].type === CanvasNodeType.Image && inputs[0].metadata?.storageKey ? inputs[0] : undefined;
-    const table = storedTable?.rows.length || !input ? storedTable : { ...storedTable, ...createDetailPageDraft(input) };
-    const updateRow = (id: string, patch: Partial<CanvasBatchRow>) => {
-        if (storedTable?.rows.length) onRow?.(id, patch);
-        else if (table) onPatch?.({ ...table, rows: table.rows.map((row) => (row.id === id ? { ...row, ...patch } : row)) });
-    };
+    const table = node.metadata?.batchTable;
+    const effectiveReadOnly = Boolean(readOnly || node.metadata?.locked);
+    const input = inputs.length === 1 && isFashionOriginal(inputs[0]) ? inputs[0] : undefined;
     const current = detailPageInputMatches(table, input);
+
+    const [selectedTextModel, setSelectedTextModel] = useState<string>(table?.studioOptions?.textModel || "");
+    const activeTextModel = pickDefaultVisionTextModel(globalConfig, selectedTextModel || table?.studioOptions?.textModel);
+    const [screenCount, setScreenCount] = useState<DetailPageScreenCount>(5);
+    const [platform, setPlatform] = useState<StudioHeroPlatform>((table?.studioOptions?.heroPlatform as StudioHeroPlatform) || "taobao");
+    const [language, setLanguage] = useState<StudioHeroLanguage>((table?.studioOptions?.heroLanguage as StudioHeroLanguage) || "zh-CN");
+    const [sellerNotes, setSellerNotes] = useState<string>(table?.productLock || "");
+    const [planning, setPlanning] = useState(false);
+
     const rows = (table?.rows || []).map((row, index) => {
-        const title = detailPageSlots.find((s) => s.id === row.id)?.title || `第 ${index + 1} 屏`;
+        const title = row.cells?.slotTitle?.trim() || DETAIL_PAGE_ALL_SLOTS.find((s) => s.id === row.id || row.id.startsWith(`${s.id}:`))?.title || `第 ${index + 1} 屏`;
         const output = nodeById.get(row.outputNodeId || "");
         return { row, title, output, screen: batchRowReceipt(node, row, output) };
     });
-    const started = rows.some(({ screen }) => screen.state !== "draft");
     const chosen = rows.filter(({ row, screen }) => screen.state === "draft" && row.enabled);
+    const enabledRows = rows.filter(({ row }) => row.enabled);
     const canGenerate = current && !!table?.productLock?.trim() && chosen.length > 0 && chosen.every(({ row }) => row.prompt.trim());
+    const canRegenerateRound = current && !!table?.productLock?.trim() && enabledRows.length > 0 && enabledRows.every(({ row }) => row.prompt.trim());
     const ready = rows.flatMap(({ row, screen, output, title }) => (screen.state === "done" && output?.metadata?.storageKey ? [{ id: row.id, title, headline: row.cells?.headline || "", storageKey: output.metadata.storageKey }] : []));
-    const complete = current && detailPageSlots.length === ready.length && detailPageSlots.every((slot, i) => ready[i].id === slot.id);
+    const complete = current && enabledRows.length > 0 && enabledRows.every(({ row }) => ready.some((item) => item.id === row.id));
     const generationSettings = table?.generationSettings || {};
+
+    const previewSlots = detailPageSlotsForCount(screenCount);
+
+    const runAiPlan = async () => {
+        if (!input || planning || effectiveReadOnly) return;
+        if (!activeTextModel) {
+            message.warning("当前没有可用的文字分析模型，已为你按模板编排");
+            onPatch?.(createDetailPageDraft(input, { screenCount, platform, language, productLock: sellerNotes.trim() || input.title || "商品原图实拍" }));
+            return;
+        }
+        setPlanning(true);
+        try {
+            const generation = buildEcommerceAnalysisGeneration(globalConfig, activeTextModel, { textCount: 1, imageCount: 1, videoCount: 0, audioCount: 0, characterCount: 0 });
+            const prompt = buildCanvasDetailPagePlanPrompt({ platform, language, screenCount, sellerNotes });
+            const result = await runBackendGenerationTask({
+                mode: "text",
+                expectedUserScope: getActiveUserScope(),
+                prompt,
+                config: generation,
+                referenceImages: [
+                    {
+                        id: input.id,
+                        name: input.title || "product.png",
+                        type: input.metadata?.mimeType || "image/png",
+                        storageKey: input.metadata?.storageKey,
+                        dataUrl: "",
+                    },
+                ],
+                streamText: true,
+                metadata: {
+                    ...studioAnalysisMetadata(node.id, "plan", { platform, productName: input.title }, STUDIO_DOSSIER_CAPABILITY),
+                    source: "canvas-detail-page",
+                },
+            });
+            const plan = parseCanvasDetailPagePlan(result.text || "", screenCount);
+            onPatch?.(createDetailPageDraft(input, { screenCount, plan, platform, language }));
+            message.success(`AI 已完成商品分析并策划 ${plan.screens.length} 屏详情页`);
+        } catch (error) {
+            message.error(error instanceof Error ? error.message : "AI 分析策划失败，请重试或直接套用模板");
+        } finally {
+            setPlanning(false);
+        }
+    };
+
+    const addCustomScreen = () => {
+        if (!input || !table || effectiveReadOnly) return;
+        const nextIndex = table.rows.length + 1;
+        const nextRow: CanvasBatchRow = {
+            id: `detail-custom-${nanoid(5)}`,
+            enabled: true,
+            inputNodeIds: [input.id],
+            prompt: "电商详情页补充展示屏：围绕图1商品展示真实质感与使用氛围，商业棚拍柔和光线，主体突出且预留干净留白。",
+            cells: { headline: "", slotTitle: `补充屏 ${nextIndex}` },
+        };
+        onPatch?.({ rows: [...table.rows, nextRow] });
+    };
+
+    const removeScreen = (rowId: string) => {
+        if (!table || effectiveReadOnly || table.rows.length <= 1) return;
+        onPatch?.({ rows: table.rows.filter((item) => item.id !== rowId) });
+    };
+
     return (
         <FunctionCard
             tool={node.type}
             title="一键详情页"
-            detail="三屏编排 · 750 px 商品长图"
+            detail={rows.length ? `已策划 ${rows.length} 屏 · 750 px 电商长图` : "AI 识图策划 · 支持 3–10 屏自由编排"}
+            badge="AI 详情页"
+            badgeTone="ai"
+            readOnly={effectiveReadOnly}
             actions={
-                !readOnly &&
-                !!rows.length && (
+                !rows.length ? (
                     <>
-                        <CanvasFileDownload
-                            key={JSON.stringify([getActiveUserScope(), node.id, input?.metadata?.storageKey, complete, ready])}
-                            disabled={!complete}
-                            label="下载详情页 ZIP"
-                            makeFile={(signal) => exportDetailPage(ready, signal)}
-                            filename={`${node.title || "画布"}.zip`}
-                        />
-                        {chosen.length > 0 && (
-                            <Button type="primary" icon={<Play className="size-3.5" />} disabled={!canGenerate} onClick={() => onGenerate?.(chosen.map(({ row }) => row.id))}>
-                                生成 {chosen.length} 屏
-                            </Button>
-                        )}
+                        <span role="status">{planning ? "文字模型正在看图策划详情页…" : input ? `已接入原图 · 将策划 ${screenCount} 屏` : "等待接入商品原图"}</span>
+                        <Button disabled={effectiveReadOnly || !input || planning} onClick={() => input && onPatch?.(createDetailPageDraft(input, { screenCount, platform, language, productLock: sellerNotes.trim() }))}>
+                            按模板编排
+                        </Button>
+                        <Button type="primary" icon={<ScanSearch className="size-3.5" />} loading={planning} disabled={effectiveReadOnly || !input} onClick={() => void runAiPlan()}>
+                            AI 分析并策划 {screenCount} 屏
+                        </Button>
                     </>
+                ) : (
+                    !effectiveReadOnly && (
+                        <>
+                            <Button
+                                icon={<ArrowLeft className="size-3.5" />}
+                                onClick={() => {
+                                    setSellerNotes(table?.productLock || "");
+                                    onPatch?.({ rows: [] });
+                                }}
+                            >
+                                返回重选
+                            </Button>
+                            <CanvasFileDownload
+                                key={JSON.stringify([getActiveUserScope(), node.id, input?.metadata?.storageKey, complete, ready])}
+                                disabled={!complete}
+                                label="下载详情页 ZIP"
+                                makeFile={(signal) => exportDetailPage(ready, signal)}
+                                filename={`${node.title || "画布"}.zip`}
+                            />
+                            {chosen.length > 0 ? (
+                                <Button type="primary" icon={<Sparkles className="size-3.5" />} disabled={!canGenerate} onClick={() => onGenerate?.(chosen.map(({ row }) => row.id))}>
+                                    开始生成 {chosen.length} 屏
+                                </Button>
+                            ) : (
+                                <Button
+                                    type="primary"
+                                    icon={<Sparkles className="size-3.5" />}
+                                    disabled={!canRegenerateRound}
+                                    onClick={() =>
+                                        onGenerate?.(undefined, {
+                                            rows: enabledRows.map(({ row }) => ({ ...row, outputNodeId: undefined, generatedInputSignature: undefined, inputChanged: undefined })),
+                                            generationSettings,
+                                        })
+                                    }
+                                >
+                                    再生成 {enabledRows.length} 屏
+                                </Button>
+                            )}
+                        </>
+                    )
                 )
             }
         >
-            <CanvasFunctionGenerationSettings
-                config={globalConfig}
-                values={generationSettings}
-                referenceCount={1}
-                orderReferenceCounts={current ? Array(chosen.length).fill(1) : undefined}
-                oneImagePerRow
-                showCount={false}
-                disabled={readOnly}
-                cameraControl={generationSettings.cameraControl}
-                onCameraControlChange={(cameraControl) => onPatch?.({ generationSettings: { cameraControl } })}
-                onChange={(patch) => onPatch?.({ generationSettings: patch })}
-            />
             {!rows.length ? (
                 <>
                     <FunctionSource label="商品原图" alt="详情页商品预览" input={input} empty="请接入一张已保存的商品原图" />
+                    <fieldset className="studio-controls" disabled={effectiveReadOnly || planning} data-canvas-no-zoom onMouseDown={(e) => e.stopPropagation()}>
+                        <div className="studio-controls-row">
+                            <label>
+                                <span>投放平台</span>
+                                <select aria-label="详情页投放平台" value={platform} onChange={(e) => setPlatform(e.target.value as StudioHeroPlatform)}>
+                                    {(Object.entries(studioHeroPlatforms) as [StudioHeroPlatform, string][]).map(([value, label]) => (
+                                        <option key={value} value={value}>
+                                            {label}
+                                        </option>
+                                    ))}
+                                </select>
+                            </label>
+                            <label>
+                                <span>文字语言</span>
+                                <select aria-label="详情页文字语言" value={language} onChange={(e) => setLanguage(e.target.value as StudioHeroLanguage)}>
+                                    {(Object.entries(studioHeroLanguages) as [StudioHeroLanguage, string][]).map(([value, label]) => (
+                                        <option key={value} value={value}>
+                                            {label}
+                                        </option>
+                                    ))}
+                                </select>
+                            </label>
+                        </div>
+
+                        <div className="grid gap-1.5">
+                            <span className="text-[11.5px] font-medium text-muted-foreground">策划屏数</span>
+                            <div className="studio-choices" role="group" aria-label="详情页屏数">
+                                {DETAIL_PAGE_SCREEN_PRESETS.map((preset) => (
+                                    <button type="button" key={preset.count} aria-pressed={screenCount === preset.count} onClick={() => setScreenCount(preset.count)}>
+                                        {preset.label}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+
+                        <CanvasFunctionTextAssist
+                            variant="card"
+                            nodeId={node.id}
+                            referenceNodes={input ? [input] : []}
+                            textModel={activeTextModel}
+                            onTextModelChange={(textModel) => {
+                                setSelectedTextModel(textModel);
+                                onPatch?.({ studioOptions: { ...table?.studioOptions, textModel } });
+                            }}
+                            assistContext={{ scene: "detail-notes", platform, currentValue: sellerNotes }}
+                            maxLength={300}
+                            actionLabel="AI 提炼卖点"
+                            title="AI 分析策划文本模型"
+                            disabled={effectiveReadOnly || planning}
+                            onApplyText={(text) => setSellerNotes(text)}
+                        />
+
+                        <label>
+                            补充商品信息（可选）
+                            <input value={sellerNotes} maxLength={300} placeholder="例如：100% 美利奴羊毛、宽松落肩版型、秋冬通勤穿搭" onChange={(e) => setSellerNotes(e.target.value)} />
+                        </label>
+                    </fieldset>
                     <ol className="canvas-function-sheet" aria-label="分屏顺序">
-                        {detailPageSlots.map((slot, index) => (
+                        {previewSlots.map((slot, index) => (
                             <li key={slot.id}>
                                 <span>{String(index + 1).padStart(2, "0")}</span>
                                 {slot.title}
@@ -115,34 +285,45 @@ export function ProductDetailPageNodeContent({ node, inputs, nodeById, readOnly,
                 </>
             ) : (
                 <>
-                    {!current && !readOnly && <p role="status">商品原图已断开或换版。请恢复原图；新商品请另建详情页，不会覆盖这套草稿。</p>}
-                    <label className="grid gap-1 font-medium" data-canvas-no-zoom onMouseDown={(e) => e.stopPropagation()}>
-                        已核实的商品事实
+                    {!current && !readOnly && (
+                        <p role="status" className="text-xs text-muted-foreground">
+                            商品原图已断开或换版。请恢复原图，或点击「返回重选」基于新图重新策划。
+                        </p>
+                    )}
+                    <label className="grid gap-1.5 text-xs font-medium text-muted-foreground" data-canvas-no-zoom onMouseDown={(e) => e.stopPropagation()}>
+                        已核实的商品事实（AI 识别可微调）
                         <Input.TextArea
                             aria-label="已核实的商品事实"
-                            placeholder="如：实拍款号、可见结构。未核实的价格、认证不要填。"
+                            placeholder="如：实拍款号、可见结构与核心卖点。未核实的价格、认证不要填。"
                             rows={2}
                             maxLength={1200}
-                            disabled={readOnly || started}
+                            disabled={readOnly}
                             value={table?.productLock || ""}
-                            onChange={(e) => onPatch?.({ ...(storedTable?.rows.length ? {} : table), productLock: e.target.value })}
+                            onChange={(e) => onPatch?.({ productLock: e.target.value })}
                         />
                     </label>
                     <div className="grid gap-2" data-canvas-no-zoom onMouseDown={(e) => e.stopPropagation()}>
                         {rows.map(({ row, screen, title }, i) => (
-                            <div key={row.id} className="space-y-1.5 rounded-lg border border-border px-3 py-2">
+                            <div key={row.id} className="canvas-function-well space-y-2">
                                 <div className="flex items-center gap-2">
-                                    <label className="flex items-center gap-2 font-medium">
+                                    <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-xs font-semibold">
                                         <input
                                             type="checkbox"
                                             className="accent-primary"
                                             disabled={readOnly || !current || (screen.state !== "draft" && screen.state !== "retry")}
                                             checked={row.enabled}
-                                            onChange={(e) => updateRow(row.id, { enabled: e.target.checked })}
+                                            onChange={(e) => onRow?.(row.id, { enabled: e.target.checked })}
                                         />
-                                        {String(i + 1).padStart(2, "0")} · {title}
+                                        <span className="truncate">
+                                            {String(i + 1).padStart(2, "0")} · {title}
+                                        </span>
                                     </label>
-                                    <span className="ml-auto text-muted-foreground">{batchReceiptLabel[screen.state]}</span>
+                                    <span className="rounded-full bg-foreground/5 px-2 py-0.5 text-[11px] text-muted-foreground">{batchReceiptLabel[screen.state]}</span>
+                                    {!effectiveReadOnly && rows.length > 1 && screen.state === "draft" && (
+                                        <button type="button" aria-label={`删除第 ${i + 1} 屏`} className="grid size-5 place-items-center rounded text-muted-foreground hover:bg-foreground/10 hover:text-destructive" onClick={() => removeScreen(row.id)}>
+                                            <Trash2 className="size-3" />
+                                        </button>
+                                    )}
                                 </div>
                                 <Input
                                     size="small"
@@ -151,11 +332,11 @@ export function ProductDetailPageNodeContent({ node, inputs, nodeById, readOnly,
                                     maxLength={60}
                                     readOnly={readOnly}
                                     value={row.cells?.headline || ""}
-                                    onChange={(e) => updateRow(row.id, { cells: { ...row.cells, headline: e.target.value } })}
+                                    onChange={(e) => onRow?.(row.id, { cells: { ...row.cells, headline: e.target.value } })}
                                 />
-                                <details className="text-muted-foreground">
-                                    <summary className="cursor-pointer">画面说明</summary>
-                                    <Input.TextArea aria-label={`${title}画面说明`} rows={2} maxLength={600} readOnly={readOnly || screen.state !== "draft"} value={row.prompt} onChange={(e) => updateRow(row.id, { prompt: e.target.value })} />
+                                <details className="text-xs text-muted-foreground">
+                                    <summary className="cursor-pointer select-none">画面说明（点击可编辑）</summary>
+                                    <Input.TextArea className="mt-1.5" aria-label={`${title}画面说明`} rows={2} maxLength={600} readOnly={readOnly} value={row.prompt} onChange={(e) => onRow?.(row.id, { prompt: e.target.value })} />
                                 </details>
                                 {screen.state === "retry" && !readOnly && (
                                     <Button size="small" disabled={!row.enabled || !current} onClick={() => onRetry?.(screen.batchId, screen.itemId)}>
@@ -169,10 +350,23 @@ export function ProductDetailPageNodeContent({ node, inputs, nodeById, readOnly,
                                 )}
                             </div>
                         ))}
+                        {!effectiveReadOnly && input && (
+                            <Button size="small" type="dashed" icon={<Plus className="size-3.5" />} onClick={addCustomScreen}>
+                                添加一屏
+                            </Button>
+                        )}
                     </div>
-                    <p className="text-muted-foreground">每屏一张。三屏齐备后可改标题、重新导出，无需再生成。</p>
                 </>
             )}
+
+            <CanvasFunctionGenerationSettings
+                disabled={effectiveReadOnly}
+                config={globalConfig}
+                values={generationSettings}
+                referenceCount={1}
+                showCount={false}
+                onChange={(patch) => !effectiveReadOnly && onPatch?.({ generationSettings: { ...generationSettings, ...patch } })}
+            />
         </FunctionCard>
     );
 }

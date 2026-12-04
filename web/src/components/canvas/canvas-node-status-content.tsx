@@ -203,7 +203,15 @@ function canvasFailureView(node: CanvasNodeData): CanvasFailureView {
     return { kind: "failed", tone: "error", icon: AlertCircle, title: metadata?.isBatchRoot ? "部分图片未生成" : "生成失败", description: reason };
 }
 
-export function ErrorContent({ node, theme, onRetry, onReloadResource, onOpenTaskDetails, layerRecoveryBusy }: Pick<CanvasNodeContentProps, "node" | "theme" | "onRetry" | "onReloadResource" | "onOpenTaskDetails" | "layerRecoveryBusy">) {
+export function ErrorContent({
+    node,
+    theme,
+    contentReadOnly,
+    onRetry,
+    onReloadResource,
+    onOpenTaskDetails,
+    layerRecoveryBusy,
+}: Pick<CanvasNodeContentProps, "node" | "theme" | "contentReadOnly" | "onRetry" | "onReloadResource" | "onOpenTaskDetails" | "layerRecoveryBusy">) {
     const view = canvasFailureView(node);
     const { reconfigureGeneration } = useCanvasNodeActions();
     const functionResult = isCanvasFunctionImageResult(node);
@@ -214,6 +222,7 @@ export function ErrorContent({ node, theme, onRetry, onReloadResource, onOpenTas
         action?.(node);
     };
     const actionProps = { type: "button" as const, onMouseDown: stopCanvasPointer, onPointerDown: stopCanvasPointer };
+    const canMutate = !contentReadOnly && !node.metadata?.locked;
     return (
         <div className="canvas-node-state canvas-gen-state is-failure image-pack-notice" data-tone={view.tone} style={canvasGenerationStateStyle(theme)}>
             <ImagePackNoticeArtwork icon={Icon} tone={view.tone} />
@@ -223,27 +232,29 @@ export function ErrorContent({ node, theme, onRetry, onReloadResource, onOpenTas
                     {view.description}
                 </span>
             </span>
-            {view.kind === "uncertain" || view.kind === "moderation" ? null : imageLayerOrder(node.metadata) ? (
+            {!canMutate || view.kind === "uncertain" || view.kind === "moderation" ? null : imageLayerOrder(node.metadata) ? (
                 <ImageLayerRecoveryButtons node={node} onRetry={onRetry} layerRecoveryBusy={layerRecoveryBusy} />
             ) : (
                 <span className="canvas-gen-actions">
-                    {view.kind === "recover-media" ? (
+                    {view.kind === "recover-media" && onRetry ? (
                         <button {...actionProps} className="canvas-gen-action is-primary" onClick={runAction(onRetry)}>
                             <RefreshCw aria-hidden="true" />
                             重新保存
                         </button>
                     ) : view.kind === "resync" ? (
                         <>
-                            <button {...actionProps} className="canvas-gen-action is-primary" onClick={runAction(onReloadResource)}>
-                                <RefreshCw aria-hidden="true" />
-                                重新获取
-                            </button>
-                            {!functionResult && (
+                            {onReloadResource ? (
+                                <button {...actionProps} className="canvas-gen-action is-primary" onClick={runAction(onReloadResource)}>
+                                    <RefreshCw aria-hidden="true" />
+                                    重新获取
+                                </button>
+                            ) : null}
+                            {!functionResult && onRetry ? (
                                 <button {...actionProps} className="canvas-gen-action" onClick={runAction(onRetry)}>
                                     <RotateCcw aria-hidden="true" />
                                     重新生成
                                 </button>
-                            )}
+                            ) : null}
                         </>
                     ) : mayReconfigure ? (
                         <>
@@ -258,12 +269,12 @@ export function ErrorContent({ node, theme, onRetry, onReloadResource, onOpenTas
                                 </button>
                             ) : null}
                         </>
-                    ) : (
+                    ) : onRetry ? (
                         <button {...actionProps} className="canvas-gen-action is-primary" onClick={runAction(onRetry)}>
                             <RotateCcw aria-hidden="true" />
                             {node.metadata?.isBatchRoot ? "重新生成失败项" : "重新生成"}
                         </button>
-                    )}
+                    ) : null}
                 </span>
             )}
             <TaskDetailButton node={node} onOpenTaskDetails={onOpenTaskDetails} />

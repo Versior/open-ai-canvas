@@ -695,8 +695,10 @@ const canvasStorage: PersistStorage<CanvasStore> = {
         const scope = getActiveUserScope();
         const storage = localForageStorageForScope(scope);
         const value = await storage.getItem(name);
+        if (getActiveUserScope() !== scope) return null;
         let document = parseCanvasStorageDocument(value);
         document = await recoverCanvasPersistenceJournal(scope, name, document);
+        if (getActiveUserScope() !== scope) return null;
         if (!value && !document.state.projects.length) {
             canvasMemoryStates.set(scope, { projects: [] });
             observedCanvasPersists.set(scope, { projects: [], revision: document.storageRevision });

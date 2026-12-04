@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Brush, Camera, Copy, Crop, Eraser, FileText, Globe2, Grid2x2, Layers3, Lock, LockOpen, Maximize2, PencilLine, Scaling, SlidersHorizontal, Smile, SquareDashed, Sun, Upload } from "lucide-react";
 
+import { isCanvasNodePromptHidden } from "@/lib/canvas/generation-contract";
 import type { CanvasNodeData } from "@/types/canvas";
 import { CANVAS_IMAGE_PRESETS } from "@/lib/canvas/canvas-image-presets";
 import { isCanvasFunctionImageResult } from "@/lib/canvas/canvas-image-source";
@@ -271,8 +272,9 @@ const imageToolDefinitions: ImageToolDefinition[] = [
 ];
 
 export function buildImageToolbarTools(node: CanvasNodeData, handlers: ImageToolHandlers, functionImageResult = isCanvasFunctionImageResult(node)) {
+    const promptHidden = functionImageResult || isCanvasNodePromptHidden(node);
     return imageToolDefinitions
-        .filter((tool) => !functionImageResult || tool.id !== "copyPrompt")
+        .filter((tool) => !promptHidden || tool.id !== "copyPrompt")
         .map((tool) => ({
             id: tool.id,
             label: translate(tool.label),

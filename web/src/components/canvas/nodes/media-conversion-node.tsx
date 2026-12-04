@@ -1,6 +1,7 @@
 import { ArrowRightLeft } from "lucide-react";
 import { Button } from "antd";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { CachedResourceImage } from "@/components/cached-resource-image";
 import { FunctionCard } from "./function-card";
 import { CanvasFileDownload } from "./canvas-file-download";
 
@@ -43,12 +44,23 @@ export function MediaConversionNodeContent({ node, contentReadOnly }: MediaConve
     const { updateMetadata, updateNode } = useCanvasNodeActions();
     if (contentReadOnly || node.metadata?.locked || (!updateMetadata && !updateNode)) {
         const preview = node.metadata?.previewContent || node.metadata?.content;
-        return <FunctionCard icon={ArrowRightLeft} title="转换" detail="只读预览" readOnly>{preview ? <div className="canvas-function-photo"><img src={preview} alt="转换结果预览" draggable={false}/></div> : <p className="text-muted-foreground">没有可展示的结果。</p>}</FunctionCard>;
+        const resultKey = node.metadata?.mediaConversion?.resultStorageKey || node.metadata?.storageKey;
+        return (
+            <FunctionCard icon={ArrowRightLeft} title="转换" detail="只读预览" readOnly>
+                {resultKey || preview ? (
+                    <div className="canvas-function-photo">
+                        <CachedResourceImage storageKey={resultKey} src={preview} variant="thumbnail" alt="转换结果预览" draggable={false} fallback={<p className="text-muted-foreground">转换结果预览不可用。</p>} />
+                    </div>
+                ) : (
+                    <p className="text-muted-foreground">没有可展示的结果。</p>
+                )}
+            </FunctionCard>
+        );
     }
-    return <EditableConversion node={node}/>;
+    return <EditableConversion node={node} />;
 }
 
-function EditableConversion({ node }: {node: CanvasNodeData}) {
+function EditableConversion({ node }: { node: CanvasNodeData }) {
     const { updateMetadata, updateNode } = useCanvasNodeActions();
     const upstream = useUpstreamNodes(node.id);
     const localRuntimeConnection = useLocalRuntimeStore((runtime) => runtime.connection);
@@ -70,27 +82,52 @@ function EditableConversion({ node }: {node: CanvasNodeData}) {
     const [showResult, setShowResult] = useState(status === "completed" || status === "stale");
     const [notice, setNotice] = useState("");
     const abortRef = useRef<AbortController | null>(null);
+    const mountedRef = useRef(true);
+    useEffect(() => {
+        mountedRef.current = true;
+        return () => {
+            mountedRef.current = false;
+        };
+    }, []);
 
     useEffect(() => {
         let active = true;
         const fallback = input?.metadata?.previewContent || input?.metadata?.content || "";
         setSourceUrl(fallback);
-        if (!input?.metadata?.storageKey) return () => { active = false; };
+        if (!input?.metadata?.storageKey)
+            return () => {
+                active = false;
+            };
         const resolver = input.type === CanvasNodeType.Image ? resolveImageUrl : resolveMediaUrl;
         void resolver(input.metadata.storageKey, fallback)
-            .then((resolved) => { if (active) setSourceUrl(resolved || fallback); })
-            .catch(() => { if (active) setSourceUrl(fallback); });
-        return () => { active = false; };
+            .then((resolved) => {
+                if (active) setSourceUrl(resolved || fallback);
+            })
+            .catch(() => {
+                if (active) setSourceUrl(fallback);
+            });
+        return () => {
+            active = false;
+        };
     }, [input?.id, input?.metadata?.content, input?.metadata?.previewContent, input?.metadata?.storageKey, input?.type]);
 
     useEffect(() => {
         let active = true;
         setResultUrl("");
-        if (!state.resultStorageKey) return () => { active = false; };
+        if (!state.resultStorageKey)
+            return () => {
+                active = false;
+            };
         void resolveImageUrl(state.resultStorageKey)
-            .then((resolved) => { if (active) setResultUrl(resolved); })
-            .catch(() => { if (active) setResultUrl(""); });
-        return () => { active = false; };
+            .then((resolved) => {
+                if (active) setResultUrl(resolved);
+            })
+            .catch(() => {
+                if (active) setResultUrl("");
+            });
+        return () => {
+            active = false;
+        };
     }, [state.resultStorageKey]);
 
     useEffect(() => {
@@ -120,7 +157,10 @@ function EditableConversion({ node }: {node: CanvasNodeData}) {
 
     useLayoutEffect(() => {
         setRunning(false);
-        return () => { abortRef.current?.abort(); abortRef.current = null; };
+        return () => {
+            abortRef.current?.abort();
+            abortRef.current = null;
+        };
     }, [node.id, currentFingerprint, state.operation]);
 
     const updateState = (patch: Partial<MediaConversionNodeState>) => {
@@ -192,13 +232,14 @@ function EditableConversion({ node }: {node: CanvasNodeData}) {
         try {
             source = await resolveProcessableImageSource(input);
             signal.throwIfAborted();
-            const result = state.operation === "depth"
-                ? await runLocalDepthEstimation(source.url, signal)
-                : state.operation === "lineart"
-                    ? await runLocalLineartEstimation(source.url, signal)
-                : state.operation === "pose"
-                    ? await runLocalPoseEstimation(source.url, signal)
-                : await convertImageLocally(source.url, state.operation, { signal, maxDimension: 1024 });
+            const result =
+                state.operation === "depth"
+                    ? await runLocalDepthEstimation(source.url, signal)
+                    : state.operation === "lineart"
+                      ? await runLocalLineartEstimation(source.url, signal)
+                      : state.operation === "pose"
+                        ? await runLocalPoseEstimation(source.url, signal)
+                        : await convertImageLocally(source.url, state.operation, { signal, maxDimension: 1024 });
             signal.throwIfAborted();
             const storageKey = `image:${session.scope}:media-conversion:${node.id}:${currentFingerprint}:${state.operation}`;
             const url = await setImageBlob(storageKey, result.blob);
@@ -230,18 +271,25 @@ function EditableConversion({ node }: {node: CanvasNodeData}) {
                 startedAt,
                 updatedAt: completedAt,
             };
+            let committed = true;
             if (updateNode) {
-                updateNode(node.id, (current) => current.metadata?.locked || signal.aborted ? current : ({
-                    ...current,
-                    metadata: {
-                        ...current.metadata,
-                        ...completedPatch,
-                        mediaConversion: {
-                            ...(current.metadata?.mediaConversion || createDefaultMediaConversionState()),
-                            ...completedConversion,
+                updateNode(node.id, (current) => {
+                    if (current.metadata?.locked || signal.aborted) {
+                        committed = false;
+                        return current;
+                    }
+                    return {
+                        ...current,
+                        metadata: {
+                            ...current.metadata,
+                            ...completedPatch,
+                            mediaConversion: {
+                                ...(current.metadata?.mediaConversion || createDefaultMediaConversionState()),
+                                ...completedConversion,
+                            },
                         },
-                    },
-                }));
+                    };
+                });
             } else {
                 updateMetadata?.(node.id, {
                     ...completedPatch,
@@ -251,8 +299,10 @@ function EditableConversion({ node }: {node: CanvasNodeData}) {
                     },
                 });
             }
-            setResultUrl(url);
-            setShowResult(true);
+            if (committed && mountedRef.current && !signal.aborted) {
+                setResultUrl(url);
+                setShowResult(true);
+            }
         } catch (error) {
             if (signal.aborted) return;
             const aborted = error instanceof LocalImageConversionError && error.code === "aborted";
@@ -274,7 +324,10 @@ function EditableConversion({ node }: {node: CanvasNodeData}) {
             setNotice(conversionError.message);
         } finally {
             source?.release();
-            if (abortRef.current === controller) { abortRef.current = null; setRunning(false); }
+            if (abortRef.current === controller) {
+                abortRef.current = null;
+                setRunning(false);
+            }
         }
     };
 
@@ -282,13 +335,14 @@ function EditableConversion({ node }: {node: CanvasNodeData}) {
     const displayResult = showResult && effectiveResult;
     const buttonDisabled = !input || hasMultipleInputs || status === "processing";
     const statusText = mediaConversionStatusLabel(status);
-    const previewStatusText = state.operation === "pose" && status === "completed" && typeof state.detectedPeople === "number"
-        ? `${statusText} · ${state.detectedPeople} 人`
-        : statusText;
-    const showRuntimeRecovery = (state.operation === "depth" || state.operation === "lineart" || state.operation === "pose") && (localRuntimeConnection === "unreachable" || state.errorCode === "depth_runtime_unavailable" || state.errorCode === "lineart_runtime_unavailable" || state.errorCode === "pose_runtime_unavailable");
+    const previewStatusText = state.operation === "pose" && status === "completed" && typeof state.detectedPeople === "number" ? `${statusText} · ${state.detectedPeople} 人` : statusText;
+    const showRuntimeRecovery =
+        (state.operation === "depth" || state.operation === "lineart" || state.operation === "pose") &&
+        (localRuntimeConnection === "unreachable" || state.errorCode === "depth_runtime_unavailable" || state.errorCode === "lineart_runtime_unavailable" || state.errorCode === "pose_runtime_unavailable");
     const retryLocalRuntime = async () => {
         setNotice("");
         await reconnectLocalRuntime();
+        if (!mountedRef.current) return;
         const next = useLocalRuntimeStore.getState();
         if (next.connection === "connected") {
             setNotice("本地模型服务已连接，可以重新开始转换");
@@ -298,32 +352,73 @@ function EditableConversion({ node }: {node: CanvasNodeData}) {
     };
 
     return (
-        <FunctionCard icon={ArrowRightLeft} title="转换" detail={input?.title || "连接一张图片或一个视频"}>
-            <figure className="grid min-w-0 gap-1.5">
+        <FunctionCard
+            icon={ArrowRightLeft}
+            title="转换"
+            detail={input?.title || "连接一张图片或一个视频"}
+            badge="本地转换"
+            badgeTone="local"
+            actions={
+                <>
+                    <span role="status">{hasMultipleInputs ? "已连接多个输入" : interrupted ? "上次转换中断" : previewStatusText}</span>
+                    {showRuntimeRecovery && (
+                        <Button loading={localRuntimeConnecting} onClick={() => void retryLocalRuntime()}>
+                            重试连接
+                        </Button>
+                    )}
+                    <Button type="primary" loading={running} disabled={buttonDisabled} onClick={() => void run()}>
+                        {running ? "处理中" : effectiveResult ? "重新转换" : "开始转换"}
+                    </Button>
+                </>
+            }
+        >
+            <figure className="grid min-w-0 gap-1.5 m-0">
                 <div className="canvas-function-photo">
-                    {displayResult ? <img src={resultUrl} alt={`${mediaConversionOperationLabel(state.operation)}结果`} draggable={false}/> : input?.type === CanvasNodeType.Image && sourceUrl ? <img src={sourceUrl} alt="转换输入" draggable={false}/> : input?.type === CanvasNodeType.Video && sourceUrl ? <video src={sourceUrl} controls preload="metadata"/> : <span>等待输入</span>}
+                    {displayResult ? (
+                        <img src={resultUrl} alt={`${mediaConversionOperationLabel(state.operation)}结果`} draggable={false} />
+                    ) : input?.type === CanvasNodeType.Image && sourceUrl ? (
+                        <img src={sourceUrl} alt="转换输入" draggable={false} />
+                    ) : input?.type === CanvasNodeType.Video && sourceUrl ? (
+                        <video src={sourceUrl} controls preload="metadata" />
+                    ) : (
+                        <span className="text-xs">等待输入</span>
+                    )}
                 </div>
-                <figcaption className="flex flex-wrap items-center justify-between gap-2 text-muted-foreground" aria-live="polite">
+                <figcaption className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground" aria-live="polite">
                     <span>{hasMultipleInputs ? "已连接多个输入" : interrupted ? "上次转换中断，可重新开始" : previewStatusText}</span>
-                    {displayResult && state.resultWidth && state.resultHeight ? <span>{state.resultWidth} × {state.resultHeight}</span> : null}
+                    {displayResult && state.resultWidth && state.resultHeight ? (
+                        <span className="tabular-nums">
+                            {state.resultWidth} × {state.resultHeight}
+                        </span>
+                    ) : null}
                 </figcaption>
             </figure>
-            {effectiveResult && <div className="flex flex-wrap gap-2" data-canvas-no-zoom onMouseDown={e=>e.stopPropagation()}>
-                <Button size="small" aria-pressed={!showResult} onClick={()=>setShowResult(false)}>原素材</Button>
-                <Button size="small" aria-pressed={showResult} onClick={()=>setShowResult(true)}>结果</Button>
-                {state.resultStorageKey && <CanvasFileDownload key={state.resultStorageKey} filename={`${node.title || "转换结果"}-${state.operation}.png`} label="下载转换结果" disabled={running} makeFile={()=>readCanvasOriginalBlob(state.resultStorageKey!)} />}
-            </div>}
-            <label className="grid gap-1" data-canvas-no-zoom onMouseDown={e=>e.stopPropagation()} onPointerDown={e=>e.stopPropagation()}>
+            {effectiveResult && (
+                <div className="studio-choices" data-canvas-no-zoom onMouseDown={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>
+                    <button type="button" aria-pressed={!showResult} onClick={() => setShowResult(false)}>
+                        原素材
+                    </button>
+                    <button type="button" aria-pressed={showResult} onClick={() => setShowResult(true)}>
+                        结果
+                    </button>
+                    {state.resultStorageKey && (
+                        <CanvasFileDownload key={state.resultStorageKey} filename={`${node.title || "转换结果"}-${state.operation}.png`} label="下载转换结果" disabled={running} makeFile={() => readCanvasOriginalBlob(state.resultStorageKey!)} />
+                    )}
+                </div>
+            )}
+            <label className="grid gap-1.5 text-xs font-medium text-muted-foreground" data-canvas-no-zoom onMouseDown={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>
                 <span>转换方式</span>
-                <select className="w-full rounded-md border border-border bg-background px-2 py-1 text-foreground" value={state.operation} disabled={running} onChange={e=>selectOperation(e.target.value as MediaConversionOperation)}>
-                    {OPERATIONS.map(op=><option key={op} value={op}>{mediaConversionOperationLabel(op)}</option>)}
+                <select value={state.operation} disabled={running} onChange={(e) => selectOperation(e.target.value as MediaConversionOperation)}>
+                    {OPERATIONS.map((op) => (
+                        <option key={op} value={op}>
+                            {mediaConversionOperationLabel(op)}
+                        </option>
+                    ))}
                 </select>
             </label>
-            <p role="status" className="text-muted-foreground">{notice || state.errorMessage || mediaConversionOperationDescription(state.operation)}</p>
-            <footer data-canvas-no-zoom onMouseDown={e=>e.stopPropagation()}>
-                <Button type="primary" loading={running} disabled={buttonDisabled} onClick={()=>void run()}>{running ? "处理中" : effectiveResult ? "重新转换" : "开始转换"}</Button>
-                {showRuntimeRecovery && <Button loading={localRuntimeConnecting} onClick={()=>void retryLocalRuntime()}>重试连接</Button>}
-            </footer>
+            <p role="status" className="text-[11.5px] leading-relaxed text-muted-foreground">
+                {notice || state.errorMessage || mediaConversionOperationDescription(state.operation)}
+            </p>
         </FunctionCard>
     );
 }

@@ -1,5 +1,6 @@
-import { useEffect, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useRef, type Dispatch, type SetStateAction } from "react";
 
+import { filterVisibleCanvasNodes } from "@/lib/canvas/canvas-project-domain";
 import type { CanvasNodeData, ContextMenuState } from "@/types/canvas";
 
 type UseCanvasKeyboardOptions = {
@@ -85,6 +86,8 @@ export function useCanvasKeyboard({
     onOpenSearch,
     beginBatchConnection,
 }: UseCanvasKeyboardOptions) {
+    const keydownPastedAtRef = useRef(0);
+
     useEffect(() => {
         if (!enabled) return;
         const handleKeyDown = (event: KeyboardEvent) => {
@@ -92,19 +95,21 @@ export function useCanvasKeyboard({
             if (target?.closest(".canvas-node-toolbar, .canvas-node-toolbar-menu")) return;
             const key = event.key.toLowerCase();
             const isModifierShortcut = event.metaKey || event.ctrlKey;
-            const isTextEditingTarget = event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement || Boolean(target?.closest("[contenteditable='true']"));
+            const isTextEditingTarget = event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement || Boolean(target?.closest("[contenteditable]:not([contenteditable='false'])"));
+            // 焦点在弹窗（例如局部修改/裁剪/详情弹窗）内时，不能由全局捕获监听拦截 Delete/⌘Z 等快捷键。
+            const isInsideModal = Boolean(target?.closest(".ant-modal-wrap, .ant-modal, [role='dialog']"));
 
-            if (!isTextEditingTarget && isModifierShortcut && !event.altKey && (key === "+" || key === "=" || event.code === "NumpadAdd")) {
+            if (!isTextEditingTarget && !isInsideModal && isModifierShortcut && !event.altKey && (key === "+" || key === "=" || event.code === "NumpadAdd")) {
                 event.preventDefault();
                 zoomCanvasIn();
                 return;
             }
-            if (!isTextEditingTarget && isModifierShortcut && !event.altKey && (key === "-" || key === "_" || event.code === "NumpadSubtract")) {
+            if (!isTextEditingTarget && !isInsideModal && isModifierShortcut && !event.altKey && (key === "-" || key === "_" || event.code === "NumpadSubtract")) {
                 event.preventDefault();
                 zoomCanvasOut();
                 return;
             }
-            if (!isTextEditingTarget && isModifierShortcut && !event.altKey && (key === "0" || event.code === "Numpad0")) {
+            if (!isTextEditingTarget && !isInsideModal && isModifierShortcut && !event.altKey && (key === "0" || event.code === "Numpad0")) {
                 event.preventDefault();
                 zoomToActualSize();
                 return;
@@ -119,7 +124,7 @@ export function useCanvasKeyboard({
             // Ctrl/Cmd+F is the normal shortcut; Ctrl/Cmd+F5 is also accepted
             // for canvas users whose browser or desktop maps search to F5.
             if (isModifierShortcut && !event.altKey && (key === "f" || event.code === "F5")) {
-                if (target?.closest(".ant-modal-wrap, .ant-dropdown, .ant-popover")) return;
+                if (target?.closest(".ant-modal-wrap, .ant-dropdown, .ant-popover, [role='dialog']")) return;
                 event.preventDefault();
                 event.stopPropagation();
                 if (!event.repeat) {
@@ -128,7 +133,7 @@ export function useCanvasKeyboard({
                 }
                 return;
             }
-            if (isTextEditingTarget) return;
+            if (isTextEditingTarget || isInsideModal) return;
             const isCanvasControlTarget = Boolean(target?.closest("[data-canvas-no-zoom]"));
             const paletteHistoryKey = (key === "z" || key === "y") && target?.closest(".canvas-palette-card");
             if (isCanvasControlTarget && !(isModifierShortcut && !event.altKey && (key === "c" || key === "v" || paletteHistoryKey))) return;
@@ -162,10 +167,12 @@ export function useCanvasKeyboard({
             }
             if (isModifierShortcut && !event.altKey && key === "a") {
                 event.preventDefault();
-                setSelectedNodeIds(new Set(nodesRef.current.map((node) => node.id)));
+                cancelSelectionBox();
+                const visibleIds = new Set(filterVisibleCanvasNodes(nodesRef.current).map((node) => node.id));
+                selectedNodeIdsRef.current = visibleIds;
+                setSelectedNodeIds(visibleIds);
                 setSelectedConnectionId(null);
                 setContextMenu(null);
-                cancelSelectionBox();
                 return;
             }
             if (isModifierShortcut && !event.altKey && key === "c") {
@@ -178,11 +185,16 @@ export function useCanvasKeyboard({
                 // 有些浏览器/焦点状态不会继续派发 paste 事件；内部节点复制必须有 keydown 兜底。
                 if (shouldPreferCopiedNodes()) {
                     event.preventDefault();
-                    if (pasteCopiedNodes()) return;
+                    if (pasteCopiedNodes()) {
+                        keydownPastedAtRef.current = performance.now();
+                        return;
+                    }
                     void navigator.clipboard
                         ?.readText?.()
                         .then((text) => {
-                            if (restoreCopiedNodesFromText(text)) pasteCopiedNodes();
+                            if (restoreCopiedNodesFromText(text) && pasteCopiedNodes()) {
+                                keydownPastedAtRef.current = performance.now();
+                            }
                         })
                         .catch(() => undefined);
                 }
@@ -214,7 +226,18 @@ export function useCanvasKeyboard({
 
         const handlePaste = (event: ClipboardEvent) => {
             const target = event.target instanceof Element ? event.target : null;
-            if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement || target?.closest("[contenteditable='true']")) return;
+            if (
+                event.target instanceof HTMLInputElement ||
+                event.target instanceof HTMLTextAreaElement ||
+                event.target instanceof HTMLSelectElement ||
+                target?.closest("[contenteditable]:not([contenteditable='false']), .ant-modal-wrap, .ant-modal, [role='dialog']")
+            )
+                return;
+            // Safari / 部分桌面壳在 keydown preventDefault 后仍派发 paste，短窗口内去重避免一次粘贴出双份节点。
+            if (performance.now() - keydownPastedAtRef.current < 80) {
+                event.preventDefault();
+                return;
+            }
             // 节点标记写入失败或仍在写入时避开旧系统图片，其余情况保持系统内容优先。
             event.preventDefault();
             const text = event.clipboardData?.getData("text/plain") || "";

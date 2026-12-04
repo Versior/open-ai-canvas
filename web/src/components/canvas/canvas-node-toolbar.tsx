@@ -17,7 +17,7 @@ import { formatBytes, getDataUrlByteSize } from "@/lib/image-utils";
 import { generationErrorMessage } from "@/lib/generation-error";
 import { useCopyText } from "@/hooks/use-copy-text";
 import { producedModelLabel } from "@/lib/canvas/produced-model";
-import { nodeGenerationPrompt } from "@/lib/canvas/generation-contract";
+import { visibleNodeGenerationPrompt } from "@/lib/canvas/generation-contract";
 import { isCanvasFunctionImageResult } from "@/lib/canvas/canvas-image-source";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
 import { useEffectiveConfig } from "@/stores/use-config-store";
@@ -84,7 +84,10 @@ type CanvasNodeToolbarProps = {
     onDelete: (node: CanvasNodeData) => void;
     onNineGrid: (node: CanvasNodeData, toolId: number, label: string, icon: string) => void;
     workspaceMode?: CanvasWorkspaceMode;
+    readOnly?: boolean;
 };
+
+const READ_ONLY_TOOLBAR_TOOL_IDS = new Set(["info", "viewImage", "download", "downloadSubtitles", "copyText"]);
 
 type CanvasAssetCategory = NonNullable<NonNullable<CanvasNodeData["metadata"]>["assetCategory"]>;
 
@@ -160,6 +163,7 @@ export function CanvasNodeToolbar({
     onDelete,
     onNineGrid,
     workspaceMode = "professional",
+    readOnly = false,
 }: CanvasNodeToolbarProps) {
     const [openMenuId, setOpenMenuId] = useState<string | null>(null);
     const [containerWidth, setContainerWidth] = useState(1000);
@@ -283,7 +287,7 @@ export function CanvasNodeToolbar({
     const isAudio = node.type === CanvasNodeType.Audio;
     const hasImage = isImage && Boolean(node.metadata?.content);
     const copyImagePrompt = (target: CanvasNodeData) => {
-        const prompt = nodeGenerationPrompt(target).trim();
+        const prompt = visibleNodeGenerationPrompt(target).trim();
         if (!prompt) {
             message.warning("暂无可复制的提示词");
             return;
@@ -400,7 +404,9 @@ export function CanvasNodeToolbar({
             onClick: () => tool.run(nodeHoverCtx),
         };
     });
-    const allTools: ToolbarTool[] = hasImage && !simpleMode ? [...registryToolbarTools, ...imageTools] : registryToolbarTools;
+    const rawTools: ToolbarTool[] = hasImage && !simpleMode && !readOnly ? [...registryToolbarTools, ...imageTools] : registryToolbarTools;
+    const allTools: ToolbarTool[] = readOnly ? rawTools.filter((tool) => READ_ONLY_TOOLBAR_TOOL_IDS.has(tool.id)) : rawTools;
+    if (readOnly && !allTools.length) return null;
     const compact = layoutLevel >= 1;
     const narrow = layoutLevel >= 2;
     const inGroup = (group: NodeToolbarGroup) => allTools.filter((tool) => tool.group === group).sort(compareToolbarTools);
@@ -408,7 +414,7 @@ export function CanvasNodeToolbar({
     const primaryTools = narrow ? primary.filter((tool, index) => index === 0 || tool.id === "rotateClockwise" || tool.id === "rotateCounterclockwise" || tool.id === "remakeVideo" || tool.id === "trimRegenerate") : primary;
     const adjustTools = compact ? [] : inGroup("adjust");
     const cameraTools = compact ? [] : inGroup("camera");
-    const showImagePresets = hasImage && !simpleMode;
+    const showImagePresets = hasImage && !simpleMode && !readOnly;
     const processTools = compact ? [...inGroup("adjust"), ...inGroup("camera"), ...inGroup("process")] : inGroup("process");
     const workspaceTools = narrow ? [] : inGroup("workspace");
     const utilityTools = narrow ? [] : inGroup("utility");
@@ -463,7 +469,7 @@ export function CanvasNodeToolbar({
                         tools={processTools}
                         openMenuId={openMenuId}
                         onOpenChange={handleMenuOpenChange}
-                        split={hasImage && !simpleMode ? { node, onSplit } : undefined}
+                        split={hasImage && !simpleMode && !readOnly ? { node, onSplit } : undefined}
                     />
                 ) : null}
                 {workspaceTools.length ? <span aria-hidden className="aceternity-dock-separator mx-1 h-5 w-px shrink-0" /> : null}
@@ -763,7 +769,7 @@ export function CanvasNodeInfoModal({
     const [assetCategory, setAssetCategory] = useState<CanvasAssetCategory>("other");
     const imageBytes = node?.type === CanvasNodeType.Image ? node.metadata?.bytes || (node.metadata?.content?.startsWith("data:") ? getDataUrlByteSize(node.metadata.content) : 0) : 0;
     const generationRows = node ? nodeGenerationRows(node, producedModelLabel(config, node.metadata?.model), producedModelLabel(config, node.metadata?.producedModel)) : [];
-    const prompt = node && !functionImageResult ? nodeGenerationPrompt(node) : "";
+    const prompt = node && !functionImageResult ? visibleNodeGenerationPrompt(node) : "";
     const batchCount = node?.type === CanvasNodeType.Image ? node.metadata?.batchChildIds?.length || 0 : 0;
     const nodeTypeLabel =
         node?.type === CanvasNodeType.Text
@@ -789,14 +795,17 @@ export function CanvasNodeInfoModal({
         setAssetCategory(node ? canvasNodeAssetCategory(node) : "other");
     }, [node?.id, node?.metadata?.assetCategory, node?.metadata?.assetTags]);
 
+    const locked = Boolean(node?.metadata?.locked);
+    const effectiveReadOnly = readOnly || locked;
+
     const saveAssetCategory = (category: CanvasAssetCategory) => {
-        if (!node || node.type !== CanvasNodeType.Image) return;
+        if (!node || node.type !== CanvasNodeType.Image || effectiveReadOnly) return;
         setAssetCategory(category);
         onMetadataChange?.(node.id, { assetCategory: category });
     };
 
     const saveAssetTags = (nextTags: string[]) => {
-        if (!node || node.type !== CanvasNodeType.Image) return;
+        if (!node || node.type !== CanvasNodeType.Image || effectiveReadOnly) return;
         const tags = Array.from(new Set(nextTags.map((item) => item.trim()).filter(Boolean)));
         setAssetTags(tags);
         onMetadataChange?.(node.id, { assetTags: tags });
@@ -854,7 +863,7 @@ export function CanvasNodeInfoModal({
                                     {assetCategoryOptions.map((option) => {
                                         const active = assetCategory === option.value;
                                         return (
-                                            <button key={option.value} type="button" disabled={readOnly} aria-pressed={active} onClick={() => saveAssetCategory(option.value)} className={active ? "is-active" : ""}>
+                                            <button key={option.value} type="button" disabled={effectiveReadOnly} aria-pressed={active} onClick={() => saveAssetCategory(option.value)} className={active ? "is-active" : ""}>
                                                 {option.label}
                                             </button>
                                         );
@@ -910,8 +919,8 @@ export function CanvasNodeInfoModal({
                                     </div>
                                     <em>{assetTags.length} 条</em>
                                 </div>
-                                {readOnly ? (
-                                    <div className="canvas-node-inspector-notice">分享画布为只读，标签无法编辑。</div>
+                                {effectiveReadOnly ? (
+                                    <div className="canvas-node-inspector-notice">{readOnly ? "分享画布为只读，标签无法编辑。" : "节点已锁定，解锁后可编辑标签。"}</div>
                                 ) : (
                                     <div className="canvas-node-inspector-tag-editor">
                                         <Input value={assetTagInput} placeholder="例如：角色: 张三" onChange={(event) => setAssetTagInput(event.target.value)} onPressEnter={addAssetTag} />
@@ -923,12 +932,12 @@ export function CanvasNodeInfoModal({
                                 <div className="canvas-node-inspector-tags">
                                     {assetTags.length ? (
                                         assetTags.map((tag) => (
-                                            <Tag key={tag} closable={!readOnly} onClose={() => (readOnly ? onUnauthorized?.() : removeAssetTag(tag))} className="!m-0 !rounded-lg !px-2 !py-1 !text-sm">
+                                            <Tag key={tag} closable={!effectiveReadOnly} onClose={() => (effectiveReadOnly ? onUnauthorized?.() : removeAssetTag(tag))} className="!m-0 !rounded-lg !px-2 !py-1 !text-sm">
                                                 {tag}
                                             </Tag>
                                         ))
                                     ) : (
-                                        <span className="canvas-node-inspector-empty-label">{readOnly ? "暂无标签" : "还没有标签，输入后点击“加入”或按 Enter。"}</span>
+                                        <span className="canvas-node-inspector-empty-label">{effectiveReadOnly ? "暂无标签" : "还没有标签，输入后点击“加入”或按 Enter。"}</span>
                                     )}
                                 </div>
                             </section>

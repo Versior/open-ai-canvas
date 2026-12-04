@@ -649,10 +649,30 @@ export function useCanvasNodeOperations({
         (targetIds: Set<string>) => {
             if (!targetIds.size) return;
             const copyIds = new Set(targetIds);
-            nodesRef.current.forEach((node) => {
-                if (targetIds.has(node.id) && isFrameNode(node)) getFrameChildIds(node.id, nodesRef.current).forEach((childId) => copyIds.add(childId));
-                if (targetIds.has(node.id) && node.metadata?.imageLayerGroup) node.metadata.imageLayerGroup.layers.forEach((layer) => copyIds.add(layer.nodeId));
-            });
+            // 不动点展开：复制背板时一并纳入背板内图层组的全部子图层，避免粘贴时因图层残缺被丢弃。
+            let expanded = true;
+            while (expanded) {
+                expanded = false;
+                for (const node of nodesRef.current) {
+                    if (!copyIds.has(node.id)) continue;
+                    if (isFrameNode(node)) {
+                        for (const childId of getFrameChildIds(node.id, nodesRef.current)) {
+                            if (!copyIds.has(childId)) {
+                                copyIds.add(childId);
+                                expanded = true;
+                            }
+                        }
+                    }
+                    if (node.metadata?.imageLayerGroup) {
+                        for (const layer of node.metadata.imageLayerGroup.layers) {
+                            if (!copyIds.has(layer.nodeId)) {
+                                copyIds.add(layer.nodeId);
+                                expanded = true;
+                            }
+                        }
+                    }
+                }
+            }
             const copiedNodes = nodesRef.current
                 .filter((node) => copyIds.has(node.id))
                 .map((node) => {

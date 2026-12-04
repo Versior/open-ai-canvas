@@ -43,6 +43,7 @@ type ModelPickerProps = {
     modelDisabledReason?: (model: string) => string;
     /** 将型号与渠道拆开显示，供调用方按可用空间收纳。 */
     adaptiveTrigger?: boolean;
+    disabled?: boolean;
 };
 
 export function ModelPicker({
@@ -65,6 +66,7 @@ export function ModelPicker({
     catalogSource = "session",
     modelDisabledReason,
     adaptiveTrigger = false,
+    disabled = false,
 }: ModelPickerProps) {
     const creditsEnabled = useUserStore((state) => state.features.creditsEnabled);
     const userId = useUserStore((state) => state.user?.id);
@@ -385,8 +387,10 @@ export function ModelPicker({
         <div className={cn(fullWidth ? "w-full min-w-0" : "w-fit max-w-full")} onMouseDown={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()}>
             <Popover
                 ref={popoverRef}
-                open={open}
-                onOpenChange={setPickerOpen}
+                open={disabled ? false : open}
+                onOpenChange={(next) => {
+                    if (!disabled) setPickerOpen(next);
+                }}
                 trigger="click"
                 placement="bottomLeft"
                 align={{ overflow: { adjustY: true, shiftX: true } }}
@@ -413,9 +417,10 @@ export function ModelPicker({
                 <button
                     ref={triggerRef}
                     type="button"
-                    className={cn("canvas-composer-model-picker", fullWidth ? "w-full" : "min-w-36 max-w-full", className)}
+                    disabled={disabled}
+                    className={cn("canvas-composer-model-picker", fullWidth ? "w-full" : "min-w-36 max-w-full", disabled && "cursor-not-allowed opacity-55", className)}
                     aria-haspopup="listbox"
-                    aria-expanded={open}
+                    aria-expanded={disabled ? false : open}
                     aria-label={placeholder}
                     title={current ? (exactModel ? exactModelOptionLabel(config, current) : pickerModelOptionLabel(config, current, showConfiguredModelName)) : placeholder}
                     onKeyDown={handleTriggerKeyDown}

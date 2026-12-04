@@ -123,6 +123,7 @@ import { CanvasPrevisNodePanel } from "@/components/canvas/previs/canvas-previs-
 import { useFocusMode } from "@/hooks/use-focus-mode";
 import { connectCanvasTextMention } from "@/lib/canvas/canvas-text-mention";
 import { writeCanvasNodePrompt } from "@/lib/canvas/canvas-node-prompt";
+import { isCanvasNodePromptHidden } from "@/lib/canvas/generation-contract";
 import {
     applyCanvasConnectionPromptSync,
     buildCanvasAgentMentionReferences,
@@ -1023,6 +1024,8 @@ function CanvasViewportPage() {
         generateEmotionNode,
         handleSegmentConfirm,
         regionEditImageNode,
+        generatePairedDirect,
+        placeStudioResult,
         regionEditNodeId,
         imageEditNodeId,
         imageEditPreset,
@@ -1118,7 +1121,15 @@ function CanvasViewportPage() {
             setScriptEditorNodeId(clearDeletedId);
             setArtCritiqueNodeId(clearDeletedId);
             setPrevisNodeId(clearDeletedId);
+            setMediaVersionNodeId(clearDeletedId);
+            setImageEditNodeId(clearDeletedId);
+            setArkPrivateAssetUploadNodeId(clearDeletedId);
+            setComparedImageIds((current) => (current?.some((id) => removedIds.has(id)) ? null : current));
+            setCollageSources((current) => (current?.some((item) => removedIds.has(item.id)) ? null : current));
+            setPairedEdit((current) => (current && (removedIds.has(current.toolId) || removedIds.has(current.target.id) || removedIds.has(current.source.id)) ? null : current));
+            setLocalEdit((current) => (current && (removedIds.has(current.toolId) || removedIds.has(current.sourceId)) ? null : current));
             setScriptScrollTopById((current) => Object.fromEntries(Object.entries(current).filter(([id]) => !removedIds.has(id))));
+            setBatchScrollById((current) => Object.fromEntries(Object.entries(current).filter(([id]) => !removedIds.has(id))));
             setContextMenu((current) => (current?.type === "node" && removedIds.has(current.nodeId) ? null : current));
             const removedDrawingIds = removedNodes.flatMap((node) => (node.type === CanvasNodeType.Drawing && node.metadata?.drawingId ? [node.metadata.drawingId] : []));
             if (removedDrawingIds.length) {
@@ -1330,8 +1341,8 @@ function CanvasViewportPage() {
             } else if (node.type === ART_CRITIQUE_NODE_TYPE) {
                 setDialogNodeId(null);
                 setArtCritiqueNodeId(node.id);
-            } else if (node.type === CanvasNodeType.Panorama) {
-                // 全景节点是纯查看器，没有可编辑提示词，不弹提示词面板。
+            } else if (node.type === CanvasNodeType.Panorama || isCanvasNodePromptHidden(node)) {
+                // 全景节点和功能节点生成的图片不弹底部提示词面板，避免暴露内部生成模板。
                 setDialogNodeId(null);
             } else {
                 // 选择参考媒体时保留当前工作流配置面板，避免点击图片后配置“返回/消失”。
@@ -1368,6 +1379,7 @@ function CanvasViewportPage() {
                 node.type === CanvasNodeType.Panorama ||
                 node.type === ART_CRITIQUE_NODE_TYPE ||
                 isCanvasFunctionImageResult(node, nodesRef.current) ||
+                isCanvasNodePromptHidden(node) ||
                 (node.metadata?.workflowKind === "character" && (node.metadata.characterAssetId || node.metadata.officialAssetId))
             ) {
                 setDialogNodeId(null);
@@ -1702,7 +1714,14 @@ function CanvasViewportPage() {
     const deferDragOverlays = useDeferredValue(isCanvasNodeMoving && (selectedNodeIds.size === 1 || dialogNode !== null));
     const dramaAdoptNode = drama.adoptNodeId ? nodeById.get(drama.adoptNodeId) || null : null;
     const comparedImages = comparedImageIds?.map((id) => nodeById.get(id)).filter((node): node is CanvasNodeData => Boolean(node)) || [];
-    const selectionImages = nodes.filter((node) => selectedNodeIds.has(node.id) && node.type === CanvasNodeType.Image && Boolean(node.metadata?.content || node.metadata?.storageKey));
+    const selectionImages = useMemo(() => {
+        const result: CanvasNodeData[] = [];
+        selectedNodeIds.forEach((id) => {
+            const node = nodeById.get(id);
+            if (node && node.type === CanvasNodeType.Image && Boolean(node.metadata?.content || node.metadata?.storageKey)) result.push(node);
+        });
+        return result;
+    }, [nodeById, selectedNodeIds]);
     const canCreateImageCollage = selectionImages.length === selectedNodeIds.size && selectionImages.length >= 2 && selectionImages.length <= COLLAGE_MAX_IMAGES;
     const mediaVersionNode = mediaVersionNodeId ? nodeById.get(mediaVersionNodeId) || null : null;
     const frameNode = frameDialogNodeId ? nodeById.get(frameDialogNodeId) || null : null;
@@ -1761,7 +1780,10 @@ function CanvasViewportPage() {
     const { updateNode: updateNodeFromContent, updateMediaNode: updateMediaNodeFromContent } = useCanvasContentUpdates(nodesRef, setNodesState);
     const updateNodeMetadataFromContent = useCallback(
         (nodeId: string, patch: CanvasNodeMetadata) => {
-            updateNodeFromContent(nodeId, (node) => ({ ...node, metadata: { ...node.metadata, ...patch } }));
+            updateNodeFromContent(nodeId, (node) => {
+                if (node.metadata?.locked && patch.locked !== false) return node;
+                return { ...node, metadata: { ...node.metadata, ...patch } };
+            });
         },
         [updateNodeFromContent],
     );
@@ -2198,6 +2220,7 @@ function CanvasViewportPage() {
         closeBatchGenDialog,
         confirmBatchGenDialog,
         generateRows: generateBatchRows,
+        generateRowsDirect: generateBatchRowsDirect,
         patchTable: patchBatchTable,
         removeReferenceColumn: removeBatchReferenceColumn,
         removeRow: removeBatchRow,
@@ -2445,8 +2468,8 @@ function CanvasViewportPage() {
 
     const renderCanvasNodePanel = useCallback(
         (panelNode: CanvasNodeData) => {
-            // 已下线的电商节点只显示占位，不打开提示词面板。
-            if (isCanvasFunctionImageResult(panelNode, nodesRef.current) || isRetiredEcommerceNode(panelNode) || panelNode.type === CanvasNodeType.Script || panelNode.type === CanvasNodeType.Drawing) return null;
+            // 已下线的电商节点、剧本/绘图节点以及功能节点生成的图片不打开底部提示词面板。
+            if (isCanvasFunctionImageResult(panelNode, nodesRef.current) || isRetiredEcommerceNode(panelNode) || panelNode.type === CanvasNodeType.Script || panelNode.type === CanvasNodeType.Drawing || isCanvasNodePromptHidden(panelNode)) return null;
             const emptyRemakeImage = panelNode.metadata?.videoRemake
                 ? connectionsRef.current
                       .filter((edge) => edge.toNodeId === panelNode.id)
@@ -2571,7 +2594,7 @@ function CanvasViewportPage() {
                         readOnly={Boolean(contentNode.metadata?.locked)}
                         onPatch={(patch) => patchBatchTable(contentNode.id, patch)}
                         onRow={(id, patch) => updateBatchRow(contentNode.id, id, patch)}
-                        onGenerate={(ids) => generateBatchRows(contentNode.id, ids)}
+                        onGenerate={(ids, draftPatch) => generateBatchRowsDirect(contentNode.id, { requestedRowIds: ids, draftPatch })}
                         onRetry={(batchId, itemId) => retryFunctionOutput(contentNode.id, batchId, itemId)}
                     />
                 );
@@ -2608,12 +2631,21 @@ function CanvasViewportPage() {
                             setPairedEdit(session);
                             setRegionEditNodeId(contentNode.id);
                         }}
+                        onDirectGenerate={(payload) => void generatePairedDirect(contentNode, payload)}
                     />
                 );
             }
             if (contentNode.type === CanvasNodeType.StudioPsd) {
                 return (
-                    <LayeredPsdNode node={contentNode} byId={nodeById} edges={connections} originals={canvasOriginals} onConnect={(sourceId) => connectNodes({ nodeId: sourceId, handleType: "source" }, contentNode.id)} onOpen={openLayerDecomposition} />
+                    <LayeredPsdNode
+                        node={contentNode}
+                        byId={nodeById}
+                        edges={connections}
+                        originals={canvasOriginals}
+                        onConnect={(sourceId) => connectNodes({ nodeId: sourceId, handleType: "source" }, contentNode.id)}
+                        onOpen={openLayerDecomposition}
+                        onPatch={(patch) => updateNodeMetadataFromContent(contentNode.id, patch)}
+                    />
                 );
             }
             if (isStudioModel(contentNode.type)) {
@@ -2622,14 +2654,15 @@ function CanvasViewportPage() {
                     <CommerceStudioNode
                         node={contentNode}
                         kind={contentNode.type}
-                        inputs={nodeGraphContext.getUpstreamNodes?.(id) || []}
+                        inputs={nodeGraphContext.getInputNodes?.(id) || []}
                         originals={canvasOriginals}
                         nodeById={nodeById}
                         onConnect={(sourceId) => connectNodes({ nodeId: sourceId, handleType: "source" }, id)}
                         onPick={(library) => pickCast(contentNode, library)}
                         onPatch={(p) => patchBatchTable(id, p)}
-                        onGenerate={(ids, draft) => generateBatchRows(id, ids, draft)}
+                        onGenerate={(ids, draftPatch) => generateBatchRowsDirect(id, { requestedRowIds: ids, draftPatch })}
                         onRetry={(batch, item) => retryFunctionOutput(id, batch, item)}
+                        onPlace={(signal) => placeStudioResult(id, signal)}
                     />
                 );
             }
@@ -2638,14 +2671,14 @@ function CanvasViewportPage() {
                 return (
                     <FashionBatchNodeContent
                         node={contentNode}
-                        inputs={nodeGraphContext.getUpstreamNodes?.(id) || []}
+                        inputs={nodeGraphContext.getInputNodes?.(id) || []}
                         originals={canvasOriginals}
                         nodeById={nodeById}
                         onConnect={(sourceId) => connectNodes({ nodeId: sourceId, handleType: "source" }, id)}
                         onPatch={(patch) => patchBatchTable(id, patch)}
                         onRow={(rowId, patch) => updateBatchRow(id, rowId, patch)}
                         onPick={(library) => pickCast(contentNode, library)}
-                        onGenerate={(ids, draft) => generateBatchRows(id, ids, draft)}
+                        onGenerate={(ids, draftPatch) => generateBatchRowsDirect(id, { requestedRowIds: ids, draftPatch })}
                         onRetry={(batchId, itemId) => retryFunctionOutput(id, batchId, itemId)}
                     />
                 );
@@ -2781,6 +2814,7 @@ function CanvasViewportPage() {
             batchReferences,
             focusCanvasImageNode,
             generateBatchRows,
+            generateBatchRowsDirect,
             generateScriptImages,
             generateScriptRows,
             generateScriptVideos,
@@ -4191,6 +4225,7 @@ function CanvasViewportPage() {
                                 }}
                                 imageEditNode={imageEditNode}
                                 layerDecompositionNode={layerDecompositionNodeId ? nodeById.get(layerDecompositionNodeId) || null : null}
+                                layerDecompositionToolNode={layerDecompositionBinding ? nodeById.get(layerDecompositionBinding.toolId) || null : null}
                                 forPsd={Boolean(layerDecompositionBinding)}
                                 textEditNode={textEditNodeId ? nodeById.get(textEditNodeId) || null : null}
                                 imageEditPreset={imageEditPreset}

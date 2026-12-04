@@ -140,13 +140,16 @@ export function CanvasConnectionBeam({ pathD, color }: { pathD: string; color: s
 }
 
 export function canvasConnectionPath(connection: CanvasConnection, from: CanvasNodeData, to: CanvasNodeData, fromScrollTop = 0, toScrollTop = 0, fromBatchScroll?: BatchScroll, toBatchScroll?: BatchScroll) {
-    const fromCell = batchCellAnchor(from, connection.fromHandleId, fromBatchScroll);
-    const toCell = batchCellAnchor(to, connection.toHandleId, toBatchScroll);
-    if ((parseBatchCellHandle(connection.fromHandleId) && !fromCell) || (parseBatchCellHandle(connection.toHandleId) && !toCell)) return { pathD: "", startX: 0, startY: 0, endX: 0, endY: 0 };
+    // 折叠背板作为端点代理时，原句柄对应的批量表不在视野内，直接连到代理背板边中点而不丢线。
+    const fromProxied = from.id !== connection.fromNodeId;
+    const toProxied = to.id !== connection.toNodeId;
+    const fromCell = fromProxied ? undefined : batchCellAnchor(from, connection.fromHandleId, fromBatchScroll);
+    const toCell = toProxied ? undefined : batchCellAnchor(to, connection.toHandleId, toBatchScroll);
+    if ((!fromProxied && parseBatchCellHandle(connection.fromHandleId) && !fromCell) || (!toProxied && parseBatchCellHandle(connection.toHandleId) && !toCell)) return { pathD: "", startX: 0, startY: 0, endX: 0, endY: 0 };
     const startX = fromCell?.x ?? from.position.x + from.width;
-    const startY = fromCell?.y ?? connectionHandleY(from, connection.fromHandleId, fromScrollTop);
+    const startY = fromCell?.y ?? connectionHandleY(from, fromProxied ? undefined : connection.fromHandleId, fromScrollTop);
     const endX = toCell?.x ?? to.position.x;
-    const endY = toCell?.y ?? connectionHandleY(to, connection.toHandleId, toScrollTop);
+    const endY = toCell?.y ?? connectionHandleY(to, toProxied ? undefined : connection.toHandleId, toScrollTop);
     const controlOffset = connectionCurveControlOffset(startX, endX);
     return { pathD: `M ${startX} ${startY} C ${startX + controlOffset} ${startY}, ${endX - controlOffset} ${endY}, ${endX} ${endY}`, startX, startY, endX, endY };
 }
@@ -161,8 +164,8 @@ export function activeConnectionPath(node: CanvasNodeData | undefined, handle: C
     if (!node) return "";
     const nodeCell = batchCellAnchor(node, handle.handleId, nodeBatchScroll);
     if (parseBatchCellHandle(handle.handleId) && !nodeCell) return "";
-    const startX = handle.handleType === "source" ? node.position.x + node.width : mouseWorld.x;
-    const startY = handle.handleType === "source" ? connectionHandleY(node, handle.handleId, nodeScrollTop) : mouseWorld.y;
+    const startX = handle.handleType === "source" ? (nodeCell?.x ?? node.position.x + node.width) : mouseWorld.x;
+    const startY = handle.handleType === "source" ? (nodeCell?.y ?? connectionHandleY(node, handle.handleId, nodeScrollTop)) : mouseWorld.y;
     const endX = handle.handleType === "source" ? mouseWorld.x : (nodeCell?.x ?? node.position.x);
     const endY = handle.handleType === "source" ? mouseWorld.y : (nodeCell?.y ?? connectionHandleY(node, handle.handleId, nodeScrollTop));
     // 悬停目标由卡片反馈；松手前的自由端始终跟随指针。

@@ -1,3 +1,8 @@
+/* ==========================================================================
+   Canvas Function Nodes — Precision Studio Design System
+   仅作用于画布功能节点（FunctionCard / FunctionSource / Model Panel / Overview）
+   ========================================================================== */
+
 .canvas-function-surface {
     width: calc(100% / var(--canvas-function-scale));
     height: calc(100% / var(--canvas-function-scale));
@@ -5,55 +10,92 @@
     transform-origin: top left;
 }
 
+/* 分类语义色（复用整站节点色阶，克制且具辨识度） */
 [data-function-group="主体与图层"] {
-    --function-ink: var(--cn-type-drawing, var(--foreground));
+    --function-ink: var(--cn-type-drawing, #3b82f6);
 }
 [data-function-group="图片精修"] {
-    --function-ink: var(--cn-type-frame);
+    --function-ink: var(--cn-type-frame, #8b5cf6);
 }
 [data-function-group="电商"] {
-    --function-ink: var(--cn-type-image);
+    --function-ink: var(--cn-type-image, #0ea5e9);
 }
 [data-function-group="模特"] {
-    --function-ink: var(--cn-type-character);
+    --function-ink: var(--cn-type-character, #ec4899);
 }
 [data-function-group="交付"] {
-    --function-ink: var(--cn-type-audio);
+    --function-ink: var(--cn-type-audio, #10b981);
 }
 
+/* 保留浅色静止轮廓契约（参见 test/canvas-function-surface.test.mjs） */
 html:not(.dark) .canvas-node-shell[data-node-state="idle"]:has(> .canvas-function-surface) {
     outline: clamp(1px, calc(1px / var(--canvas-committed-scale, 1)), 5px) solid var(--muted-foreground);
 }
 
+/* 图版色盘：浅色清爽纸感，深色低明度精致暗调（彻底消除刺眼白块） */
+.canvas-palette-card[data-function-group],
+.canvas-function-card[data-tool] {
+    --plate-accent: var(--function-ink, var(--cn-type-frame));
+    --plate-ink: color-mix(in srgb, var(--plate-accent) 32%, var(--foreground));
+    --plate-paper: color-mix(in srgb, var(--plate-accent) 7%, var(--background));
+    --plate-wash: color-mix(in srgb, var(--plate-accent) 16%, var(--surface-hover, var(--muted)));
+    --plate-stage: color-mix(in srgb, var(--plate-accent) 16%, var(--color-neutral-950, #0d0f14));
+    --plate-denim: color-mix(in srgb, var(--cn-type-audio) 32%, var(--plate-stage));
+    --plate-seam: color-mix(in srgb, var(--cn-type-image) 48%, var(--plate-paper));
+    --plate-linen: color-mix(in srgb, var(--cn-type-image) 14%, var(--background));
+    --plate-print: color-mix(in srgb, var(--cn-type-character) 72%, var(--foreground));
+}
+.dark .canvas-palette-card[data-function-group],
+.dark .canvas-function-card[data-tool] {
+    --plate-ink: color-mix(in srgb, var(--plate-accent) 45%, #e5e7eb);
+    --plate-paper: color-mix(in srgb, var(--plate-accent) 10%, #1c1d22);
+    --plate-wash: color-mix(in srgb, var(--plate-accent) 18%, #22242b);
+    --plate-stage: #111216;
+    --plate-linen: color-mix(in srgb, var(--plate-accent) 12%, #1a1c22);
+    --plate-print: color-mix(in srgb, var(--cn-type-character) 65%, #f3f4f6);
+}
+
+/* ==========================================================================
+   缩小概览态（Overview LOD）
+   ========================================================================== */
 .canvas-function-overview {
     container-type: size;
+    position: relative;
     display: flex;
     flex-direction: column;
     justify-content: center;
-    gap: 3%;
+    gap: 4%;
     width: 100%;
     height: 100%;
-    padding-inline: 6%;
+    padding-inline: 8%;
     overflow: hidden;
     border-radius: inherit;
-    background: color-mix(in srgb, var(--function-ink) 9%, transparent);
+    background: linear-gradient(155deg, color-mix(in srgb, var(--function-ink, var(--primary)) 14%, transparent), transparent 62%), var(--cn-panel, var(--background));
     pointer-events: none;
+}
+.canvas-function-overview::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto 0;
+    height: 3px;
+    background: linear-gradient(90deg, var(--function-ink, var(--primary)), color-mix(in srgb, var(--function-ink, var(--primary)) 25%, transparent));
 }
 .canvas-function-overview-kind,
 .canvas-function-overview small {
-    font-size: min(12cqmin, calc(var(--fs-caption) / var(--canvas-committed-scale, 1)));
-    line-height: 1.2;
+    font-size: min(11cqmin, calc(var(--fs-caption) / var(--canvas-committed-scale, 1)));
+    line-height: 1.25;
 }
 .canvas-function-overview-kind {
     display: flex;
     align-items: center;
-    gap: 0.4em;
-    color: color-mix(in srgb, var(--function-ink) 28%, currentColor);
+    gap: 0.45em;
+    font-weight: 550;
+    color: color-mix(in srgb, var(--function-ink, var(--foreground)) 68%, var(--foreground));
 }
 .canvas-function-overview-kind svg {
     display: block;
-    width: 1.4em;
-    height: 1.4em;
+    width: 1.35em;
+    height: 1.35em;
 }
 .canvas-function-overview-kind span:last-child {
     overflow: hidden;
@@ -66,24 +108,27 @@ html:not(.dark) .canvas-node-shell[data-node-state="idle"]:has(> .canvas-functio
     -webkit-line-clamp: 2;
     overflow: hidden;
     overflow-wrap: anywhere;
-    font-size: min(17cqmin, calc(var(--fs-heading) / var(--canvas-committed-scale, 1)));
-    line-height: 1.2;
+    font-size: min(16cqmin, calc(var(--fs-heading) / var(--canvas-committed-scale, 1)));
+    font-weight: 680;
+    letter-spacing: -0.01em;
+    line-height: 1.25;
+}
+.canvas-function-overview small {
+    color: var(--muted-foreground);
 }
 
-.canvas-palette-card[data-function-group],
-.canvas-function-card[data-tool] {
-    --plate-accent: var(--function-ink, var(--cn-type-frame));
-    --plate-ink: color-mix(in srgb, var(--plate-accent) 24%, var(--color-neutral-950));
-    --plate-paper: color-mix(in srgb, var(--plate-accent) 6%, var(--color-neutral-0));
-    --plate-wash: color-mix(in srgb, var(--plate-accent) 32%, var(--color-neutral-50));
-    --plate-stage: color-mix(in srgb, var(--plate-accent) 21%, var(--color-neutral-950));
-    --plate-denim: color-mix(in srgb, var(--cn-type-audio) 37%, var(--plate-stage));
-    --plate-seam: color-mix(in srgb, var(--cn-type-image) 56%, var(--plate-paper));
-    --plate-linen: color-mix(in srgb, var(--cn-type-image) 20%, var(--color-neutral-50));
-    --plate-print: color-mix(in srgb, var(--cn-type-character) 77%, var(--color-neutral-950));
-}
-
+/* ==========================================================================
+   功能节点主卡片骨架
+   ========================================================================== */
 .canvas-function-card {
+    --fn-accent: var(--function-ink, var(--primary));
+    --fn-surface-subtle: color-mix(in srgb, var(--foreground) 3.5%, transparent);
+    --fn-surface-card: color-mix(in srgb, var(--foreground) 4.5%, transparent);
+    --fn-surface-hover: color-mix(in srgb, var(--foreground) 7.5%, transparent);
+    --fn-border-soft: color-mix(in srgb, var(--border) 78%, transparent);
+    --fn-border-strong: color-mix(in srgb, var(--foreground) 16%, transparent);
+
+    position: relative;
     display: flex;
     flex-direction: column;
     inline-size: 100%;
@@ -93,35 +138,200 @@ html:not(.dark) .canvas-node-shell[data-node-state="idle"]:has(> .canvas-functio
     color: var(--foreground);
     font-size: var(--fs-ui);
     line-height: 1.45;
+    background: var(--cn-panel, var(--background));
 }
+.dark .canvas-function-card {
+    --fn-surface-subtle: rgba(255, 255, 255, 0.032);
+    --fn-surface-card: rgba(255, 255, 255, 0.045);
+    --fn-surface-hover: rgba(255, 255, 255, 0.075);
+    --fn-border-soft: rgba(255, 255, 255, 0.085);
+    --fn-border-strong: rgba(255, 255, 255, 0.16);
+    background: linear-gradient(180deg, #1b1c20 0%, #16171a 100%);
+}
+html:not(.dark) .canvas-function-card {
+    --fn-surface-subtle: rgba(15, 23, 42, 0.028);
+    --fn-surface-card: rgba(15, 23, 42, 0.035);
+    --fn-surface-hover: rgba(15, 23, 42, 0.06);
+    --fn-border-soft: rgba(15, 23, 42, 0.09);
+    --fn-border-strong: rgba(15, 23, 42, 0.16);
+    background: linear-gradient(180deg, #ffffff 0%, #fafbfc 100%);
+}
+
+/* 顶部极细分组光丝 */
+.canvas-function-card::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto 0;
+    height: 2px;
+    background: linear-gradient(90deg, color-mix(in srgb, var(--fn-accent) 90%, transparent) 0%, color-mix(in srgb, var(--fn-accent) 38%, transparent) 55%, transparent 100%);
+    pointer-events: none;
+    z-index: 2;
+}
+
+/* ==========================================================================
+   顶部身份栏（Header）
+   ========================================================================== */
+.canvas-function-card > header.canvas-function-header {
+    position: relative;
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 11px;
+    padding: 13px 15px 11px;
+    border-bottom: 1px solid var(--fn-border-soft);
+    background: linear-gradient(110deg, color-mix(in srgb, var(--fn-accent) 8%, transparent) 0%, transparent 56%);
+}
+
+.canvas-function-icon {
+    display: grid;
+    place-items: center;
+    flex: none;
+    inline-size: 34px;
+    block-size: 34px;
+    border-radius: 10px;
+    border: 1px solid color-mix(in srgb, var(--fn-accent) 26%, transparent);
+    color: color-mix(in srgb, var(--fn-accent) 78%, var(--foreground));
+    background: linear-gradient(145deg, color-mix(in srgb, var(--fn-accent) 20%, transparent), color-mix(in srgb, var(--fn-accent) 8%, transparent));
+    box-shadow: inset 0 1px 0 color-mix(in srgb, #ffffff 22%, transparent);
+}
+.canvas-function-icon svg {
+    width: 17px;
+    height: 17px;
+    stroke-width: 1.85;
+}
+
+.canvas-function-heading {
+    min-width: 0;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.canvas-function-title-row {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+}
+.canvas-function-card h2 {
+    margin: 0;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 14px;
+    font-weight: 660;
+    letter-spacing: -0.01em;
+    line-height: 1.3;
+    color: var(--foreground);
+}
+.canvas-function-badge {
+    display: inline-flex;
+    align-items: center;
+    flex: none;
+    height: 18px;
+    padding: 0 6px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    line-height: 1;
+    white-space: nowrap;
+    border: 1px solid var(--fn-border-soft);
+    background: var(--fn-surface-subtle);
+    color: var(--muted-foreground);
+}
+.canvas-function-badge.is-ai {
+    border-color: color-mix(in srgb, var(--fn-accent) 32%, transparent);
+    background: color-mix(in srgb, var(--fn-accent) 13%, transparent);
+    color: color-mix(in srgb, var(--fn-accent) 82%, var(--foreground));
+}
+.canvas-function-badge.is-local {
+    border-color: color-mix(in srgb, var(--status-success, #10b981) 30%, transparent);
+    background: color-mix(in srgb, var(--status-success, #10b981) 12%, transparent);
+    color: color-mix(in srgb, var(--status-success, #10b981) 80%, var(--foreground));
+}
+
+.canvas-function-card > header p {
+    margin: 0;
+    color: var(--muted-foreground);
+    font-size: 11.5px;
+    line-height: 1.38;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+}
+
+/* ==========================================================================
+   内容工作区（Body）
+   ========================================================================== */
 .canvas-function-body {
     display: flex;
     flex: 1 1 0;
     min-block-size: 0;
     flex-direction: column;
-    gap: var(--space-3);
-    padding: var(--space-3) var(--space-4);
+    gap: 10px;
+    padding: 12px 15px 14px;
     overflow-x: hidden;
     overflow-y: auto;
     overscroll-behavior: contain;
-    scrollbar-width: none;
+    scrollbar-width: thin;
+    scrollbar-color: var(--fn-border-strong) transparent;
 }
 .canvas-function-body::-webkit-scrollbar {
-    display: none;
+    width: 4px;
 }
-.studio-controls {
-    display: grid;
-    gap: var(--space-2);
-    border: 0;
-    padding: 0;
+.canvas-function-body::-webkit-scrollbar-thumb {
+    border-radius: 999px;
+    background: var(--fn-border-strong);
+}
+.canvas-function-body::-webkit-scrollbar-track {
+    background: transparent;
+}
+.canvas-function-body:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: -2px;
+}
+.canvas-function-body > * {
+    flex-shrink: 0;
+    min-inline-size: 0;
+}
+.canvas-function-body > .ant-btn {
+    align-self: flex-start;
+}
+
+/* ==========================================================================
+   模型与规格信息数据面板（CanvasFunctionGenerationSettings）
+   ========================================================================== */
+.canvas-function-model-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    order: 10;
+    margin-top: auto;
+    padding: 10px 11px;
+    border-radius: 11px;
+    border: 1px solid color-mix(in srgb, var(--fn-accent) 18%, var(--fn-border-soft));
+    background: linear-gradient(160deg, color-mix(in srgb, var(--fn-accent) 6.5%, transparent) 0%, transparent 65%), var(--fn-surface-card);
     min-width: 0;
 }
-.studio-controls > label:not(.canvas-function-consent) {
+.canvas-function-model-head {
     display: flex;
     align-items: center;
-    flex-wrap: wrap;
-    gap: var(--space-2);
     justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
+}
+.canvas-function-model-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    font-weight: 650;
+    letter-spacing: 0.02em;
+    color: var(--muted-foreground);
+    white-space: nowrap;
 }
 .studio-controls :is(input:not([type]), select, textarea) {
     border: 1px solid var(--border);
@@ -142,49 +352,96 @@ html:not(.dark) .canvas-node-shell[data-node-state="idle"]:has(> .canvas-functio
     flex: 1;
     accent-color: var(--primary);
 }
-.studio-range output {
-    font-variant-numeric: tabular-nums;
+.canvas-function-model-title svg {
+    width: 12.5px;
+    height: 12.5px;
+    color: color-mix(in srgb, var(--fn-accent) 80%, var(--foreground));
+}
+.canvas-function-model-badges {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+}
+.canvas-function-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    height: 18px;
+    padding: 0 6px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 560;
+    line-height: 1;
+    white-space: nowrap;
+    max-width: 140px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.canvas-function-chip svg {
+    width: 10.5px;
+    height: 10.5px;
+    flex: none;
+}
+.canvas-function-chip.is-system {
+    background: var(--fn-surface-hover);
     color: var(--muted-foreground);
 }
-.studio-choices,
-.studio-items {
-    display: flex;
-    gap: var(--space-1);
-    flex-wrap: wrap;
+.canvas-function-chip.is-personal {
+    background: color-mix(in srgb, #3b82f6 14%, transparent);
+    color: color-mix(in srgb, #3b82f6 82%, var(--foreground));
+    border: 1px solid color-mix(in srgb, #3b82f6 26%, transparent);
 }
-.studio-choices button,
-.studio-items li {
-    border: 1px solid var(--border);
-    border-radius: var(--r-md);
-    padding: var(--space-1) var(--space-2);
+.canvas-function-chip.is-price {
+    background: color-mix(in srgb, #f59e0b 14%, transparent);
+    color: color-mix(in srgb, #f59e0b 82%, var(--foreground));
+    border: 1px solid color-mix(in srgb, #f59e0b 26%, transparent);
+    font-variant-numeric: tabular-nums;
 }
-.studio-choices button[aria-pressed="true"] {
-    background: var(--accent);
-    border-color: var(--primary);
-}
-.studio-receipts li {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: var(--space-2);
-    padding-block: var(--space-1);
-    border-bottom: 1px solid var(--border);
-}
+
 .canvas-function-generation-settings {
+    display: flex;
     align-items: center;
     flex-wrap: nowrap;
-    gap: var(--space-1);
+    gap: 6px;
     min-width: 0;
     width: 100%;
     order: 10;
     margin-top: auto;
-    padding-top: var(--space-2);
-    border-top: 1px solid var(--border);
+    padding-top: 0;
+}
+.canvas-function-model-panel .canvas-function-generation-settings {
+    order: 0;
+    margin-top: 0;
+}
+.canvas-function-generation-settings.is-compact {
+    order: 0;
+    margin-top: 0;
+    padding: 0;
 }
 .canvas-function-generation-model {
     min-width: 0;
     max-width: none;
     flex: 1 1 auto;
+}
+.canvas-function-model-panel .canvas-function-generation-model-trigger {
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    min-height: 32px;
+    padding: 4px 8px;
+    border-radius: 8px;
+    border: 1px solid var(--fn-border-soft);
+    background: var(--background);
+    transition:
+        border-color 140ms ease,
+        background-color 140ms ease;
+}
+.canvas-function-model-panel .canvas-function-generation-model-trigger:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--fn-accent) 45%, var(--fn-border-strong));
+    background: var(--background);
 }
 .canvas-function-generation-model-trigger {
     width: 100%;
@@ -196,97 +453,676 @@ html:not(.dark) .canvas-node-shell[data-node-state="idle"]:has(> .canvas-functio
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    font-size: 12px;
+    font-weight: 560;
 }
 .canvas-function-generation-options {
     display: flex;
     flex: 0 0 auto;
     margin-inline-start: auto;
 }
-.canvas-function-body:focus-visible {
-    outline: 2px solid var(--ring);
-    outline-offset: -2px;
+.canvas-function-model-panel .canvas-function-spec-trigger.ant-btn {
+    height: 32px !important;
+    max-width: 126px;
+    padding-inline: 8px !important;
+    border-radius: 8px !important;
+    border: 1px solid var(--fn-border-soft) !important;
+    background: var(--background) !important;
+    color: var(--foreground) !important;
+    font-size: 11.5px !important;
+    font-weight: 520 !important;
 }
-.canvas-function-body > * {
-    flex-shrink: 0;
-    min-inline-size: 0;
+.canvas-function-model-panel .canvas-function-spec-trigger.ant-btn:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--fn-accent) 45%, var(--fn-border-strong)) !important;
+    background: var(--fn-surface-hover) !important;
 }
-.canvas-function-card > header {
+
+.canvas-function-model-specs {
     display: flex;
-    flex: none;
-    align-items: center;
-    gap: var(--space-3);
-    padding: var(--space-4) var(--space-4) var(--space-3);
-    border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+    gap: 5px;
+    min-width: 0;
 }
-.canvas-function-icon {
+.canvas-function-spec-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 21px;
+    padding: 0 7px;
+    border-radius: 6px;
+    border: 1px solid var(--fn-border-soft);
+    background: color-mix(in srgb, var(--background) 78%, transparent);
+    font-size: 11px;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+}
+.canvas-function-spec-pill svg {
+    width: 11px;
+    height: 11px;
+    color: var(--muted-foreground);
+}
+.canvas-function-spec-key {
+    color: var(--muted-foreground);
+    font-weight: 450;
+}
+.canvas-function-spec-pill strong {
+    font-weight: 620;
+    color: var(--foreground);
+}
+.canvas-function-spec-pill.is-accent {
+    border-color: color-mix(in srgb, var(--fn-accent) 34%, transparent);
+    background: color-mix(in srgb, var(--fn-accent) 11%, transparent);
+}
+.canvas-function-spec-pill.is-accent strong {
+    color: color-mix(in srgb, var(--fn-accent) 85%, var(--foreground));
+}
+.canvas-function-spec-pill.is-capability {
+    border-color: color-mix(in srgb, #10b981 26%, transparent);
+    background: color-mix(in srgb, #10b981 10%, transparent);
+}
+.canvas-function-spec-pill.is-capability svg,
+.canvas-function-spec-pill.is-capability strong {
+    color: color-mix(in srgb, #10b981 80%, var(--foreground));
+}
+
+.canvas-function-model-empty {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    color: var(--muted-foreground);
+}
+.canvas-function-model-empty svg {
+    width: 12px;
+    height: 12px;
+    opacity: 0.7;
+}
+
+.canvas-function-model-warning {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    margin: 0;
+    padding: 6px 8px;
+    border-radius: 7px;
+    border: 1px solid color-mix(in srgb, var(--status-warning, #f59e0b) 34%, transparent);
+    background: color-mix(in srgb, var(--status-warning, #f59e0b) 10%, transparent);
+    color: color-mix(in srgb, var(--status-warning, #f59e0b) 85%, var(--foreground));
+    font-size: 11px;
+    line-height: 1.35;
+}
+.canvas-function-model-warning svg {
+    width: 13px;
+    height: 13px;
+    flex: none;
+    margin-top: 1px;
+}
+
+.canvas-function-local-strip {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 10px;
+    border-radius: 9px;
+    border: 1px solid var(--fn-border-soft);
+    background: var(--fn-surface-subtle);
+    font-size: 11px;
+}
+.canvas-function-local-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex: none;
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-weight: 600;
+    background: color-mix(in srgb, var(--status-success, #10b981) 13%, transparent);
+    color: color-mix(in srgb, var(--status-success, #10b981) 82%, var(--foreground));
+}
+.canvas-function-local-badge svg {
+    width: 11px;
+    height: 11px;
+}
+.canvas-function-local-detail {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--muted-foreground);
+}
+
+/* ==========================================================================
+   输入素材槽位（FunctionSource）
+   ========================================================================== */
+.canvas-function-source {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: 11px;
+    border: 1px dashed var(--fn-border-strong);
+    background: var(--fn-surface-subtle);
+    transition:
+        border-color 150ms ease,
+        background-color 150ms ease;
+}
+.canvas-function-source[data-connected="true"] {
+    border-style: solid;
+    border-color: color-mix(in srgb, var(--fn-accent) 24%, var(--fn-border-soft));
+    background: var(--fn-surface-card);
+}
+
+.canvas-function-thumbnail {
     display: grid;
     place-items: center;
     flex: none;
-    inline-size: 2.25rem;
-    block-size: 2.25rem;
-    border-radius: var(--r-md);
-    color: color-mix(in srgb, var(--function-ink, var(--foreground)) 62%, var(--foreground));
-    background: color-mix(in srgb, var(--function-ink, var(--foreground)) 15%, transparent);
+    width: 46px;
+    height: 46px;
+    border-radius: 8px;
+    overflow: hidden;
+    border: 1px solid var(--fn-border-soft);
+    background: var(--fn-surface-hover);
+    color: var(--muted-foreground);
 }
-.canvas-function-icon svg {
-    width: 1.125rem;
-    height: 1.125rem;
+.canvas-function-source[data-connected="true"] .canvas-function-thumbnail {
+    background:
+        repeating-conic-gradient(color-mix(in srgb, var(--foreground) 5%, transparent) 0 25%, transparent 0 50%) 0 0 / 10px 10px,
+        var(--background);
 }
-.canvas-function-card h2 {
-    margin: 0;
-    font-size: var(--fs-heading-lg);
-    font-weight: 650;
-    line-height: 1.35;
+.canvas-function-thumbnail > svg {
+    width: 18px;
+    height: 18px;
+    stroke-width: 1.6;
+    opacity: 0.65;
 }
-.canvas-function-card > header p {
+.canvas-function-thumbnail > .cached-resource-image-shell {
+    width: 100%;
+    height: 100%;
+}
+
+.canvas-function-source-main {
+    min-width: 0;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+.canvas-function-source-meta {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+.canvas-function-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
     margin: 0;
     color: var(--muted-foreground);
-    font-size: var(--fs-caption);
+    font-size: 11px;
+    font-weight: 560;
+    line-height: 1.2;
 }
-.canvas-function-card[data-tool] > header {
-    justify-content: space-between;
-    padding-block: var(--space-3);
-    background: linear-gradient(105deg, var(--background) 45%, color-mix(in srgb, var(--plate-accent) 12%, var(--background)));
-}
-.canvas-function-card[data-tool] > header h2 {
-    font-size: var(--fs-heading-lg);
-    font-weight: 700;
-}
-.canvas-function-card[data-tool] > header .function-diagram {
+.canvas-function-dot {
+    width: 6px;
+    height: 6px;
     flex: none;
-    width: var(--space-16);
-    height: var(--space-10);
-    border-radius: var(--r-sm);
-    background: var(--plate-wash);
+    border-radius: 999px;
+    background: var(--muted-foreground);
+    opacity: 0.45;
 }
-.canvas-function-card[data-tool] > header .fabric-plate {
-    height: var(--space-8);
+.canvas-function-source[data-connected="true"] .canvas-function-dot {
+    background: var(--status-success, #10b981);
+    opacity: 1;
+    box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--status-success, #10b981) 20%, transparent);
 }
+.canvas-function-source-tag {
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--fn-surface-hover);
+    color: var(--muted-foreground);
+    font-size: 10px;
+    font-weight: 550;
+}
+.canvas-function-source-dim {
+    margin-inline-start: auto;
+    font-size: 10.5px;
+    color: var(--muted-foreground);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.canvas-function-source p,
+.canvas-function-source-title {
+    margin: 0;
+    font-size: 12.5px;
+    font-weight: 560;
+    color: var(--foreground);
+}
+.canvas-function-source-title.is-empty {
+    font-weight: 450;
+    color: var(--muted-foreground);
+}
+.canvas-function-source select {
+    width: 100%;
+    min-height: 28px;
+}
+
+/* 连线计数辅助条 */
+.canvas-function-wire-hint {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 0 2px;
+    font-size: 11px;
+    color: var(--muted-foreground);
+    font-variant-numeric: tabular-nums;
+}
+
+.canvas-function-flow-swap {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 4px 8px;
+    border-radius: 8px;
+    border: 1px dashed color-mix(in srgb, var(--fn-accent) 28%, var(--fn-border-soft));
+    background: color-mix(in srgb, var(--fn-accent) 6%, transparent);
+    font-size: 11px;
+    color: var(--muted-foreground);
+}
+.canvas-function-flow-indicator {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    color: color-mix(in srgb, var(--fn-accent) 82%, var(--foreground));
+    font-weight: 560;
+}
+.canvas-function-swap-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex: none;
+    height: 24px;
+    padding: 0 8px;
+    border-radius: 6px;
+    border: 1px solid var(--fn-border-strong);
+    background: var(--background);
+    color: var(--foreground);
+    font-size: 11px;
+    font-weight: 560;
+    cursor: pointer;
+    transition:
+        border-color 140ms ease,
+        background-color 140ms ease;
+}
+.canvas-function-swap-btn:hover {
+    border-color: color-mix(in srgb, var(--fn-accent) 55%, transparent);
+    background: color-mix(in srgb, var(--fn-accent) 10%, var(--background));
+}
+
+/* ==========================================================================
+   统一 AI 文本模型分析与文案填写卡（CanvasFunctionTextAssist）
+   ========================================================================== */
+.canvas-function-text-assist {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    padding: 9px 10px;
+    border-radius: 10px;
+    border: 1px solid color-mix(in srgb, #6366f1 22%, var(--fn-border-soft, var(--border)));
+    background: linear-gradient(150deg, color-mix(in srgb, #6366f1 8%, transparent) 0%, transparent 64%), var(--fn-surface-card, color-mix(in srgb, var(--foreground) 3.5%, transparent));
+    min-width: 0;
+}
+.canvas-function-text-assist.is-card {
+    padding: 10px 11px;
+    border-radius: 11px;
+}
+.canvas-function-text-assist-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    min-width: 0;
+}
+.canvas-function-text-assist-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    font-weight: 620;
+    color: var(--foreground);
+    white-space: nowrap;
+}
+.canvas-function-text-assist-title svg {
+    width: 12px;
+    height: 12px;
+    color: #818cf8;
+    flex: none;
+}
+.canvas-function-text-assist-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+.canvas-function-text-assist-picker {
+    min-width: 0;
+    flex: 1;
+}
+.canvas-function-text-assist-btn {
+    flex: none;
+    border-radius: 8px !important;
+    font-size: 11.5px !important;
+    font-weight: 600 !important;
+    height: 30px !important;
+    padding-inline: 10px !important;
+}
+.canvas-function-text-assist-tip {
+    margin: 0;
+    font-size: 10.5px;
+    line-height: 1.4;
+    color: var(--status-warning, #f59e0b);
+}
+
+/* ==========================================================================
+   表单控件、选项胶囊、分段切换器、滑杆、清单
+   ========================================================================== */
+.studio-controls {
+    display: grid;
+    gap: 9px;
+    border: 0;
+    margin: 0;
+    padding: 0;
+    min-width: 0;
+}
+.studio-controls > label:not(.canvas-function-consent) {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    justify-content: space-between;
+    font-size: 12px;
+    font-weight: 520;
+    color: var(--muted-foreground);
+}
+.studio-controls-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+}
+.studio-controls-row > label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    font-size: 11.5px;
+    font-weight: 520;
+    color: var(--muted-foreground);
+}
+.studio-controls-row > label select {
+    width: 100%;
+}
+
+/* 统一精美原生 select & input 样式 */
+.canvas-function-card select,
+.studio-controls :is(input:not([type]), input[type="text"], select) {
+    min-width: 0;
+    max-width: 100%;
+    min-height: 32px;
+    border: 1px solid var(--fn-border-soft);
+    border-radius: 8px;
+    background-color: var(--background);
+    color: var(--foreground);
+    padding: 5px 10px;
+    font-size: 12px;
+    line-height: 1.35;
+    transition:
+        border-color 140ms ease,
+        box-shadow 140ms ease;
+}
+.canvas-function-card select {
+    padding-right: 26px;
+    text-overflow: ellipsis;
+    cursor: pointer;
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238c93a3' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 8px center;
+}
+.canvas-function-card select:hover:not(:disabled),
+.studio-controls :is(input:not([type]), input[type="text"]):hover:not(:disabled) {
+    border-color: var(--fn-border-strong);
+}
+.canvas-function-card select:focus,
+.studio-controls :is(input:not([type]), input[type="text"]):focus {
+    outline: none;
+    border-color: color-mix(in srgb, var(--fn-accent) 70%, var(--primary));
+    box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--fn-accent) 16%, transparent);
+}
+.canvas-function-card :is(select, input, button):focus-visible {
+    outline: 2px solid color-mix(in srgb, var(--fn-accent) 75%, var(--primary));
+    outline-offset: 1px;
+}
+
+.studio-controls input:not([type]),
+.studio-controls input[type="text"] {
+    flex: 1 0 100%;
+    min-width: 0;
+}
+
+/* 处理方式分段切换器（AI 模型 vs 本地处理） */
+.canvas-function-mode-switch {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 3px;
+    padding: 3px;
+    border-radius: 9px;
+    border: 1px solid var(--fn-border-soft);
+    background: var(--fn-surface-subtle);
+}
+.canvas-function-mode-switch button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    height: 27px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 6.5px;
+    background: transparent;
+    color: var(--muted-foreground);
+    font-size: 11.5px;
+    font-weight: 560;
+    cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    transition:
+        background-color 140ms ease,
+        color 140ms ease,
+        box-shadow 140ms ease;
+}
+.canvas-function-mode-switch button:hover:not(:disabled) {
+    color: var(--foreground);
+}
+.canvas-function-mode-switch button[aria-pressed="true"] {
+    background: var(--background);
+    color: var(--foreground);
+    font-weight: 640;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
+}
+.canvas-function-mode-switch button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+/* 滑杆控件 */
+.studio-range {
+    display: grid !important;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 10px;
+    border-radius: 9px;
+    border: 1px solid var(--fn-border-soft);
+    background: var(--fn-surface-subtle);
+}
+.studio-range > span {
+    font-size: 11.5px;
+    color: var(--muted-foreground);
+    white-space: nowrap;
+}
+.studio-range input {
+    min-width: 0;
+    width: 100%;
+    height: 4px;
+    accent-color: var(--fn-accent);
+    cursor: pointer;
+}
+.studio-range output {
+    min-width: 3.2em;
+    text-align: right;
+    padding: 1px 6px;
+    border-radius: 5px;
+    background: var(--fn-surface-hover);
+    font-size: 11px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--foreground);
+}
+
+/* 选项胶囊 & 单品标签 */
+.studio-choices,
+.studio-items {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.studio-choices button,
+.studio-items li {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    border: 1px solid var(--fn-border-soft);
+    border-radius: 8px;
+    background: var(--fn-surface-subtle);
+    color: var(--foreground);
+    padding: 4px 10px;
+    font-size: 11.5px;
+    font-weight: 540;
+    transition:
+        border-color 140ms ease,
+        background-color 140ms ease,
+        color 140ms ease;
+}
+.studio-choices button {
+    cursor: pointer;
+}
+.studio-choices button:hover:not(:disabled) {
+    border-color: var(--fn-border-strong);
+    background: var(--fn-surface-hover);
+}
+.studio-choices button[aria-pressed="true"] {
+    background: color-mix(in srgb, var(--fn-accent) 15%, transparent);
+    border-color: color-mix(in srgb, var(--fn-accent) 55%, transparent);
+    color: color-mix(in srgb, var(--fn-accent) 88%, var(--foreground));
+    font-weight: 640;
+}
+
+/* 冻结草稿方案清单 */
+.studio-receipts {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.studio-receipts li {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 9px;
+    border: 1px solid var(--fn-border-soft);
+    background: var(--fn-surface-card);
+    font-size: 12px;
+}
+.studio-receipts li > span:first-child {
+    font-weight: 580;
+}
+.studio-receipts li > span:nth-child(2) {
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: var(--fn-surface-hover);
+    color: var(--muted-foreground);
+    font-size: 11px;
+}
+
+/* 授权确认勾选卡片 */
+.canvas-function-consent {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 9px;
+    border: 1px solid var(--fn-border-soft);
+    background: var(--fn-surface-subtle);
+    color: var(--muted-foreground);
+    font-size: 11.5px;
+    line-height: 1.4;
+    cursor: pointer;
+    transition:
+        border-color 140ms ease,
+        background-color 140ms ease;
+}
+.canvas-function-consent:has(input:checked) {
+    border-color: color-mix(in srgb, var(--fn-accent) 36%, transparent);
+    background: color-mix(in srgb, var(--fn-accent) 7%, transparent);
+    color: var(--foreground);
+}
+.canvas-function-consent input {
+    flex: none;
+    margin-top: 2px;
+    accent-color: var(--fn-accent);
+}
+
+/* ==========================================================================
+   局部修改预览区（LocalEdit）
+   ========================================================================== */
 .canvas-function-body > :is(.local-edit-guide, .local-edit-source) {
     flex: 1 0 auto;
     margin: 0;
 }
 .local-edit-guide,
 .local-edit-film {
-    border-radius: var(--r-md);
+    border-radius: 11px;
     overflow: hidden;
+    border: 1px solid var(--fn-border-soft);
     background-color: var(--plate-stage);
-    color: var(--plate-paper);
-    background-image: linear-gradient(color-mix(in srgb, var(--plate-accent) 10%, transparent) 1px, transparent 1px), linear-gradient(90deg, color-mix(in srgb, var(--plate-accent) 10%, transparent) 1px, transparent 1px);
-    background-size: 1.25rem 1.25rem;
+    color: #f3f4f6;
+    background-image: linear-gradient(color-mix(in srgb, var(--plate-accent) 12%, transparent) 1px, transparent 1px), linear-gradient(90deg, color-mix(in srgb, var(--plate-accent) 12%, transparent) 1px, transparent 1px);
+    background-size: 18px 18px;
 }
 .local-edit-guide {
     display: flex;
     flex-direction: column;
     justify-content: center;
     align-items: center;
-    gap: var(--space-1);
-    padding: var(--space-2);
+    gap: 6px;
+    padding: 14px 12px;
     text-align: center;
 }
 .local-edit-wiring {
-    width: min(13.5rem, 90%);
-    height: var(--space-16);
+    width: min(13rem, 88%);
+    height: 58px;
     color: var(--plate-ink);
 }
 .local-edit-guide figcaption {
@@ -294,21 +1130,23 @@ html:not(.dark) .canvas-node-shell[data-node-state="idle"]:has(> .canvas-functio
     gap: 2px;
 }
 .local-edit-guide figcaption strong {
-    font-size: var(--fs-body);
+    font-size: 12.5px;
+    font-weight: 620;
+    color: #f8fafc;
 }
 .local-edit-guide figcaption span {
-    font-size: var(--fs-caption);
-    color: var(--plate-wash);
+    font-size: 11px;
+    color: rgba(226, 232, 240, 0.72);
 }
 .local-edit-source {
     display: flex;
     flex-direction: column;
-    gap: var(--space-1);
+    gap: 6px;
     min-width: 0;
 }
 .local-edit-film {
     position: relative;
-    flex: 1 0 4.25rem;
+    flex: 1 0 6.5rem;
 }
 .local-edit-film > :is(img, svg, .cached-resource-image-shell) {
     position: absolute;
@@ -334,185 +1172,93 @@ html:not(.dark) .canvas-node-shell[data-node-state="idle"]:has(> .canvas-functio
     display: flex;
     align-items: baseline;
     justify-content: space-between;
-    gap: var(--space-2);
+    gap: 8px;
+    padding: 0 2px;
 }
 .local-edit-source figcaption > strong {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-weight: 550;
+    font-size: 12px;
+    font-weight: 580;
 }
 .local-edit-source figcaption > span {
     flex: none;
-    font-size: var(--fs-caption);
+    font-size: 11px;
     color: var(--muted-foreground);
     font-variant-numeric: tabular-nums;
 }
 .local-edit-record {
-    font-size: var(--fs-caption);
+    padding: 8px 10px;
+    border-radius: 9px;
+    border: 1px solid var(--fn-border-soft);
+    background: var(--fn-surface-subtle);
+    font-size: 11.5px;
 }
 .local-edit-record p {
-    margin: var(--space-1) 0 0;
+    margin: 4px 0 0;
     color: var(--muted-foreground);
 }
 .local-edit-state {
     display: inline-flex;
     align-items: center;
-    gap: var(--space-2);
+    gap: 6px;
 }
 .local-edit-state::before {
     content: "";
-    width: 0.5rem;
-    height: 0.5rem;
+    width: 7px;
+    height: 7px;
     border: 1.5px solid currentColor;
     border-radius: 50%;
 }
 .local-edit-state[data-connected="true"]::before {
-    background: var(--status-success);
-    border-color: var(--status-success);
+    background: var(--status-success, #10b981);
+    border-color: var(--status-success, #10b981);
+    box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--status-success, #10b981) 20%, transparent);
 }
-.canvas-function-card select {
-    min-width: 0;
-    max-width: 100%;
-    min-height: 2rem;
-}
-.canvas-function-card :is(select, input, button):focus-visible {
-    outline: 2px solid var(--primary);
-    outline-offset: 2px;
-}
-.canvas-function-body > .ant-btn {
-    align-self: flex-start;
-}
-.canvas-function-card > footer {
-    display: flex;
-    flex: none;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: flex-end;
-    gap: var(--space-2);
-    padding: var(--space-3) var(--space-4);
-    border-top: 1px solid var(--border);
-}
-.canvas-function-card > footer > .ant-btn {
-    max-width: 100%;
-}
-.canvas-function-card > footer > label {
-    flex-basis: 100%;
-}
-.canvas-function-card > footer > [role="status"] {
-    flex: 1 1 auto;
-    color: var(--muted-foreground);
-    font-size: var(--fs-caption);
-}
-.canvas-function-source {
-    display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    padding: var(--space-2);
-    border: 1px solid var(--border);
-    border-radius: var(--r-lg);
-}
-.canvas-function-thumbnail {
-    display: grid;
-    place-items: center;
-    flex: none;
-    width: var(--space-12);
-    height: var(--space-12);
-    border-radius: var(--r-md);
-    overflow: hidden;
-    background: var(--surface-hover);
-    color: var(--muted-foreground);
-}
-.canvas-function-thumbnail > svg {
-    width: var(--space-5);
-    height: var(--space-5);
-    stroke-width: 1.5;
-}
-.canvas-function-thumbnail > .cached-resource-image-shell {
-    width: 100%;
-    height: 100%;
-}
-.canvas-function-label {
-    display: block;
-    margin-bottom: var(--space-1);
-    color: var(--muted-foreground);
-    font-size: var(--fs-caption);
-}
-.canvas-function-source p {
-    margin: 0;
-    font-weight: 550;
-}
-.canvas-function-source select {
-    width: 100%;
-    min-height: var(--space-7);
-}
-.canvas-function-body select {
-    text-overflow: ellipsis;
-}
-.canvas-function-consent {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--space-2);
-    color: var(--muted-foreground);
-    font-size: var(--fs-caption);
-}
-.canvas-function-consent input {
-    flex: none;
-    margin-top: 0.2em;
-    accent-color: var(--primary);
-}
+
+/* ==========================================================================
+   批次变体列表、详情页分屏、印花预览、通用媒体容器、调色滑杆
+   ========================================================================== */
 .canvas-function-batch {
     display: flex;
     flex: 1 0 auto;
     flex-direction: column;
-    gap: var(--space-2);
-    padding: var(--space-3);
-    border-radius: var(--r-lg);
-    background: var(--surface-hover);
+    gap: 8px;
+    padding: 10px 11px;
+    border-radius: 11px;
+    border: 1px solid var(--fn-border-soft);
+    background: var(--fn-surface-subtle);
 }
 .canvas-function-batch > header {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: var(--space-2);
+    gap: 8px;
+    font-size: 12px;
+}
+.canvas-function-batch > header > strong {
+    font-weight: 620;
 }
 .canvas-function-batch > header > span {
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: var(--fn-surface-hover);
     color: var(--muted-foreground);
-    font-size: var(--fs-caption);
+    font-size: 11px;
     font-variant-numeric: tabular-nums;
-}
-.canvas-function-batch > .canvas-function-connect {
-    align-self: flex-start;
-    margin-top: auto;
-}
-.canvas-function-connect {
-    display: inline-flex;
-    max-width: 100%;
-    align-items: center;
-    gap: var(--space-1);
-    color: var(--foreground);
-}
-.canvas-function-connect select {
-    min-height: var(--space-7);
-    width: auto;
-    max-width: 12rem;
-    background: var(--background);
-    border: 1px solid var(--border);
-    border-radius: var(--r-md);
-    padding-inline: var(--space-2);
-    font-size: var(--fs-caption);
 }
 .canvas-function-batch-empty {
     flex: 1;
     display: grid;
     align-content: center;
     justify-items: center;
-    gap: var(--space-1);
-    padding: var(--space-2);
-    border: 1px dashed var(--border);
-    border-radius: var(--r-md);
+    gap: 5px;
+    padding: 12px 10px;
+    border: 1px dashed var(--fn-border-strong);
+    border-radius: 8px;
     color: var(--muted-foreground);
-    font-size: var(--fs-caption);
+    font-size: 11.5px;
     text-align: center;
 }
 .canvas-function-variant-thumb {
@@ -520,57 +1266,72 @@ html:not(.dark) .canvas-node-shell[data-node-state="idle"]:has(> .canvas-functio
     flex: none;
     place-items: center;
     overflow: hidden;
-    height: var(--space-8);
-    width: var(--space-8);
-    border-radius: var(--r-sm);
-    background: var(--surface-hover);
+    height: 30px;
+    width: 30px;
+    border-radius: 6px;
+    border: 1px solid var(--fn-border-soft);
+    background: var(--background);
 }
 .canvas-function-variant-thumb > .cached-resource-image-shell {
     height: 100%;
     width: 100%;
 }
+
 .canvas-function-sheet {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--space-2);
+    gap: 7px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
 }
 .canvas-function-sheet li {
     display: grid;
     align-content: space-between;
-    gap: var(--space-3);
-    padding: var(--space-3);
-    border-radius: var(--r-md);
-    background: var(--surface-hover);
+    gap: 10px;
+    padding: 9px 10px;
+    border-radius: 9px;
+    border: 1px solid var(--fn-border-soft);
+    background: var(--fn-surface-card);
+    font-size: 12px;
+    font-weight: 560;
 }
 .canvas-function-sheet li span {
-    font-size: var(--fs-caption);
-    color: var(--muted-foreground);
+    font-size: 10.5px;
+    font-weight: 650;
+    color: color-mix(in srgb, var(--fn-accent) 78%, var(--muted-foreground));
     font-variant-numeric: tabular-nums;
 }
+
 .canvas-function-print {
     display: flex;
     flex: 1 0 auto;
     flex-direction: column;
-    gap: var(--space-1);
+    gap: 6px;
+    margin: 0;
 }
 .canvas-function-print-preview {
     position: relative;
     display: grid;
     place-items: center;
-    flex: 1 0 5rem;
+    flex: 1 0 6.5rem;
     overflow: hidden;
-    border: 1px solid var(--border);
-    border-radius: var(--r-lg);
-    background: repeating-conic-gradient(var(--user-surface-muted) 0 25%, var(--user-surface) 0 50%) 0 0 / 16px 16px;
+    border: 1px solid var(--fn-border-soft);
+    border-radius: 11px;
+    background:
+        repeating-conic-gradient(color-mix(in srgb, var(--foreground) 6%, transparent) 0 25%, transparent 0 50%) 0 0 / 14px 14px,
+        var(--fn-surface-subtle);
 }
 .canvas-function-print :is(figcaption, p) {
-    font-size: var(--fs-caption);
+    font-size: 11.5px;
     color: var(--muted-foreground);
 }
+
 .canvas-function-well {
-    padding: 0.75rem;
-    border-radius: var(--r-md);
-    background: var(--muted);
+    padding: 10px 11px;
+    border-radius: 10px;
+    border: 1px solid var(--fn-border-soft);
+    background: var(--fn-surface-card);
 }
 .canvas-function-well p {
     margin-block: 0;
@@ -578,29 +1339,33 @@ html:not(.dark) .canvas-node-shell[data-node-state="idle"]:has(> .canvas-functio
 .canvas-edge-counts {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.25rem 1rem;
-    margin-top: 0.5rem;
+    gap: 5px 14px;
+    margin: 8px 0 0;
 }
 .canvas-edge-counts > div {
     display: flex;
     justify-content: space-between;
-    gap: 0.25rem;
+    gap: 4px;
+    font-size: 11.5px;
 }
 .canvas-edge-counts dt {
     color: var(--muted-foreground);
 }
 .canvas-edge-counts dd {
     margin: 0;
+    font-weight: 600;
     font-variant-numeric: tabular-nums;
 }
+
 .canvas-function-photo {
     display: grid;
     place-items: center;
     position: relative;
-    block-size: clamp(6rem, 33%, 12rem);
+    block-size: clamp(6.5rem, 36%, 12.5rem);
     overflow: hidden;
-    background: var(--muted);
-    border-radius: var(--r-md);
+    border: 1px solid var(--fn-border-soft);
+    background: var(--fn-surface-subtle);
+    border-radius: 11px;
     color: var(--muted-foreground);
 }
 .canvas-function-photo :is(img, video) {
@@ -616,26 +1381,524 @@ html:not(.dark) .canvas-node-shell[data-node-state="idle"]:has(> .canvas-functio
     height: 100%;
     min-height: 0;
 }
+
 .canvas-function-sliders {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
-    gap: 0.55rem 1rem;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    border: 0;
+    margin: 0;
+    padding: 0;
 }
 .canvas-function-sliders label {
     min-width: 0;
+    padding: 7px 9px;
+    border-radius: 9px;
+    border: 1px solid var(--fn-border-soft);
+    background: var(--fn-surface-subtle);
 }
 .canvas-function-sliders label > span {
     display: flex;
     justify-content: space-between;
-    gap: 0.5rem;
+    gap: 6px;
+    font-size: 11.5px;
+    color: var(--muted-foreground);
 }
 .canvas-function-sliders output {
-    color: var(--muted-foreground);
+    color: var(--foreground);
+    font-weight: 600;
     font-variant-numeric: tabular-nums;
 }
 .canvas-function-sliders input {
     display: block;
     width: 100%;
-    min-height: 1.4rem;
-    accent-color: var(--primary);
+    min-height: 1.35rem;
+    margin-top: 2px;
+    accent-color: var(--fn-accent);
+    cursor: pointer;
+}
+
+/* 复选行卡片（商品裂变背景、SKU 尺寸、批量草稿行） */
+.canvas-function-check-card {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 10px;
+    border-radius: 9px;
+    border: 1px solid var(--fn-border-soft);
+    background: var(--fn-surface-subtle);
+    font-size: 12px;
+    cursor: pointer;
+    transition:
+        border-color 140ms ease,
+        background-color 140ms ease;
+}
+.canvas-function-check-card:hover {
+    border-color: var(--fn-border-strong);
+    background: var(--fn-surface-hover);
+}
+.canvas-function-check-card:has(input:checked) {
+    border-color: color-mix(in srgb, var(--fn-accent) 44%, transparent);
+    background: color-mix(in srgb, var(--fn-accent) 8%, transparent);
+}
+.canvas-function-check-card input[type="checkbox"],
+.canvas-function-check-card input[type="radio"] {
+    accent-color: var(--fn-accent);
+}
+
+/* ==========================================================================
+   底部固定执行栏（Footer）
+   ========================================================================== */
+.canvas-function-card > footer,
+.canvas-function-footer {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 10px 15px 12px;
+    border-top: 1px solid var(--fn-border-soft);
+    background: var(--fn-surface-subtle);
+}
+.canvas-function-card > footer > .ant-btn {
+    max-width: 100%;
+    border-radius: 8px;
+    font-weight: 560;
+}
+.canvas-function-card > footer > label {
+    flex-basis: 100%;
+}
+.canvas-function-card > footer > [role="status"] {
+    flex: 1 1 auto;
+    min-width: 0;
+    color: var(--muted-foreground);
+    font-size: 11.5px;
+    line-height: 1.35;
+}
+
+/* ==========================================================================
+   批量创作表旗舰工作台（CanvasBatchTableNode · 随节点尺寸等比舒展）
+   ========================================================================== */
+.canvas-batch-workbench {
+    --batch-accent: #6366f1;
+    --batch-border: color-mix(in srgb, var(--foreground) 10%, transparent);
+    --batch-border-strong: color-mix(in srgb, var(--foreground) 16%, transparent);
+    --batch-surface-top: color-mix(in srgb, var(--foreground) 3.5%, var(--card));
+    --batch-surface-subtle: color-mix(in srgb, var(--foreground) 2.5%, transparent);
+    --batch-surface-card: color-mix(in srgb, var(--foreground) 4.8%, transparent);
+    --batch-surface-hover: color-mix(in srgb, var(--foreground) 7.5%, transparent);
+    container-type: size;
+    container-name: batch-workbench;
+    font-size: clamp(13.5px, 1.2cqw, 18px);
+    background: var(--card);
+    border-radius: inherit;
+}
+
+.canvas-batch-workbench::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto 0;
+    height: 3px;
+    border-radius: inherit;
+    background: linear-gradient(90deg, color-mix(in srgb, var(--batch-accent) 95%, transparent) 0%, color-mix(in srgb, #a855f7 68%, transparent) 45%, transparent 90%);
+    pointer-events: none;
+    z-index: 3;
+}
+
+.canvas-batch-workbench-header {
+    border-bottom: 1px solid var(--batch-border);
+    background: linear-gradient(125deg, color-mix(in srgb, var(--batch-accent) 9%, transparent) 0%, transparent 48%), var(--batch-surface-top);
+}
+
+.canvas-batch-topbar {
+    min-height: clamp(54px, 4.6cqw, 68px);
+    padding: 10px 18px;
+}
+
+.canvas-batch-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    flex: none;
+    padding-right: 6px;
+}
+
+.canvas-batch-brand-icon {
+    display: grid;
+    place-items: center;
+    width: clamp(32px, 2.8cqw, 40px);
+    height: clamp(32px, 2.8cqw, 40px);
+    border-radius: 10px;
+    border: 1px solid color-mix(in srgb, var(--batch-accent) 32%, transparent);
+    background: linear-gradient(145deg, color-mix(in srgb, var(--batch-accent) 26%, transparent), color-mix(in srgb, var(--batch-accent) 10%, transparent));
+    color: color-mix(in srgb, var(--batch-accent) 85%, var(--foreground));
+}
+
+.canvas-batch-brand-title {
+    font-size: clamp(15px, 1.45cqw, 20px);
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    color: var(--foreground);
+    white-space: nowrap;
+}
+
+.canvas-batch-segmented {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 4px;
+    border-radius: 11px;
+    border: 1px solid var(--batch-border);
+    background: color-mix(in srgb, var(--background) 82%, transparent);
+}
+
+.canvas-batch-segmented.is-compact {
+    padding: 3px;
+    border-radius: 9px;
+}
+
+.canvas-batch-segmented-item {
+    border: 0;
+    background: transparent;
+    color: var(--muted-foreground);
+    font-size: clamp(12.5px, 1.1cqw, 15.5px);
+    font-weight: 560;
+    line-height: 1;
+    padding: clamp(7px, 0.7cqw, 10px) clamp(11px, 1.05cqw, 15px);
+    border-radius: 8px;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+        background-color 140ms ease,
+        color 140ms ease,
+        box-shadow 140ms ease;
+}
+
+.canvas-batch-segmented.is-compact .canvas-batch-segmented-item {
+    min-width: 30px;
+    padding: 5px 9px;
+    border-radius: 6px;
+    font-size: clamp(12px, 1cqw, 14px);
+}
+
+.canvas-batch-segmented-item:hover:not(:disabled):not(.is-selected) {
+    color: var(--foreground);
+    background: var(--batch-surface-hover);
+}
+
+.canvas-batch-segmented-item.is-selected {
+    background: var(--foreground);
+    color: var(--background);
+    font-weight: 650;
+    box-shadow: 0 3px 10px -2px color-mix(in srgb, var(--foreground) 34%, transparent);
+}
+
+.canvas-batch-segmented-item:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.canvas-batch-metrics {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    height: clamp(32px, 2.8cqw, 40px);
+    padding: 0 13px;
+    border-radius: 999px;
+    border: 1px solid var(--batch-border);
+    background: var(--batch-surface-subtle);
+    font-size: clamp(12.5px, 1.05cqw, 15px);
+    color: var(--muted-foreground);
+}
+
+.canvas-batch-metrics strong {
+    color: var(--foreground);
+    font-weight: 680;
+}
+
+.canvas-batch-metrics-sep {
+    width: 4px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--batch-border-strong);
+}
+
+.canvas-batch-ghost-btn {
+    height: clamp(34px, 3cqw, 42px) !important;
+    padding-inline: 14px !important;
+    border-radius: 9px !important;
+    border-color: var(--batch-border-strong) !important;
+    background: var(--batch-surface-card) !important;
+    font-size: clamp(12.5px, 1.08cqw, 15px) !important;
+    font-weight: 560 !important;
+}
+
+.canvas-batch-run-btn {
+    height: clamp(34px, 3cqw, 42px) !important;
+    padding-inline: 16px !important;
+    border-radius: 9px !important;
+    font-size: clamp(13px, 1.12cqw, 15.5px) !important;
+    font-weight: 640 !important;
+}
+
+.canvas-batch-control-strip {
+    border-top: 1px solid var(--batch-border);
+    background: var(--batch-surface-subtle);
+    padding: 10px 18px;
+    gap: 12px;
+}
+
+.canvas-batch-pill-control {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: clamp(36px, 3.2cqw, 44px);
+    padding: 0 10px 0 12px;
+    border-radius: 10px;
+    border: 1px solid var(--batch-border);
+    background: color-mix(in srgb, var(--background) 74%, transparent);
+    color: var(--muted-foreground);
+    font-size: clamp(12.5px, 1.05cqw, 15px);
+}
+
+.canvas-batch-pill-label {
+    font-weight: 560;
+    white-space: nowrap;
+}
+
+.canvas-batch-stepper-btn {
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--foreground);
+    cursor: pointer;
+    transition: background-color 140ms ease;
+}
+
+.canvas-batch-stepper-btn:hover:not(:disabled) {
+    background: var(--batch-surface-hover);
+}
+
+.canvas-batch-stepper-btn:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+}
+
+.canvas-batch-global-bar {
+    border-top: 1px solid var(--batch-border);
+    background: color-mix(in srgb, var(--foreground) 1.5%, transparent);
+    padding: 10px 18px 12px;
+    gap: 8px;
+}
+
+.canvas-batch-global-bar label {
+    font-size: clamp(13px, 1.12cqw, 16px);
+}
+
+.canvas-batch-status-tag {
+    display: inline-flex;
+    align-items: center;
+    height: 24px;
+    padding: 0 10px;
+    border-radius: 999px;
+    border: 1px solid var(--batch-border);
+    background: var(--batch-surface-card);
+    color: var(--muted-foreground);
+    font-size: clamp(11.5px, 0.95cqw, 13.5px);
+    font-weight: 580;
+}
+
+.canvas-batch-status-tag.is-active {
+    border-color: color-mix(in srgb, var(--batch-accent) 40%, transparent);
+    background: color-mix(in srgb, var(--batch-accent) 16%, transparent);
+    color: color-mix(in srgb, var(--batch-accent) 88%, var(--foreground));
+}
+
+.canvas-batch-global-input {
+    width: 100%;
+    min-width: 0;
+    height: clamp(38px, 3.4cqw, 48px);
+    padding: 0 14px;
+    border-radius: 10px;
+    border: 1px solid var(--batch-border-strong);
+    background: color-mix(in srgb, var(--background) 88%, transparent);
+    color: var(--foreground);
+    font-size: clamp(13.5px, 1.18cqw, 16.5px);
+    outline: none;
+    transition:
+        border-color 140ms ease,
+        box-shadow 140ms ease,
+        background-color 140ms ease;
+}
+
+.canvas-batch-global-input:hover:not(:read-only) {
+    border-color: color-mix(in srgb, var(--batch-accent) 42%, var(--batch-border-strong));
+}
+
+.canvas-batch-global-input:focus {
+    border-color: color-mix(in srgb, var(--batch-accent) 62%, transparent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--batch-accent) 16%, transparent);
+    background: var(--background);
+}
+
+.canvas-batch-body {
+    background: color-mix(in srgb, var(--background) 42%, var(--card));
+}
+
+.canvas-batch-thead {
+    border-bottom: 1px solid var(--batch-border);
+    background: color-mix(in srgb, var(--card) 94%, var(--foreground) 4%);
+    backdrop-filter: blur(8px);
+    color: var(--muted-foreground);
+    font-size: clamp(12.5px, 1.05cqw, 15px);
+}
+
+.canvas-batch-thead-col:hover {
+    color: var(--foreground);
+}
+
+.canvas-batch-row {
+    border-bottom: 1px solid color-mix(in srgb, var(--foreground) 7%, transparent);
+    font-size: clamp(13px, 1.1cqw, 15.5px);
+}
+
+.canvas-batch-row:hover {
+    background: color-mix(in srgb, var(--batch-accent) 4.5%, var(--batch-surface-subtle));
+}
+
+.canvas-batch-empty-wrap {
+    display: grid;
+    min-height: max(300px, 52cqh);
+    place-items: center;
+    padding: clamp(20px, 4cqmin, 44px);
+    background: radial-gradient(ellipse 68% 62% at 50% 44%, color-mix(in srgb, var(--batch-accent) 10%, transparent), transparent 72%), radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--foreground) 5%, transparent) 1px, transparent 0);
+    background-size:
+        100% 100%,
+        24px 24px;
+}
+
+.canvas-batch-empty-card {
+    display: flex;
+    width: min(760px, 84cqw);
+    flex-direction: column;
+    gap: clamp(16px, 2.2cqw, 26px);
+    padding: clamp(24px, 3cqw, 38px) clamp(26px, 3.4cqw, 44px);
+    border-radius: 20px;
+    border: 1px solid color-mix(in srgb, var(--batch-accent) 22%, var(--batch-border-strong));
+    background: linear-gradient(160deg, color-mix(in srgb, var(--batch-accent) 7%, var(--card)), color-mix(in srgb, var(--card) 94%, transparent));
+    box-shadow: 0 22px 48px -24px rgba(0, 0, 0, 0.45);
+    text-align: left;
+}
+
+.canvas-batch-empty-head {
+    display: flex;
+    align-items: center;
+    gap: clamp(14px, 1.6cqw, 20px);
+}
+
+.canvas-batch-empty-icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: clamp(48px, 4.4cqw, 64px);
+    height: clamp(48px, 4.4cqw, 64px);
+    border-radius: 16px;
+    border: 1px solid color-mix(in srgb, var(--batch-accent) 36%, transparent);
+    background: linear-gradient(145deg, color-mix(in srgb, var(--batch-accent) 26%, transparent), color-mix(in srgb, var(--batch-accent) 9%, transparent));
+    color: color-mix(in srgb, var(--batch-accent) 88%, var(--foreground));
+}
+
+.canvas-batch-empty-copy {
+    min-width: 0;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.canvas-batch-empty-title {
+    font-size: clamp(17px, 1.75cqw, 24px);
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    color: var(--foreground);
+}
+
+.canvas-batch-empty-desc {
+    margin: 0;
+    font-size: clamp(13px, 1.18cqw, 16px);
+    line-height: 1.55;
+    color: var(--muted-foreground);
+}
+
+.canvas-batch-empty-steps {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: clamp(10px, 1.2cqw, 16px);
+}
+
+.canvas-batch-empty-step {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: clamp(12px, 1.3cqw, 18px);
+    border-radius: 13px;
+    border: 1px solid var(--batch-border);
+    background: color-mix(in srgb, var(--background) 62%, transparent);
+}
+
+.canvas-batch-empty-step strong {
+    font-size: clamp(13px, 1.15cqw, 16px);
+    font-weight: 650;
+    color: var(--foreground);
+}
+
+.canvas-batch-empty-step span {
+    font-size: clamp(12px, 1.02cqw, 14.5px);
+    line-height: 1.45;
+    color: var(--muted-foreground);
+}
+
+.canvas-batch-empty-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+}
+
+.canvas-batch-empty-cta {
+    height: clamp(40px, 3.6cqw, 50px) !important;
+    padding-inline: clamp(20px, 2cqw, 28px) !important;
+    border-radius: 11px !important;
+    font-size: clamp(14px, 1.2cqw, 17px) !important;
+    font-weight: 640 !important;
+}
+
+.canvas-batch-add-row-btn {
+    display: flex;
+    width: 100%;
+    height: clamp(40px, 3.6cqw, 50px);
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    border-radius: 11px;
+    border: 1px dashed var(--batch-border-strong);
+    background: transparent;
+    color: var(--muted-foreground);
+    font-size: clamp(13px, 1.15cqw, 16px);
+    font-weight: 600;
+    cursor: pointer;
+    transition:
+        border-color 140ms ease,
+        background-color 140ms ease,
+        color 140ms ease;
+}
+
+.canvas-batch-add-row-btn:hover {
+    border-color: color-mix(in srgb, var(--batch-accent) 48%, transparent);
+    background: color-mix(in srgb, var(--batch-accent) 8%, transparent);
+    color: var(--foreground);
 }

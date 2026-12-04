@@ -1,3 +1,4 @@
+import { ART_CRITIQUE_NODE_TYPE } from "@/lib/art-critique/contracts";
 import { audioModelForConnection, audioReferenceCapacity, doubaoAudioInputError, isDoubaoAudioModel, maxModelInputCapacity, resolveCompatibleModel, type ModelInputSummary } from "@/lib/model-selection";
 import { getNodeAcceptedInputKinds, getNodeGenerationMode, getNodeInputKind, getNodeMaxInputCount } from "@/lib/canvas/node-registry";
 import { readNodeGenerationSpec, resolveGenerationSelection } from "@/lib/canvas/generation-contract";
@@ -31,11 +32,16 @@ export function canvasConnectionError(config: AiConfig, nodes: CanvasNodeData[],
             const linked = new Set(connections.filter((e) => e.toNodeId === target.id && e.fromNodeId !== source!.id).map((e) => e.fromNodeId));
             if (nodes.some((n) => linked.has(n.id) && n.metadata?.storageKey === source!.metadata?.storageKey)) return "该原件已连接，请勿重复添加";
         }
-        if (target.type === CanvasNodeType.PrintExtraction && source?.type !== CanvasNodeType.Image) return "印花提取只接受原始图片节点";
-        if (target.type === CanvasNodeType.ProductDetailPage && (target.metadata?.locked || source?.type !== CanvasNodeType.Image)) return "请将一张商品原图连入未锁定的详情页节点";
+        if (target.type === CanvasNodeType.ProductDetailPage && (target.metadata?.locked || !isFashionOriginal(source))) return "请将一张已保存的商品原图连入未锁定的详情页节点";
+        if (target.type === ART_CRITIQUE_NODE_TYPE && (target.metadata?.locked || source?.type !== CanvasNodeType.Image)) return "请将一张图片连入未锁定的 AI 审美批改节点";
         const sourceKind = source ? getNodeInputKind(source.type) : undefined;
         const isMediaConversion = target.type === CanvasNodeType.MediaConversion;
-        const hasAcceptedSource = isMediaConversion ? source?.type === CanvasNodeType.Image || source?.type === CanvasNodeType.Video : Boolean(sourceKind && acceptedInputKinds.includes(sourceKind));
+        if (isMediaConversion && target.metadata?.locked) return "转换节点已锁定";
+        const hasAcceptedSource = isMediaConversion
+            ? source?.type === CanvasNodeType.Image || source?.type === CanvasNodeType.Video
+            : target.type === CanvasNodeType.ColorGrade
+              ? source?.type === CanvasNodeType.Image || (source?.type === CanvasNodeType.MediaConversion && source.metadata?.mediaConversion?.outputKind !== "video")
+              : Boolean(sourceKind && acceptedInputKinds.includes(sourceKind));
         if (!sourceKind || !hasAcceptedSource) {
             const labels = acceptedInputKinds.map(acceptedInputKindLabel).join("或");
             const targetLabel = isMediaConversion ? "转换" : target.type === CanvasNodeType.BatchTable ? "批量创作表" : labels;
@@ -97,9 +103,10 @@ export function connectionInputSummary(targetNodeId: string, nodes: CanvasNodeDa
     sourceIds.forEach((sourceId) => {
         const source = nodes.find((node) => node.id === sourceId);
         if (!source) return;
-        // 生成配置与背板不是参考素材，不参与容量计数——这一步必须早于角色卡判定，
+        // 生成配置、背板与纯查看器（全景）不是参考素材，不参与容量计数——这一步必须早于角色卡判定，
         // 否则一个带角色元数据的配置/背板节点会被多算成角色。
-        const inputKind = getNodeInputKind(source.type);
+        if (source.type === CanvasNodeType.Panorama) return;
+        const inputKind = source.type === CanvasNodeType.MediaConversion && source.metadata?.mediaConversion?.outputKind === "video" ? "video" : getNodeInputKind(source.type);
         if (!inputKind) return;
         // 角色卡是跨类型覆盖：落在可计数类型上时改记为角色。
         if (source.metadata?.workflowKind === "character") input.characterCount += 1;

@@ -90,5 +90,6 @@ export async function extractPrintPNG(originalURL: string, settings: PrintExtrac
         return { blob, width, height };
     } finally {
         canvas.width = canvas.height = 0;
+        image.removeAttribute("src");
     }
 }
