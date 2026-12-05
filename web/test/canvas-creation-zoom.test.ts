@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { createCanvasNode } from "@/lib/canvas/canvas-project-domain";
 import { ensureMediaNodeMinimumSize, inheritCanvasNodeSize } from "@/lib/canvas/canvas-node-size";
-import { canvasFunctionScale } from "@/lib/canvas/canvas-panel-layout.mjs";
+import { canvasFunctionScale, canvasPanelScale } from "@/lib/canvas/canvas-panel-layout.mjs";
 import { getNodeResizeMinSize } from "@/lib/canvas/node-registry";
 import { CanvasNodeType as T } from "@/types/canvas";
 
@@ -40,4 +40,12 @@ test("继承最近手调功能卡的尺寸也继承其内容比例，不叠加�
     expect([next.width, next.height]).toEqual([manual.width, manual.height]);
     const contentScale = (n: typeof base) => canvasFunctionScale(n.width, n.height, base, n.metadata?.creationZoom);
     expect(contentScale(next)).toBeCloseTo(contentScale(manual));
+});
+
+test("功能节点支持手动等比缩小至 100% 以下，且低倍率创建的节点手调后解锁紧凑下限", () => {
+    const base = createCanvasNode(T.StudioHero, { x: 0, y: 0 });
+    expect(canvasPanelScale({ ...base, width: base.width * 0.6, height: base.height * 0.6 }, base)).toBeCloseTo(0.6);
+    const lowZoomNode = inheritCanvasNodeSize(base, [], { zoom: 0.35 });
+    const unlockedLimit = getNodeResizeMinSize({ ...lowZoomNode, metadata: { ...lowZoomNode.metadata, manualSize: true } });
+    expect(unlockedLimit).toEqual(getNodeResizeMinSize(base));
 });

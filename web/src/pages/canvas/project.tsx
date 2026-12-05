@@ -26,6 +26,7 @@ import { uploadImage } from "@/services/image-storage";
 import { imageMetadata } from "@/lib/canvas/canvas-generation-task-sync";
 import { isCanvasFunctionImageResult, isCanvasImageSourceNode } from "@/lib/canvas/canvas-image-source";
 import { isRetiredEcommerceNode } from "@/lib/canvas/canvas-retired-nodes";
+import { getNodeResizeMinSize } from "@/lib/canvas/node-registry";
 import copyToClipboard from "copy-to-clipboard";
 import { saveAs } from "file-saver";
 import { serializeSrtEntries } from "@/lib/timeline/srt-parser";
@@ -1472,6 +1473,54 @@ function CanvasViewportPage() {
         setToolbarNodeId,
         setHoveredNodeId,
     });
+
+    const handleNodeWheelResize = useCallback(
+        (nodeId: string, deltaY: number) => {
+            if (!selectedNodeIdsRef.current.has(nodeId)) return false;
+            const factor = Math.pow(1.1, -deltaY / 144);
+            if (!Number.isFinite(factor) || factor <= 0 || Math.abs(factor - 1) < 0.002) return false;
+            const targetIds = selectedNodeIdsRef.current;
+            let resizedAny = false;
+            setNodes((current) => {
+                const manualSizeOrder = current.reduce((order, item) => Math.max(order, item.metadata?.manualSizeOrder || 0), 0) + 1;
+                const nowIso = new Date().toISOString();
+                const next = current.map((node) => {
+                    if (!targetIds.has(node.id) || node.metadata?.locked || node.metadata?.frame?.collapsed || isRetiredEcommerceNode(node)) return node;
+                    const scriptFloor = node.type === CanvasNodeType.Script ? storyboardMinNodeHeight(node.metadata?.storyboardComposerHeight) : null;
+                    // 已手动滚轮调大小时传入 manualSize: true，解锁低倍率创建节点的缩小下限。
+                    const probeNode = node.metadata?.manualSize ? node : { ...node, metadata: { ...node.metadata, manualSize: true as const } };
+                    const minSize = getNodeResizeMinSize(probeNode, scriptFloor);
+                    const minFactor = Math.max(minSize.width / Math.max(1, node.width), minSize.height / Math.max(1, node.height));
+                    const maxFactor = 4096 / Math.max(1, Math.max(node.width, node.height));
+                    const applied = Math.min(maxFactor, Math.max(minFactor, factor));
+                    const ratio = node.width / Math.max(1, node.height);
+                    const nextWidth = Math.max(Math.round(minSize.width), Math.round(node.width * applied));
+                    const nextHeight = Math.max(Math.round(minSize.height), Math.round(nextWidth / ratio));
+                    if (nextWidth === Math.round(node.width) && nextHeight === Math.round(node.height)) return node;
+                    resizedAny = true;
+                    const nextPosition = {
+                        x: node.position.x + (node.width - nextWidth) / 2,
+                        y: node.position.y + (node.height - nextHeight) / 2,
+                    };
+                    const updated = {
+                        ...node,
+                        width: nextWidth,
+                        height: nextHeight,
+                        position: nextPosition,
+                        updatedAt: nowIso,
+                        metadata: { ...node.metadata, manualSize: true as const, manualSizeOrder },
+                    };
+                    if (!isFrameNode(node)) return updated;
+                    return { ...updated, metadata: { ...updated.metadata, frame: { collapsed: false, expandedWidth: nextWidth, expandedHeight: nextHeight } } };
+                });
+                return resizedAny ? next : current;
+            });
+            // 即使已触达最小或最大尺寸边界，只要指针在已选中节点上滚轮也消费事件，避免突然变成整张画布乱跳缩放。
+            const hoveredSelected = nodesRef.current.find((item) => item.id === nodeId);
+            return Boolean(hoveredSelected && !hoveredSelected.metadata?.locked && !hoveredSelected.metadata?.frame?.collapsed);
+        },
+        [nodesRef, selectedNodeIdsRef, setNodes],
+    );
 
     const handleRemoveNodeReference = useCallback(
         (targetNodeId: string, reference: CanvasResourceReference) => {
@@ -3469,6 +3518,7 @@ function CanvasViewportPage() {
                                                 onFileDragEnter={handleFileDragEnter}
                                                 onFileDragLeave={handleFileDragLeave}
                                                 onFileDragOver={handleFileDragOver}
+                                                onNodeWheelResize={handleNodeWheelResize}
                                             >
                                                 <CanvasNodeActionContext.Provider value={nodeActionsWithReconfiguration}>
                                                     <CanvasNodeGraphContext.Provider value={nodeGraphContext}>

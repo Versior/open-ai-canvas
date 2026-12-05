@@ -176,8 +176,8 @@ html:not(.dark) .canvas-function-card {
     display: flex;
     flex: none;
     align-items: center;
-    gap: 11px;
-    padding: 13px 15px 11px;
+    gap: 10px;
+    padding: 10px 13px 9px;
     border-bottom: 1px solid var(--fn-border-soft);
     background: linear-gradient(110deg, color-mix(in srgb, var(--fn-accent) 8%, transparent) 0%, transparent 56%);
 }
@@ -271,8 +271,8 @@ html:not(.dark) .canvas-function-card {
     flex: 1 1 0;
     min-block-size: 0;
     flex-direction: column;
-    gap: 10px;
-    padding: 12px 15px 14px;
+    gap: 8px;
+    padding: 10px 13px 11px;
     overflow-x: hidden;
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -1457,7 +1457,7 @@ html:not(.dark) .canvas-function-card {
     align-items: center;
     justify-content: flex-end;
     gap: 8px;
-    padding: 10px 15px 12px;
+    padding: 8px 13px 10px;
     border-top: 1px solid var(--fn-border-soft);
     background: var(--fn-surface-subtle);
 }

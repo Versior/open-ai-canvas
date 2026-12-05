@@ -28,7 +28,10 @@ export function registerNodeDefinitions(defs: CanvasNodeDefinition[], ownerId = 
 
 /** Registers schema-driven canvas nodes from the unified plugin manifest. */
 export function registerPluginCanvasNodes(pluginId: string, nodes: PluginCanvasNodeContribution[]) {
-    registerNodeDefinitions(nodes.map((node) => canvasNodeDefinitionFromPlugin(pluginId, node)), pluginId);
+    registerNodeDefinitions(
+        nodes.map((node) => canvasNodeDefinitionFromPlugin(pluginId, node)),
+        pluginId,
+    );
 }
 
 /**
@@ -83,7 +86,10 @@ export function getNodeMinSize(type: CanvasNodeTypeId) {
 
 /** Image previews can be narrower than media composer panels; keep a usable long edge. */
 export function getNodeResizeMinSize(node: CanvasNodeData, minimumHeight?: number | null) {
-    const zoom = node.metadata?.creationZoom;
+    const rawZoom = node.metadata?.creationZoom;
+    // 用户手动调整过大小的功能节点不再被低倍率创建时的 zoom < 1 反向撑高下限，允许自由缩回紧凑尺寸。
+    const isFunctionNode = Boolean(definitions.get(node.type)?.paletteGroup);
+    const zoom = isFunctionNode && node.metadata?.manualSize && rawZoom && rawZoom < 1 ? 1 : rawZoom;
     if (node.type !== "image") {
         const minimum = getNodeMinSize(node.type);
         return atCreationZoom(minimumHeight == null ? minimum : { ...minimum, height: minimumHeight }, zoom);

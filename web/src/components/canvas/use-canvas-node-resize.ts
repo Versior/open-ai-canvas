@@ -28,7 +28,8 @@ export function useCanvasNodeResize(node: CanvasNodeData, scale: number, minimum
         const origin = { x: event.clientX, y: event.clientY };
         let pending = origin;
         let frame: number | null = null;
-        const minimum = getNodeResizeMinSize(node, minimumHeight);
+        const probeNode = node.metadata?.manualSize ? node : { ...node, metadata: { ...node.metadata, manualSize: true as const } };
+        const minimum = getNodeResizeMinSize(probeNode, minimumHeight);
         const snapshot = {
             position: { ...node.position },
             width: node.width,

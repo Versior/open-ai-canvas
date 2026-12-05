@@ -14,14 +14,15 @@ export function canvasPanelBase(node, functionBase) {
 }
 
 /** @param {number} width @param {number} height @param {Size} base */
-export function canvasFunctionScale(width, height, base, creationZoom = 1) {
+export function canvasFunctionScale(width, height, base, creationZoom = 1, minFloor = 1) {
     const x = width / base.width;
-    return Math.max(Math.min(1, 1 / creationZoom), Math.min(x, Math.sqrt(x * (height / base.height))));
+    return Math.max(Math.min(minFloor, 1 / creationZoom), Math.min(x, Math.sqrt(x * (height / base.height))));
 }
 
 /** @param {CanvasNode} node @param {Size} base */
 export function canvasPanelScale(node, base) {
-    const scale = canvasFunctionScale(node.width, node.height, base, node.metadata?.creationZoom);
+    const isFixedPanel = node.type === "script" || Boolean(node.metadata?.previsSceneId) || (node.type === "text" && node.metadata?.workflowKind === "character");
+    const scale = canvasFunctionScale(node.width, node.height, base, node.metadata?.creationZoom, isFixedPanel ? 1 : 0.42);
     // 横向拉宽分镜时，表头、输入区和至少一行镜头仍须能放下。
     return node.type === "script" ? Math.min(scale, node.height / storyboardMinNodeHeight(node.metadata?.storyboardComposerHeight)) : scale;
 }

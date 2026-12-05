@@ -27,6 +27,7 @@ type CanvasViewportProps = {
     onFileDragEnter?: (event: React.DragEvent<HTMLDivElement>) => void;
     onFileDragLeave?: (event: React.DragEvent<HTMLDivElement>) => void;
     onFileDragOver?: (event: React.DragEvent<HTMLDivElement>) => void;
+    onNodeWheelResize?: (nodeId: string, deltaY: number) => boolean;
     children: React.ReactNode;
     graphicsLayer?: React.ReactNode;
 };
@@ -66,6 +67,7 @@ export function CanvasViewport({
     onFileDragEnter,
     onFileDragLeave,
     onFileDragOver,
+    onNodeWheelResize,
     graphicsLayer,
     children,
 }: CanvasViewportProps) {
@@ -237,21 +239,35 @@ export function CanvasViewport({
             const absX = Math.abs(deltaX);
             const absY = Math.abs(deltaY);
             const isPinchZoom = event.ctrlKey || event.metaKey;
+            const looksLikeMouseWheel = isDiscreteCanvasWheel(event.deltaY, event.deltaMode);
             const intentTarget = canvasWheelIntentTarget(target);
-            const forceCanvas = isPinchZoom || event.shiftKey || absX > absY;
+            const forceCanvas = isPinchZoom || event.altKey || event.shiftKey || absX > absY;
             const wheelOwner = wheelIntentRef.current.resolve(intentTarget, event, performance.now(), forceCanvas);
             if (intentTarget && wheelOwner === "scroll") return;
+
+            const activeVerticalScroll = !event.altKey && absY >= absX && canConsumeVerticalWheelScroll(target, deltaY);
+            const isNodeDragging = container.dataset.canvasNodeDragging === "true";
+            if (interactive && !isNodeDragging && !isPinchZoom && !event.shiftKey && absY > 0 && absY >= absX && (looksLikeMouseWheel || event.altKey) && !activeVerticalScroll && onNodeWheelResize) {
+                const nodeElement = target?.closest<HTMLElement>("[data-node-id]");
+                const nodeId = nodeElement?.dataset.nodeId;
+                if (nodeId && onNodeWheelResize(nodeId, deltaY)) {
+                    event.preventDefault();
+                    return;
+                }
+            }
+
             if (!intentTarget && target?.closest(CANVAS_WHEEL_IGNORE_SELECTOR) && !isPinchZoom) {
-                // 普通滚动仍留在既有输入、弹层和滚动面板边界内。
-                if (event.shiftKey || absX > absY) event.preventDefault();
-                return;
+                const focusedFormField = typeof document !== "undefined" && document.activeElement instanceof Element && document.activeElement === target?.closest("input,textarea,select,[contenteditable]:not([contenteditable='false'])");
+                if (focusedFormField || activeVerticalScroll || !looksLikeMouseWheel) {
+                    if (event.shiftKey || absX > absY) event.preventDefault();
+                    return;
+                }
             }
 
             // Modifier wheel/pinch is canvas zoom only inside this canvas or its prompt panel.
             event.preventDefault();
             interactingRef.current = true;
             const current = viewportRef.current;
-            const looksLikeMouseWheel = isDiscreteCanvasWheel(event.deltaY, event.deltaMode);
             const looksLikeTrackpadPan = !isPinchZoom && (event.shiftKey || absX > 0 || (!looksLikeMouseWheel && absY > 0));
 
             if (looksLikeTrackpadPan) {
@@ -286,7 +302,7 @@ export function CanvasViewport({
                 true,
             );
         },
-        [containerRef, scheduleViewportChange],
+        [containerRef, interactive, onNodeWheelResize, scheduleViewportChange],
     );
 
     const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -619,6 +635,21 @@ export function CanvasGrid({ appearance, mode, viewport }: { appearance?: Canvas
             }}
         />
     );
+}
+
+function canConsumeVerticalWheelScroll(target: Element | null, deltaY: number) {
+    if (!target || !deltaY) return false;
+    let el: Element | null = target;
+    while (el && !el.hasAttribute("data-canvas-viewport")) {
+        if (el.tagName === "TEXTAREA" || el.hasAttribute("data-canvas-wheel-scroll")) {
+            if (el.scrollHeight > el.clientHeight + 1) {
+                if (deltaY > 0 && el.scrollTop + el.clientHeight < el.scrollHeight - 1) return true;
+                if (deltaY < 0 && el.scrollTop > 1) return true;
+            }
+        }
+        el = el.parentElement;
+    }
+    return false;
 }
 
 function wheelDeltaToPixels(delta: number, deltaMode: number) {

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { isDiscreteCanvasWheel } from "@/lib/canvas/canvas-wheel";
 import { CANVAS_WHEEL_GESTURE_IDLE_MS, CANVAS_WHEEL_HOVER_MS, createCanvasWheelIntent } from "@/lib/canvas/canvas-wheel-intent";
 test("recognizes ordinary wheel events under native Windows scaling and line mode", () => {
-    for (const delta of [100, -100, 120, -120, 124.999998, 125, 250, -250, 300]) expect(isDiscreteCanvasWheel(delta, 0)).toBe(true);
+    for (const delta of [80, -80, 96, -96, 100, -100, 120, -120, 124.999998, 125, 150, -160, 180, 240, 250, -250, 300]) expect(isDiscreteCanvasWheel(delta, 0)).toBe(true);
     expect(isDiscreteCanvasWheel(3, 1)).toBe(true);
 });
 test("preserves fine touchpad movement and ignores invalid deltas", () => {

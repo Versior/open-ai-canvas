@@ -495,10 +495,10 @@ export const CanvasNode = React.memo(function CanvasNode({
 
                 {showChrome && !readOnly && !data.metadata?.locked && (isSelected || hovered) ? (
                     <>
-                        <ResizeHandle corner="top-left" onPointerDown={handleResizePointerDown} />
-                        <ResizeHandle corner="top-right" onPointerDown={handleResizePointerDown} />
-                        <ResizeHandle corner="bottom-left" onPointerDown={handleResizePointerDown} />
-                        <ResizeHandle corner="bottom-right" onPointerDown={handleResizePointerDown} />
+                        <ResizeHandle corner="top-left" visible={isSelected} accent={theme.node.activeStroke} fill={theme.spatial.elevated} onPointerDown={handleResizePointerDown} />
+                        <ResizeHandle corner="top-right" visible={isSelected} accent={theme.node.activeStroke} fill={theme.spatial.elevated} onPointerDown={handleResizePointerDown} />
+                        <ResizeHandle corner="bottom-left" visible={isSelected} accent={theme.node.activeStroke} fill={theme.spatial.elevated} onPointerDown={handleResizePointerDown} />
+                        <ResizeHandle corner="bottom-right" visible={isSelected} accent={theme.node.activeStroke} fill={theme.spatial.elevated} onPointerDown={handleResizePointerDown} />
                     </>
                 ) : null}
             </div>
@@ -752,15 +752,42 @@ function AssetTagBadges({ tags, theme }: { tags: string[]; theme: (typeof canvas
     );
 }
 
-function ResizeHandle({ corner, onPointerDown }: { corner: NodeResizeCorner; onPointerDown: (event: React.PointerEvent<HTMLDivElement>, corner: NodeResizeCorner) => void }) {
+function ResizeHandle({
+    corner,
+    visible = false,
+    accent,
+    fill,
+    onPointerDown,
+}: {
+    corner: NodeResizeCorner;
+    visible?: boolean;
+    accent?: string;
+    fill?: string;
+    onPointerDown: (event: React.PointerEvent<HTMLDivElement>, corner: NodeResizeCorner) => void;
+}) {
     const positionClass = {
-        "top-left": "-left-[14px] -top-[14px] cursor-nwse-resize",
-        "top-right": "-right-[14px] -top-[14px] cursor-nesw-resize",
-        "bottom-left": "-bottom-[14px] -left-[14px] cursor-nesw-resize",
-        "bottom-right": "-bottom-[14px] -right-[14px] cursor-nwse-resize",
+        "top-left": "-left-[12px] -top-[12px] cursor-nwse-resize",
+        "top-right": "-right-[12px] -top-[12px] cursor-nesw-resize",
+        "bottom-left": "-bottom-[12px] -left-[12px] cursor-nesw-resize",
+        "bottom-right": "-bottom-[12px] -right-[12px] cursor-nwse-resize",
     }[corner];
 
-    return <div data-resize-corner={corner} className={`absolute z-[var(--node-z-handle)] size-7 touch-none ${positionClass}`} onPointerDown={(event) => onPointerDown(event, corner)} onMouseDown={(event) => event.stopPropagation()} />;
+    return (
+        <div
+            data-resize-corner={corner}
+            className={`group/resize absolute z-[var(--node-z-handle)] grid size-7 place-items-center touch-none ${positionClass}`}
+            onPointerDown={(event) => onPointerDown(event, corner)}
+            onMouseDown={(event) => event.stopPropagation()}
+        >
+            {visible ? (
+                <span
+                    aria-hidden="true"
+                    className="pointer-events-none block size-2.5 rounded-[3px] border-[1.5px] shadow-sm transition-transform duration-150 group-hover/resize:scale-125"
+                    style={{ borderColor: accent || "currentColor", background: fill || "var(--background)" }}
+                />
+            ) : null}
+        </div>
+    );
 }
 
 const NODE_EXTERNAL_HEADER_MIN_SCALE = 0.35;
