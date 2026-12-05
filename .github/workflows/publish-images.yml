@@ -195,6 +195,8 @@ jobs:
           $env:CC = (Get-Command gcc.exe -ErrorAction Stop).Source
           & $env:CC --version
           if ($LASTEXITCODE -ne 0) { throw 'GCC is unavailable' }
+          go test ./internal/ecommerceskills
+          if ($LASTEXITCODE -ne 0) { throw 'Embedded skill snapshot tests failed' }
           $out = Join-Path $env:RUNNER_TEMP 'windows-local-backend'
           New-Item -ItemType Directory -Force -Path $out | Out-Null
           $flags = "-s -w -extldflags=-static -X yingce/backend/internal/buildinfo.Version=$env:BUILD_VERSION -X yingce/backend/internal/buildinfo.Commit=$env:BUILD_COMMIT -X yingce/backend/internal/buildinfo.BuildTime=$env:BUILD_TIME"
@@ -208,6 +210,38 @@ jobs:
           foreach ($command in @('up', 'verify')) {
             & (Join-Path $out 'migrate-schema.exe') $command
             if ($LASTEXITCODE -ne 0) { throw "SQLite smoke test failed: $command" }
+          }
+          $env:CANVAS_BACKEND_ADDR = '127.0.0.1:8080'
+          $env:CANVAS_AUTO_MIGRATE = 'false'
+          $env:CANVAS_OFFICIAL_PLUGIN_DIR = Join-Path $env:GITHUB_WORKSPACE 'plugin-packages'
+          $env:CANVAS_PI_RUNTIME_DIR = Join-Path $env:GITHUB_WORKSPACE 'backend/agent-runtime/pi'
+          $env:CANVAS_CORS_ORIGINS = 'http://127.0.0.1:3000'
+          $env:CANVAS_LOG_LEVEL = 'warn'
+          $env:GIN_MODE = 'release'
+          $env:REDIS_URL = ''
+          $env:YINGCE_AGENT_URL = ''
+          $env:CANVAS_UPDATER_TOKEN = ''
+          $server = Start-Process -FilePath (Join-Path $out 'server.exe') -WindowStyle Hidden -PassThru `
+            -RedirectStandardOutput (Join-Path $out 'startup.stdout.log') `
+            -RedirectStandardError (Join-Path $out 'startup.stderr.log')
+          try {
+            $ready = $null
+            $deadline = (Get-Date).AddSeconds(90)
+            while ((Get-Date) -lt $deadline) {
+              if ($server.HasExited) { throw "Windows server exited before readiness: $($server.ExitCode)" }
+              try { $ready = Invoke-RestMethod 'http://127.0.0.1:8080/api/health/ready' -TimeoutSec 3 } catch { $ready = $null }
+              if ($ready -and $ready.code -eq 0 -and $ready.data.ready) { break }
+              Start-Sleep -Seconds 1
+            }
+            if (-not $ready -or $ready.code -ne 0 -or -not $ready.data.ready -or
+                -not $ready.data.checks.database -or -not $ready.data.checks.runtime -or
+                -not $ready.data.checks.schema -or $ready.data.schema.current -ne $ready.data.schema.expected -or
+                $ready.data.build.commit -ne $env:BUILD_COMMIT) {
+              throw 'Windows server readiness/build/schema smoke test failed'
+            }
+            Write-Host "Windows server ready at schema $($ready.data.schema.current), commit $env:BUILD_COMMIT"
+          } finally {
+            if (-not $server.HasExited) { Stop-Process -Id $server.Id -Force }
           }
           $files = @('server.exe', 'migrate-schema.exe') | ForEach-Object {
             @{ name = $_; sha256 = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $out $_)).Hash.ToLowerInvariant() }
@@ -233,7 +267,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: [open-ai-canvas-web, open-ai-canvas-backend, open-ai-canvas-yingce-agent]
+        image:
+          [
+            open-ai-canvas-web,
+            open-ai-canvas-backend,
+            open-ai-canvas-yingce-agent,
+          ]
     # 不同提交可并行编译，但同一镜像的可变标签更新必须串行。
     concurrency:
       group: image-tags-${{ matrix.image }}-${{ github.ref }}

@@ -1,4 +1,7 @@
 plugin-packages/*.sh text eol=lf
 backend/builtin/**/*.py text eol=lf
 backend/internal/app/testdata/agent_tools/*.json text eol=lf
+# Embedded snapshots are verified against byte-exact source digests.
+backend/internal/ecommerceskills/licenses/*.txt text eol=lf
+backend/internal/ecommerceskills/packages/*/SKILL.md text eol=lf
 *.sh text eol=lf
