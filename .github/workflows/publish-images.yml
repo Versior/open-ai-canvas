@@ -168,6 +168,59 @@ jobs:
           overwrite: true
           retention-days: 7
 
+  windows-local-backend:
+    name: Build Windows local-test backend
+    if: ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/tags/sync-check-') }}
+    needs: prepare
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: Build and smoke-test Windows executables
+        working-directory: backend
+        shell: pwsh
+        env:
+          BUILD_VERSION: ${{ needs.prepare.outputs.version }}
+          BUILD_COMMIT: ${{ github.sha }}
+          BUILD_TIME: ${{ needs.prepare.outputs.build_time }}
+          CGO_ENABLED: "1"
+          GOOS: windows
+          GOARCH: amd64
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:CC = (Get-Command gcc.exe -ErrorAction Stop).Source
+          & $env:CC --version
+          if ($LASTEXITCODE -ne 0) { throw 'GCC is unavailable' }
+          $out = Join-Path $env:RUNNER_TEMP 'windows-local-backend'
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $flags = "-s -w -extldflags=-static -X yingce/backend/internal/buildinfo.Version=$env:BUILD_VERSION -X yingce/backend/internal/buildinfo.Commit=$env:BUILD_COMMIT -X yingce/backend/internal/buildinfo.BuildTime=$env:BUILD_TIME"
+          foreach ($target in @('server', 'migrate-schema')) {
+            go build -trimpath -ldflags $flags -o (Join-Path $out "$target.exe") "./cmd/$target"
+            if ($LASTEXITCODE -ne 0) { throw "Build failed: $target" }
+          }
+          $env:CANVAS_DATABASE_DRIVER = 'sqlite'
+          $env:CANVAS_BACKEND_DATA_DIR = Join-Path $env:RUNNER_TEMP 'windows-smoke-data'
+          $env:DATABASE_URL = ''
+          foreach ($command in @('up', 'verify')) {
+            & (Join-Path $out 'migrate-schema.exe') $command
+            if ($LASTEXITCODE -ne 0) { throw "SQLite smoke test failed: $command" }
+          }
+          $files = @('server.exe', 'migrate-schema.exe') | ForEach-Object {
+            @{ name = $_; sha256 = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $out $_)).Hash.ToLowerInvariant() }
+          }
+          @{ commit = $env:BUILD_COMMIT; version = $env:BUILD_VERSION; buildTime = $env:BUILD_TIME; files = @($files) } |
+            ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $out 'build-manifest.json') -Encoding utf8
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-local-backend-${{ github.sha }}
+          path: ${{ runner.temp }}/windows-local-backend/
+          if-no-files-found: error
+          retention-days: 7
+
   publish:
     name: Publish ${{ matrix.image }} manifest
     needs: [reuse, checks, prepare, build]
