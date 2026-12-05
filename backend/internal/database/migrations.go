@@ -15,7 +15,7 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-const CurrentSchemaVersion int64 = 129
+const CurrentSchemaVersion int64 = 130
 
 const baselineSchemaChecksum = "sha256:open-ai-canvas-schema-v1-20260830"
 const schemaMigrationAppliedAtIndexChecksum = "sha256:schema-migrations-applied-at-index-v2-20260830"
@@ -536,6 +536,25 @@ var schemaMigrations = []migration{
 		return nil
 	}},
 	{version: 129, name: "creative_mcp_market_templates", checksum: "sha256:creative-mcp-market-templates-v119", apply: seedCreativeMCPMarketTemplates},
+	{version: 130, name: "drama_batch_pipeline", checksum: "sha256:drama-batch-pipeline-v120", apply: func(tx *gorm.DB) error {
+		for _, field := range []struct {
+			entity any
+			name   string
+		}{
+			{&model.DramaJob{}, "AutoRetry"}, {&model.DramaJob{}, "RetryLimit"}, {&model.DramaJob{}, "NextRetryAt"},
+			{&model.DramaEpisode{}, "Passthrough"}, {&model.DramaShot{}, "SourceNumber"}, {&model.DramaShot{}, "DeleteAfter"}, {&model.DramaSegment{}, "ReferenceOrderJSON"},
+		} {
+			if !tx.Migrator().HasColumn(field.entity, field.name) {
+				if err := tx.Migrator().AddColumn(field.entity, field.name); err != nil {
+					return err
+				}
+			}
+		}
+		if !tx.Migrator().HasIndex(&model.DramaShot{}, "DeleteAfter") {
+			return tx.Migrator().CreateIndex(&model.DramaShot{}, "DeleteAfter")
+		}
+		return nil
+	}},
 }
 
 var redeemCapabilityPoolColumns = []struct {
@@ -1843,6 +1862,21 @@ func validateCanonicalMigrationPhysicalSchema(tx *gorm.DB, version int64) error 
 		if !tx.Migrator().HasIndex(&model.RedeemCode{}, "idx_redeem_codes_batch_status_user") {
 			return errors.New("兑换码与能力池迁移账本与物理结构不一致：缺少索引 idx_redeem_codes_batch_status_user")
 		}
+	case 130:
+		for _, field := range []struct {
+			entity any
+			name   string
+		}{
+			{&model.DramaJob{}, "AutoRetry"}, {&model.DramaJob{}, "RetryLimit"}, {&model.DramaJob{}, "NextRetryAt"},
+			{&model.DramaEpisode{}, "Passthrough"}, {&model.DramaShot{}, "SourceNumber"}, {&model.DramaShot{}, "DeleteAfter"}, {&model.DramaSegment{}, "ReferenceOrderJSON"},
+		} {
+			if !tx.Migrator().HasColumn(field.entity, field.name) {
+				return fmt.Errorf("短剧批产迁移账本与物理结构不一致：%T 缺少 %s", field.entity, field.name)
+			}
+		}
+		if !tx.Migrator().HasIndex(&model.DramaShot{}, "DeleteAfter") {
+			return errors.New("短剧批产迁移账本与物理结构不一致：缺少 DeleteAfter 索引")
+		}
 	}
 	return nil
 }
@@ -1925,6 +1959,7 @@ func normalizeUpstreamMigrations(tx *gorm.DB) (bool, error) {
 		{migration{version: 117, name: "drama_settings_presets", checksum: "sha256:drama-settings-presets-v117"}, 127, "sha256:drama-settings-presets-v117"},
 		{migration{version: 118, name: "drama_video_edit_points", checksum: "sha256:drama-video-edit-points-v118"}, 128, "sha256:drama-video-edit-points-v118"},
 		{migration{version: 119, name: "creative_mcp_market_templates", checksum: "sha256:creative-mcp-market-templates-v119"}, 129, "sha256:creative-mcp-market-templates-v119"},
+		{migration{version: 120, name: "drama_batch_pipeline", checksum: "sha256:drama-batch-pipeline-v120"}, 130, "sha256:drama-batch-pipeline-v120"},
 	}
 	if len(records) > len(upstream) {
 		return false, fmt.Errorf("上游迁移账本在版本 %d 后仍有记录，拒绝自动重排", upstream[len(upstream)-1].version)

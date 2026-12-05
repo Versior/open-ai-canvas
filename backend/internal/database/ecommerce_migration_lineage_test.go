@@ -174,7 +174,7 @@ func upstreamSchemaDatabase(t *testing.T, version int64) (*gorm.DB, map[int64]ti
 			}
 			fixtures = append(fixtures, migrationFixture{item.version - offset, item.name, item.checksum, item.apply, time.Date(2026, 11, 11, 9, int(item.version-100), 0, 0, time.UTC)})
 		}
-		if item.version >= 122 && item.version <= 129 {
+		if item.version >= 122 && item.version <= 130 {
 			fixtures = append(fixtures, migrationFixture{item.version - 10, item.name, item.checksum, item.apply, time.Date(2026, 11, 11, 9, int(item.version-100), 0, 0, time.UTC)})
 		}
 	}
@@ -410,7 +410,7 @@ func TestMigrateSchemaUpgradesFork97ReferenceControls(t *testing.T) {
 }
 
 func TestMigrateSchemaNormalizesUpstreamSchemas(t *testing.T) {
-	for version := int64(72); version <= 111; version++ {
+	for version := int64(72); version <= 120; version++ {
 		t.Run(strconv.FormatInt(version, 10), func(t *testing.T) {
 			db, applied := upstreamSchemaDatabase(t, version)
 			project := model.EcommerceProject{ID: "upstream-shop", UserID: "upstream-owner", Name: "保温杯", Status: "completed", DraftJSON: "{}", PlanJSON: `{"images":[{"id":"kept"}]}`, Revision: 4}
@@ -477,6 +477,7 @@ func TestMigrateSchemaNormalizesUpstreamSchemas(t *testing.T) {
 				{Version: 127, Name: "drama_settings_presets", Checksum: "sha256:drama-settings-presets-v117"},
 				{Version: 128, Name: "drama_video_edit_points", Checksum: "sha256:drama-video-edit-points-v118"},
 				{Version: 129, Name: "creative_mcp_market_templates", Checksum: "sha256:creative-mcp-market-templates-v119"},
+				{Version: 130, Name: "drama_batch_pipeline", Checksum: "sha256:drama-batch-pipeline-v120", AppliedAt: applied[120]},
 			} {
 				requireMigration(t, db, want)
 			}
@@ -653,6 +654,8 @@ func TestMigrateSchemaRejectsUpstreamLedgerWithoutPhysicalSchema(t *testing.T) {
 		}},
 		{"email log table", 91, func(db *gorm.DB) error { return db.Migrator().DropTable(&model.EmailLog{}) }},
 		{"notification setting table", 91, func(db *gorm.DB) error { return db.Migrator().DropTable(&model.UserNotificationSetting{}) }},
+		{"batch retry column", 120, func(db *gorm.DB) error { return db.Migrator().DropColumn(&model.DramaJob{}, "NextRetryAt") }},
+		{"batch delete index", 120, func(db *gorm.DB) error { return db.Migrator().DropIndex(&model.DramaShot{}, "DeleteAfter") }},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -716,6 +719,10 @@ func TestMigrateSchemaRejectsCanonicalLedgerWithoutPhysicalSchema(t *testing.T) 
 		{"capability pool balance", 119, func(db *gorm.DB) error {
 			return db.Migrator().DropColumn(&model.CreditAccount{}, "VideoReservedMicrocredits")
 		}},
+		{"batch passthrough column", 130, func(db *gorm.DB) error { return db.Migrator().DropColumn(&model.DramaEpisode{}, "Passthrough") }},
+		{"batch source number column", 130, func(db *gorm.DB) error { return db.Migrator().DropColumn(&model.DramaShot{}, "SourceNumber") }},
+		{"batch reference order column", 130, func(db *gorm.DB) error { return db.Migrator().DropColumn(&model.DramaSegment{}, "ReferenceOrderJSON") }},
+		{"batch delete index", 130, func(db *gorm.DB) error { return db.Migrator().DropIndex(&model.DramaShot{}, "DeleteAfter") }},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
