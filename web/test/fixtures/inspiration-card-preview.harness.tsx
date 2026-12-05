@@ -8,6 +8,7 @@ for (const [key, value] of Object.entries({
     document: dom.document,
     navigator: dom.navigator,
     HTMLElement: dom.HTMLElement,
+    HTMLAnchorElement: dom.HTMLAnchorElement,
     SVGElement: dom.SVGElement,
     Element: dom.Element,
     Node: dom.Node,
@@ -537,7 +538,7 @@ test("standalone route owns scrolling, appends in catalog order and keeps order 
     expect(host.querySelector(".inspiration-hall-load-more")).toBeNull();
     await act(async () => (host.querySelectorAll(".inspiration-hall-modes button")[1] as HTMLElement).click());
     expect(titles()).toEqual(expected.slice(0, 30));
-    expect(host.querySelector('.inspiration-hall-modes [aria-pressed="true"]')?.textContent).toBe("图片");
+    expect(host.querySelector('.inspiration-hall-modes [role="radio"][aria-checked="true"] > span:first-child')?.textContent).toBe("图片");
     await act(async () => root.render(null));
     await act(async () =>
         root.render(

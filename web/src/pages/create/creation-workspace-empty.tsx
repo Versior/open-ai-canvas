@@ -17,7 +17,6 @@ import { fillablePrompt } from "@/lib/inspirations/resolve";
 import { Link, useNavigate } from "react-router";
 import { ProjectPreview } from "@/components/canvas/canvas-project-card";
 import { RelativeTime } from "@/components/ui/product/relative-time";
-import { curatedInspirations, inspirationSourceOf, inspirationSources } from "@/lib/inspirations/catalog";
 import { useSkillLibraryAccess } from "@/lib/skill-access";
 import { workspacePath } from "@/lib/workspace-routes";
 import { useUserStore } from "@/stores/use-user-store";
