@@ -130,15 +130,24 @@ export function CanvasAudioPlayer({ node, theme }: CanvasAudioPlayerProps) {
         };
     }, [isPlaying, durationMs, node.id, progress, snapshot.currentTimeMs]);
 
+    const scrubCleanupRef = useRef<(() => void) | null>(null);
+    useEffect(() => () => scrubCleanupRef.current?.(), []);
+
     const handleWaveformPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
         stopCanvasEvent(event);
-        if (!durationMs || isError) return;
+        if (event.button !== 0 || !durationMs || isError) return;
+        scrubCleanupRef.current?.();
         const target = event.currentTarget;
+        const pointerId = event.pointerId;
         const computeAndSeek = (clientX: number) => {
             const rect = target.getBoundingClientRect();
-            const availableWidth = rect.width - 24;
+            const offsetWidth = target.offsetWidth;
+            const cssScale = offsetWidth > 0 && rect.width > 0 ? rect.width / offsetWidth : 1;
+            const localWidth = offsetWidth > 0 ? offsetWidth : rect.width;
+            const availableWidth = localWidth - 24;
             if (availableWidth <= 0) return;
-            const x = Math.max(0, Math.min(availableWidth, clientX - rect.left - 12));
+            const localX = (clientX - rect.left) / cssScale - 12;
+            const x = Math.max(0, Math.min(availableWidth, localX));
             const pct = x / availableWidth;
             const targetMs = Math.round(pct * durationMs);
             seekCanvasAudio(node.id, targetMs, source);
@@ -151,25 +160,40 @@ export function CanvasAudioPlayer({ node, theme }: CanvasAudioPlayerProps) {
         };
         computeAndSeek(event.clientX);
 
-        const onPointerMove = (e: PointerEvent) => {
-            computeAndSeek(e.clientX);
+        const controller = new AbortController();
+        const cleanup = () => {
+            controller.abort();
+            if (scrubCleanupRef.current === cleanup) scrubCleanupRef.current = null;
         };
-        const onPointerUp = () => {
-            window.removeEventListener("pointermove", onPointerMove);
-            window.removeEventListener("pointerup", onPointerUp);
-        };
-        window.addEventListener("pointermove", onPointerMove);
-        window.addEventListener("pointerup", onPointerUp);
+        scrubCleanupRef.current = cleanup;
+        window.addEventListener(
+            "pointermove",
+            (e: PointerEvent) => {
+                if (e.pointerId !== pointerId) return;
+                computeAndSeek(e.clientX);
+            },
+            { signal: controller.signal },
+        );
+        window.addEventListener(
+            "pointerup",
+            (e: PointerEvent) => {
+                if (e.pointerId === pointerId) cleanup();
+            },
+            { signal: controller.signal },
+        );
+        window.addEventListener(
+            "pointercancel",
+            (e: PointerEvent) => {
+                if (e.pointerId === pointerId) cleanup();
+            },
+            { signal: controller.signal },
+        );
+        window.addEventListener("blur", cleanup, { signal: controller.signal });
     };
     const label = node.title || t("canvasA.audioPlayer.defaultTitle");
 
     return (
-        <div
-            role="group"
-            aria-label={t("canvasA.audioPlayer.controls", { label })}
-            className="flex h-full w-full min-w-0 flex-col justify-between p-3 select-none"
-            style={{ color: theme.node.text }}
-        >
+        <div role="group" aria-label={t("canvasA.audioPlayer.controls", { label })} className="flex h-full w-full min-w-0 flex-col justify-between p-3 select-none" style={{ color: theme.node.text }}>
             {/* 上部波形可视与进度拖拽槽 */}
             <div
                 role="slider"
@@ -249,13 +273,7 @@ export function CanvasAudioPlayer({ node, theme }: CanvasAudioPlayerProps) {
                             togglePlayback();
                         }}
                     >
-                        {isLoading ? (
-                            <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
-                        ) : isPlaying ? (
-                            <Pause className="size-3.5 fill-current" aria-hidden="true" />
-                        ) : (
-                            <Play className="ml-0.5 size-3.5 fill-current" aria-hidden="true" />
-                        )}
+                        {isLoading ? <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" /> : isPlaying ? <Pause className="size-3.5 fill-current" aria-hidden="true" /> : <Play className="ml-0.5 size-3.5 fill-current" aria-hidden="true" />}
                     </button>
                 </div>
             </div>

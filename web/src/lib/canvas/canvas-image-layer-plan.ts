@@ -7,7 +7,7 @@ import { currentEffectiveConfig, hasAvailableChannelModel, modelOptionName, reso
 import type { ImageLayerOrderSettings } from "@/types/canvas";
 import type { GenerationTask } from "@/services/api/task-center";
 import { IMAGE_LAYER_REGION_INSTRUCTIONS, layerDecompositionConfig, parseImageLayerGeneration, supportsExperimentalLayerExtraction, supportsLayerDecomposition, type ImageLayerGeneration } from "@/lib/canvas/canvas-image-layers";
-import type { ImageLayerExtraction } from "@/lib/canvas/canvas-image-layer-strategy";
+import { validateImageLayerRegion, type ImageLayerExtraction, type ImageLayerRegion } from "@/lib/canvas/canvas-image-layer-strategy";
 
 export type ImageLayerPlanningPurpose = "materials" | "recompose";
 export type ImageLayerPlanningOptions = { input?: "preview" | "original"; history?: boolean; purpose?: ImageLayerPlanningPurpose };
@@ -30,6 +30,37 @@ export type ImageLayerPlan = {
     taskId?: string;
     warnings?: string[];
 };
+
+export function buildPsdImageLayerPlan(input: string, regions: ImageLayerRegion["bbox"][] = []): ImageLayerPlan {
+    const descriptions = input
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean);
+    if (descriptions.length < 1 || descriptions.length > 7) throw new Error("填写 1–7 个前景图层，每行一个");
+    if (new Set(descriptions).size !== descriptions.length || descriptions.includes("背景底图")) throw new Error("前景图层名称不能重复或使用「背景底图」");
+    if (descriptions.some((line) => line.length > 160)) throw new Error("每个前景图层最多填写 160 字");
+    if (regions.length && regions.length !== descriptions.length) throw new Error("框选数量须与前景图层数相同，按输入顺序对应");
+    const objects = descriptions.map((description, index): ImageLayerPlan["layers"][number] => ({
+        name: description,
+        description,
+        kind: "object",
+        removeFromBackground: true,
+        generation: { prompt: `只提取参考图中的「${description}」，保留原有位置、比例与可见细节。`, background: "transparent" },
+        bbox: regions[index] && validateImageLayerRegion({ shape: "rect", bbox: regions[index] }).bbox,
+    }));
+    const removed = objects.map(({ name, bbox }) => `「${name}」${bbox ? ` <bbox>${bbox.join(" ")}</bbox>` : ""}`).join("、");
+    return {
+        layers: [
+            {
+                name: "背景底图",
+                description: "修补移除前景后的背景",
+                kind: "background",
+                generation: { prompt: `移除参考图中的 ${removed}，修补它们的遮挡和阴影，保留其余画面原有的环境与构图。`, background: "opaque" },
+            },
+            ...objects,
+        ],
+    };
+}
 
 export function imageLayerPlannerError(config: AiConfig, model: string) {
     if (!model) return "请选择用于识图规划的文本模型";

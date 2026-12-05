@@ -2,6 +2,7 @@ import { memo, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "
 import { Input, Modal, type InputRef } from "antd";
 import { AudioLines, BookOpenText, Clock3, FileText, Image, Pencil, Search, Video } from "lucide-react";
 
+import { CachedResourceImage } from "@/components/cached-resource-image";
 import { CanvasVideoPreviewImage } from "@/components/canvas/canvas-video-preview-image";
 import { WorkspaceState } from "@/components/layout/workspace-state";
 import { canvasNodeMaterialSummary, canvasNodeSearchContext, canvasNodeSearchTimes, canvasNodeSearchType, searchCanvasNodes } from "@/lib/canvas/canvas-node-search";
@@ -86,7 +87,9 @@ export function CanvasNodeSearchModal({ open, nodes, onClose, onFocus }: { open:
             </div>
             <div id={RESULT_LIST_ID} role="listbox" aria-label="画布节点搜索结果" className="thin-scrollbar max-h-[54vh] overflow-y-auto overscroll-contain py-2">
                 {results.length ? (
-                    results.map((node, index) => <CanvasNodeSearchResult key={node.id} node={node} config={config} active={index === activeIndex} onActivate={() => setActiveIndex(index)} onSelect={() => focusNode(node)} />)
+                    results.map((node, index) => (
+                        <CanvasNodeSearchResult key={node.id} node={node} config={config} context={canvasNodeSearchContext(node, nodes)} active={index === activeIndex} onActivate={() => setActiveIndex(index)} onSelect={() => focusNode(node)} />
+                    ))
                 ) : (
                     <WorkspaceState icon="canvas" compact title="没有匹配节点" description="换一个节点、章节、镜头、模型或标签继续搜索。" />
                 )}
@@ -95,10 +98,9 @@ export function CanvasNodeSearchModal({ open, nodes, onClose, onFocus }: { open:
     );
 }
 
-const CanvasNodeSearchResult = memo(function CanvasNodeSearchResult({ node, config, active, onActivate, onSelect }: { node: CanvasNodeData; config: AiConfig; active: boolean; onActivate: () => void; onSelect: () => void }) {
+const CanvasNodeSearchResult = memo(function CanvasNodeSearchResult({ node, config, context, active, onActivate, onSelect }: { node: CanvasNodeData; config: AiConfig; context: string; active: boolean; onActivate: () => void; onSelect: () => void }) {
     const times = canvasNodeSearchTimes(node);
     const materialSummary = canvasNodeMaterialSummary(node, config);
-    const context = canvasNodeSearchContext(node);
     const nodeType = canvasNodeSearchType(node);
     return (
         <button
@@ -184,26 +186,43 @@ function NodeTypeBadge({ kind, label }: { kind: ReturnType<typeof canvasNodeSear
 }
 
 function CanvasNodeSearchThumbnail({ node }: { node: CanvasNodeData }) {
-    const [failed, setFailed] = useState(false);
+    const [failedSource, setFailedSource] = useState("");
     const mediaSource =
         node.metadata?.drawingPreviewUrl ||
         node.metadata?.characterCoverUrl ||
         node.metadata?.folder?.themeCover ||
         (node.type === CanvasNodeType.Image || node.type === CanvasNodeType.Panorama || node.type === CanvasNodeType.ColorGrade ? node.metadata?.content : undefined);
+    const storageKey = node.type === CanvasNodeType.Image || node.type === CanvasNodeType.Panorama || node.type === CanvasNodeType.ColorGrade ? node.metadata?.storageKey : undefined;
     const commonClass = "h-11 w-16 rounded-[var(--r-sm)] border object-cover";
     const commonStyle = { borderColor: "color-mix(in srgb, var(--foreground) 9%, transparent)", background: "color-mix(in srgb, var(--foreground) 5%, transparent)" };
+    const fallbackIcon = (
+        <span aria-hidden="true" className="grid h-11 w-16 place-items-center rounded-[var(--r-sm)] border text-foreground/48" style={commonStyle}>
+            {node.type === CanvasNodeType.Image || node.type === CanvasNodeType.Panorama ? (
+                <Image className="size-4" />
+            ) : node.type === CanvasNodeType.Video ? (
+                <Video className="size-4" />
+            ) : node.type === CanvasNodeType.Audio ? (
+                <AudioLines className="size-4" />
+            ) : node.type === CanvasNodeType.Drawing ? (
+                <Pencil className="size-4" />
+            ) : node.type === CanvasNodeType.Script ? (
+                <BookOpenText className="size-4" />
+            ) : (
+                <FileText className="size-4" />
+            )}
+        </span>
+    );
 
     if (node.type === CanvasNodeType.Video) {
-        const fallback = (
-            <span aria-hidden="true" className="grid h-11 w-16 place-items-center rounded-[var(--r-sm)] border text-foreground/48" style={commonStyle}>
-                <Video className="size-4" />
-            </span>
-        );
-        return <CanvasVideoPreviewImage node={node} alt="" width={64} height={44} loading="lazy" decoding="async" className={commonClass} style={commonStyle} fallback={fallback} />;
+        return <CanvasVideoPreviewImage node={node} alt="" width={64} height={44} loading="lazy" decoding="async" className={commonClass} style={commonStyle} fallback={fallbackIcon} />;
     }
 
-    if (mediaSource && !failed) {
-        return <img src={mediaSource} alt="" width={64} height={44} loading="lazy" decoding="async" className={commonClass} style={commonStyle} onError={() => setFailed(true)} />;
+    if (storageKey) {
+        return <CachedResourceImage storageKey={storageKey} src={mediaSource} variant="thumbnail" alt="" width={64} height={44} className={commonClass} style={commonStyle} loadingFallback={fallbackIcon} fallback={fallbackIcon} />;
+    }
+
+    if (mediaSource && failedSource !== mediaSource) {
+        return <img key={mediaSource} src={mediaSource} alt="" width={64} height={44} loading="lazy" decoding="async" className={commonClass} style={commonStyle} onError={() => setFailedSource(mediaSource)} />;
     }
 
     const textPreview = node.metadata?.previewContent || node.metadata?.composerContent || node.metadata?.prompt || node.metadata?.content;

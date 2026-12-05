@@ -10,6 +10,7 @@ import type { CanvasNodeData } from "@/types/canvas";
 import type { PairedEditSession } from "@/lib/canvas/paired-region-edit";
 import type { LocalEditBinding, LocalEditDraft } from "@/lib/canvas/local-edit";
 import type { AiConfig } from "@/stores/use-config-store";
+import { nodeBatchImageSelection } from "@/lib/canvas/canvas-batch-image-model";
 
 type CanvasProjectMediaDialogsProps = {
     cropNode: CanvasNodeData | null;
@@ -19,9 +20,10 @@ type CanvasProjectMediaDialogsProps = {
     pairedEdit?: PairedEditSession;
     localEdit?: LocalEditBinding;
     onSaveLocalDraft: (draft: LocalEditDraft) => Promise<void>;
-    checkLocalBinding: () => void;
+    onRegionSettingsChange: (nodeId: string, patch: LocalEditDraft["settings"]) => void;
     imageEditNode: CanvasNodeData | null;
     layerDecompositionNode: CanvasNodeData | null;
+    layerDecompositionToolNode?: CanvasNodeData | null;
     forPsd: boolean;
     textEditNode: CanvasNodeData | null;
     imageEditPreset?: "remove-background" | null;
@@ -54,9 +56,10 @@ export function CanvasProjectMediaDialogs({
     pairedEdit,
     localEdit,
     onSaveLocalDraft,
-    checkLocalBinding,
+    onRegionSettingsChange,
     imageEditNode,
     layerDecompositionNode,
+    layerDecompositionToolNode,
     forPsd,
     textEditNode,
     imageEditPreset,
@@ -81,6 +84,19 @@ export function CanvasProjectMediaDialogs({
     config,
 }: CanvasProjectMediaDialogsProps) {
     const imageKey = pairedEdit?.target.storageKey || localEdit?.storageKey || regionEditNode?.metadata?.storageKey;
+    const regionMeta = regionEditNode?.metadata;
+    const toolSettings =
+        pairedEdit || localEdit
+            ? nodeBatchImageSelection(config, {
+                  model: regionMeta?.model,
+                  imageResolution: regionMeta?.imageResolution,
+                  imageParameters: regionMeta?.imageParameters,
+                  size: regionMeta?.size,
+                  quality: regionMeta?.quality,
+                  transparentBackground: regionMeta?.transparentBackground,
+                  count: regionMeta?.count === undefined ? undefined : String(regionMeta.count),
+              })
+            : undefined;
     return (
         <>
             {cropNode?.metadata?.content ? <CanvasNodeCropDialog dataUrl={cropNode.metadata.content} open onClose={onCloseCrop} onConfirm={(crop) => onCrop(cropNode, crop)} /> : null}
@@ -111,19 +127,23 @@ export function CanvasProjectMediaDialogs({
                     pairedEdit={pairedEdit}
                     localEdit={localEdit}
                     localDraft={regionEditNode.metadata?.localEditDraft}
-                    checkLocalBinding={checkLocalBinding}
                     onSaveDraft={onSaveLocalDraft}
-                    config={{
-                        ...config,
-                        model: regionEditNode.metadata?.model || config.model,
-                        imageModel: regionEditNode.metadata?.model || config.imageModel,
-                        imageResolution: regionEditNode.metadata?.imageResolution || config.imageResolution,
-                        imageParameters: regionEditNode.metadata?.imageParameters || config.imageParameters,
-                        size: regionEditNode.metadata?.size || config.size,
-                        quality: regionEditNode.metadata?.quality || config.quality,
-                        transparentBackground: regionEditNode.metadata?.transparentBackground || config.transparentBackground,
-                        count: String(regionEditNode.metadata?.count || config.count),
-                    }}
+                    onSettingsChange={toolSettings ? (patch) => onRegionSettingsChange(regionEditNode.id, patch) : undefined}
+                    config={
+                        toolSettings
+                            ? { ...config, ...toolSettings }
+                            : {
+                                  ...config,
+                                  model: regionEditNode.metadata?.model || config.model,
+                                  imageModel: regionEditNode.metadata?.model || config.imageModel,
+                                  imageResolution: regionEditNode.metadata?.imageResolution || config.imageResolution,
+                                  imageParameters: regionEditNode.metadata?.imageParameters || config.imageParameters,
+                                  size: regionEditNode.metadata?.size || config.size,
+                                  quality: regionEditNode.metadata?.quality || config.quality,
+                                  transparentBackground: regionEditNode.metadata?.transparentBackground || config.transparentBackground,
+                                  count: String(regionEditNode.metadata?.count || config.count),
+                              }
+                    }
                     open
                     onClose={onCloseRegionEdit}
                     onConfirm={(payload) => onRegionEdit(regionEditNode, payload)}
@@ -160,8 +180,17 @@ export function CanvasProjectMediaDialogs({
                     {(url) => (
                         <CanvasNodeLayerDecompositionDialog
                             dataUrl={url}
+                            sourceNode={layerDecompositionNode}
                             forPsd={forPsd}
-                            config={{ ...config, model: layerDecompositionNode.metadata?.model || config.model, imageModel: layerDecompositionNode.metadata?.model || config.imageModel }}
+                            config={{
+                                ...config,
+                                model: layerDecompositionToolNode?.metadata?.model || layerDecompositionNode.metadata?.model || config.model,
+                                imageModel: layerDecompositionToolNode?.metadata?.model || layerDecompositionNode.metadata?.model || config.imageModel,
+                                imageResolution: layerDecompositionToolNode?.metadata?.imageResolution || layerDecompositionNode.metadata?.imageResolution || config.imageResolution,
+                                imageParameters: layerDecompositionToolNode?.metadata?.imageParameters || layerDecompositionNode.metadata?.imageParameters || config.imageParameters,
+                                quality: layerDecompositionToolNode?.metadata?.quality || layerDecompositionNode.metadata?.quality || config.quality,
+                                size: layerDecompositionToolNode?.metadata?.size || layerDecompositionNode.metadata?.size || config.size,
+                            }}
                             open
                             onClose={onCloseLayerDecomposition}
                             onConfirm={(payload) => onLayerDecomposition(layerDecompositionNode, payload)}

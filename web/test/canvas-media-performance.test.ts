@@ -54,7 +54,8 @@ describe("large canvas media rendering", () => {
 
     test("keeps canvas node action context stable across viewport renders", () => {
         expect(canvasProjectSource).toContain("const canvasNodeActions = useMemo<CanvasNodeActionContextValue>");
-        expect(canvasProjectSource).toContain("<CanvasNodeActionContext.Provider value={canvasNodeActions}>");
+        expect(canvasProjectSource).toContain("const nodeActionsWithReconfiguration = useMemo(() => ({ ...canvasNodeActions, reconfigureGeneration }), [canvasNodeActions, reconfigureGeneration]);");
+        expect(canvasProjectSource).toContain("<CanvasNodeActionContext.Provider value={nodeActionsWithReconfiguration}>");
     });
 
     test("decodes canvas images synchronously so zoom re-rasterization never paints blank frames", () => {

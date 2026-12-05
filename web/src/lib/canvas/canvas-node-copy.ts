@@ -1,4 +1,5 @@
 import { resetGenerationTaskMetadata } from "@/lib/canvas/canvas-project-generation";
+import { canvasFunctionImageResultKind } from "@/lib/canvas/canvas-image-source";
 import { CanvasNodeType, type CanvasNodeData, type CanvasNodeMetadata, type StoryboardRow } from "@/types/canvas";
 
 const COPY_TITLE_SUFFIX = /^(.*)_copy(\d+)$/i;
@@ -23,6 +24,7 @@ const COPIED_MEDIA_RESULT_FIELDS = [
 ] as const satisfies ReadonlyArray<keyof CanvasNodeMetadata>;
 
 type IsolateCopiedNodeMetadataOptions = {
+    sourceNodes?: readonly CanvasNodeData[];
     /** 创建视频参数变体时只复制生成配置，不复制当前媒体结果。 */
     clearMediaResult?: boolean;
     /** 视频参数变体的引用节点可以留在画布外，不能因未参与复制而丢失。 */
@@ -100,6 +102,8 @@ export function isolateCopiedNodeMetadata(node: CanvasNodeData, idMap: ReadonlyM
     const clearMediaResult = options.clearMediaResult === true;
     const remapReference = options.preserveExternalReferences ? remapReferenceId : remapOwnedNodeId;
     const metadata = resetGenerationTaskMetadata(node.metadata, clearMediaResult ? "idle" : node.metadata?.content ? "success" : "idle");
+    const functionResultKind = canvasFunctionImageResultKind(node, options.sourceNodes);
+    if (functionResultKind) metadata.functionResultKind = functionResultKind;
     if (options.clearDramaBinding) delete metadata.dramaRef;
     if (clearMediaResult && (node.type === CanvasNodeType.Image || node.type === CanvasNodeType.Video || node.type === CanvasNodeType.Audio)) {
         clearCopiedMediaResultMetadata(metadata);
@@ -207,6 +211,7 @@ export function isolateCopiedNodeMetadata(node: CanvasNodeData, idMap: ReadonlyM
               poseSubjectId: remapReferenceId(node.metadata.batchTable.poseSubjectId, idMap),
               poseInputs: node.metadata.batchTable.poseInputs?.map((binding) => ({ ...binding, id: idMap.get(binding.id) || binding.id })),
               actionStepIds: remapReferenceIds(node.metadata.batchTable.actionStepIds, idMap),
+              excludedVariantIds: remapReferenceIds(node.metadata.batchTable.excludedVariantIds, idMap),
               multiModel: node.metadata.batchTable.multiModel
                   ? {
                         garmentId: idMap.get(node.metadata.batchTable.multiModel.garmentId) || node.metadata.batchTable.multiModel.garmentId,

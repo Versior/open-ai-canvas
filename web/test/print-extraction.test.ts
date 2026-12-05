@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { removePrintBackground } from "../src/lib/canvas/print-extraction";
 import { resolvePrintResultImage } from "../src/lib/canvas/canvas-print-result";
+import { isCanvasFunctionImageResult } from "../src/lib/canvas/canvas-image-source";
 import { getNodeDefinition } from "../src/lib/canvas/node-registry";
 import { canvasConnectionError } from "../src/lib/canvas/canvas-connection-policy";
 import { createCanvasNode } from "../src/lib/canvas/canvas-project-domain";
@@ -101,13 +102,18 @@ function savedPrint() {
 }
 
 test("已保存印花取为独立图片：引用成品而非原图或临时预览，重复使用定位同一图片，两种交付节点都能接入", () => {
-    const { tool, nodes, place } = savedPrint();
+    const { original, tool, nodes, place } = savedPrint();
     const image = place();
     expect(image.type).toBe(CanvasNodeType.Image);
     expect(image.id).not.toBe(tool.id);
     expect(image.width / image.height).toBe(2);
     expect(image.position.x).toBeGreaterThan(tool.position.x + tool.width);
     expect(image.metadata).toMatchObject({ status: "success", copiedFromNodeId: tool.id, storageKey: "resource:ink", naturalWidth: 400, naturalHeight: 200, bytes: 800, mimeType: "image/png" });
+    expect(image.metadata?.functionResultKind).toBe(CanvasNodeType.PrintExtraction);
+    expect(isCanvasFunctionImageResult(image)).toBe(true);
+    const legacyImage = { ...image, metadata: { ...image.metadata, functionResultKind: undefined } };
+    expect(isCanvasFunctionImageResult(legacyImage, nodes)).toBe(true);
+    expect(isCanvasFunctionImageResult({ ...legacyImage, metadata: { ...legacyImage.metadata, copiedFromNodeId: original.id } }, nodes)).toBe(false);
     expect(image.metadata?.content).toMatch(/\/resources\/ink\/file$/);
     for (const key of ["printExtraction", "printExtractionResult", "assetId", "taskId", "previewContent"]) expect(image.metadata).not.toHaveProperty(key);
     nodes.push(image);

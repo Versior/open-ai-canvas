@@ -3,27 +3,26 @@ import type { ReferenceImage } from "@/types/image";
 import { isFashionOriginal } from "./fashion-batch";
 
 export type PairedEditKind = CanvasNodeType.ModelTryOn | CanvasNodeType.ObjectTransfer;
-export type ObjectTransferMode = "ai" | "transparent";
 export function isPairedEditKind(type: CanvasNodeData["type"]): type is PairedEditKind {
     return type === CanvasNodeType.ModelTryOn || type === CanvasNodeType.ObjectTransfer;
 }
 export const pairedTargetField = (kind: PairedEditKind) => (kind === CanvasNodeType.ObjectTransfer ? "transferTargetId" : "tryOnPersonId");
 type Original = { id: string; storageKey: string; title: string; mimeType?: string };
 /** 图 1 是唯一合成底图。会话和授权不写入画布，刷新、复制、重新打开均须重认。 */
-export type PairedEditSession = { kind: PairedEditKind; toolId: string; target: Original; source: Original; subject: string; objectTransferMode?: ObjectTransferMode };
+export type PairedEditSession = { kind: PairedEditKind; toolId: string; target: Original; source: Original; subject: string };
 
-export function pairedEditIssue(kind: PairedEditKind, tool: CanvasNodeData | undefined, inputs: CanvasNodeData[], mode: ObjectTransferMode = "ai") {
+export function pairedEditIssue(kind: PairedEditKind, tool: CanvasNodeData | undefined, inputs: CanvasNodeData[], requireSubject = true) {
     const transfer = kind === CanvasNodeType.ObjectTransfer;
     if (tool?.type !== kind || tool.metadata?.locked) return "节点已锁定或移除";
     if (inputs.length !== 2 || !inputs.every(isFashionOriginal)) return transfer ? "请连接一张目标底图和一张来源图" : "请连接一张人物原图和一张服装原图";
     if (inputs[0].id === inputs[1].id || inputs[0].metadata?.storageKey === inputs[1].metadata?.storageKey) return "必须是两张不同的原件";
     if (!inputs.some((n) => n.id === tool.metadata?.[pairedTargetField(kind)])) return transfer ? "请选择要接收物件的目标底图" : "请指定哪张是人物原图";
-    if (transfer && mode === "ai" && !tool.metadata?.transferSubject?.trim()) return "AI 迁移需要填写来源图中的迁移对象";
+    if (transfer && requireSubject && !tool.metadata?.transferSubject?.trim()) return "请填写来源图中的迁移对象";
     return "";
 }
 
-export function freezePairedEditInputs(kind: PairedEditKind, tool: CanvasNodeData, inputs: CanvasNodeData[], confirmed: boolean, objectTransferMode: ObjectTransferMode = "ai"): PairedEditSession {
-    const issue = pairedEditIssue(kind, tool, inputs, objectTransferMode);
+export function freezePairedEditInputs(kind: PairedEditKind, tool: CanvasNodeData, inputs: CanvasNodeData[], confirmed: boolean): PairedEditSession {
+    const issue = pairedEditIssue(kind, tool, inputs);
     if (issue || !confirmed) throw new Error(issue || "请确认两张原图的使用权");
     const original = (n: CanvasNodeData): Original => ({ id: n.id, storageKey: n.metadata!.storageKey!, title: n.title, mimeType: n.metadata?.mimeType });
     const targetId = tool.metadata![pairedTargetField(kind)];
@@ -33,7 +32,6 @@ export function freezePairedEditInputs(kind: PairedEditKind, tool: CanvasNodeDat
         target: original(inputs.find((n) => n.id === targetId)!),
         source: original(inputs.find((n) => n.id !== targetId)!),
         subject: kind === CanvasNodeType.ObjectTransfer ? tool.metadata?.transferSubject?.trim() || "" : "",
-        objectTransferMode: kind === CanvasNodeType.ObjectTransfer ? objectTransferMode : undefined,
     };
 }
 
@@ -45,9 +43,9 @@ export function currentPairedEditInputs(session: PairedEditSession, nodes: Canva
     const source = inputs.find((n) => n.id === session.source.id);
     if (
         edges.length !== 2 ||
-        pairedEditIssue(session.kind, tool, inputs, session.objectTransferMode) ||
+        pairedEditIssue(session.kind, tool, inputs) ||
         tool?.metadata?.[pairedTargetField(session.kind)] !== session.target.id ||
-        (session.kind === CanvasNodeType.ObjectTransfer && (tool.metadata.transferSubject?.trim() || "") !== session.subject) ||
+        (session.kind === CanvasNodeType.ObjectTransfer && tool.metadata.transferSubject?.trim() !== session.subject) ||
         !target ||
         target.metadata?.storageKey !== session.target.storageKey ||
         !source ||

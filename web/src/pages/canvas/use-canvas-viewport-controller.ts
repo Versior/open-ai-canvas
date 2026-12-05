@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, type Dispatch, type MouseEvent, type SetStateAction } from "react";
 
-import { isNodeHiddenByCollapsedFrame } from "@/lib/canvas/canvas-frame";
-import { isHiddenBatchChild } from "@/lib/canvas/canvas-project-domain";
+import { filterVisibleCanvasNodes } from "@/lib/canvas/canvas-project-domain";
 import { applyCanvasLiveViewport, setCanvasGestureActive } from "@/lib/canvas/canvas-live-viewport";
 import { getCanvasNodesBounds, viewportAtScale, viewportForBounds, type CanvasViewportSize } from "@/lib/canvas/canvas-viewport";
 import { CanvasNodeType, type CanvasNodeData, type ContextMenuState, type Position, type ViewportTransform } from "@/types/canvas";
@@ -132,7 +131,7 @@ export function useCanvasViewportController({
         const container = containerRef.current;
         if (!pending || !container || size.width <= 0 || size.height <= 0) return;
         const nodes = nodesRef.current;
-        const targets = nodes.filter((node) => pending.nodeIds.has(node.id) && !isHiddenBatchChild(node, nodes) && !isNodeHiddenByCollapsedFrame(node, nodes));
+        const targets = filterVisibleCanvasNodes(nodes, (node) => pending.nodeIds.has(node.id));
         if (!targets.length) return;
         const userBusy = container.dataset.canvasNodeDragging === "true" || performance.now() - lastUserViewportInputRef.current < AGENT_FOCUS_USER_IDLE_MS || agentFocusEditingInside(container);
         if (userBusy || !agentFollowCameraRef.current) {
@@ -219,14 +218,12 @@ export function useCanvasViewportController({
     );
 
     const fitCanvasContent = useCallback(() => {
-        const nodes = nodesRef.current;
-        return focusNodesInView(nodes.filter((node) => !isHiddenBatchChild(node, nodes) && !isNodeHiddenByCollapsedFrame(node, nodes)));
+        return focusNodesInView(filterVisibleCanvasNodes(nodesRef.current));
     }, [focusNodesInView, nodesRef]);
 
     const fitCanvasSelection = useCallback(() => {
-        const nodes = nodesRef.current;
         return focusNodesInView(
-            nodes.filter((node) => selectedNodeIdsRef.current.has(node.id) && !isHiddenBatchChild(node, nodes) && !isNodeHiddenByCollapsedFrame(node, nodes)),
+            filterVisibleCanvasNodes(nodesRef.current, (node) => selectedNodeIdsRef.current.has(node.id)),
             1.25,
         );
     }, [focusNodesInView, nodesRef, selectedNodeIdsRef]);
@@ -313,6 +310,10 @@ export function useCanvasViewportController({
     const handleViewportPreviewChange = useCallback(
         (next: ViewportTransform) => {
             lastUserViewportInputRef.current = performance.now();
+            if (commitTimerRef.current) {
+                clearTimeout(commitTimerRef.current);
+                commitTimerRef.current = null;
+            }
             cancelViewportTransition();
             viewportRef.current = next;
         },

@@ -1123,6 +1123,30 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                 applyAgentEvent(event, setMessages, setRun, setApproval);
                 canvasSyncRef.current?.receive(event);
                 notifyStudioAgentEvent(event);
+                const eventTool = typeof event.payload?.toolName === "string" ? event.payload.toolName : "";
+                const eventCallId = typeof event.payload?.callId === "string" ? event.payload.callId : event.eventId;
+                const activityDescriptor = agentPageActivityDescriptor(eventTool);
+                const activityId = `${run.id}:${eventCallId}`;
+                if (activityDescriptor) {
+                    if (event.type === "approval_requested" || event.type === "page_observation_requested" || event.type === "page_observation_retry") {
+                        useGlobalAgentStore.getState().beginPageActivity({ id: activityId, ...activityDescriptor });
+                    } else if (event.type === "page_observation") {
+                        useGlobalAgentStore.getState().finishPageActivity(activityId, "success");
+                    } else if (event.type === "tool_failed") {
+                        useGlobalAgentStore.getState().beginPageActivity({ id: activityId, ...activityDescriptor });
+                        useGlobalAgentStore.getState().finishPageActivity(activityId, "failed");
+                    } else if (event.type === "tool_completed" && activityDescriptor.kind !== "navigation") {
+                        useGlobalAgentStore.getState().beginPageActivity({ id: activityId, ...activityDescriptor });
+                        const waitsForBrowserObservation = eventTool === "workspace_page_control" || eventTool === "workspace_form_action";
+                        if (activityDescriptor.kind === "reading" || !waitsForBrowserObservation) {
+                            finishPageActivityAfterVisible(activityId, "success");
+                        }
+                    }
+                }
+                if (event.type === "approval_decided" && event.payload?.decision === "reject") {
+                    const currentActivity = useGlobalAgentStore.getState().pageActivity;
+                    if (currentActivity?.id.startsWith(`${run.id}:`)) useGlobalAgentStore.getState().finishPageActivity(currentActivity.id, "failed");
+                }
                 // 采用到短剧改的是短剧数据而不是画布：刷新短剧侧栏、过期标记与制作台缓存。
                 if (event.type === "tool_completed" || event.type === "page_observation_retry") {
                     const tool = event.payload?.toolName;

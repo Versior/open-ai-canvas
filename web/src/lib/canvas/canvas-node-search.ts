@@ -3,7 +3,8 @@ import { producedModelLabel, producedModelSearchTerms } from "@/lib/canvas/produ
 import type { AiConfig } from "@/stores/use-config-store";
 import { canvasNodeCreatedAt, canvasNodeUpdatedAt } from "@/lib/canvas/canvas-node-timestamps";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
-import { nodeGenerationPrompt } from "@/lib/canvas/generation-contract";
+import { visibleNodeGenerationPrompt } from "@/lib/canvas/generation-contract";
+import { isCanvasFunctionImageResult, type CanvasNodeLookup } from "@/lib/canvas/canvas-image-source";
 const searchTimeFormatter = new Intl.DateTimeFormat("zh-CN", {
     month: "2-digit",
     day: "2-digit",
@@ -14,16 +15,22 @@ const searchTimeFormatter = new Intl.DateTimeFormat("zh-CN", {
 
 export function searchCanvasNodes(nodes: CanvasNodeData[], query: string, limit = 80, config?: AiConfig) {
     const keyword = query.trim().toLocaleLowerCase();
-    return nodes
-        .filter((node) => !keyword || canvasNodeSearchTerms(node, config).some((value) => value.toLocaleLowerCase().includes(keyword)))
-        .toSorted((left, right) => timestampValue(canvasNodeUpdatedAt(right)) - timestampValue(canvasNodeUpdatedAt(left)))
-        .slice(0, keyword ? limit : Math.min(limit, 40));
+    let matches = nodes;
+    if (keyword) {
+        const nodeById = new Map(nodes.map((node) => [node.id, node]));
+        matches = nodes.filter((node) => canvasNodeSearchTerms(node, nodeById, config).some((value) => value.toLocaleLowerCase().includes(keyword)));
+    }
+    return matches.toSorted((left, right) => timestampValue(canvasNodeUpdatedAt(right)) - timestampValue(canvasNodeUpdatedAt(left))).slice(0, keyword ? limit : Math.min(limit, 40));
 }
 
-export function canvasNodeSearchContext(node: CanvasNodeData) {
+function searchableNodePrompt(node: CanvasNodeData, nodes?: CanvasNodeLookup) {
+    return isCanvasFunctionImageResult(node, nodes) ? "" : visibleNodeGenerationPrompt(node);
+}
+
+export function canvasNodeSearchContext(node: CanvasNodeData, nodes?: readonly CanvasNodeData[]) {
     const location = [node.metadata?.chapterTitle, typeof node.metadata?.shotIndex === "number" ? `镜头 ${node.metadata.shotIndex + 1}` : ""].filter(Boolean).join(" · ");
     const textContent = node.type === CanvasNodeType.Text || node.type === CanvasNodeType.Script || node.type === CanvasNodeType.Skill ? node.metadata?.content : undefined;
-    return location || nodeGenerationPrompt(node) || node.metadata?.workflowDescription || textContent || getNodeListLabel(node.type);
+    return location || searchableNodePrompt(node, nodes) || node.metadata?.workflowDescription || textContent || getNodeListLabel(node.type);
 }
 
 export function canvasNodeMaterialSummary(node: CanvasNodeData, config?: AiConfig) {
@@ -63,12 +70,12 @@ export function canvasNodeSearchTimes(node: CanvasNodeData) {
     };
 }
 
-function canvasNodeSearchTerms(node: CanvasNodeData, config?: AiConfig) {
+function canvasNodeSearchTerms(node: CanvasNodeData, nodeById: ReadonlyMap<string, CanvasNodeData>, config?: AiConfig) {
     return [
         node.title,
         node.type,
         getNodeListLabel(node.type),
-        nodeGenerationPrompt(node),
+        searchableNodePrompt(node, nodeById),
         node.metadata?.model,
         ...producedModelSearchTerms(node.metadata, config),
         node.metadata?.chapterTitle,

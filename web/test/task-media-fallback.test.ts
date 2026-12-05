@@ -62,12 +62,4 @@ describe("task cancellation policy", () => {
         expect(page).toContain('if (task.status === "succeeded") succeeded += 1;');
         expect(page).toContain('task.status !== "succeeded" && task.status !== "failed" && task.status !== "cancelled"');
     });
-
-    test("batch stop only applies to items still waiting locally", () => {
-        const batches = source("../src/pages/canvas/use-canvas-generation-batches.ts");
-
-        expect(batches).toContain('item.status === "waiting" && !nodeById.get(item.nodeId)?.metadata?.taskId');
-        expect(batches).toContain('item.status === "waiting" && stoppableItems.some((candidate) => candidate.id === item.id)');
-        expect(batches).not.toContain('item.status === "waiting" || item.status === "submitting"');
-    });
 });

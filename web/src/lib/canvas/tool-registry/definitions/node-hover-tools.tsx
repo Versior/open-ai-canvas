@@ -33,7 +33,7 @@ import {
 import { CONTENT_MODERATION_ERROR_CODE, isContentModerationError } from "@/lib/generation-error";
 import { registerToolbarTools, type ToolContext, type ToolDefinition } from "@/lib/canvas/tool-registry";
 import { CanvasNodeType } from "@/types/canvas";
-import { isCanvasImageSourceNode } from "@/lib/canvas/canvas-image-source";
+import { isCanvasFunctionImageResult, isCanvasImageSourceNode } from "@/lib/canvas/canvas-image-source";
 import { imageLayerOrder } from "@/lib/canvas/canvas-image-layer-run.mjs";
 import { canRotateCanvasImage, currentImageRotation } from "@/lib/canvas/canvas-image-rotation";
 import { hasMediaVersionHistory, listMediaVersions } from "@/lib/canvas/canvas-media-versions";
@@ -74,7 +74,7 @@ function isEditableText(ctx: ToolContext) {
     return isText(ctx) && !isCharacterReference(ctx);
 }
 function canOpenDialog(ctx: ToolContext) {
-    return isEditableText(ctx) || (isImage(ctx) && !isCanvasImageSourceNode(ctx.node)) || isVideo(ctx);
+    return isEditableText(ctx) || (isImage(ctx) && !isCanvasImageSourceNode(ctx.node) && !(ctx.functionImageResult ?? isCanvasFunctionImageResult(ctx.node))) || isVideo(ctx);
 }
 function simpleMode(ctx: ToolContext) {
     return ctx.workspaceMode === "simple";
@@ -83,7 +83,7 @@ function isImageBatchRoot(ctx: ToolContext) {
     return isImage(ctx) && Boolean(ctx.nodeMetadata?.isBatchRoot && ctx.nodeMetadata.batchChildIds?.length);
 }
 function canRetry(ctx: ToolContext) {
-    if (ctx.nodeMetadata?.fileUpload || imageLayerOrder(ctx.nodeMetadata)) return false;
+    if (ctx.nodeMetadata?.fileUpload || ctx.nodeMetadata?.taskBillingStatus === "uncertain" || imageLayerOrder(ctx.nodeMetadata)) return false;
     const requiresPromptChange = ctx.nodeMetadata?.generationErrorCode === CONTENT_MODERATION_ERROR_CODE || isContentModerationError(ctx.nodeMetadata?.errorDetails);
     const batchHasFailures = isImageBatchRoot(ctx) && (ctx.nodeMetadata?.batchFailedCount || (ctx.nodeMetadata?.status === "error" ? 1 : 0)) > 0;
     return (ctx.nodeMetadata?.status === "error" || (batchHasFailures && ctx.nodeMetadata?.status !== "loading")) && !requiresPromptChange;

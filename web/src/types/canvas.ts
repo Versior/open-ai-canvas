@@ -294,6 +294,12 @@ export type CanvasGenerationBatchItem = {
     retryCount: number;
     errorDetails?: string;
     costUncertain?: boolean;
+    /** 用户确认按原任务重试，等待本批次有空余并发位。 */
+    retryOriginalTask?: true;
+    /** 页面离开时还没收到任务编号。原任务可以恢复，这个结果位不能自动重发。 */
+    receiptUnconfirmed?: boolean;
+    /** 调度器在调用生成入口前已确认拦下，服务端没有收到该次提交。 */
+    notSubmitted?: boolean;
     /** 详情页验收的成品版本；后续手动换图不能把别的商品装订进原套图。 */
     resultStorageKey?: string;
     inputSnapshot?: CanvasBatchInputSnapshot;
@@ -342,7 +348,7 @@ export type CanvasBatchReferenceColumn = {
 };
 export type CanvasBatchTableData = {
     /** 最近一次在功能节点/批量表中确认的图片生成参数，用于重开后恢复选择。 */
-    generationSettings?: Partial<Pick<AiConfig, "model" | "imageModel" | "imageResolution" | "imageParameters" | "quality" | "size" | "transparentBackground" | "count">>;
+    generationSettings?: Partial<Pick<AiConfig, "model" | "imageModel" | "imageResolution" | "imageParameters" | "quality" | "size" | "transparentBackground" | "count">> & { cameraControl?: CameraControlOptions };
     studioInputs?: { id: string; storageKey: string }[];
     studioOptions?: StudioOptions;
     operation: CanvasBatchOperation;
@@ -354,6 +360,8 @@ export type CanvasBatchTableData = {
     poseSubjectId?: string;
     /** 动作关键帧的编排顺序；原件版本与主体仍采用 poseInputs。 */
     actionStepIds?: string[];
+    /** 初次生成前取消勾选的参考图；生成后由各行的 enabled 记录。 */
+    excludedVariantIds?: string[];
     /** 一图多模：首项为固定服装，其余为用户确认有使用权的模特原件版本。 */
     multiModel?: { garmentId: string; confirmedInputs?: { id: string; storageKey: string }[] };
     /** AI 输出的业务结构；分镜表会保留标准 StoryboardRow，避免依赖列名猜测。 */
@@ -532,6 +540,8 @@ export type CanvasNodeMetadata = {
     generationType?: CanvasImageGenerationType;
     /** 选用模型：下一次生成将使用的模型，随提示词面板下拉变化。 */
     model?: string;
+    /** 节点内用于 AI 识图分析与自动填写文案的文本模型。 */
+    textModel?: string;
     /** 产出模型：当前图片、视频或音频内容生成成功时冻结的模型身份。 */
     producedModel?: string;
     /** 本次生成已提交、尚未成功落盘的模型身份。失败或改下拉都不改产出模型。 */
@@ -592,7 +602,7 @@ export type CanvasNodeMetadata = {
         startedAt: string;
         stage: "planning" | "extract";
         total?: number;
-        plannerModel: string;
+        plannerModel?: string;
         planningTaskId?: string;
         psdInput?: PsdInputBinding;
         stageOrders?: true;
@@ -718,6 +728,7 @@ export type CanvasNodeMetadata = {
     taskStage?: string;
     taskMediaStage?: GenerationTask["mediaStage"];
     taskCanRecoverMedia?: boolean;
+    taskBillingStatus?: NonNullable<GenerationTask["billing"]>["status"];
     taskProvider?: string;
     taskStartedAt?: string;
     taskCompletedAt?: string;
@@ -808,6 +819,8 @@ export type CanvasNodeMetadata = {
     manualSizeOrder?: number;
     /** true 表示保留节点名称，false 表示由生成提示词自动命名。 */
     manualTitle?: boolean;
+    /** true 表示内部系统提示词（如功能节点模板）不在画布 UI 中暴露；false 表示用户已手动改写为公开提示词。 */
+    hidePrompt?: boolean;
     storyboard?: StoryboardData;
     storyboardShotDuration?: StoryboardShotDuration;
     storyboardShotCount?: StoryboardShotCount;
@@ -816,8 +829,11 @@ export type CanvasNodeMetadata = {
     generationBatches?: CanvasGenerationBatch[];
     batchTable?: CanvasBatchTableData;
     batchSourceNodeId?: string;
+    /** 创建此结果图的画布功能。普通引用连线不会改变图片的来源。 */
+    functionResultKind?: CanvasNodeTypeId;
     batchRowId?: string;
     printInput?: PrintInput;
+    studioHeroCopy?: string;
     batchOperation?: CanvasBatchOperation;
     batchInputNodeIds?: string[];
     /**

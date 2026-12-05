@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
 import { activeConnectionPath, canvasConnectionPath } from "../src/components/canvas/canvas-connections";
-import { batchCellAnchor, batchCellConnectionError, batchCellHandle, BATCH_ROW_HEIGHT } from "../src/lib/canvas/canvas-batch-references";
+import { batchCellAnchor, batchCellConnectionError, batchCellHandle, batchTableRowsTop, BATCH_ROW_HEIGHT } from "../src/lib/canvas/canvas-batch-references";
+import { batchReferenceHandleAtY, batchReferenceHandleId, batchReferenceHandleY } from "../src/lib/canvas/canvas-batch-table";
 import { getConnectionTargetAnchor } from "../src/lib/canvas/canvas-project-domain";
 import { CanvasNodeType, type CanvasNodeData } from "../src/types/canvas";
 
@@ -42,6 +43,31 @@ describe("batch cell connection geometry", () => {
             expect({ x: path.endX, y: path.endY }).toEqual(snap);
             expect(snap).toEqual({ x: cell.x, y: cell.y });
             expect(draft.endsWith(`${pointer.x} ${pointer.y}`)).toBe(true);
+        }
+    });
+
+    test("creation zoom keeps cell anchors, clipping and column ports in the same content coordinates", () => {
+        const columnHandle = batchReferenceHandleId("individual");
+        const columnOffset = batchReferenceHandleY(table, columnHandle)! - table.position.y;
+        for (const creationZoom of [0.3, 1.6]) {
+            const zoomed = { ...table, width: table.width / creationZoom, height: table.height / creationZoom, metadata: { ...table.metadata, creationZoom } };
+            const columnY = batchReferenceHandleY(zoomed, columnHandle)!;
+            expect((columnY - zoomed.position.y) * creationZoom).toBeCloseTo(columnOffset);
+            expect(batchReferenceHandleAtY(zoomed, columnY)).toBe(columnHandle);
+            expect((batchTableRowsTop(zoomed) - zoomed.position.y) * creationZoom).toBeCloseTo(batchTableRowsTop(table) - table.position.y);
+
+            for (const scroll of [
+                { top: 100, left: 30 },
+                { top: 1000, left: 300 },
+            ]) {
+                const expected = batchCellAnchor(table, targetHandle, scroll)!;
+                const anchor = batchCellAnchor(zoomed, targetHandle, scroll)!;
+                const path = canvasConnectionPath(connection, source, zoomed, 0, 0, undefined, scroll);
+                expect((anchor.x - zoomed.position.x) * creationZoom).toBeCloseTo(expected.x - table.position.x);
+                expect((anchor.y - zoomed.position.y) * creationZoom).toBeCloseTo(expected.y - table.position.y);
+                expect(anchor.clipped).toBe(expected.clipped);
+                expect({ x: path.endX, y: path.endY }).toEqual({ x: anchor.x, y: anchor.y });
+            }
         }
     });
 

@@ -189,6 +189,7 @@ export function reconcileImageBatchRoot(root: CanvasNodeData, nodes: CanvasNodeD
     Object.assign(metadata, imageBatchPrimaryMedia(primary));
     if (primary) {
         metadata.status = "success";
+        if (metadata.batchInputSignature && primary.metadata?.taskStatus === "succeeded" && primary.metadata.storageKey) metadata.batchResultInputSignature = metadata.batchInputSignature;
         delete metadata.errorDetails;
         delete metadata.generationErrorCode;
         delete metadata.failedPromptFingerprint;

@@ -3,21 +3,22 @@ import { useCallback, useEffect, useRef, type Dispatch, type SetStateAction } fr
 import { App } from "antd";
 import { nanoid } from "nanoid";
 
-import { generationBatchStatus, isGenerationCostUncertainError } from "@/lib/canvas/canvas-generation-batch";
-import { boundBatchInputsCurrent, batchRowReceipt } from "@/lib/canvas/canvas-batch-receipt";
+import { batchItemReservesOutput, generationBatchStatus, isGenerationCostUncertainError } from "@/lib/canvas/canvas-generation-batch";
+import { batchGroupItemState, boundBatchInputsCurrent, batchRowReceipt } from "@/lib/canvas/canvas-batch-receipt";
 import { isBoundImageBatch } from "@/lib/canvas/canvas-batch-table";
 import { createCanvasBatchInputSnapshot } from "@/lib/canvas/canvas-batch-input-snapshot";
 import { confirmedBatchImageConfig } from "@/lib/canvas/canvas-batch-image-model";
 import { batchOutputResultPending } from "@/lib/canvas/canvas-batch-references";
-import { buildGenerationConfig, createGenerationRetryContext, generationTaskMetadata, resetGenerationTaskMetadata } from "@/lib/canvas/canvas-project-generation";
+import { buildGenerationConfig, createGenerationRetryContext, isGenerationCanceled, resetGenerationTaskMetadata } from "@/lib/canvas/canvas-project-generation";
 import { generationErrorMessage, unchangedModeratedPrompt } from "@/lib/generation-error";
 import { nodeGenerationPrompt } from "@/lib/canvas/generation-contract";
-import { getActiveUserScope } from "@/lib/user-scope";
-import { listGenerationTasks } from "@/services/api/task-center";
+import { assertCurrentUserSession, captureUserSession, getActiveUserScope } from "@/lib/user-scope";
+import { ApiError } from "@/services/api/request";
+import { listGenerationTasks, queryGenerationTask, retryGenerationTask, type GenerationTask } from "@/services/api/task-center";
 import { useConfigStore, useEffectiveConfig } from "@/stores/use-config-store";
 import { useUserStore } from "@/stores/use-user-store";
 import type { Asset } from "@/stores/use-asset-store";
-import type { CanvasConnection, CanvasGenerationBatch, CanvasGenerationBatchItem, CanvasGenerationBatchMode, CanvasNodeData } from "@/types/canvas";
+import { CanvasNodeType, type CanvasConnection, type CanvasGenerationBatch, type CanvasGenerationBatchItem, type CanvasGenerationBatchMode, type CanvasNodeData } from "@/types/canvas";
 
 import type { CanvasNodeGenerationOptions } from "./use-canvas-generation-executor";
 import type { CanvasNodeGenerationMode } from "@/components/canvas/canvas-node-prompt-panel";
@@ -36,9 +37,10 @@ type UseCanvasGenerationBatchesOptions = {
     assets: Asset[];
     setNodes: Dispatch<SetStateAction<CanvasNodeData[]>>;
     handleGenerateNode: (nodeId: string, mode: CanvasNodeGenerationMode, prompt: string, options?: CanvasNodeGenerationOptions) => Promise<void>;
+    resumeRetriedTask: (node: CanvasNodeData, retry: { initialTask: GenerationTask; signal: AbortSignal }) => Promise<void>;
 };
 
-export function useCanvasGenerationBatches({ projectId, projectLoaded, nodes, nodesRef, connectionsRef, assets, setNodes, handleGenerateNode }: UseCanvasGenerationBatchesOptions) {
+export function useCanvasGenerationBatches({ projectId, projectLoaded, nodes, nodesRef, connectionsRef, assets, setNodes, handleGenerateNode, resumeRetriedTask }: UseCanvasGenerationBatchesOptions) {
     const { message, modal } = App.useApp();
     const effectiveConfig = useEffectiveConfig();
     const isAiConfigReady = useConfigStore((state) => state.isAiConfigReady);
@@ -76,11 +78,7 @@ export function useCanvasGenerationBatches({ projectId, projectLoaded, nodes, no
             }
             if (!targets.length) return;
             const userScope = getActiveUserScope();
-            const activeNodeIds = new Set(
-                (sourceNode.metadata?.generationBatches || [])
-                    .filter((batch) => batch.userScope === userScope)
-                    .flatMap((batch) => batch.items.filter((item) => ["waiting", "submitting", "queued", "running"].includes(item.status)).map((item) => item.nodeId)),
-            );
+            const activeNodeIds = new Set((sourceNode.metadata?.generationBatches || []).filter((batch) => batch.userScope === userScope).flatMap((batch) => batch.items.filter(batchItemReservesOutput).map((item) => item.nodeId)));
             const availableTargets = targets.filter((target) => !activeNodeIds.has(target.nodeId));
             if (!availableTargets.length || (options?.preparedNodes && availableTargets.length !== targets.length)) {
                 message.info(translate("canvasPage.batches.alreadyQueued"));
@@ -137,6 +135,7 @@ export function useCanvasGenerationBatches({ projectId, projectLoaded, nodes, no
     );
 
     const reconcileBatches = useCallback(() => {
+        const userScope = getActiveUserScope();
         setNodes((current) => {
             const nodeById = new Map(current.map((node) => [node.id, node]));
             let changed = false;
@@ -148,15 +147,35 @@ export function useCanvasGenerationBatches({ projectId, projectLoaded, nodes, no
                     if (batch.projectId !== projectId) return batch;
                     let batchChanged = false;
                     const nextItems = batch.items.map((item) => {
-                        if (item.status === "succeeded" || item.status === "failed" || item.status === "cancelled") return item;
+                        if (item.status === "succeeded" || item.status === "cancelled") return item;
                         const node = nodeById.get(item.nodeId);
                         const bound = isBoundImageBatch(sourceNode.type);
                         const meta = node?.metadata;
+                        const imageGroup = batch.mode === "batch_image" && !meta?.taskId && meta?.isBatchRoot && meta.batchChildIds?.length;
+                        const belongsToRow = meta?.batchSourceNodeId === sourceNode.id && meta.batchRowId === item.rowId && (!item.taskId || item.taskId === meta.taskId);
+                        if (item.retryOriginalTask) {
+                            if (!bound || !item.taskId || !belongsToRow) {
+                                batchChanged = true;
+                                return { ...item, status: "failed" as const, retryOriginalTask: undefined, errorDetails: "原任务的结果图已变化，请核对任务详情" };
+                            }
+                            if ((item.status === "waiting" && meta?.taskStatus === "failed") || controllersRef.current.has(batchItemKey(batch.id, item.id))) return item;
+                        }
+                        if (item.receiptUnconfirmed && node && !meta?.taskId && !meta?.batchChildIds?.length) return item;
                         // 电商组图只封存本次任务的原件；仅有预览、或同一节点换了任务，不能冒认回执。
-                        if (bound && node && (meta?.batchSourceNodeId !== sourceNode.id || meta.batchRowId !== item.rowId || (item.taskId && item.taskId !== meta.taskId))) return item;
+                        if (bound && node && !belongsToRow) return item;
+                        const recordedFailure = item.status === "failed" && !item.receiptUnconfirmed;
+                        if (recordedFailure) {
+                            if (batch.mode !== "batch_image" || batch.sourceNodeId !== sourceNode.id || batch.userScope !== userScope || !belongsToRow || item.notSubmitted || node?.type !== CanvasNodeType.Image) return item;
+                            if (meta?.status !== "success" || !meta.storageKey || (!imageGroup && (!item.taskId || meta.taskStatus !== "succeeded"))) return item;
+                            if (!sourceNode.metadata?.batchTable?.rows.some((row) => row.id === item.rowId && row.outputNodeId === node.id)) return item;
+                            // 图片组没有组级任务编号，只能回填当前行的最新批次。
+                            if (imageGroup && batches.findLast((candidate) => candidate.mode === "batch_image" && candidate.sourceNodeId === sourceNode.id && candidate.items.some((entry) => entry.rowId === item.rowId)) !== batch) return item;
+                        }
                         let patch: Partial<CanvasGenerationBatchItem> | null = null;
                         if (!node) {
                             patch = { status: "failed", errorDetails: translate("canvasPage.batches.targetMissing") };
+                        } else if (imageGroup) {
+                            patch = batchGroupItemState(node, nodeById);
                         } else if (meta?.status === "success" && meta.content && !batchOutputResultPending(meta) && (!bound || (meta.taskId && meta.taskStatus === "succeeded" && meta.storageKey))) {
                             patch = { status: "succeeded", taskId: meta.taskId, errorDetails: undefined, costUncertain: false, ...(bound ? { resultStorageKey: meta.storageKey } : {}) };
                         } else if (node.metadata?.status === "error") {
@@ -176,8 +195,14 @@ export function useCanvasGenerationBatches({ projectId, projectLoaded, nodes, no
                                 errorDetails: undefined,
                             };
                         } else if (item.status === "submitting" && !controllersRef.current.has(batchItemKey(batch.id, item.id))) {
-                            patch = { status: "waiting", errorDetails: undefined };
+                            patch = { status: "failed", receiptUnconfirmed: true, costUncertain: true, errorDetails: "提交回执待核对，请在任务中心查看原任务" };
                         }
+                        if (patch && item.receiptUnconfirmed) {
+                            patch.receiptUnconfirmed = undefined;
+                            patch.costUncertain = patch.costUncertain ?? false;
+                        }
+                        if (patch && item.retryOriginalTask) patch.retryOriginalTask = undefined;
+                        if (recordedFailure && patch?.status !== "succeeded") return item;
                         if (!patch || !itemChanged(item, patch)) return item;
                         batchChanged = true;
                         return { ...item, ...patch };
@@ -225,6 +250,41 @@ export function useCanvasGenerationBatches({ projectId, projectLoaded, nodes, no
         },
         [nodesRef, projectId, setNodes],
     );
+    const runOriginalTaskRetry = useCallback(
+        async (batch: CanvasGenerationBatch, item: CanvasGenerationBatchItem, node: CanvasNodeData, controller: AbortController) => {
+            const taskId = item.taskId;
+            const updateItem = (patch: Partial<CanvasGenerationBatchItem>) =>
+                updateBatch(batch.sourceNodeId, batch.id, (current) => (current.items.some((candidate) => candidate.id === item.id && candidate.taskId === taskId && candidate.retryOriginalTask) ? withUpdatedItem(current, item.id, patch) : current));
+            try {
+                const session = captureUserSession();
+                const source = nodesRef.current.find((candidate) => candidate.id === batch.sourceNodeId);
+                if (session.scope !== batch.userScope || !taskId || !source || !boundBatchInputsCurrent(source, nodesRef.current, connectionsRef.current)) throw new Error("原任务或原件已变化，请核对后重试");
+                const signal = AbortSignal.any([session.signal, controller.signal]);
+                const task = await retryGenerationTask(taskId, "canvas_image", { signal }).catch(async (error: unknown) => {
+                    if (!(error instanceof ApiError) || !error.retryable || error.code !== undefined) throw error;
+                    // 请求可能已提交。回读原任务，不能重发重试请求。
+                    signal.throwIfAborted();
+                    try {
+                        return await queryGenerationTask(taskId, { signal });
+                    } catch (failure) {
+                        signal.throwIfAborted();
+                        throw new Error("暂时无法核对重试回执，请在任务详情查看原任务", { cause: failure });
+                    }
+                });
+                signal.throwIfAborted();
+                assertCurrentUserSession(session);
+                if (task.id !== taskId || task.projectId !== batch.projectId || !["queued", "running", "succeeded"].includes(task.status)) throw new Error("尚未确认原任务已重新入队，请在任务详情核对");
+                updateItem({ status: task.status === "queued" ? "queued" : "running", retryOriginalTask: undefined, errorDetails: undefined });
+                await resumeRetriedTask(node, { initialTask: task, signal });
+            } catch (error) {
+                if (isGenerationCanceled(error)) return;
+                const errorDetails = generationErrorMessage(error);
+                updateItem({ status: "failed", retryOriginalTask: undefined, errorDetails });
+                message.error(errorDetails);
+            }
+        },
+        [connectionsRef, message, nodesRef, resumeRetriedTask, updateBatch],
+    );
     // 仅查询当前画布的活跃任务来安排批次，跨画布并发仍由后端创建任务时原子校验。
     const scheduleWaitingItems = useCallback(async () => {
         if (!projectLoaded || schedulingRef.current) return;
@@ -256,7 +316,7 @@ export function useCanvasGenerationBatches({ projectId, projectLoaded, nodes, no
                     .flatMap((node) => node.metadata?.generationBatches || [])
                     .flatMap((batch) => batch.items)
                     .find((candidate) => candidate.id === itemId);
-                return item ? !nodeById.get(item.nodeId)?.metadata?.taskId : false;
+                return item ? item.retryOriginalTask || !nodeById.get(item.nodeId)?.metadata?.taskId : false;
             }).length;
             let availableSlots = Math.max(0, activeTaskLimit - activeTaskCount - pendingReservations);
             if (!availableSlots) return;
@@ -271,7 +331,9 @@ export function useCanvasGenerationBatches({ projectId, projectLoaded, nodes, no
                         const node = nodeById.get(item.nodeId);
                         if (!node) continue;
                         // 已绑定任务或已有成品的节点交给恢复/对账链路处理，绝不重复提交。
-                        if (node.metadata?.taskId || (node.metadata?.status === "success" && node.metadata.content && !batchOutputResultPending(node.metadata))) continue;
+                        if (item.retryOriginalTask) {
+                            if (node.metadata?.taskId !== item.taskId || node.metadata?.taskStatus !== "failed") continue;
+                        } else if (node.metadata?.taskId || node.metadata?.batchChildIds?.length || (node.metadata?.status === "success" && node.metadata.content && !batchOutputResultPending(node.metadata))) continue;
                         candidates.push({ batch, item, node });
                         availableSlots -= 1;
                         batchAvailableSlots -= 1;
@@ -286,7 +348,24 @@ export function useCanvasGenerationBatches({ projectId, projectLoaded, nodes, no
                 }
                 const key = batchItemKey(batch.id, item.id);
                 if (controllersRef.current.has(key)) continue;
+                if (item.retryOriginalTask) {
+                    const controller = new AbortController();
+                    controllersRef.current.set(key, controller);
+                    updateBatch(batch.sourceNodeId, batch.id, (current) => withUpdatedItem(current, item.id, { status: "submitting", errorDetails: undefined }));
+                    void runOriginalTaskRetry(batch, item, node, controller).finally(() => {
+                        controllersRef.current.delete(key);
+                        reconcileBatches();
+                    });
+                    continue;
+                }
                 const generationMode: CanvasNodeGenerationMode = batch.mode === "storyboard_video" ? "video" : "image";
+                const markNotSubmitted = (errorDetails: string) => {
+                    updateBatch(batch.sourceNodeId, batch.id, (current) => withUpdatedItem(current, item.id, { status: "failed", errorDetails, notSubmitted: true }));
+                };
+                const failBeforeSubmission = (errorDetails: string) => {
+                    markNotSubmitted(errorDetails);
+                    setNodes((current) => current.map((target) => (target.id === node.id && !target.metadata?.taskId ? { ...target, metadata: { ...target.metadata, status: "error", errorDetails } } : target)));
+                };
                 // buildGenerationConfig 在「节点选的模型或渠道已不可用」时会抛错。
                 // 不接住它，异常会冲出整个调度循环——同一轮里排在后面的镜头一个都不提交，
                 // 而且每轮都在同一个镜头上再抛一次，整批永远停摆，用户只看到「点了没反应」。
@@ -294,21 +373,21 @@ export function useCanvasGenerationBatches({ projectId, projectLoaded, nodes, no
                 try {
                     generationConfig = confirmedBatchImageConfig(effectiveConfig, node, nodeById.get(batch.sourceNodeId), item.inputSnapshot) ?? buildGenerationConfig(effectiveConfig, node, generationMode);
                 } catch (error) {
-                    updateBatch(batch.sourceNodeId, batch.id, (current) => withUpdatedItem(current, item.id, { status: "failed", errorDetails: generationErrorMessage(error) }));
+                    failBeforeSubmission(generationErrorMessage(error));
                     continue;
                 }
                 if (!isAiConfigReady(generationConfig, generationConfig.model)) {
-                    updateBatch(batch.sourceNodeId, batch.id, (current) => withUpdatedItem(current, item.id, { status: "failed", errorDetails: translate("canvasPage.batches.modelNotConfigured") }));
+                    failBeforeSubmission(translate("canvasPage.batches.modelNotConfigured"));
                     continue;
                 }
                 const prompt = item.inputSnapshot?.prompt ?? nodeGenerationPrompt(node).trim();
                 if (!prompt) {
-                    updateBatch(batch.sourceNodeId, batch.id, (current) => withUpdatedItem(current, item.id, { status: "failed", errorDetails: translate("canvasPage.batches.promptEmpty") }));
+                    failBeforeSubmission(translate("canvasPage.batches.promptEmpty"));
                     continue;
                 }
                 const controller = new AbortController();
                 controllersRef.current.set(key, controller);
-                updateBatch(batch.sourceNodeId, batch.id, (current) => withUpdatedItem(current, item.id, { status: "submitting", errorDetails: undefined }));
+                updateBatch(batch.sourceNodeId, batch.id, (current) => withUpdatedItem(current, item.id, { status: "submitting", errorDetails: undefined, notSubmitted: undefined }));
                 if (getActiveUserScope() !== batch.userScope) {
                     controller.abort();
                     controllersRef.current.delete(key);
@@ -321,6 +400,7 @@ export function useCanvasGenerationBatches({ projectId, projectLoaded, nodes, no
                     waitForTaskCapacity: true,
                     skipDuplicateConfirmation: true,
                     inputSnapshot: item.inputSnapshot,
+                    onPreflightFailure: markNotSubmitted,
                     retryContext:
                         node.metadata?.retryOf && node.metadata.attemptGroupId && node.metadata.taskClientOperationId
                             ? { retryOf: node.metadata.retryOf, attemptGroupId: node.metadata.attemptGroupId, clientOperationId: node.metadata.taskClientOperationId }
@@ -333,10 +413,10 @@ export function useCanvasGenerationBatches({ projectId, projectLoaded, nodes, no
         } finally {
             schedulingRef.current = false;
         }
-    }, [activeTaskLimit, effectiveConfig, failBatchesOutsideScope, handleGenerateNode, isAiConfigReady, nodesRef, projectId, projectLoaded, reconcileBatches, updateBatch]);
+    }, [activeTaskLimit, effectiveConfig, failBatchesOutsideScope, handleGenerateNode, isAiConfigReady, nodesRef, projectId, projectLoaded, reconcileBatches, runOriginalTaskRetry, setNodes, updateBatch]);
 
     const retryFailedBatchItems = useCallback(
-        (sourceNodeId: string, batchId: string, itemId?: string) => {
+        (sourceNodeId: string, batchId: string, itemId?: string, originalTaskId?: string) => {
             const batch = findBatch(nodesRef.current, sourceNodeId, batchId);
             if (!batch) return;
             const bound = isBoundImageBatch(nodesRef.current.find((n) => n.id === sourceNodeId)?.type);
@@ -352,10 +432,14 @@ export function useCanvasGenerationBatches({ projectId, projectLoaded, nodes, no
                 );
                 return screen.state === "retry" && screen.itemId === item.id && screen.batchId === batchId;
             };
+            const nodeById = new Map(nodesRef.current.map((node) => [node.id, node]));
             const failedItems = batch.items.filter((item) => item.status === "failed" && (!itemId || item.id === itemId));
             if (!failedItems.length) return message.info(translate("canvasPage.batches.nothingToRetry"));
-            if (bound && (!itemId || !failedItems.every((item) => eligible(nodesRef.current, item)))) return message.warning("请先核对原任务和费用，不重复提交");
-            const nodeById = new Map(nodesRef.current.map((node) => [node.id, node]));
+            if (failedItems.some((item) => item.receiptUnconfirmed)) return message.warning("原任务提交回执待核对，请先查看任务中心");
+            if (batch.mode === "batch_image" && failedItems.some((item) => nodeById.get(item.nodeId)?.metadata?.batchChildIds?.length)) {
+                return message.info("请从图片组中的失败卡片更换模型或核对原任务");
+            }
+            if (bound && (!itemId || !failedItems.every((item) => (!originalTaskId || item.taskId === originalTaskId) && eligible(nodesRef.current, item)))) return message.warning("请先核对原任务和费用，不重复提交");
             const blockedItems = failedItems.filter((item) => {
                 const node = nodeById.get(item.nodeId);
                 return unchangedModeratedPrompt(node?.metadata, item.inputSnapshot?.prompt ?? (node ? nodeGenerationPrompt(node) : ""));
@@ -369,7 +453,7 @@ export function useCanvasGenerationBatches({ projectId, projectLoaded, nodes, no
                 await Promise.all(
                     retryableItems.map(async (item) => {
                         const retryNode = nodeById.get(item.nodeId);
-                        if (!retryNode?.metadata?.taskId) return;
+                        if (originalTaskId || !retryNode?.metadata?.taskId) return;
                         retryContexts.set(item.nodeId, await createGenerationRetryContext(retryNode.metadata.taskId, retryNode.metadata.attemptGroupId));
                     }),
                 );
@@ -382,15 +466,17 @@ export function useCanvasGenerationBatches({ projectId, projectLoaded, nodes, no
                         if (node.id === sourceNodeId) {
                             const batches = (node.metadata?.generationBatches || []).map((currentBatch) => {
                                 if (currentBatch.id !== batchId) return currentBatch;
-                                const items = currentBatch.items.map((item) =>
-                                    retryItemIds.has(item.id) ? { ...item, status: "waiting" as const, taskId: undefined, errorDetails: undefined, costUncertain: false, retryCount: item.retryCount + 1 } : item,
+                                const items: CanvasGenerationBatchItem[] = currentBatch.items.map((item) =>
+                                    retryItemIds.has(item.id)
+                                        ? { ...item, status: "waiting" as const, taskId: originalTaskId, retryOriginalTask: originalTaskId ? true : undefined, errorDetails: undefined, costUncertain: false, retryCount: item.retryCount + 1 }
+                                        : item,
                                 );
                                 const nextBatch = { ...currentBatch, items, updatedAt: new Date().toISOString() };
                                 return { ...nextBatch, status: generationBatchStatus(nextBatch) };
                             });
                             return { ...node, metadata: { ...node.metadata, generationBatches: batches } };
                         }
-                        if (!retryNodeIds.has(node.id)) return node;
+                        if (originalTaskId || !retryNodeIds.has(node.id)) return node;
                         const retryContext = retryContexts.get(node.id);
                         return {
                             ...node,
@@ -433,7 +519,7 @@ export function useCanvasGenerationBatches({ projectId, projectLoaded, nodes, no
             const nodeById = new Map(nodesRef.current.map((node) => [node.id, node]));
             // 只允许停止还在本地等待队列中的项目。进入 submitting 后请求可能已经被服务端接收，
             // 即使前端尚未拿到 taskId 也不能再把它标成取消，避免隐藏已计费任务。
-            const stoppableItems = batch.items.filter((item) => item.status === "waiting" && !nodeById.get(item.nodeId)?.metadata?.taskId);
+            const stoppableItems = batch.items.filter((item) => item.status === "waiting" && (item.retryOriginalTask || !nodeById.get(item.nodeId)?.metadata?.taskId));
             if (!stoppableItems.length) return message.info(translate("canvasPage.batches.nothingToStop"));
             modal.confirm({
                 title: translate("canvasPage.batches.stopTitle"),
@@ -444,10 +530,14 @@ export function useCanvasGenerationBatches({ projectId, projectLoaded, nodes, no
                 onOk: () => {
                     const latestNodeById = new Map(nodesRef.current.map((node) => [node.id, node]));
                     const latestBatch = findBatch(nodesRef.current, sourceNodeId, batchId);
-                    const latestStoppableItems = latestBatch ? latestBatch.items.filter((item) => item.status === "waiting" && stoppableItems.some((candidate) => candidate.id === item.id) && !latestNodeById.get(item.nodeId)?.metadata?.taskId) : [];
+                    const latestStoppableItems = latestBatch
+                        ? latestBatch.items.filter((item) => item.status === "waiting" && stoppableItems.some((candidate) => candidate.id === item.id) && (item.retryOriginalTask || !latestNodeById.get(item.nodeId)?.metadata?.taskId))
+                        : [];
                     const stoppableIds = new Set(latestStoppableItems.map((item) => item.id));
                     updateBatch(sourceNodeId, batchId, (current) => {
-                        const items = current.items.map((item) => (stoppableIds.has(item.id) ? { ...item, status: "cancelled" as const, errorDetails: undefined } : item));
+                        const items: CanvasGenerationBatchItem[] = current.items.map((item) =>
+                            stoppableIds.has(item.id) ? { ...item, status: item.retryOriginalTask ? "failed" : "cancelled", retryOriginalTask: undefined, errorDetails: undefined } : item,
+                        );
                         const nextBatch = { ...current, items, updatedAt: new Date().toISOString() };
                         return { ...nextBatch, status: generationBatchStatus(nextBatch) };
                     });

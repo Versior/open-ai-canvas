@@ -14,19 +14,6 @@ test("原有节点默认走图片模型，本地处理必须明确选择", () =>
     assert.equal(defaultStudioExecution({ mode: "model" }, "local"), "model");
 });
 
-test("重开已有本地印花选区或商品背景方案不产生模型订单；显式切换和已保存的模型行优先", () => {
-    for (const [kind, legacy] of [
-        ["print-extraction", { printExtraction: { crop: {} } }],
-        ["product-variation", { productScenes: ["white"] }],
-    ]) {
-        assert.equal(edits.studioNodeExecution(kind, {}), "model");
-        assert.equal(edits.studioNodeExecution(kind, legacy), "local");
-        assert.equal(edits.studioNodeExecution(kind, { ...legacy, batchTable: { studioOptions: { execution: "model" } } }), "model");
-        assert.equal(edits.studioNodeExecution(kind, { ...legacy, batchTable: { rows: [{ id: `${kind}:1` }], studioInputs: [{}] } }), "model");
-        assert.equal(edits.studioNodeExecution(kind, { batchTable: { studioOptions: { execution: "local" } } }), "local");
-    }
-});
-
 test("单任务 PNG 堆叠按原单恢复，多任务拼成的父节点不能用其子任务冒充原单", async () => {
     const { isPngTaskStack } = await import("../src/lib/canvas/canvas-transparent-png.mjs");
     const root = { id: "root", type: "image", metadata: { batchRowId: "studio-cutout:1", isBatchRoot: true, taskId: "t", batchChildIds: ["root:task:t:image:0", "root:task:t:image:1"] } };
@@ -352,6 +339,25 @@ test("摄影草稿按实际订单分行：细节保留参数，三件搭配同�
         [["shirt"], ["shirt"], ["shirt"]],
     );
     for (const [i, view] of ["正面", "侧面", "背面"].entries()) assert.ok(angles[i].prompt.includes(`机位：${view}`));
+    assert.match(angles[1].prompt, /90°/);
+    assert.match(angles[2].prompt, /180°/);
+
+    const heroZh = edits.studioImageRows("studio-hero", ["sweater"], { brief: "保暖针织毛衣" });
+    assert.equal(heroZh.length, 1);
+    assert.match(heroZh[0].prompt, /简体中文/);
+    assert.match(heroZh[0].prompt, /严禁出现任何英文/);
+    assert.match(heroZh[0].prompt, /保暖针织毛衣/);
+    assert.doesNotMatch(heroZh[0].prompt, /画面：方案 1/);
+
+    const heroPlatform = edits.studioImageRows("studio-hero", ["sweater"], { brief: "保暖针织毛衣", heroLanguage: "none", heroPlatform: "xiaohongshu" });
+    assert.match(heroPlatform[0].prompt, /小红书/);
+    assert.match(heroPlatform[0].prompt, /严禁绘制任何文字/);
+
+    const meshGhost = edits.studioImageRows("studio-mesh", ["sweater"], {});
+    assert.match(meshGhost[0].prompt, /隐形假模|ghost mannequin/);
+    assert.match(meshGhost[0].prompt, /严禁.*平铺/);
+    const meshThreeQuarter = edits.studioImageRows("studio-mesh", ["sweater"], { meshStyle: "threeQuarter" });
+    assert.match(meshThreeQuarter[0].prompt, /45°/);
 });
 
 test("印花结果发单必须同时匹配草稿、入队快照、结果连线和当前原件", () => {

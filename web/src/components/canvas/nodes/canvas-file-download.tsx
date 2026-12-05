@@ -18,17 +18,16 @@ export function CanvasFileDownload({ filename, label, disabled, makeFile, primar
         setError("");
         try {
             const session = captureUserSession();
-            const [file, { saveAs }] = await Promise.all([makeFile(controller.signal), import("file-saver")]);
-            controller.signal.throwIfAborted();
+            const signal = AbortSignal.any([controller.signal, session.signal]);
+            const [file, { saveAs }] = await Promise.all([makeFile(signal), import("file-saver")]);
+            signal.throwIfAborted();
             assertCurrentUserSession(session);
             saveAs(file, downloadName(filename));
         } catch (cause) {
             if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "导出失败");
         } finally {
-            if (!controller.signal.aborted) {
-                active.current = null;
-                setBusy(false);
-            }
+            if (active.current === controller) active.current = null;
+            if (!controller.signal.aborted) setBusy(false);
         }
     }
     return (

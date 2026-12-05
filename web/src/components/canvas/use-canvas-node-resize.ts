@@ -1,4 +1,4 @@
-import { useEffect, useRef, type PointerEvent } from "react";
+import { useEffect, useRef, type PointerEvent, type RefObject } from "react";
 import type { CanvasNodeData, Position } from "@/types/canvas";
 import { getNodeResizeMinSize, shouldKeepAspectRatio } from "@/lib/canvas/node-registry";
 import { solveNodeResize, type NodeResizeCorner } from "@/lib/canvas/node-resize-geometry";
@@ -6,7 +6,7 @@ import { useCanvasNodeResizeMotion } from "./canvas-node-resize-motion";
 
 type ResizeCallback = (id: string, width: number, height: number, position?: Position) => void;
 
-export function useCanvasNodeResize(node: CanvasNodeData, scale: number, minimumHeight: number | null, onResize: ResizeCallback, readOnly = false) {
+export function useCanvasNodeResize(node: CanvasNodeData, scale: number, minimumHeight: number | null, onResize: ResizeCallback, readOnly = false, captureHostRef?: RefObject<HTMLElement | null>) {
     const dispose = useRef<(() => void) | null>(null);
     const latest = useRef(onResize);
     const resizeMotion = useCanvasNodeResizeMotion();
@@ -21,7 +21,9 @@ export function useCanvasNodeResize(node: CanvasNodeData, scale: number, minimum
         event.stopPropagation();
         if (disabled || dispose.current || event.button !== 0 || !(scale > 0) || !Number.isFinite(scale)) return;
         event.preventDefault();
-        const target: HTMLElement = event.currentTarget;
+        // 指针捕获与事件监听挂在不会随 hover 卸载的外层节点壳上（无额外 React 重渲染），
+        // 避免未选中节点在 hover 态拖角点移出节点后因手柄卸载触发 lostpointercapture 而弹回。
+        const target: HTMLElement = captureHostRef?.current ?? event.currentTarget;
         const pointer = event.pointerId;
         const origin = { x: event.clientX, y: event.clientY };
         let pending = origin;

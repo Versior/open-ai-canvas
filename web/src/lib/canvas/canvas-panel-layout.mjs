@@ -26,6 +26,12 @@ export function canvasPanelScale(node, base) {
     return node.type === "script" ? Math.min(scale, node.height / storyboardMinNodeHeight(node.metadata?.storyboardComposerHeight)) : scale;
 }
 
+/** @param {CanvasNode} node */
+export function batchTableContentScale(node) {
+    const zoom = node.metadata?.creationZoom ?? 1;
+    return Number.isFinite(zoom) && zoom > 0 ? 1 / zoom : 1;
+}
+
 export const STORYBOARD_ROW_HEIGHT = 48;
 export const STORYBOARD_HEADER_HEIGHT = 40 + 36 + 36;
 export const STORYBOARD_COMPOSER_MIN_HEIGHT = 104;

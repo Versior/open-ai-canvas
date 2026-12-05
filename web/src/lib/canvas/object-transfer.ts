@@ -8,20 +8,25 @@ function assertRaster(raster: Raster, label: string) {
     if (raster.data.length !== raster.size.width * raster.size.height * 4) throw new Error(`${label}像素与尺寸不匹配`);
 }
 
+export class TransferSourceNeedsCutout extends Error {}
+
 /** 只接受已经抠好的透明素材，不猜测白底，也不替用户自动抠图。 */
 export function assertTransparentTransferSource(data: Uint8ClampedArray, size: PixelSize) {
     assertRaster({ data, size }, "透明素材");
     let hasVisiblePixel = false;
+    let hasTransparency = false;
     let hasTransparentEdge = false;
     for (let y = 0; y < size.height; y++) {
         for (let x = 0; x < size.width; x++) {
             const alpha = data[(y * size.width + x) * 4 + 3];
             hasVisiblePixel ||= alpha > 0;
+            hasTransparency ||= alpha < 255;
             hasTransparentEdge ||= (x === 0 || y === 0 || x === size.width - 1 || y === size.height - 1) && alpha === 0;
+            if (hasVisiblePixel && hasTransparentEdge) return;
         }
     }
-    if (!hasTransparentEdge) throw new Error("来源图没有透明外缘。请接入已抠好的透明 PNG，不会猜测背景或重绘商品。");
-    if (!hasVisiblePixel) throw new Error("来源图完全透明，没有可贴入的商品像素");
+    if (!hasVisiblePixel) throw new Error("透明来源图 · 图 2 完全透明，没有可贴入的像素");
+    throw new TransferSourceNeedsCutout(hasTransparency ? "图 2 没有透明外缘。可以先本地去背或换一张透明 PNG。" : "图 2 完全不透明。可以先本地去背或换一张透明 PNG。");
 }
 
 function contains(region: ImageEditRegion, x: number, y: number) {

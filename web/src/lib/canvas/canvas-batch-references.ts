@@ -1,12 +1,13 @@
 import type { CanvasBatchRow, CanvasBatchTableData, CanvasConnection, CanvasNodeData, CanvasNodeMetadata } from "@/types/canvas";
 import { batchInputColumns, batchPromptForRow, batchReferenceColumns, createBatchRow } from "./canvas-batch-table";
 import { canvasBatchInputToken } from "./canvas-batch-input-signature";
+import { batchTableContentScale } from "./canvas-panel-layout.mjs";
 
 export const BATCH_CELL_PREFIX = "batch-cell:";
 export const BATCH_TABLE_HEADER_HEIGHT = 121;
 export const BATCH_COLUMN_HEADER_HEIGHT = 36;
 export const BATCH_ROW_HEIGHT = 122;
-export type BatchScroll = { top: number; left: number };
+export type BatchScroll = { top: number; left: number; headerHeight?: number };
 export type BatchReferenceEdit = { rowId: string; columnId: string; sourceId: string; expectedSourceId: string };
 
 export function batchCellHandle(rowId: string, columnId: string) {
@@ -31,6 +32,11 @@ function batchIndexes(table: CanvasBatchTableData) {
     }
     return indexes;
 }
+
+export function batchTableRowsTop(node: CanvasNodeData, scroll?: BatchScroll) {
+    return node.position.y + ((scroll?.headerHeight ?? BATCH_TABLE_HEADER_HEIGHT) + BATCH_COLUMN_HEADER_HEIGHT) * batchTableContentScale(node);
+}
+
 export function batchCellAnchor(node: CanvasNodeData, handle: string | undefined, scroll: BatchScroll = { top: 0, left: 0 }) {
     const cell = parseBatchCellHandle(handle);
     const table = node.metadata?.batchTable;
@@ -39,11 +45,13 @@ export function batchCellAnchor(node: CanvasNodeData, handle: string | undefined
     const rowIndex = indexes.rows.get(cell.rowId);
     const columnIndex = indexes.columns.get(cell.columnId);
     if (rowIndex === undefined || columnIndex === undefined) return undefined;
+    const scale = batchTableContentScale(node);
     const rawX = 12 + 64 + columnIndex * 88 + 12 - scroll.left;
-    const rawY = BATCH_TABLE_HEADER_HEIGHT + BATCH_COLUMN_HEADER_HEIGHT + rowIndex * BATCH_ROW_HEIGHT + BATCH_ROW_HEIGHT / 2 - scroll.top;
-    const x = Math.max(4, Math.min(node.width - 8, rawX));
-    const y = Math.max(BATCH_TABLE_HEADER_HEIGHT + BATCH_COLUMN_HEADER_HEIGHT + 4, Math.min(node.height - 8, rawY));
-    return { x: node.position.x + x, y: node.position.y + y, clipped: x !== rawX || y !== rawY, label: `任务 ${rowIndex + 1} · 参考图 ${columnIndex + 1}` };
+    const rowsTop = batchTableRowsTop(node, scroll);
+    const rawY = rowsTop + ((rowIndex + 0.5) * BATCH_ROW_HEIGHT - scroll.top) * scale;
+    const x = Math.max(4, Math.min(node.width / scale - 8, rawX));
+    const y = Math.max(rowsTop + 4 * scale, Math.min(node.position.y + node.height - 8 * scale, rawY));
+    return { x: node.position.x + x * scale, y, clipped: x !== rawX || y !== rawY, label: `任务 ${rowIndex + 1} · 参考图 ${columnIndex + 1}` };
 }
 
 /** Column inputs update references in place, never reconstruct user/AI task rows. */
@@ -98,6 +106,8 @@ export function syncBatchColumnReferences(nodes: CanvasNodeData[], connections: 
 export function filterBatchCellConnections<T extends { connection: CanvasConnection; to: CanvasNodeData }>(entries: T[], scrolls: Record<string, BatchScroll>, selectedId: string | null) {
     const visible = (entry: T) => {
         if (entry.connection.id === selectedId || !parseBatchCellHandle(entry.connection.toHandleId)) return true;
+        // 批量表被折叠背板代理时，由背板承接外连线，不能按单元格锚点丢弃。
+        if (entry.to.id !== entry.connection.toNodeId) return true;
         const anchor = batchCellAnchor(entry.to, entry.connection.toHandleId, scrolls[entry.to.id]);
         return Boolean(anchor && !anchor.clipped);
     };

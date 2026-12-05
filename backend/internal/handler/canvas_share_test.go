@@ -1,14 +1,65 @@
 package handler
 
 import (
+	"bytes"
 	"encoding/json"
+	"fmt"
+	"image"
+	"image/png"
 	"net/http"
+	"strings"
 	"testing"
 
 	"yingce/backend/internal/model"
 )
 
 const canvasShareTestSession = "session.test-token"
+
+func TestCanvasShareHTTPKeepsLegacyPrintInstructionsPrivate(t *testing.T) {
+	router, db := newCanvasOperationsHTTPTest(t)
+	var pngBytes bytes.Buffer
+	if err := png.Encode(&pngBytes, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
+		t.Fatal(err)
+	}
+	result, err := runtimeService.UploadResourceFile("user", "print.png", int64(pngBytes.Len()), "image", 2, 2, 0, bytes.NewReader(pngBytes.Bytes()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	private, err := runtimeService.UploadResourceFile("user", "private.png", int64(pngBytes.Len()), "image", 2, 2, 0, bytes.NewReader(pngBytes.Bytes()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload := fmt.Sprintf(`{"nodes":[
+		{"id":"print-tool","type":"print-extraction","title":"印花提取"},
+		{"id":"legacy-print","type":"image","title":"hidden-auto-title","metadata":{"copiedFromNodeId":"print-tool","mimeType":"image/png","prompt":"hidden-print-prompt","storageKey":%q}},
+		{"id":"plain","type":"image","title":"普通图片","metadata":{"prompt":"普通图片公开提示词"}}
+	]}`, "resource:"+result.ID)
+	if err := db.Create(&model.CanvasProject{ID: "canvas", UserID: "user", PayloadJSON: payload}).Error; err != nil {
+		t.Fatal(err)
+	}
+	share := profileRequest(router, http.MethodPost, "/api/canvas-projects/canvas/share", `{}`, canvasShareTestSession)
+	var response struct {
+		Data struct {
+			Share struct{ Token string } `json:"share"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(share.Body.Bytes(), &response); err != nil || share.Code != http.StatusOK || response.Data.Share.Token == "" {
+		t.Fatalf("create share: HTTP %d, error %v", share.Code, err)
+	}
+	publicPath := "/api/public/canvas-shares/" + response.Data.Share.Token
+	guest := profileRequest(router, http.MethodGet, publicPath, "", "")
+	project := guest.Body.String()
+	if guest.Code != http.StatusOK || strings.Contains(project, "hidden-") || !strings.Contains(project, "印花提取结果") || !strings.Contains(project, "普通图片公开提示词") {
+		t.Fatalf("guest read: HTTP %d, private print fields visible %t, safe print title visible %t, ordinary prompt visible %t", guest.Code, strings.Contains(project, "hidden-"), strings.Contains(project, "印花提取结果"), strings.Contains(project, "普通图片公开提示词"))
+	}
+	file := profileRequest(router, http.MethodGet, publicPath+"/resources/"+result.ID+"/file", "", "")
+	if file.Code != http.StatusOK || !bytes.Equal(file.Body.Bytes(), pngBytes.Bytes()) {
+		t.Fatalf("guest print original: HTTP %d, bytes %d", file.Code, file.Body.Len())
+	}
+	if file := profileRequest(router, http.MethodGet, publicPath+"/resources/"+private.ID+"/file", "", ""); file.Code != http.StatusNotFound {
+		t.Fatalf("unreferenced resource: want HTTP 404, got %d", file.Code)
+	}
+}
 
 func TestCanvasShareHTTPFirstSaveAndRevoke(t *testing.T) {
 	router, db := newCanvasOperationsHTTPTest(t)

@@ -80,6 +80,7 @@ export function resetGenerationTaskMetadata(metadata: CanvasNodeMetadata | undef
     delete next.taskStage;
     delete next.taskMediaStage;
     delete next.taskCanRecoverMedia;
+    delete next.taskBillingStatus;
     delete next.taskProvider;
     delete next.taskStartedAt;
     delete next.taskCompletedAt;

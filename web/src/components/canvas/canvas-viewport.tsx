@@ -97,27 +97,40 @@ export function CanvasViewport({
     const [isSpacePressed, setIsSpacePressed] = useState(false);
     const [isPanning, setIsPanning] = useState(false);
 
+    const resetViewportGesture = useCallback(
+        (commitPending = false) => {
+            const container = containerRef.current;
+            for (const id of [panState.current.pointerId, ...touchPointsRef.current.keys()]) {
+                if (id >= 0 && container?.hasPointerCapture(id)) container.releasePointerCapture(id);
+            }
+            const hadPendingSync = syncTimerRef.current !== null;
+            panState.current.isPanning = false;
+            panState.current.pointerId = -1;
+            panState.current.button = -1;
+            panState.current.hasMoved = false;
+            suppressNextContextMenuRef.current = false;
+            pinchStateRef.current.active = false;
+            touchPointsRef.current.clear();
+            interactingRef.current = false;
+            spacePressedRef.current = false;
+            wheelIntentRef.current.reset();
+            if (frameRef.current) cancelAnimationFrame(frameRef.current);
+            if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+            frameRef.current = null;
+            syncTimerRef.current = null;
+            nextViewportRef.current = null;
+            setCanvasGestureActive(container, "canvasViewportInteracting", false);
+            setIsPanning(false);
+            setIsSpacePressed(false);
+            if (commitPending && hadPendingSync && interactive) onViewportChange(viewportRef.current);
+        },
+        [containerRef, interactive, onViewportChange],
+    );
+
     useLayoutEffect(() => {
         if (interactive) return;
-        const container = containerRef.current;
-        for (const id of [panState.current.pointerId, ...touchPointsRef.current.keys()]) {
-            if (container?.hasPointerCapture(id)) container.releasePointerCapture(id);
-        }
-        panState.current.isPanning = false;
-        panState.current.button = -1;
-        suppressNextContextMenuRef.current = false;
-        pinchStateRef.current.active = false;
-        touchPointsRef.current.clear();
-        interactingRef.current = false;
-        if (frameRef.current) cancelAnimationFrame(frameRef.current);
-        if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
-        frameRef.current = null;
-        syncTimerRef.current = null;
-        nextViewportRef.current = null;
-        setCanvasGestureActive(container, "canvasViewportInteracting", false);
-        setIsPanning(false);
-        setIsSpacePressed(false);
-    }, [interactive, containerRef]);
+        resetViewportGesture();
+    }, [interactive, resetViewportGesture]);
 
     useLayoutEffect(() => {
         if (interactingRef.current) return;
@@ -182,7 +195,11 @@ export function CanvasViewport({
         if (!interactive) return;
         const handleKeyDown = (event: KeyboardEvent) => {
             if (event.code !== "Space") return;
-            if (event.target instanceof Element && event.target.closest("input,textarea,select,button,[contenteditable='true']")) return;
+            if (
+                event.target instanceof Element &&
+                event.target.closest("input,textarea,select,button,a[href],summary,[role='textbox'],[role='checkbox'],[role='switch'],[role='slider'],[contenteditable]:not([contenteditable='false']),.ant-modal,.ant-popover,.ant-dropdown,[role='dialog']")
+            )
+                return;
             event.preventDefault();
             spacePressedRef.current = true;
             setIsSpacePressed(true);
@@ -195,9 +212,7 @@ export function CanvasViewport({
         };
 
         const handleBlur = () => {
-            wheelIntentRef.current.reset();
-            spacePressedRef.current = false;
-            setIsSpacePressed(false);
+            resetViewportGesture(true);
         };
 
         window.addEventListener("keydown", handleKeyDown, true);
@@ -208,7 +223,7 @@ export function CanvasViewport({
             window.removeEventListener("keyup", handleKeyUp, true);
             window.removeEventListener("blur", handleBlur);
         };
-    }, [interactive]);
+    }, [interactive, resetViewportGesture]);
 
     const handleWheel = useCallback(
         (event: WheelEvent) => {
@@ -303,12 +318,17 @@ export function CanvasViewport({
         }
 
         if (isTouch) {
+            if (!isBackgroundClick && touchPointsRef.current.size === 0) return;
             touchPointsRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
             if (touchPointsRef.current.size >= 2) {
                 const [[firstId, first], [secondId, second]] = Array.from(touchPointsRef.current.entries());
                 event.preventDefault();
-                event.currentTarget.setPointerCapture(firstId);
-                event.currentTarget.setPointerCapture(secondId);
+                try {
+                    event.currentTarget.setPointerCapture(firstId);
+                    event.currentTarget.setPointerCapture(secondId);
+                } catch {
+                    // 过期或已释放的 pointerId 不应阻断后续手势。
+                }
                 const rect = containerRectRef.current || event.currentTarget.getBoundingClientRect();
                 const current = viewportRef.current;
                 const centerX = (first.x + second.x) / 2 - rect.left;
@@ -416,7 +436,10 @@ export function CanvasViewport({
                 panState.current.pointerId = -1;
                 panState.current.button = -1;
                 interactingRef.current = false;
-                if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+                if (syncTimerRef.current) {
+                    clearTimeout(syncTimerRef.current);
+                    syncTimerRef.current = null;
+                }
                 setCanvasGestureActive(containerRef.current, "canvasViewportInteracting", false);
                 syncViewport();
                 setIsPanning(false);
@@ -427,20 +450,25 @@ export function CanvasViewport({
             if (!panState.current.isPanning || panState.current.pointerId !== event.pointerId) return;
 
             const { button, hasMoved } = panState.current;
+            const hasPendingWheelSync = syncTimerRef.current !== null;
             if (event.type === "pointerup" && button === 2 && hasMoved) {
                 suppressNextContextMenuRef.current = true;
-            }
-            if (event.type === "pointerup" && button !== 2 && !hasMoved) {
-                onCanvasDeselect?.();
             }
             panState.current.isPanning = false;
             panState.current.pointerId = -1;
             panState.current.button = -1;
             interactingRef.current = false;
-            if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+            if (syncTimerRef.current) {
+                clearTimeout(syncTimerRef.current);
+                syncTimerRef.current = null;
+            }
             setCanvasGestureActive(containerRef.current, "canvasViewportInteracting", false);
-            // Edge 等浏览器可能先派发 contextmenu；单击不能提交视口并关闭刚打开的菜单。
-            if (hasMoved) syncViewport();
+            // Edge 等浏览器可能先派发 contextmenu；单纯右键点击不能提交视口并关闭刚打开的菜单，
+            // 但滚轮/缩放防抖期内的未提交视口变更必须落盘，避免随后的 deselect 重渲染导致画布弹回旧位置。
+            if (hasMoved || (hasPendingWheelSync && button !== 2)) syncViewport();
+            if (event.type === "pointerup" && button !== 2 && !hasMoved) {
+                onCanvasDeselect?.();
+            }
             setIsPanning(false);
         };
 

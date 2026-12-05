@@ -38,11 +38,9 @@ export function ImageGenerationPack({
     const [anchor, setAnchor] = useState<HTMLSpanElement | null>(null);
     const resultsRef = useRef<HTMLDivElement>(null);
     const stage = useRef<HTMLDivElement>(null);
-    const waitingSize = useRef<{ width: number; height: number }>(undefined);
     const pendingUI = useRef<{ label: ReactNode; actions: ReactNode } | null>(null);
     useLayoutEffect(() => {
         if (pending && active) {
-            waitingSize.current = { width: stage.current!.offsetWidth, height: stage.current!.offsetHeight };
             pendingUI.current = { label, actions: pendingActions };
         } else if (!active || awaitingResult) pendingUI.current = null;
     });
@@ -98,11 +96,13 @@ export function ImageGenerationPack({
             </div>
             {active ? (
                 <>
-                    <div className="image-pack-slot-waiting" style={awaitingResult ? waitingSize.current : undefined}>
+                    <div className="image-pack-slot-waiting">
                         <div className="image-pack-slot-waiting-content">
-                            <span ref={setAnchor} className="image-generation-packet" aria-hidden />
+                            <span className="image-pack-slot-packet-stage" aria-hidden>
+                                <span ref={setAnchor} className="image-generation-packet" aria-hidden />
+                            </span>
                             <div className="image-pack-slot-label" role={awaitingResult || typeof waitingLabel === "string" ? "status" : undefined}>
-                                {awaitingResult ? "图片已生成，正在准备…" : waitingLabel}
+                                {awaitingResult ? <span className="image-pack-slot-ready-badge">图片已生成，正在展开…</span> : waitingLabel}
                             </div>
                         </div>
                     </div>

@@ -8,6 +8,7 @@ const completedTaskObservationKeys = [
     "taskStage",
     "taskMediaStage",
     "taskCanRecoverMedia",
+    "taskBillingStatus",
     "taskStartedAt",
     "taskCompletedAt",
     "taskDurationMs",

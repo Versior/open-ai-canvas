@@ -43,6 +43,13 @@ function renderNode(metadata: CanvasNodeData["metadata"], type: CanvasNodeData["
 const occurrences = (markup: string, text: string) => markup.split(text).length - 1;
 
 describe("画布节点生成中", () => {
+    test("卡包里的进度参与卡包布局，保留动画下方的阶段和查看详情", () => {
+        const markup = renderNode({ status: "loading", taskId: "task", taskStatus: "running", taskCreatedAt: createdAt() });
+        expect(markup).toMatch(/class="image-pack-slot-label"[^>]*><div class="canvas-gen-state"/);
+        expect(markup).toContain("正在生成图片");
+        expect(markup).toContain("查看详情");
+    });
+
     test("分镜自定义标题栏已有任务状态时不叠加外层徽章，缺少渲染器时仍显示通用状态", () => {
         for (const status of ["loading", "error"] as const) {
             const markup = renderNode({ status }, CanvasNodeType.Script, () => <div>分镜脚本任务状态</div>);

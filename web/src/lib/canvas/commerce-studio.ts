@@ -1,7 +1,7 @@
-import { studioTools, studioViews, defaultStudioExecution } from "./commerce-image-edits.mjs";
+import { studioTools, studioViews, studioHeroLanguages, studioHeroPlatforms, studioMeshStyles, defaultStudioExecution } from "./commerce-image-edits.mjs";
 import type { ImageCropRect } from "./image-operation-plan";
 
-export { studioTools, studioViews };
+export { studioTools, studioViews, studioHeroLanguages, studioHeroPlatforms, studioMeshStyles };
 
 export type StudioType = keyof typeof studioTools;
 type ToolsWithMode<M extends string> = { [K in StudioType]: (typeof studioTools)[K]["mode"] extends M ? K : never }[StudioType];
@@ -20,6 +20,9 @@ export function studioMap<T>(map: (type: RegisteredStudio, tool: (typeof studioT
 }
 
 export type StudioView = keyof typeof studioViews;
+export type StudioHeroLanguage = keyof typeof studioHeroLanguages;
+export type StudioHeroPlatform = keyof typeof studioHeroPlatforms;
+export type StudioMeshStyle = keyof typeof studioMeshStyles;
 export type PrintRegion = { source: string; crop: ImageCropRect };
 export type PrintInput = { id: string; storageKey: string; crop?: ImageCropRect };
 export type StudioOptions = {
@@ -29,6 +32,9 @@ export type StudioOptions = {
     modelId?: string;
     poseId?: string;
     brief?: string;
+    heroLanguage?: StudioHeroLanguage;
+    heroPlatform?: StudioHeroPlatform;
+    meshStyle?: StudioMeshStyle;
     count?: number;
     views?: StudioView[];
     consent?: boolean;
@@ -38,6 +44,7 @@ export type StudioOptions = {
     strength?: number;
     extendMode?: "subject" | "mirror";
     model?: string;
+    textModel?: string;
     imageModel?: string;
     imageResolution?: string;
     imageParameters?: string;

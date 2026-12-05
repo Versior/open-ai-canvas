@@ -1,5 +1,6 @@
 import { ArrowRight, CheckCircle2, CircleAlert, Image as ImageIcon, LoaderCircle, RefreshCw, ScanSearch } from "lucide-react";
 
+import { CachedResourceImage } from "@/components/cached-resource-image";
 import { canvasThemes } from "@/lib/canvas-theme";
 import { ART_CRITIQUE_PLUGIN_ID, artCritiqueSourceFingerprint, artCritiqueStageLabel, createDefaultArtCritiqueState, isArtCritiqueImageInput, type ArtCritiqueNodeState } from "@/lib/art-critique/contracts";
 import { usePluginStore } from "@/stores/use-plugin-store";
@@ -15,23 +16,26 @@ type ArtCritiqueNodeProps = {
 
 export function ArtCritiqueNodeContent({ node }: ArtCritiqueNodeProps) {
     const theme = canvasThemes[useActiveTheme()];
-    const installations = usePluginStore((state) => state.installations);
+    const enabled = usePluginStore(
+        (state) =>
+            state.pluginStates[ART_CRITIQUE_PLUGIN_ID]?.effectiveEnabled ??
+            (ART_CRITIQUE_PLUGIN_ID in state.runtimeStatuses ? state.runtimeStatuses[ART_CRITIQUE_PLUGIN_ID] === "enabled" : Boolean(state.installations.find((item) => item.manifest.id === ART_CRITIQUE_PLUGIN_ID)?.enabled)),
+    );
     const { openArtCritique } = useCanvasNodeActions();
     const imageInputs = useUpstreamNodes(node.id).filter(isArtCritiqueImageInput);
-    const input = imageInputs[0];
+    const input = imageInputs.length === 1 ? imageInputs[0] : undefined;
     const state = node.metadata?.artCritique || createDefaultArtCritiqueState();
-    const installation = installations.find((item) => item.manifest.id === ART_CRITIQUE_PLUGIN_ID);
-    const enabled = installation?.enabled === true;
     const currentFingerprint = input ? artCritiqueSourceFingerprint(input) : "";
     const hasStaleReport = Boolean(state.report && currentFingerprint && state.report.sourceFingerprint !== currentFingerprint);
     const status = hasStaleReport ? "stale" : state.status;
     const preview = input?.metadata?.previewContent || input?.metadata?.content || "";
+    const storageKey = input?.metadata?.storageKey;
     const issueCount = state.report?.issues.length || 0;
     const optionCount = state.report?.options?.length || 0;
     const canOpen = Boolean(state.report) || (enabled && Boolean(input));
 
     return (
-        <div className="flex h-full min-h-0 w-full flex-col gap-3 overflow-hidden rounded-[inherit] p-3" style={{ background: theme.node.panel, color: theme.node.text }} onPointerDown={(event) => event.stopPropagation()}>
+        <div className="flex h-full min-h-0 w-full flex-col gap-3 overflow-hidden rounded-[inherit] p-3" style={{ background: theme.node.panel, color: theme.node.text }}>
             <div className="flex min-w-0 items-center gap-2">
                 <span className="grid size-8 shrink-0 place-items-center rounded-[var(--r-md)]" style={{ background: theme.toolbar.itemHover, color: theme.accent.primary }}>
                     <ScanSearch className="size-4" aria-hidden="true" />
@@ -46,8 +50,21 @@ export function ArtCritiqueNodeContent({ node }: ArtCritiqueNodeProps) {
             </div>
 
             <div className="relative min-h-0 flex-1 overflow-hidden rounded-[var(--r-md)] border" style={{ borderColor: theme.node.edge, background: theme.node.fill }}>
-                {preview && input?.type === CanvasNodeType.Image ? (
-                    <img src={preview} alt="" className="absolute inset-0 size-full object-contain" draggable={false} />
+                {(storageKey || preview) && input?.type === CanvasNodeType.Image ? (
+                    <CachedResourceImage
+                        storageKey={storageKey}
+                        src={preview}
+                        variant="thumbnail"
+                        alt=""
+                        className="absolute inset-0 size-full object-contain"
+                        draggable={false}
+                        loadingFallback={null}
+                        fallback={
+                            <div className="absolute inset-0 grid place-items-center">
+                                <ImageIcon className="size-8 opacity-25" aria-hidden="true" />
+                            </div>
+                        }
+                    />
                 ) : (
                     <div className="absolute inset-0 grid place-items-center">
                         <ImageIcon className="size-8 opacity-25" aria-hidden="true" />
@@ -55,11 +72,19 @@ export function ArtCritiqueNodeContent({ node }: ArtCritiqueNodeProps) {
                 )}
                 <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 bg-gradient-to-t from-black/75 to-transparent px-3 pb-2 pt-8 text-white">
                     <div className="min-w-0">
-                        <div className="truncate text-[var(--fs-micro)] font-semibold">{input ? input.title || "输入图片" : "等待图片输入"}</div>
+                        <div className="truncate text-[var(--fs-micro)] font-semibold">{input ? input.title || "输入图片" : imageInputs.length > 1 ? `已连接 ${imageInputs.length} 张图片` : "等待图片输入"}</div>
                         <div className="mt-0.5 text-[var(--fs-micro)] opacity-75">
                             {input
-                                ? `${state.report ? (issueCount ? `${issueCount} 个重点问题` : optionCount ? `${optionCount} 个可选方向，无确定问题` : "本轮未发现重点问题") : "尚未生成报告"}${imageInputs.length > 1 ? ` · 已连接 ${imageInputs.length} 张，使用第一张` : ""}`
-                                : "从图片节点拖入一条连线"}
+                                ? state.report
+                                    ? issueCount
+                                        ? `${issueCount} 个重点问题`
+                                        : optionCount
+                                          ? `${optionCount} 个可选方向，无确定问题`
+                                          : "本轮未发现重点问题"
+                                    : "尚未生成报告"
+                                : imageInputs.length > 1
+                                  ? "仅支持连接 1 张图片，请断开多余连线"
+                                  : "从图片节点拖入一条连线"}
                         </div>
                     </div>
                     {status === "completed" && issueCount ? <span className="shrink-0 rounded-full bg-black/45 px-2 py-1 text-[var(--fs-micro)] font-semibold">{issueCount} 项</span> : null}
@@ -96,6 +121,8 @@ export function ArtCritiqueNodeContent({ node }: ArtCritiqueNodeProps) {
                 className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-[var(--r-md)] px-4 text-[var(--fs-label)] font-semibold outline-none transition hover:brightness-105 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
                 style={{ background: theme.accent.primary, color: theme.accent.onPrimary, outlineColor: theme.accent.primary }}
                 disabled={!canOpen}
+                onMouseDown={(event) => event.stopPropagation()}
+                onPointerDown={(event) => event.stopPropagation()}
                 onClick={(event) => {
                     event.stopPropagation();
                     openArtCritique?.(node);

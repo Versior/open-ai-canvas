@@ -107,6 +107,7 @@ export function CanvasConfigNodePanel({ node, isRunning, inputSummary, onConfigC
     const generationBatchLimit = useGenerationBatchLimit();
     const mode = node.metadata?.generationMode === "video" || node.metadata?.generationMode === "audio" ? node.metadata.generationMode : "image";
     node = { ...node, metadata: canonicalGenerationMetadata(node, mode) };
+    const locked = Boolean(node.metadata?.locked);
     const simpleMode = workspaceMode === "simple";
     const resolvedProvider = resolveCanvasWorkflowProvider(node.metadata);
     const workflowProvider = resolvedProvider;
@@ -146,6 +147,7 @@ export function CanvasConfigNodePanel({ node, isRunning, inputSummary, onConfigC
     const selectedWorkflowFields: WorkflowVideoFieldLike[] = workflowProvider === "runninghub" ? (selectedRunningHubWorkflow?.fields?.length ? selectedRunningHubWorkflow.fields : workflowVideoFieldsFromJson(selectedRunningHubWorkflow?.workflowJson)) : [];
     const dynamicWorkflowFields = workflowParameterFields(selectedWorkflowFields);
     useEffect(() => {
+        if (locked) return;
         if (workflowProvider === "runninghub" && !node.metadata?.runningHubWorkflowId?.trim()) {
             const capability = normalizeRunningHubCapability(globalConfig.runningHub.capability);
             // 模式切换后优先按当前能力选择工作流，不能沿用全局默认的视频工作流，
@@ -172,6 +174,7 @@ export function CanvasConfigNodePanel({ node, isRunning, inputSummary, onConfigC
         onConfigChange,
         workflowCapability,
         workflowProvider,
+        locked,
     ]);
     const runningHubEntries = globalConfig.runningHub.workflows
         // 正常情况下只显示当前模式的条目；旧画布已引用的错配条目保留在列表中，
@@ -279,9 +282,12 @@ export function CanvasConfigNodePanel({ node, isRunning, inputSummary, onConfigC
 
             <button
                 type="button"
-                className="canvas-config-prompt-button group flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-lg px-3 text-left"
+                data-canvas-no-zoom
+                disabled={locked}
+                className="canvas-config-prompt-button group flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-lg px-3 text-left disabled:cursor-not-allowed disabled:opacity-55"
                 style={{ background: theme.node.fill, color: theme.node.text }}
                 onMouseDown={(event) => event.stopPropagation()}
+                onPointerDown={(event) => event.stopPropagation()}
                 onClick={onComposerToggle}
             >
                 <span className="grid size-7 shrink-0 place-items-center rounded-md" style={{ background: theme.node.panel }}>
@@ -419,7 +425,15 @@ export function CanvasConfigNodePanel({ node, isRunning, inputSummary, onConfigC
                 </div>
             ) : null}
 
-            <Button type="primary" className="mt-auto !h-9 !w-full !cursor-pointer !rounded-lg" disabled={isRunning || !canGenerate} onMouseDown={(event) => event.stopPropagation()} onClick={() => onGenerate(node.id)}>
+            <Button
+                type="primary"
+                data-canvas-no-zoom
+                className="mt-auto !h-9 !w-full !cursor-pointer !rounded-lg"
+                disabled={locked || isRunning || !canGenerate}
+                onMouseDown={(event) => event.stopPropagation()}
+                onPointerDown={(event) => event.stopPropagation()}
+                onClick={() => onGenerate(node.id)}
+            >
                 <span className="inline-flex items-center gap-2">
                     {isRunning ? (
                         <>

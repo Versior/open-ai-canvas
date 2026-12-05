@@ -35,6 +35,7 @@ export type GenerationTask = {
     stage?: string;
     mediaStage?: "download" | "upload" | "local_save" | "register" | "completed" | "checkpoint";
     canRecoverMedia?: boolean;
+    retryInPlaceSupported?: boolean;
     prompt: string;
     operation?: string;
     provider?: string;
@@ -372,10 +373,10 @@ export function queryTaskTextReplay(id: string, after = 0) {
     return http.get<TaskTextReplay>(`/tasks/${encodeURIComponent(id)}/text-deltas`, { params: { after } });
 }
 
-export function retryGenerationTask(id: string, taskType: string) {
+export function retryGenerationTask(id: string, taskType: string, options?: { signal?: AbortSignal }) {
     if (["canvas_image", "canvas_video", "canvas_audio"].includes(taskType)) assertGenerationStorageSupported();
     // 重试会在服务端预占/结算积分，与 cancel 对齐派发钱包事件，顶栏余额才不会停留在旧值。
-    return http.post<GenerationTask>(`/tasks/${encodeURIComponent(id)}/retry`).then((task) => {
+    return http.post<GenerationTask>(`/tasks/${encodeURIComponent(id)}/retry`, undefined, { signal: options?.signal }).then((task) => {
         const observed = observedTask(task);
         window.dispatchEvent(new CustomEvent("wallet:updated"));
         return observed;

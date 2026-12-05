@@ -9,7 +9,7 @@ import (
 	"yingce/backend/internal/repository"
 )
 
-func TestAgentHistoryUpgradeFrom109(t *testing.T) {
+func TestAgentHistoryUpgradeFrom117(t *testing.T) {
 	db, err := database.Open(database.Config{Driver: "sqlite", DataDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
@@ -23,7 +23,7 @@ func TestAgentHistoryUpgradeFrom109(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, statement := range []string{
-		`DELETE FROM schema_migrations WHERE version >= 110`,
+		`DELETE FROM schema_migrations WHERE version >= 118`,
 		`DROP TABLE cloud_agent_history_archives`,
 		`DROP INDEX idx_cloud_agent_executions_history_compacted`,
 		`ALTER TABLE cloud_agent_executions DROP COLUMN history_compacted`,
@@ -34,8 +34,8 @@ func TestAgentHistoryUpgradeFrom109(t *testing.T) {
 		}
 	}
 	status, err := database.ReadSchemaStatus(db)
-	if err != nil || status.Ready || status.Current != 109 {
-		t.Fatalf("expected an upgrade from v109, got %+v, %v", status, err)
+	if err != nil || status.Ready || status.Current != 117 {
+		t.Fatalf("expected an upgrade from v117, got %+v, %v", status, err)
 	}
 	state := `{"text":"` + strings.Repeat("保留正文", 80) + `"}`
 	if err := db.Exec(`INSERT INTO cloud_agent_executions (id, user_id, conversation_id, status, checkpoint_version, state_json) VALUES ('old-run', 'owner', 'old-run', 'completed', 2, ?)`, state).Error; err != nil {
@@ -59,7 +59,7 @@ func TestAgentHistoryUpgradeFrom109(t *testing.T) {
 	if freed, err := repo.CompactCloudAgentRun("owner", "old-run"); err != nil || freed == 0 {
 		t.Fatalf("archiving old run: %d, %v", freed, err)
 	}
-	if err := db.Exec(`DELETE FROM schema_migrations WHERE version = 110`).Error; err != nil {
+	if err := db.Exec(`DELETE FROM schema_migrations WHERE version >= 118`).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := database.MigrateSchema(db); err != nil {

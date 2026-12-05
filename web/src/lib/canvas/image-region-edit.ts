@@ -130,9 +130,8 @@ export function regionEditIssue(
     const pairedLabel = pairedKind === CanvasNodeType.ObjectTransfer ? "万物迁移" : "模特换装";
     if (mode === "crop" && (!localEdit || pairedKind)) return "裁片重绘仅用于独立的单图局部修改节点。";
     if (localEdit && mode === "reference") return "局部修改节点只支持严格局改或裁片重绘，不会整图重绘。";
-    if (pairedKind && mode !== "strict") return `${pairedLabel}只支持严格局改，不会整图重绘。`;
     if (hasProtection && mode === "reference") return "整图参考重绘不能保护选区；请先移除保护区。";
-    if (pairedKind && (!refs || refs.maxImages < 2)) return `${pairedLabel}需要型号支持两张参考图和已实测的严格蒙版。`;
+    if (pairedKind && (!refs || refs.maxImages < 2)) return `${pairedLabel}需要支持两张参考图的图片型号。`;
     if (!refs?.maxImages) return "当前模型不支持参考图编辑";
     if (mode === "reference") return "";
     if (mode === "crop") return localCropIssue(size, crop);
@@ -266,9 +265,9 @@ export function buildRegionEditPrompt(input: { prompt: string; regions: readonly
     const regions = [...input.regions].sort((a, b) => a.index - b.index);
     const intro =
         input.pairedEdit?.kind === CanvasNodeType.ObjectTransfer
-            ? `万物迁移。第一张参考图是目标底图，第二张参考图是来源图。只把来源图中的「${input.pairedEdit.subject}」迁入目标选区，匹配底图的比例、透视、遮挡和光照，保留对象形状、材质与图案，不复制来源背景或其他物件。`
+            ? `万物迁移。第一张参考图是目标底图，决定成品的主体、构图与空间。第二张参考图是来源图，只用于识别「${input.pairedEdit.subject}」。将该物件自然融入第一张图的选区，匹配原场景的比例、透视、遮挡、光照和接触阴影，保留物件本身的形状、材质与图案。成品只呈现一个连贯场景，第二张图的背景、其他物件和人物不出现在成品里。`
             : input.pairedEdit?.kind === CanvasNodeType.ModelTryOn
-              ? "模特换装。第一张参考图是人物原图，第二张参考图是指定服装。仅在蒙版选区内试穿该款，保留其颜色、印花、标识与版型，不引入图二中的人物、姿势或背景。"
+              ? "模特换装。第一张参考图是人物原图，第二张参考图是指定服装。在指定选区为图一人物换上图二服装，保留服装的颜色、印花、标识与版型，以图一人物的身份、姿势和场景完成一张自然照片。"
               : input.annotatedReference
                 ? "图片区域编辑。第一张参考图是原图；第二张参考图是在原图上画了蓝色编号矩形框的标注图，框线和编号只用于标示位置。"
                 : input.cropped

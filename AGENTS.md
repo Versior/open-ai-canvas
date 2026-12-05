@@ -22,7 +22,7 @@
 
 详细说明请参考 [docs/AGENT_LOCAL_DEVELOPMENT.md](docs/AGENT_LOCAL_DEVELOPMENT.md)。
 
-**通用源码快速启动**（不适用于 Versior 本机，此处按[贡献指南](CONTRIBUTING.md#versior-二开仓库同步)复用已有产物）：
+**通用源码快速启动**（Versior 本机按[贡献指南](CONTRIBUTING.md#versior-二开仓库同步)接入已有测试环境）：
 
 ```bash
 # 1. 安装 Agent runtime 依赖
@@ -138,7 +138,7 @@ cd web && bun run dev
 
 ## 7. 本地开发、部署和数据目录
 
-- 本项目镜像统一通过 GitHub Actions 构建和发布，本机和服务器只拉取、运行镜像。Versior 本机在日常开发、测试和同步上游时也不编译前后端或文档，不通过源码开发服务器或测试命令间接编译；只用已有产物验证。缺少对应版本记为待验，不自行推送或触发 CI。
+- 正式镜像通过 GitHub Actions 构建和发布。Versior 本机的单套测试环境由 Vite 热更新前端，复用现有后端、Agent、数据和依赖缓存。每次源码修改同步到 `http://127.0.0.1:3000/` 并核对版本，只更新改动涉及的服务。维护者验收通过并明确要求推送本次更新后，才推送任何远端引用或触发二开仓库 CI。
 
 - 先阅读 `.env.example` 和对应 Compose 文件。宿主机后端开发必须使用 Git 忽略的 `.local/project-workbench-debug`，通过 `CANVAS_BACKEND_DATA_DIR` 显式指定；不要把 `backend/data` 当作开发账号数据库。
 - 本地缓存放 `.local/cache`；不要提交数据库、上传文件、`.env`、真实密钥、构建产物或编辑器配置。
@@ -147,7 +147,7 @@ cd web && bun run dev
 - 用户要求“部署到服务器/云服务器/生产环境”且未指定方式时，默认采用 `scripts/install-server-image.sh` + 官方已发布 Release + `docker-compose.deploy.yml` + Host Updater；先确认该 Release 的镜像、更新器二进制和 `SHA256SUMS` 可用，按同一 Release 固定 `CANVAS_IMAGE_TAG` 和 `REPOSITORY_REF`。不要自行简化成 `web/backend` 两容器 SQLite 编排或生成替代 `compose.yml`；用户明确要求源码构建或轻量试运行时才选择对应方案，并说明在线更新边界。GHCR 拉取失败应排查网络、包可见性和认证，不静默切换为不受管源码部署。
 - 生产 Compose 使用 `docker-compose.deploy.yml`（PostgreSQL、Redis、migrate、yingce-agent、backend、web）。源码构建可叠加 `docker-compose.build.yml`，但本地镜像不由 Host Updater 管理；`scripts/install-server.sh` 不安装更新器，不能当作在线更新安装入口。公网只暴露 web 的 `CANVAS_HTTP_PORT`（默认 `3000`），backend `8080` 留在 Compose 网络内。
 - 诊断已有部署时，依据实际 Compose 文件、容器镜像、数据库驱动、数据挂载和 Host Updater 状态分别报告。源码构建不等于 local，SQLite 不证明使用了 `docker-compose.local.yml`，自定义文件名也不证明采用了任何仓库编排。已有 SQLite/自定义部署须先备份、迁移和验证，再转为受管部署；不要直接覆盖原 Compose 或数据卷。
-- 默认不启动 dev server；只有用户明确要求浏览器预览或联调时才启动，并先确认端口、数据目录和现有进程。
+- Versior 本机使用上文的单套测试环境。其他环境仅在用户明确要求浏览器预览或联调时启动 dev server，先确认端口、数据目录和现有进程。
 - 健康检查只能证明入口可用，不能替代登录、SSE、任务生成和资源访问验证。
 
 ## 8. 验证纪律

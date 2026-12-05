@@ -409,7 +409,7 @@ func buildRenderFFmpegArgs(plan renderPlan, target string) []string {
 				fmt.Sprintf("[lut-original%d][lut-graded%d]blend=all_expr='A*%.9f+B*%.9f'[lut-mixed%d]", i, i, 1-plan.ColorLut.Strength, plan.ColorLut.Strength, i))
 			videoInput = fmt.Sprintf("[lut-mixed%d]", i)
 		}
-		filters = append(filters, fmt.Sprintf("%sfps=%d,%s,setsar=1,tpad=stop_mode=clone:stop_duration=%.3f,trim=duration=%.3f,setpts=PTS-STARTPTS%s[%s]", videoInput, renderFPS, scale, duration, duration, renderFadeFilters(seg.Clip, duration), videoLabel))
+		filters = append(filters, fmt.Sprintf("%sfps=%d,%s,setsar=1,format=yuv420p,tpad=stop_mode=clone:stop_duration=%.3f,trim=duration=%.3f,setpts=PTS-STARTPTS%s[%s]", videoInput, renderFPS, scale, duration, duration, renderFadeFilters(seg.Clip, duration), videoLabel))
 		volume := 1.0
 		if seg.Clip.Volume > 0 {
 			volume = seg.Clip.Volume

@@ -37,17 +37,18 @@ const CanvasResultImage = memo(ImageContent);
 
 export function ImageNodeContent(props: CanvasNodeContentProps) {
     const hasImage = Boolean(props.node.metadata?.content || props.node.metadata?.storageKey);
-    const pending = props.node.metadata?.status === "loading";
+    const pending = props.node.metadata?.status === "loading" || (!hasImage && !props.node.metadata?.errorDetails && props.node.metadata?.status !== "error" && !props.node.metadata?.taskId && props.node.metadata?.taskStatus === "queued");
     const failed = props.node.metadata?.status === "error";
     // 拖拽时的 preview 不会卸载图片，不能因此取消整次开包。离屏结果由开包组件跳过。
     const packDisabled = props.disableMediaEffects || props.renderLOD === "shell";
     const [unavailableIdentity, setUnavailableIdentity] = useState("");
     const identity = canvasImageIdentity(props.node);
     const onUnavailable = useCallback(() => setUnavailableIdentity(identity), [identity]);
+    const onAvailable = useCallback(() => setUnavailableIdentity((current) => (current === identity ? "" : current)), [identity]);
     const { id, type, title, metadata } = props.node;
     const displayNode = useMemo(() => ({ id, type, title, metadata }), [id, type, title, metadata]);
     const { renderLOD, batchPreviewNodes, theme, isBatchRoot, batchCount, batchExpanded, batchOpening, batchRecovering, onToggleBatch } = props;
-    const loading = pending ? <LoadingContent node={props.node} theme={props.theme} onOpenTaskDetails={props.onOpenTaskDetails} /> : null;
+    const loadingProps = { node: props.node, theme, onOpenTaskDetails: props.onOpenTaskDetails };
     return (
         <CanvasImagePack
             pending={pending}
@@ -56,15 +57,29 @@ export function ImageNodeContent(props: CanvasNodeContentProps) {
             succeeded={props.node.metadata?.status === "success"}
             resultUnavailable={hasImage && unavailableIdentity === identity}
             disabled={packDisabled}
-            label={loading ?? undefined}
+            label={pending ? <LoadingContent {...loadingProps} insidePack /> : undefined}
         >
             {(active) => {
                 const content = failed ? (
-                    <ErrorContent node={props.node} theme={theme} onRetry={props.onRetry} onReloadResource={props.onReloadResource} onOpenTaskDetails={props.onOpenTaskDetails} layerRecoveryBusy={props.layerRecoveryBusy} />
+                    <ErrorContent
+                        node={props.node}
+                        theme={theme}
+                        contentReadOnly={props.contentReadOnly}
+                        onRetry={props.onRetry}
+                        onReloadResource={props.onReloadResource}
+                        onOpenTaskDetails={props.onOpenTaskDetails}
+                        layerRecoveryBusy={props.layerRecoveryBusy}
+                    />
                 ) : pending && !active ? (
-                    loading
+                    <LoadingContent {...loadingProps} />
                 ) : hasImage ? (
-                    <CanvasResultImage node={displayNode} onUnavailable={onUnavailable} deferFit={active} {...{ renderLOD, batchPreviewNodes, theme, isBatchRoot, batchCount, batchExpanded, batchOpening, batchRecovering, onToggleBatch }} />
+                    <CanvasResultImage
+                        node={displayNode}
+                        onUnavailable={onUnavailable}
+                        onAvailable={onAvailable}
+                        deferFit={active}
+                        {...{ renderLOD, batchPreviewNodes, theme, isBatchRoot, batchCount, batchExpanded, batchOpening, batchRecovering, onToggleBatch }}
+                    />
                 ) : pending ? null : (
                     <EmptyImageContent {...props} isBatchRoot={false} />
                 );
@@ -458,6 +473,7 @@ export function useVideoPlaybackUrl(node: CanvasNodeData, active: boolean) {
                     const resolved = resolveResourceAccessURL(access.url);
                     if (!resolved) continue;
                     if (!controller.signal.aborted && generation === sourceGenerationRef.current) {
+                        recoveryAttemptedRef.current = false;
                         setUrl(resolved);
                         setLoading(false);
                     }
@@ -523,10 +539,12 @@ export function ImageContent({
     batchOpening,
     batchRecovering,
     onToggleBatch,
+    onAvailable,
 }: Pick<CanvasNodeContentProps, "renderLOD" | "theme" | "isBatchRoot" | "batchCount" | "batchPreviewNodes" | "batchExpanded" | "batchOpening" | "batchRecovering" | "onToggleBatch"> & {
     node: DisplayImageNode;
     deferFit?: boolean;
     onUnavailable?: () => void;
+    onAvailable?: () => void;
 }) {
     const resourceVariant = node.metadata?.mimeType === "image/gif" || (renderLOD === "full" && (node.metadata?.imageLayer || node.metadata?.imageLayerGroup)) ? "original" : "thumbnail";
     const identity = canvasImageIdentity(node);
@@ -602,7 +620,10 @@ export function ImageContent({
                     originalSize={{ width: originalWidth, height: originalHeight }}
                     alt={node.title}
                     fitToImage={fitToImage}
-                    onPrepared={finishObservation}
+                    onPrepared={() => {
+                        finishObservation();
+                        onAvailable?.();
+                    }}
                     onUnavailable={onUnavailable}
                     className={`pointer-events-none block h-full w-full select-none ${node.metadata?.freeResize ? "object-fill" : "object-contain"}`}
                     loading={loading}

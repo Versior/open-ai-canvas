@@ -600,7 +600,7 @@ func cloudAgentPiCanonicalForModelRequest(messages []map[string]any, existing ca
 }
 
 func (s *Service) refreshCloudAgentPiCanvasCatalog(userID string, canonical *canonicalAgentRequest, state *cloudAgentRuntime) error {
-	if len(state.Request.ContextScope) == 0 {
+	if !cloudAgentCanvasScope(state.Request) {
 		return nil
 	}
 	canvasID := state.Request.CanvasID

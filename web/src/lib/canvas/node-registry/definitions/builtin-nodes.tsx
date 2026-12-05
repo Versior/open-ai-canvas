@@ -181,7 +181,10 @@ const BUILTIN_NODE_TRAITS = {
         icon: <Globe />,
         minSize: MEDIA_NODE_MIN_SIZE,
         showInCreateMenu: true,
-        // 查看器：消费上游图片，自身不作为素材被引用，故不设 resourceKind。
+        // 查看器：只消费 1 张上游图片，自身不作为素材输出。
+        acceptsInputKind: "image",
+        maxInputCount: 1,
+        showOutputConnection: false,
         inputKind: "image",
     },
     [CanvasNodeType.BatchTable]: { label: "批量创作表", icon: <Table2 />, minSize: { width: 1080, height: 420 }, showInCreateMenu: true, acceptsInputKind: "image", inputKind: "text", resourceKind: () => null },
@@ -227,6 +230,8 @@ const BUILTIN_NODE_TRAITS = {
         icon: <Palette />,
         minSize: MEDIA_NODE_MIN_SIZE,
         showInCreateMenu: false,
+        acceptsInputKind: "image",
+        maxInputCount: 1,
         // 无条件返回 image：它的图来自上游而不是自身 metadata，用「有没有 content」判断
         // 会让它永远不被当成素材、从而进不了生成输入。没有上游时由
         // readReferenceImage 返回 null 跳过，不需要在这里提前判空。

@@ -8,15 +8,17 @@ import { DEFAULT_IMAGE_RATIOS, IMAGE_RATIOS, IMAGE_RESOLUTIONS, imageResolutionT
 import { imageResolutionValue, imageTierKey } from "@/lib/image-resolution-selection.mjs";
 import { parseImageDimensions, validateImageSize } from "@/services/api/image-validation";
 import { imageRatioForSize, type ImageResolutionOption, type ImageResolutionTier } from "@/lib/image-resolution-tiers";
+import { ImageDefaultCustomOutput } from "./image-default-custom-output";
 
 type SizeEditorProps = {
     profile: ImageCapabilityConfig;
     disabled?: boolean;
     onChange: (size: ImageCapabilityConfig["size"]) => void;
     onClearDefault?: () => void;
+    showCustomOutput?: boolean;
 };
 
-export function ImageDefaultOutput({ profile, disabled, onChange, onClearDefault }: SizeEditorProps) {
+export function ImageDefaultOutput({ profile, disabled, onChange, onClearDefault, showCustomOutput = false }: SizeEditorProps) {
     const { size } = profile;
     const field = profile.parameters?.find((p) => p.name === "size");
     const pixels = field?.encoding ? field.encoding === "pixels" : size.parameter === "size";
@@ -66,6 +68,7 @@ export function ImageDefaultOutput({ profile, disabled, onChange, onClearDefault
                         {label === "auto" ? "自动" : label}
                     </button>
                 ))}
+                {showCustomOutput ? <ImageDefaultCustomOutput disabled={disabled} /> : null}
                 {pixels && exact && ![...options.values()].includes(String(current)) ? (
                     <span className="image-size-current-exact">
                         {exact.width} × {exact.height}
@@ -86,6 +89,7 @@ export function ImageSizePresetsEditor({
     allowCustomRatio = true,
     grouped = true,
     defaultPresets = [],
+    showCustomOutput = false,
 }: SizeEditorProps & {
     tiers?: string[];
     ratios?: string[];
@@ -292,7 +296,7 @@ export function ImageSizePresetsEditor({
     );
     return (
         <div className="image-size-presets-editor">
-            <ImageDefaultOutput profile={profile} disabled={disabled} onChange={onChange} onClearDefault={onClearDefault} />
+            <ImageDefaultOutput profile={profile} disabled={disabled} onChange={onChange} onClearDefault={onClearDefault} showCustomOutput={showCustomOutput} />
             {mappings}
         </div>
     );

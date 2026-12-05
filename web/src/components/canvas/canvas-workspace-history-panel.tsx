@@ -7,7 +7,19 @@ import type { GenerationTask } from "@/services/api/task-center";
 import { TaskListItem } from "./canvas-workspace-task-list-item";
 
 // 历史面板：展示项目最近任务（含云端 Agent 根任务与步骤任务），与任务面板互不依赖。
-export function CanvasWorkspaceHistoryPanel({ tasks, refreshing, onRefresh, onCancelTask }: { tasks: GenerationTask[]; refreshing?: boolean; onRefresh?: () => void; onCancelTask?: (task: GenerationTask) => void }) {
+export function CanvasWorkspaceHistoryPanel({
+    tasks,
+    functionImageTaskIds,
+    refreshing,
+    onRefresh,
+    onCancelTask,
+}: {
+    tasks: GenerationTask[];
+    functionImageTaskIds: ReadonlySet<string>;
+    refreshing?: boolean;
+    onRefresh?: () => void;
+    onCancelTask?: (task: GenerationTask) => void;
+}) {
     const { t } = useTranslation();
     return (
         <>
@@ -26,7 +38,7 @@ export function CanvasWorkspaceHistoryPanel({ tasks, refreshing, onRefresh, onCa
                 {tasks.length ? (
                     <div className="space-y-0.5">
                         {tasks.map((task) => (
-                            <TaskListItem key={task.id} task={task} onCancelTask={onCancelTask} />
+                            <TaskListItem key={task.id} task={task} hidePrompt={functionImageTaskIds.has(task.id)} onCancelTask={onCancelTask} />
                         ))}
                     </div>
                 ) : (

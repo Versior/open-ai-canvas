@@ -39,14 +39,14 @@ export async function inspectImageLayer(input: LayerInput) {
     }
 }
 
-/** 模型尺寸取整最多允许 1% 比例差，保存时统一为源图画布；明显改构图的结果拒绝。 */
+/** 模型尺寸按 16/32/64px 格点取整最多允许 4% 比例差（如 954×1280 与 1024×1360 差 1.02%），保存时统一为源图画布；明显改构图（如 1:1 变 3:4）的结果拒绝。 */
 export async function normalizeImageLayerCanvas(input: LayerInput, target?: { width: number; height: number }) {
     const decoded = await decodeLayer(input);
     try {
         const { info } = decoded;
         if (!target) return { image: { ...input, width: info.width, height: info.height }, info };
         if (!Number.isSafeInteger(target.width) || !Number.isSafeInteger(target.height) || target.width <= 0 || target.height <= 0 || target.width * target.height > MAX_LAYER_PIXELS) throw new Error("源图画布尺寸无效或超过处理上限");
-        if (Math.abs(info.width / info.height / (target.width / target.height) - 1) > 0.01)
+        if (Math.abs(info.width / info.height / (target.width / target.height) - 1) > 0.04)
             throw new ImageLayerOutputError(`模型结果比例与原图不一致（原图 ${target.width}×${target.height}，实际 ${info.width}×${info.height}），已拒绝该图层；不会拉伸或裁切来掩盖构图变化`);
         if (info.width === target.width && info.height === target.height) return { image: { ...input, width: info.width, height: info.height }, info };
         const canvas = document.createElement("canvas");

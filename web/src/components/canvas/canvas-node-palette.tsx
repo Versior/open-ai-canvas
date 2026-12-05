@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type PointerEvent, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { GripVertical, Layers2, Plus, Search } from "lucide-react";
-import { FunctionDiagram } from "./function-diagram";
 import type { CanvasCreateCommand } from "./canvas-create-menu";
 import { getNodeDefinition } from "@/lib/canvas/node-registry";
 import { isStudioType, studioTools } from "@/lib/canvas/commerce-studio";
@@ -28,12 +27,26 @@ function readRecent(): string[] {
     }
 }
 
+const EXTRA_FUNCTION_HINTS: Record<string, string> = {
+    "product-detail-page": "AI 分析商品并策划多屏详情页长图",
+    "object-transfer": "将来源图物件自然融合到目标底图",
+    "local-edit": "框选局部区域精准改图或换色",
+    "pose-variation": "固定模特，按姿势图批量生成多姿势",
+    "action-variation": "固定人物，按动作序列生成多关键帧",
+    "model-try-on": "保留人物，精准替换指定服装",
+    "multi-model": "同款服装批量给多位模特上身展示",
+    "sku-delivery": "按电商平台规范校验并批量打包交付",
+    "color-grade": "色调、亮度、对比度与风格精调",
+    "png-utility": "透明背景裁切、留白与规格整理",
+    "print-vector": "印花图案矢量化导出高清 SVG",
+};
+
 /** Only actual, enabled node commands can be dragged. Pickers and uploads are actions, not drafts. */
 export function useCanvasNodePalette({ commands, viewport, onCreate, disabled }: CanvasPaletteProps) {
     const [recent, setRecent] = useState(readRecent);
     const [notice, setNotice] = useState("");
     const ghost = useRef<HTMLDivElement>(null);
-    const pointer = useRef<{ id: number; x: number; y: number; dragging: boolean } | null>(null);
+    const pointer = useRef<{ id: number; target: HTMLButtonElement; x: number; y: number; dragging: boolean } | null>(null);
     const skipClick = useRef(false);
     const frame = useRef(0);
     const available = useMemo(
@@ -42,12 +55,15 @@ export function useCanvasNodePalette({ commands, viewport, onCreate, disabled }:
                 const def = c.section === "node" && getNodeDefinition(c.id);
                 const tool = isStudioType(c.id) ? studioTools[c.id] : undefined;
                 const libraryName = tool && "searchAlias" in tool ? tool.searchAlias : undefined;
-                return def && def.showInCreateMenu ? [{ ...c, label: libraryName || c.label, alias: libraryName ? c.label : undefined, group: def.plugin ? "插件" : def.paletteGroup || "基础" }] : [];
+                const summary = tool?.detail || EXTRA_FUNCTION_HINTS[c.id] || "";
+                return def && def.showInCreateMenu ? [{ ...c, label: libraryName || c.label, alias: libraryName ? c.label : undefined, summary, group: def.plugin ? "插件" : def.paletteGroup || "基础" }] : [];
             }),
         [commands],
     );
 
     function finish() {
+        const active = pointer.current;
+        if (active && active.target.hasPointerCapture(active.id)) active.target.releasePointerCapture(active.id);
         pointer.current = null;
         cancelAnimationFrame(frame.current);
         if (ghost.current) ghost.current.hidden = true;
@@ -123,7 +139,7 @@ export function useCanvasNodePalette({ commands, viewport, onCreate, disabled }:
                 skipClick.current = false;
                 // Touch uses native vertical scrolling and single-tap insertion.
                 if (e.pointerType === "touch") return;
-                pointer.current = { id: e.pointerId, x: e.clientX, y: e.clientY, dragging: false };
+                pointer.current = { id: e.pointerId, target: e.currentTarget, x: e.clientX, y: e.clientY, dragging: false };
                 e.currentTarget.setPointerCapture(e.pointerId);
             },
             onPointerMove: (e) => move(e, command.label),
@@ -201,20 +217,30 @@ export function CanvasNodePalette({ available: all, recent, disabled, buttonProp
             <div role="group" aria-label="可创建节点" className="canvas-palette-results" tabIndex={0} data-canvas-wheel-scroll>
                 {sections.map(({ name, entries }) => (
                     <div key={name} className="canvas-palette-section">
-                        {name && <h3 data-function-group={name}>{name}</h3>}
+                        {name && (
+                            <h3 data-function-group={name}>
+                                <span>{name}</span>
+                                {functionsOnly && <small className="canvas-library-count">{entries.length}</small>}
+                            </h3>
+                        )}
                         <div className={functionsOnly ? "canvas-library-grid" : undefined}>
                             {entries.map((command) => (
                                 <button key={command.id} {...buttonProps(command)} className="canvas-palette-card" data-function-group={functionsOnly ? command.group : undefined}>
                                     {functionsOnly ? (
                                         <>
-                                            <span className="canvas-library-art">
-                                                <FunctionDiagram type={command.id} />
+                                            <span className="canvas-library-art" aria-hidden>
+                                                {command.icon}
                                             </span>
                                             <span className="canvas-library-name">
-                                                {command.label}
-                                                {command.alias && <small>{command.alias}</small>}
+                                                <span className="canvas-library-title-line">
+                                                    <strong>{command.label}</strong>
+                                                    {command.alias && <em className="canvas-library-alias">{command.alias}</em>}
+                                                </span>
+                                                {command.summary && <small>{command.summary}</small>}
                                             </span>
-                                            <Plus className="canvas-library-add" aria-hidden />
+                                            <span className="canvas-library-add" aria-hidden>
+                                                <Plus />
+                                            </span>
                                         </>
                                     ) : (
                                         <>

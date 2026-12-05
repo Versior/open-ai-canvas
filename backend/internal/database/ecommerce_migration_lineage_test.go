@@ -167,12 +167,15 @@ func upstreamSchemaDatabase(t *testing.T, version int64) (*gorm.DB, map[int64]ti
 		}, time.Date(2026, 11, 8, 9, 0, 0, 0, time.UTC)},
 	}
 	for _, item := range schemaMigrations {
-		if item.version >= 100 && item.version != 112 {
+		if item.version >= 100 && item.version <= 119 && item.version != 112 {
 			offset := int64(7)
 			if item.version > 112 {
 				offset = 8
 			}
 			fixtures = append(fixtures, migrationFixture{item.version - offset, item.name, item.checksum, item.apply, time.Date(2026, 11, 11, 9, int(item.version-100), 0, 0, time.UTC)})
+		}
+		if item.version >= 122 && item.version <= 129 {
+			fixtures = append(fixtures, migrationFixture{item.version - 10, item.name, item.checksum, item.apply, time.Date(2026, 11, 11, 9, int(item.version-100), 0, 0, time.UTC)})
 		}
 	}
 	applied := make(map[int64]time.Time, len(fixtures))
@@ -206,8 +209,8 @@ func requireMigration(t *testing.T, db *gorm.DB, want schemaMigration) {
 }
 
 func TestCanonicalEcommerceDramaMigrationLineage(t *testing.T) {
-	if CurrentSchemaVersion != 121 {
-		t.Fatalf("CurrentSchemaVersion = %d", CurrentSchemaVersion)
+	if CurrentSchemaVersion < 121 {
+		t.Fatalf("CurrentSchemaVersion = %d, want at least 121", CurrentSchemaVersion)
 	}
 	want := []schemaMigration{
 		{Version: 72, Name: ecommercePrivateLibraryMigrationName, Checksum: ecommercePrivateLibraryMigrationChecksum},
@@ -466,6 +469,14 @@ func TestMigrateSchemaNormalizesUpstreamSchemas(t *testing.T) {
 				{Version: 119, Name: "redeem_batch_limits_and_capability_pools", Checksum: "sha256:redeem-batch-limits-and-capability-pools-v111-20261125", AppliedAt: applied[111]},
 				{Version: 120, Name: "user_qq_avatar", Checksum: "sha256:user-qq-avatar-v120-20261130"},
 				{Version: 121, Name: "oauth_registration_qq", Checksum: "sha256:oauth-registration-qq-v121-20261130"},
+				{Version: 122, Name: "drama_cast_category", Checksum: "sha256:drama-cast-category-v112"},
+				{Version: 123, Name: "drama_episode_rewrite_review", Checksum: "sha256:drama-episode-rewrite-review-v113"},
+				{Version: 124, Name: "api_log_protocol_snapshot", Checksum: "sha256:api-log-protocol-snapshot-v114"},
+				{Version: 125, Name: "drama_episode_novel_dialogue_mode", Checksum: "sha256:drama-episode-novel-dialogue-mode-v115"},
+				{Version: 126, Name: "drama_episode_source_windows", Checksum: "sha256:drama-episode-source-windows-v116"},
+				{Version: 127, Name: "drama_settings_presets", Checksum: "sha256:drama-settings-presets-v117"},
+				{Version: 128, Name: "drama_video_edit_points", Checksum: "sha256:drama-video-edit-points-v118"},
+				{Version: 129, Name: "creative_mcp_market_templates", Checksum: "sha256:creative-mcp-market-templates-v119"},
 			} {
 				requireMigration(t, db, want)
 			}

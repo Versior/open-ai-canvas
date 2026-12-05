@@ -43,13 +43,16 @@ test("本次授权冻结两张原件和图序；编辑期间换版、断线、�
     expect(() => freezePairedEditInputs(CanvasNodeType.ModelTryOn, tool, [person, { ...garment, metadata: person.metadata }], true)).toThrow();
 });
 
-test("换装没有整图降级，选定型号必须同时接收严格蒙版和两张参考图；图二不是编号图", () => {
+test("参考换装需要两张参考图，严格换装还需要实测蒙版；图二不是编号图", () => {
     const refs = { strictRegionVerified: true, maxImages: 2, maskSupported: true };
     const options = { pairedKind: CanvasNodeType.ModelTryOn } as const;
+    expect(regionEditIssue("reference", { ...refs, strictRegionVerified: false, maskSupported: false }, size, options)).toBe("");
+    expect(regionEditIssue("reference", { ...refs, maxImages: 1 }, size, options)).toContain("两张");
+    expect(regionEditIssue("reference", refs, size, { ...options, hasProtection: true })).toContain("保护区");
     expect(regionEditIssue("strict", refs, size, options)).toBe("");
-    expect(regionEditIssue("reference", refs, size, options)).not.toBe("");
     expect(regionEditIssue("strict", { ...refs, maxImages: 1 }, size, options)).toContain("两张");
     expect(regionEditIssue("strict", { ...refs, strictRegionVerified: false }, size, options)).toContain("实测");
+    expect(regionEditIssue("strict", { ...refs, maskSupported: false }, size, options)).toContain("蒙版");
     const prompt = buildRegionEditPrompt({ prompt: "@区域1 换裤子", size, regions: [{ index: 1, x: 0, y: 50, width: 80, height: 85 }], mask: true, annotatedReference: false, pairedEdit: { kind: CanvasNodeType.ModelTryOn, subject: "" } });
     expect(prompt).toContain("第二张参考图是指定服装");
     expect(prompt).not.toContain("编号矩形框");

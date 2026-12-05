@@ -2,8 +2,9 @@ package skills
 
 import (
 	"errors"
-	"path/filepath"
+	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -301,37 +302,14 @@ func TestRetireOnlyUnmodifiedLegacyBuiltinSkillsOnce(t *testing.T) {
 // 管理员删掉的内置技能必须留下墓碑，重启同步不能把它装回来；否则用户删一次、
 // 服务重启就复活一次，历史和收藏也会被清掉重来。
 func TestBuiltinSkillTombstoneSurvivesResync(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "skills.db")), &gorm.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	sqlDB, err := db.DB()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = sqlDB.Close() })
-	if err := db.AutoMigrate(&model.Skill{}, &model.UserSkillState{}, &model.SkillVersion{}, &model.SkillFile{}, &model.BuiltinSkillTombstone{}); err != nil {
-		t.Fatal(err)
-	}
-	svc := New(repository.New(db), t.TempDir(), nil)
+	svc, db := newCatalogTest(t)
 	if err := svc.EnsureBuiltinSkills(); err != nil {
 		t.Fatal(err)
 	}
 
-	packages, err := loadBuiltinSkillPackages(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	const target = "14811816982028"
-	var found bool
-	for _, item := range packages {
-		if item.skill.ID == target {
-			found = true
-			break
-		}
-	}
-	if !found {
-		t.Fatalf("内置技能 %s 不在技能包里，测试前提已变", target)
+	const target = "yingce-short-drama-workflow"
+	if _, err := svc.repo.Skill(target); err != nil {
+		t.Fatalf("内置技能 %s 未初始化: %v", target, err)
 	}
 	if err := db.Create(&model.BuiltinSkillTombstone{SkillID: target, DeletedBy: "test-admin"}).Error; err != nil {
 		t.Fatal(err)
@@ -349,8 +327,7 @@ func TestBuiltinSkillTombstoneSurvivesResync(t *testing.T) {
 	}
 
 	var saved model.Skill
-	err = db.First(&saved, "id = ?", target).Error
-	if !errors.Is(err, gorm.ErrRecordNotFound) {
+	if err := db.First(&saved, "id = ?", target).Error; !errors.Is(err, gorm.ErrRecordNotFound) {
 		t.Fatalf("已删除的内置技能被同步复活: err = %v, skill = %#v", err, saved)
 	}
 	var after int64
@@ -376,33 +353,26 @@ func TestBuiltinSkillPackageMetadataParser(t *testing.T) {
 	}
 }
 
+func readSeriesSuiteSkillSource(t *testing.T) string {
+	t.Helper()
+	body, err := os.ReadFile("../../builtin/系列套图生成/SKILL.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(body)
+}
+
 // 电商自动注入只取 SKILL.md 的前 5000 个字符（ecommerceAutoSkillMaxRunes，见
 // backend/internal/app/ecommerce_auto_skills.go）。原技能改写自外部即梦库，
 // 开头是即梦工具表；若电商短分支被挤到截断窗口之外，Agent 拿到的就只有不存在的
 // 工具名。这里钉住三件事：短分支在窗口内、契约关键词齐全、工具名覆盖声明先于工具表。
 func TestSeriesSuiteBuiltinKeepsEcommerceBranchInsideTruncatedWindow(t *testing.T) {
 	const (
-		skillID    = "14811816982028"
 		maxRunes   = 5000
 		ecommerceB = "电商短分支"
 	)
 
-	packages, err := loadBuiltinSkillPackages(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var body string
-	for _, item := range packages {
-		if item.skill.ID == skillID {
-			body = string(item.archive.Files["SKILL.md"])
-			break
-		}
-	}
-	if body == "" {
-		t.Fatalf("内置技能 %s 缺失", skillID)
-	}
-
-	runes := []rune(body)
+	runes := []rune(readSeriesSuiteSkillSource(t))
 	if len(runes) <= maxRunes {
 		t.Fatalf("技能正文只有 %d 字符，无需截断，测试前提已变", len(runes))
 	}
@@ -447,26 +417,10 @@ func TestSeriesSuiteBuiltinKeepsEcommerceBranchInsideTruncatedWindow(t *testing.
 //   - 第九段 prompt 只写视觉/摆放/风格/负面；row.copy 是图上营销文字唯一来源，七项由共享编译器合成。
 func TestSeriesSuiteEcommerceBranchMatchesCanvasCopyContract(t *testing.T) {
 	const (
-		skillID  = "14811816982028"
 		maxRunes = 5000
 		marker   = "电商短分支"
 	)
-	packages, err := loadBuiltinSkillPackages(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var body string
-	for _, item := range packages {
-		if item.skill.ID == skillID {
-			body = string(item.archive.Files["SKILL.md"])
-			break
-		}
-	}
-	if body == "" {
-		t.Fatalf("内置技能 %s 缺失", skillID)
-	}
-
-	runes := []rune(body)
+	runes := []rune(readSeriesSuiteSkillSource(t))
 	if len(runes) > maxRunes {
 		runes = runes[:maxRunes]
 	}

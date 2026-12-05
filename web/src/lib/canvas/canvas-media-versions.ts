@@ -1,6 +1,7 @@
 import { nanoid } from "nanoid";
 
 import { resetGenerationTaskMetadata } from "@/lib/canvas/canvas-task-state";
+import { canvasFunctionImageResultKind } from "@/lib/canvas/canvas-image-source";
 import { CanvasNodeType, type CanvasMediaVersion, type CanvasMediaVersionGeneration, type CanvasMediaVersionMedia, type CanvasNodeData, type CanvasNodeMetadata } from "@/types/canvas";
 
 /** 每个节点保留最近的版本数；超出时丢弃最早的非当前版本，资源回收仍由引用检查兜底。 */
@@ -199,10 +200,12 @@ export function mediaVersionPreviewNode(node: CanvasNodeData, version: CanvasMed
 }
 
 /** 把某个版本取出为独立节点，放在原节点右侧，不携带版本历史和任务绑定。 */
-export function createNodeFromMediaVersion(node: CanvasNodeData, versionId: string, id = nanoid()): CanvasNodeData | null {
+export function createNodeFromMediaVersion(node: CanvasNodeData, versionId: string, id = nanoid(), sourceNodes?: readonly CanvasNodeData[]): CanvasNodeData | null {
     const version = node.metadata?.mediaVersions?.find((item) => item.id === versionId);
     if (!version || !hasMedia(version.media)) return null;
     const metadata: CanvasNodeMetadata = resetGenerationTaskMetadata(node.metadata, "success");
+    const functionResultKind = canvasFunctionImageResultKind(node, sourceNodes);
+    if (functionResultKind) metadata.functionResultKind = functionResultKind;
     for (const key of MEDIA_KEYS) Object.assign(metadata, { [key]: version.media[key] });
     delete metadata.mediaVersions;
     delete metadata.currentMediaVersionId;

@@ -6,22 +6,20 @@ import { AppModal } from "@/components/ui/product/app-modal";
 import { Tooltip } from "@/components/ui/base/tooltip";
 import { ModelPicker } from "@/components/model-picker";
 import { CachedResourceImage } from "@/components/cached-resource-image";
+import { reviewRegionImageEdit } from "@/lib/canvas/canvas-image-edit-order";
+import type { ImageRequestSpec } from "@/lib/image-request-size.mjs";
 import type { PairedEditSession } from "@/lib/canvas/paired-region-edit";
-import type { LocalPngRequest } from "@/services/canvas-local-png-result";
-import { nanoid } from "nanoid";
 import { CanvasNodeType } from "@/types/canvas";
 import { canRestoreLocalEditDraft, createLocalEditDraft, localEditSettings, type LocalEditBinding, type LocalEditDraft } from "@/lib/canvas/local-edit";
 import { configuredModelDisplayName, defaultImageParamsForModel } from "@/lib/model-selection";
+import { exactModelOptionLabel } from "@/lib/model-picker-groups";
 import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
+import { useGenerationBatchLimit } from "@/lib/generation-batch-limit";
 import { loadRasterImage } from "@/lib/image-raster";
-import { CanvasFileDownload } from "./nodes/canvas-file-download";
-import { runPngUtility } from "@/services/canvas-png-utility";
-import { transparentTransferIssue } from "@/lib/canvas/object-transfer";
 import type { PixelSize } from "@/lib/canvas/image-operation-plan";
 import type { CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
 import {
     IMAGE_REGION_COLOR,
-    LOCAL_RECOLOR_MAX_PIXELS,
     exportRegionMask,
     localEditCrop,
     localCropIssue,
@@ -51,27 +49,27 @@ import {
 import { imageToDataUrl } from "@/services/image-storage";
 import { resolveModelRequestConfig, selectableModelsByCapability, type AiConfig } from "@/stores/use-config-store";
 import { CanvasImageSettingsPopover } from "./canvas-image-settings-popover";
+import { CanvasBatchImageEstimate } from "./canvas-function-generation-settings";
 import { CanvasResourceMentionTextarea } from "./canvas-resource-mention-textarea";
+import { CanvasFunctionTextAssist } from "./canvas-function-text-assist";
 import "./canvas-node-region-edit-dialog.css";
 
-export type CanvasImageRegionEditPayload =
-    | LocalPngRequest
-    | {
-          operation?: "generate";
-          editMode: RegionEditMode;
-          pairedEdit?: PairedEditSession;
-          localEdit?: LocalEditBinding;
-          sourcePNG?: string;
-          /** 用户原文，保留 @区域N，由调用方编译为模型提示词。 */
-          prompt: string;
-          regions: ImageEditRegion[];
-          size: PixelSize;
-          /** 原图叠加编号框，供支持多参考图的模型定位。 */
-          annotatedDataUrl: string;
-          /** 透明像素为可编辑区域；仅在模型支持蒙版时提交。 */
-          maskDataUrl: string;
-          generationConfig?: Partial<Pick<AiConfig, "model" | "imageModel" | "size" | "quality" | "imageResolution" | "imageParameters" | "count" | "transparentBackground">>;
-      };
+export type CanvasImageRegionEditPayload = {
+    editMode: RegionEditMode;
+    pairedEdit?: PairedEditSession;
+    localEdit?: LocalEditBinding;
+    sourcePNG?: string;
+    /** 用户原文，保留 @区域N，由调用方编译为模型提示词。 */
+    prompt: string;
+    regions: ImageEditRegion[];
+    size: PixelSize;
+    /** 原图叠加编号框，供支持多参考图的模型定位。 */
+    annotatedDataUrl: string;
+    /** 透明像素为可编辑区域；仅在模型支持蒙版时提交。 */
+    maskDataUrl: string;
+    generationConfig?: Partial<Pick<AiConfig, "model" | "imageModel" | "size" | "quality" | "imageResolution" | "imageParameters" | "count" | "transparentBackground">>;
+    requestSpec?: ImageRequestSpec;
+};
 
 type RegionEditorProps = {
     image: { url: string; storageKey?: string };
@@ -79,7 +77,7 @@ type RegionEditorProps = {
     localEdit?: LocalEditBinding;
     localDraft?: LocalEditDraft;
     onSaveDraft?: (draft: LocalEditDraft) => Promise<void>;
-    checkLocalBinding?: () => void;
+    onSettingsChange?: (patch: LocalEditDraft["settings"]) => void;
     open: boolean;
     config: AiConfig;
     onClose: () => void;
@@ -122,10 +120,10 @@ function focusEditorEnd(container: HTMLElement | null) {
     editable.scrollTop = editable.scrollHeight;
 }
 
-function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSaveDraft, checkLocalBinding, onClose, onConfirm }: RegionEditorProps) {
+function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSaveDraft, onSettingsChange, onClose, onConfirm }: RegionEditorProps) {
+    const countLimit = Math.min(15, useGenerationBatchLimit());
     const transfer = pairedEdit?.kind === CanvasNodeType.ObjectTransfer;
-    const transparentTransfer = transfer && pairedEdit.objectTransferMode === "transparent";
-    const title = transparentTransfer ? "透明素材贴入" : transfer ? "万物迁移" : pairedEdit ? "模特换装" : localEdit ? "局部修改" : "区域标注";
+    const title = transfer ? "万物迁移" : pairedEdit ? "模特换装" : localEdit ? "局部修改" : "区域标注";
     const surfaceRef = useRef<HTMLDivElement>(null);
     const editorRef = useRef<HTMLDivElement>(null);
     const primaryRef = useRef<HTMLButtonElement>(null);
@@ -137,25 +135,18 @@ function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSave
     const [loadError, setLoadError] = useState("");
     const [initial] = useState(() => (localEdit && localDraft?.size && canRestoreLocalEditDraft(localDraft, localEdit, localDraft.size) ? localDraft : undefined));
     const [regions, setRegions] = useState<ImageEditRegion[]>(initial?.regions || []);
-    const [recolor, setRecolor] = useState(!!initial?.recolor);
-    const [color, setColor] = useState(initial?.recolor?.color || "#2450a0");
-    const useModel = !transparentTransfer && !recolor;
     const [past, setPast] = useState<ImageEditRegion[][]>([]);
     const [future, setFuture] = useState<ImageEditRegion[][]>([]);
     const [selected, setSelected] = useState<number | null>(null);
     const [focusRequest, setFocusRequest] = useState(0);
     const [draft, setDraft] = useState<Omit<ImageEditRegion, "index"> | null>(null);
     const [dragging, setDragging] = useState(false);
-    const [prompt, setPrompt] = useState(
-        initial?.prompt ||
-            (transparentTransfer ? "将来源图中的透明素材按比例贴入迁入位置，不调用模型。" : transfer ? `将${pairedEdit.subject}放入选区，匹配底图的光照与透视。` : pairedEdit ? "仅将选区内的衣物换为指定服装，保留人物原来的身份和动作。" : ""),
-    );
+    const [prompt, setPrompt] = useState(initial?.prompt || (transfer ? `将${pairedEdit.subject}放入选区，匹配底图的光照与透视。` : pairedEdit ? "将选区内的衣物换为指定服装，保留人物原来的身份和动作。" : ""));
     const [error, setError] = useState("");
     const pending = useRef<AbortController | null>(null);
-    const receipt = useRef({ selection: "", id: "" });
     const [action, setAction] = useState<"save" | "submit" | null>(null);
     useEffect(() => () => pending.current?.abort(), []);
-    const [editMode, setEditMode] = useState<RegionEditMode>(initial?.editMode ?? "strict");
+    const [editMode, setEditMode] = useState<RegionEditMode>(initial?.editMode ?? (pairedEdit ? "reference" : "strict"));
     const [drawingProtection, setDrawingProtection] = useState(false);
     const [options, setOptions] = useState(() => {
         const saved = localEditSettings(initial?.settings);
@@ -164,8 +155,12 @@ function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSave
     });
     // Keep draft choices, never freeze the live account's model catalog in the dialog.
     const settings = useMemo(() => ({ ...config, ...options }), [config, options]);
+    function updateOptions(patch: LocalEditDraft["settings"]) {
+        setOptions((previous) => ({ ...previous, ...patch }));
+        onSettingsChange?.(patch);
+    }
     function chooseModel(model: string) {
-        if (model !== settings.model) setOptions(regionModelOptions(settings, model));
+        if (model !== settings.model) updateOptions(regionModelOptions(settings, model));
         setError("");
     }
     const size = source?.size || null;
@@ -238,26 +233,26 @@ function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSave
         [editRegions, thumbnails],
     );
     const trimmedPrompt = prompt.trim();
-    const strict = useModel && editMode === "strict";
-    const cropRedraw = useModel && editMode === "crop";
-    const imageModels = useMemo(() => (useModel ? selectableModelsByCapability(settings, "image") : []), [settings, useModel]);
+    const strict = editMode === "strict";
+    const cropRedraw = editMode === "crop";
+    const imageModels = useMemo(() => selectableModelsByCapability(settings, "image"), [settings]);
     const cropModels = useMemo(() => (localEdit && !pairedEdit ? imageModels.filter((model) => resolveModelRequestConfig(settings, model).cropRedraw) : []), [imageModels, localEdit, pairedEdit, settings]);
     const eligible = useMemo(
         () => (cropRedraw ? cropModels : strict ? imageModels.filter((model) => supportsStrictEdit(modelCapabilityConfigFor(settings, model).image?.references, !!pairedEdit)) : []),
         [cropRedraw, cropModels, strict, imageModels, settings, pairedEdit],
     );
-    const onlyCrop = strict && !eligible.length && cropModels.length === 1 ? cropModels[0] : undefined;
+    const cropOfferModel = strict && !eligible.length ? (cropModels.find((model) => model === settings.model) ?? (cropModels.length === 1 ? cropModels[0] : undefined)) : undefined;
     const cropOffer = useMemo(() => {
-        if (!onlyCrop) return;
-        const options = regionModelOptions(settings, onlyCrop);
-        const profile = modelCapabilityConfigFor(settings, onlyCrop).image;
+        if (!cropOfferModel) return;
+        const options = regionModelOptions(settings, cropOfferModel);
+        const profile = modelCapabilityConfigFor(settings, cropOfferModel).image;
         if (!profile?.references.maxImages) return;
-        const protocol = resolveModelRequestConfig(settings, onlyCrop).interfaceType;
+        const protocol = resolveModelRequestConfig(settings, cropOfferModel).interfaceType;
         const fixed = strictCropFrame(profile, protocol, options);
         if (fixed) return { ...fixed, options };
         const suggested = suggestedCropFrame(profile, protocol, options);
         if (suggested) return { width: suggested.width, height: suggested.height, options: { ...options, size: suggested.size } };
-    }, [onlyCrop, settings]);
+    }, [cropOfferModel, settings]);
     const missingModel = (strict || cropRedraw) && !eligible.includes(settings.model);
     const modelIssue = !missingModel
         ? ""
@@ -277,22 +272,20 @@ function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSave
     const submitMode = cropOffer ? "crop" : editMode;
     const submitSettings = cropOffer ? { ...settings, ...cropOffer.options } : settings;
     const imageProfile = modelCapabilityConfigFor(submitSettings, submitSettings.model).image;
+    const pairedStrictAvailable = !!pairedEdit && supportsStrictEdit(imageProfile?.references, true);
     const protocol = singleCrop ? resolveModelRequestConfig(submitSettings, submitSettings.model).interfaceType : undefined;
     const frame = singleCrop ? strictCropFrame(imageProfile, protocol, submitSettings) : undefined;
     const outputSizeIssue = singleCrop && !frame ? "请在生成设置选择固定画幅；自动尺寸不能用于裁片。" : "";
-    const issue = recolor
-        ? size && size.width * size.height > LOCAL_RECOLOR_MAX_PIXELS
-            ? "本地换色上限为 1200 万像素，请先裁切原图。"
-            : ""
-        : transparentTransfer
-          ? transparentTransferIssue(size, orderedRegions)
-          : (!cropOffer && modelIssue) || (size ? regionEditIssue(submitMode, imageProfile?.references, size, { pairedKind: pairedEdit?.kind, hasProtection, localEdit: !!localEdit, crop }) : "") || outputSizeIssue;
-    const instructionIssue = useModel ? regionInstructionIssue(trimmedPrompt) : "";
+    const referenceCount = pairedEdit || (submitMode === "reference" && (imageProfile?.references.maxImages ?? 0) >= 2) ? 2 : 1;
+    const functionOrder = pairedEdit || localEdit ? reviewRegionImageEdit(submitSettings, referenceCount, countLimit) : undefined;
+    const countIssue = functionOrder?.countIssue;
+    const correctedCount = Number(submitSettings.count) > countLimit ? countLimit : 1;
+    const issue = (!cropOffer && modelIssue) || (size ? regionEditIssue(submitMode, imageProfile?.references, size, { pairedKind: pairedEdit?.kind, hasProtection, localEdit: !!localEdit, crop }) : "") || outputSizeIssue || functionOrder?.issue;
+    const instructionIssue = regionInstructionIssue(trimmedPrompt);
     const canSubmit = Boolean(source && editRegions.length && !instructionIssue && !issue);
     const frameChoice = outputSizeIssue && !missingModel ? suggestedCropFrame(imageProfile, protocol, settings) : undefined;
     function changeLocalMode(value: string) {
-        if (value === "crop" && cropOffer) setOptions(cropOffer.options);
-        setRecolor(value === "local");
+        if (value === "crop" && cropOffer) updateOptions(cropOffer.options);
         setEditMode(value === "crop" ? "crop" : "strict");
         setError("");
     }
@@ -420,9 +413,9 @@ function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSave
 
     async function saveDraft(draftSettings = settings, mode = editMode) {
         if (!localEdit || !size || !onSaveDraft) throw new Error("当前局改草稿不能保存");
-        await onSaveDraft(createLocalEditDraft(localEdit, size, orderedRegions, prompt, draftSettings, recolor ? color : undefined, mode === "crop" ? "crop" : undefined));
+        await onSaveDraft(createLocalEditDraft(localEdit, size, orderedRegions, prompt, draftSettings, undefined, mode === "crop" ? "crop" : undefined));
     }
-    async function runAction(type: "save" | "submit", perform: (signal: AbortSignal) => Promise<unknown>) {
+    async function runAction(type: NonNullable<typeof action>, perform: (signal: AbortSignal) => Promise<unknown>) {
         if (pending.current) return;
         const request = new AbortController();
         pending.current = request;
@@ -442,18 +435,6 @@ function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSave
             if (!source || !size) return;
             if (issue) return setError(issue);
             if (!editRegions.length) return setError("请先在图片上添加至少一个修改区");
-            if (transparentTransfer || (recolor && localEdit)) {
-                const selection = JSON.stringify([size, orderedRegions, recolor ? color : null]);
-                if (receipt.current.selection !== selection) receipt.current = { selection, id: nanoid() };
-                const output = { regions: orderedRegions, size, submissionId: receipt.current.id, signal };
-                if (transparentTransfer) await onConfirm({ ...output, operation: "paste", pairedEdit });
-                else if (localEdit) {
-                    await saveDraft();
-                    signal.throwIfAborted();
-                    await onConfirm({ ...output, operation: "recolor", localEdit, color });
-                }
-                return;
-            }
             if (instructionIssue) return setError(instructionIssue);
             const missing = missingRegionReferences(trimmedPrompt, regions);
             if (missing.length) return setError(`提示词引用了不存在的 ${missing.map((index) => regionMentionToken(index)).join("、")}`);
@@ -481,6 +462,7 @@ function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSave
                 annotatedDataUrl,
                 maskDataUrl,
                 generationConfig: { ...localEditSettings(submitSettings), imageModel: submitSettings.model },
+                requestSpec: functionOrder?.spec,
             });
         });
 
@@ -500,7 +482,7 @@ function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSave
                 <section className="rgn-stage" aria-label="标注画面" inert={!!action}>
                     <div className="rgn-stage-hint">
                         <SquareDashed className="size-3.5" aria-hidden />
-                        {drawingProtection ? "框住要保留的手、脸或标识 · 重叠处优先保留" : transparentTransfer ? "拖拽框选一个迁入位置" : "拖拽框选要修改的地方，可框选多个"} · <kbd>Delete</kbd> 删除
+                        {drawingProtection ? "框住要保留的手、脸或标识 · 重叠处优先保留" : transfer ? "拖拽框选迁入位置" : "拖拽框选要修改的地方，可框选多个"} · <kbd>Delete</kbd> 删除
                     </div>
                     <div className="rgn-canvas">
                         {source && size ? (
@@ -624,17 +606,7 @@ function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSave
                     <header className="rgn-panel-header">
                         <div className="rgn-panel-heading">
                             <h2>{title}</h2>
-                            <p>
-                                {localEdit
-                                    ? "框选修改区。要保留的手、脸或背景，另画保护区。"
-                                    : transparentTransfer
-                                      ? "来源图必须已有透明外缘。框选一个迁入位置；保护区中的底图像素不变。"
-                                      : transfer
-                                        ? "在目标底图框选迁入位置；要保留的遮挡物可单独设为保护区。"
-                                        : pairedEdit
-                                          ? "先框衣物，再用保护区圈住压在衣服上的手或脸。"
-                                          : "用 @区域N 描述怎么改。严格局改可另框要保留的部分。"}
-                            </p>
+                            <p>{localEdit ? "框选修改区。要保留的手、脸或背景，另画保护区。" : transfer ? "在目标底图框选迁入位置。" : pairedEdit ? "框选人物身上要更换的衣物。" : "用 @区域N 描述怎么改。严格局改可另框要保留的部分。"}</p>
                         </div>
                         <button type="button" className="rgn-close" aria-label="关闭" onClick={onClose}>
                             <X className="size-4" />
@@ -647,15 +619,10 @@ function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSave
                             {pairedEdit ? (
                                 <div className="flex items-center gap-3 rounded-lg border border-border p-2">
                                     <span className="size-14 shrink-0 overflow-hidden rounded-md bg-foreground/5">
-                                        <CachedResourceImage
-                                            storageKey={pairedEdit.source.storageKey}
-                                            variant="thumbnail"
-                                            alt={transparentTransfer ? "本次透明素材来源图" : transfer ? "本次迁移的来源图" : "本次试穿的指定服装"}
-                                            className="size-full object-contain"
-                                        />
+                                        <CachedResourceImage storageKey={pairedEdit.source.storageKey} variant="thumbnail" alt={transfer ? "本次迁移的来源图" : "本次试穿的指定服装"} className="size-full object-contain" />
                                     </span>
                                     <div className="min-w-0 flex-1">
-                                        <strong>{transparentTransfer ? "透明来源图 · 图 2" : transfer ? "来源图 · 图 2" : "指定服装 · 图 2"}</strong>
+                                        <strong>{transfer ? "来源图 · 图 2" : "指定服装 · 图 2"}</strong>
                                         <p className="truncate">{pairedEdit.source.title}</p>
                                     </div>
                                 </div>
@@ -663,11 +630,10 @@ function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSave
                                 <Segmented
                                     block
                                     aria-label="修改方式"
-                                    value={recolor ? "local" : editMode}
+                                    value={editMode}
                                     options={[
                                         { value: "strict", label: "严格蒙版" },
                                         { value: "crop", label: "裁片重绘" },
-                                        { value: "local", label: "本地换色" },
                                     ]}
                                     onChange={changeLocalMode}
                                 />
@@ -687,20 +653,32 @@ function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSave
                                     }}
                                 />
                             )}
+                            {pairedEdit && (pairedStrictAvailable || strict) && (
+                                <Segmented
+                                    block
+                                    aria-label="双图编辑模式"
+                                    value={editMode}
+                                    options={[
+                                        { value: "reference", label: "参考选区", disabled: hasProtection },
+                                        { value: "strict", label: "严格蒙版", disabled: !pairedStrictAvailable },
+                                    ]}
+                                    onChange={(value) => {
+                                        setEditMode(value as RegionEditMode);
+                                        setDrawingProtection(false);
+                                        setError("");
+                                    }}
+                                />
+                            )}
                             <div className="rgn-policy" data-blocked={!!issue}>
                                 <p role="status">
                                     {issue ||
-                                        (recolor
-                                            ? "按选区换色，保留明暗，不自动识别衣物。下载不上传；生成到画布只保存成品，不调用模型。"
-                                            : transparentTransfer
-                                              ? "只接受已抠好的透明 PNG；本地合成不调用模型、不创建任务、不扣费。"
-                                              : cropOffer
-                                                ? "暂无已验证的严格蒙版型号。可用裁片重绘，成品的框外与保护区保留原像素。"
-                                                : cropRedraw
-                                                  ? "模型只看裁片。蒙版留在本站，成品的框外与保护区保留原像素。"
-                                                  : editMode === "strict"
-                                                    ? "只交付合成 PNG。框外像素和保护区保留原图，即使后来再画修改框也不会覆盖。"
-                                                    : "参考重绘允许整图变化，脸部、姿态和背景不受保护。")}
+                                        (cropOffer
+                                            ? "暂无已验证的严格蒙版型号。可用裁片重绘，成品的框外与保护区保留原像素。"
+                                            : cropRedraw
+                                              ? "模型只看裁片。蒙版留在本站，成品的框外与保护区保留原像素。"
+                                              : strict
+                                                ? "成品保留框外和保护区的原图像素。"
+                                                : "选区提供位置，图片模型生成整张成品，框外细节也可能变化。")}
                                     {sizeIssue && issue !== sizeIssue && <span className="block">{sizeIssue}</span>}
                                     {crop && !sizeIssue && (
                                         <span className="block">
@@ -714,43 +692,32 @@ function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSave
                                         {cropRedraw ? "选用裁片型号" : "选用已验证型号"}：{configuredModelDisplayName(settings, eligible[0])}
                                     </button>
                                 )}
-                                {localEdit &&
-                                    missingModel &&
-                                    !eligible.length &&
-                                    !cropOffer &&
-                                    (strict && cropModels.length > 0 ? (
-                                        <button type="button" className="rgn-verified-choice" onClick={() => changeLocalMode("crop")}>
-                                            改用裁片重绘
-                                        </button>
-                                    ) : (
-                                        size &&
-                                        size.width * size.height <= LOCAL_RECOLOR_MAX_PIXELS && (
-                                            <button type="button" className="rgn-verified-choice" onClick={() => changeLocalMode("local")}>
-                                                改用本地换色
-                                            </button>
-                                        )
-                                    ))}
                                 {frameChoice && issue === outputSizeIssue && (
                                     <button
                                         type="button"
                                         className="rgn-verified-choice"
                                         onClick={() => {
-                                            setOptions((previous) => ({ ...previous, size: frameChoice.size }));
+                                            updateOptions({ size: frameChoice.size });
                                             setError("");
                                         }}
                                     >
                                         使用固定画幅 · {frameChoice.width} × {frameChoice.height}
                                     </button>
                                 )}
+                                {countIssue && issue === countIssue && (
+                                    <button
+                                        type="button"
+                                        className="rgn-verified-choice"
+                                        onClick={() => {
+                                            updateOptions({ count: String(correctedCount) });
+                                            setError("");
+                                        }}
+                                    >
+                                        改为 {correctedCount} 张
+                                    </button>
+                                )}
                             </div>
-                            {recolor && (
-                                <label className="rgn-color-field">
-                                    <span>目标颜色</span>
-                                    <input type="color" aria-label="目标颜色" value={color} onChange={(e) => setColor(e.target.value)} />
-                                    <output>{color.toUpperCase()}</output>
-                                </label>
-                            )}
-                            {!pairedEdit && !localEdit && hasProtection && <small>移除全部保护区后才能切换参考重绘。</small>}
+                            {!localEdit && hasProtection && <small>移除全部保护区后才能切换参考重绘。</small>}
                         </section>
                         <section className="rgn-section">
                             <h3 className="rgn-label">区域{regions.length ? <span className="rgn-label-count">{regions.length}</span> : null}</h3>
@@ -822,39 +789,67 @@ function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSave
                                 </div>
                             )}
                         </section>
-                        {useModel && (
-                            <section className="rgn-section">
-                                <h3 className="rgn-label">修改要求</h3>
-                                <div ref={editorRef} className="rgn-editor">
-                                    <CanvasResourceMentionTextarea
-                                        value={prompt}
-                                        references={mentionReferences}
-                                        mentionMenuLabels={MENTION_MENU_LABELS}
-                                        mentionMenuWidth={280}
-                                        sendOnEnter={false}
-                                        onSubmit={() => {
-                                            if (cropOffer && canSubmit) primaryRef.current?.focus();
-                                            else void submit();
-                                        }}
-                                        onChange={(value) => {
-                                            setPrompt(value);
-                                            setError("");
-                                        }}
-                                        containerClassName="rgn-editor-input"
-                                        className="h-full w-full resize-none border-none bg-transparent px-4 py-3 text-[var(--fs-body)] leading-7 !outline-none !ring-0 !shadow-none placeholder:text-current placeholder:opacity-40"
-                                        style={{ color: "var(--foreground)", outline: "none", boxShadow: "none" }}
-                                        placeholder={regions.length ? (transfer ? "例如：将手提包放在桌面上" : pairedEdit ? "例如：换成指定服装的裤子" : "例如：裤子换深蓝色") : "先在左侧框选区域"}
-                                        aria-label="区域修改要求，可输入 @ 引用区域"
-                                    />
-                                    <div className="rgn-editor-tip">
-                                        <span>{editRegions.length && instructionIssue ? "已标出位置，还需写下怎么改" : "输入 @ 引用区域"}</span>
-                                        <span>
-                                            <kbd>Ctrl / ⌘</kbd> <kbd>Enter</kbd> {cropOffer ? "查看裁片方案" : "生成"}
-                                        </span>
-                                    </div>
+                        <section className="rgn-section">
+                            <h3 className="rgn-label">修改要求</h3>
+                            <CanvasFunctionTextAssist
+                                nodeId={pairedEdit?.toolId || localEdit?.toolId || "region-edit"}
+                                referenceNodes={
+                                    storageKey || source?.url
+                                        ? [
+                                              {
+                                                  id: "region-target",
+                                                  type: CanvasNodeType.Image,
+                                                  title: pairedEdit?.target.title || "当前原图",
+                                                  position: { x: 0, y: 0 },
+                                                  width: size?.width || 512,
+                                                  height: size?.height || 512,
+                                                  metadata: { storageKey, content: storageKey ? undefined : source?.url },
+                                              },
+                                          ]
+                                        : []
+                                }
+                                assistContext={{ scene: "region-edit", regionCount: editRegions.length, currentValue: prompt }}
+                                maxLength={240}
+                                actionLabel="AI 识图填要求"
+                                title="AI 文本分析模型"
+                                disabled={action !== null}
+                                onApplyText={(text) => {
+                                    const firstEdit = editRegions[0];
+                                    const token = firstEdit ? regionMentionToken(firstEdit.index) : "";
+                                    const nextPrompt = token && !text.includes(token) ? `${token} ${text}` : text;
+                                    setPrompt(nextPrompt);
+                                    setError("");
+                                }}
+                            />
+                            <div ref={editorRef} className="rgn-editor">
+                                <CanvasResourceMentionTextarea
+                                    value={prompt}
+                                    references={mentionReferences}
+                                    mentionMenuLabels={MENTION_MENU_LABELS}
+                                    mentionMenuWidth={280}
+                                    sendOnEnter={false}
+                                    onSubmit={() => {
+                                        if (cropOffer && canSubmit) primaryRef.current?.focus();
+                                        else void submit();
+                                    }}
+                                    onChange={(value) => {
+                                        setPrompt(value);
+                                        setError("");
+                                    }}
+                                    containerClassName="rgn-editor-input"
+                                    className="h-full w-full resize-none border-none bg-transparent px-4 py-3 text-[var(--fs-body)] leading-7 !outline-none !ring-0 !shadow-none placeholder:text-current placeholder:opacity-40"
+                                    style={{ color: "var(--foreground)", outline: "none", boxShadow: "none" }}
+                                    placeholder={regions.length ? (transfer ? "例如：将手提包放在桌面上" : pairedEdit ? "例如：换成指定服装的裤子" : "例如：裤子换深蓝色") : "先在左侧框选区域"}
+                                    aria-label="区域修改要求，可输入 @ 引用区域"
+                                />
+                                <div className="rgn-editor-tip">
+                                    <span>{editRegions.length && instructionIssue ? "已标出位置，还需写下怎么改" : "输入 @ 引用区域"}</span>
+                                    <span>
+                                        <kbd>Ctrl / ⌘</kbd> <kbd>Enter</kbd> {cropOffer ? "查看裁片方案" : "生成"}
+                                    </span>
                                 </div>
-                            </section>
-                        )}
+                            </div>
+                        </section>
                     </div>
 
                     {error || loadError ? (
@@ -866,14 +861,17 @@ function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSave
                         {cropOffer ? (
                             <div className="rgn-crop-offer">
                                 <span id={offerDescriptionId}>
-                                    {configuredModelDisplayName(settings, submitSettings.model)} · {cropOffer.width} × {cropOffer.height} · {submitSettings.count} 张
+                                    {exactModelOptionLabel(settings, submitSettings.model)} · {cropOffer.width} × {cropOffer.height} · {submitSettings.count} 张
                                 </span>
                                 <button type="button" className="rgn-verified-choice" disabled={!!action} onClick={() => changeLocalMode("crop")}>
                                     调整参数
                                 </button>
                             </div>
                         ) : (
-                            useModel && (
+                            <details open={localEdit || pairedEdit ? undefined : true}>
+                                <summary hidden={!localEdit && !pairedEdit} className="cursor-pointer text-sm text-muted-foreground">
+                                    {configuredModelDisplayName(settings, settings.model)} · 调整设置
+                                </summary>
                                 <div className="rgn-model-row" role="group" aria-label="生成设置" inert={!!action}>
                                     <ModelPicker
                                         className="!h-9 !w-full !min-w-0 !justify-start !rounded-[var(--r-lg)] !text-[var(--fs-caption)] !font-normal"
@@ -884,20 +882,28 @@ function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSave
                                         variant="creation"
                                         showSelectedPrice={false}
                                         exactModel
-                                        modelDisabledReason={(strict || cropRedraw) && eligible.length > 1 ? (model) => (eligible.includes(model) ? "" : cropRedraw ? "不支持裁片文件编辑" : "未通过本次严格蒙版实测") : undefined}
+                                        modelDisabledReason={
+                                            strict || cropRedraw
+                                                ? (model) => (eligible.includes(model) ? "" : cropRedraw ? "不支持裁片文件编辑" : "未通过本次严格蒙版实测")
+                                                : pairedEdit
+                                                  ? (model) => ((modelCapabilityConfigFor(settings, model).image?.references.maxImages ?? 0) >= 2 ? "" : "需要支持两张参考图")
+                                                  : undefined
+                                        }
                                         onChange={chooseModel}
                                     />
                                     <CanvasImageSettingsPopover
                                         config={settings}
-                                        referenceCounts={[pairedEdit || (submitMode === "reference" && (imageProfile?.references.maxImages ?? 0) >= 2) ? 2 : 1]}
+                                        referenceCounts={[referenceCount]}
+                                        countLimit={pairedEdit || localEdit ? countLimit : undefined}
                                         placement="topLeft"
                                         buttonClassName="!h-9 !max-w-full !min-w-0 !justify-start !rounded-[var(--r-lg)] !px-2 !text-[var(--fs-caption)]"
-                                        onConfigChange={(key, value) => setOptions((previous) => ({ ...previous, [key]: value }))}
+                                        onConfigChange={(key, value) => updateOptions({ [key]: value })}
                                     />
                                 </div>
-                            )
+                            </details>
                         )}
                         <div className="rgn-footer-row" role="group" aria-label="编辑器操作">
+                            {canSubmit && functionOrder?.spec && <CanvasBatchImageEstimate config={{ ...submitSettings, count: "1" }} referenceCounts={Array<number>(Number(submitSettings.count)).fill(referenceCount)} />}
                             {localEdit && (
                                 <Button
                                     loading={action === "save"}
@@ -912,21 +918,6 @@ function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSave
                                     保存草稿
                                 </Button>
                             )}
-                            {recolor && localEdit && (
-                                <CanvasFileDownload
-                                    key={JSON.stringify([localEdit, color, size, orderedRegions])}
-                                    filename="局部换色.png"
-                                    label="下载换色 PNG"
-                                    disabled={!canSubmit || !!action || !checkLocalBinding}
-                                    makeFile={async (signal) => {
-                                        if (!size || !checkLocalBinding) throw new Error("局改会话不可用");
-                                        checkLocalBinding();
-                                        const file = await runPngUtility(localEdit.storageKey, { kind: "recolor", size, regions: orderedRegions, color }, signal);
-                                        checkLocalBinding();
-                                        return file;
-                                    }}
-                                />
-                            )}
                             <Button
                                 ref={primaryRef}
                                 aria-describedby={cropOffer ? offerDescriptionId : undefined}
@@ -935,10 +926,10 @@ function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSave
                                 shape="round"
                                 icon={<ArrowUp className="size-4" strokeWidth={2.4} />}
                                 loading={action === "submit"}
-                                disabled={!canSubmit || !!action}
+                                disabled={!!action || !canSubmit}
                                 onClick={submit}
                             >
-                                {cropOffer ? "用裁片重绘生成" : recolor ? "生成到画布" : transparentTransfer ? "贴入" : "生成"}
+                                {cropOffer ? "用裁片重绘生成" : "生成"}
                             </Button>
                         </div>
                     </footer>

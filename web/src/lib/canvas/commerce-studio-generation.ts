@@ -15,12 +15,15 @@ export function orderedStudioInputs(kind: StudioType, inputs: CanvasNodeData[], 
 }
 
 export function studioInputIssue(kind: StudioType, inputs: CanvasNodeData[], o: StudioOptions = {}) {
-    const { max, source } = studioTools[kind];
-    const min = kind === "studio-scene" && o.execution === "local" ? 2 : studioTools[kind].min;
+    const { min, max, source } = studioTools[kind];
     if (inputs.length < min || inputs.length > max) return min === max && min === 1 ? `请连接${source}` : `请连接 ${min === max ? min : `${min}–${max}`} 张不同的原图`;
     if (!inputs.every(isFashionOriginal)) return "需要已保存的普通图片原件，不接受预览或角色卡";
     if (new Set(inputs.map((n) => n.id)).size !== inputs.length || new Set(inputs.map((n) => n.metadata?.storageKey)).size !== inputs.length) return "每个输入须为不同的原件";
-    if (kind === "studio-hero" && (!o.brief?.trim() || Array.from(o.brief.trim()).length > 60)) return "请填写 1–60 字已核实的卖点";
+    if (kind === "studio-hero") {
+        const trimmed = o.brief?.trim() || "";
+        if (o.execution === "local" && (!trimmed || Array.from(trimmed).length > 60)) return "本地排字请填写 1–60 字主标题或卖点";
+        if (Array.from(trimmed).length > 120) return "卖点说明不能超过 120 字";
+    }
     if (kind === "studio-scene" && inputs.length === 1 && !o.brief?.trim()) return "请描述新场景，或连接一张场景参考图";
     if (kind === "studio-on-model") {
         if (!studioLead(kind, inputs, o) || inputs[0].id === o.modelId || inputs[0].id === o.poseId) return "请连接并指定服装平铺图";
@@ -32,21 +35,21 @@ export function studioInputIssue(kind: StudioType, inputs: CanvasNodeData[], o: 
 }
 
 export function studioDraft(kind: StudioModel, inputs: CanvasNodeData[], options: StudioOptions): CanvasBatchTableData {
-    if (options.execution === "local") throw Error("本地处理不能提交图片模型任务");
     const issue = studioInputIssue(kind, inputs, options);
     if (issue) throw Error(issue);
     if (needsStudioConsent(kind, inputs.length) && !options.consent) throw Error("请先确认人物及服装素材的使用权");
     const printRegion = kind === "print-extraction" && currentPrintCrop(options.printRegion, inputs[0].id, inputs[0].metadata?.storageKey) ? options.printRegion : undefined;
+    const rows = studioImageRows(
+        kind,
+        inputs.map((n) => n.id),
+        options,
+    );
     return {
         operation: "creative",
-        concurrency: 1,
+        concurrency: Math.min(10, Math.max(4, rows.length)),
         studioInputs: inputs.map((n) => ({ id: n.id, storageKey: n.metadata!.storageKey! })),
         studioOptions: { ...options, execution: "model", printRegion, leadId: inputs[0].id },
-        rows: studioImageRows(
-            kind,
-            inputs.map((n) => n.id),
-            options,
-        ),
+        rows,
     };
 }
 
@@ -57,14 +60,21 @@ export function studioBindingsCurrent(kind: StudioModel, table: CanvasBatchTable
     if (ordered.some((n) => !n)) return false;
     try {
         const expected = studioDraft(kind, ordered as CanvasNodeData[], table.studioOptions);
+        if (table.globalPrompt || table.operation !== expected.operation || !table.rows.length) return false;
+        const bindingIdSet = new Set(bindings.map((b) => b.id));
+        const rowMatchesExpected = (row: CanvasBatchTableData["rows"][number], exp: CanvasBatchTableData["rows"][number], strictId: boolean) =>
+            (strictId ? exp.id === row.id : row.id.startsWith(`${kind}:`)) && exp.prompt === row.prompt && !row.textNodeIds?.length && exp.inputNodeIds.length === row.inputNodeIds.length && exp.inputNodeIds.every((id, j) => id === row.inputNodeIds[j]);
+        if (table.rows.length === expected.rows.length) {
+            return expected.rows.every((r, i) => rowMatchesExpected(table.rows[i], r, true));
+        }
+        // 多轮并发生成时，前面保留的活跃历史行已绑定输出节点，末尾最新一轮行必须与当前配置一致。
+        if (table.rows.length < expected.rows.length) return false;
+        const split = table.rows.length - expected.rows.length;
+        const archivedActive = table.rows.slice(0, split);
+        const latestRound = table.rows.slice(split);
         return (
-            !table.globalPrompt &&
-            table.operation === expected.operation &&
-            expected.rows.length === table.rows.length &&
-            expected.rows.every((r, i) => {
-                const row = table.rows[i];
-                return r.id === row.id && r.prompt === row.prompt && !row.textNodeIds?.length && row.inputNodeIds.length === r.inputNodeIds.length && r.inputNodeIds.every((id, j) => id === row.inputNodeIds[j]);
-            })
+            archivedActive.every((row) => row.id.startsWith(`${kind}:`) && Boolean(row.outputNodeId) && !row.textNodeIds?.length && row.inputNodeIds.length === bindings.length && row.inputNodeIds.every((id) => bindingIdSet.has(id))) &&
+            expected.rows.every((r, i) => rowMatchesExpected(latestRound[i], r, false))
         );
     } catch {
         return false;

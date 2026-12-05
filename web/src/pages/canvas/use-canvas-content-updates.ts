@@ -32,9 +32,13 @@ export function useCanvasContentUpdates(nodesRef: { current: CanvasNodeData[] },
         () => () => {
             if (timer.current) clearTimeout(timer.current);
             timer.current = null;
-            pending.current.clear();
+            if (pending.current.size) {
+                const updates = pending.current;
+                pending.current = new Map();
+                write((current) => updateCanvasNodes(current, updates));
+            }
         },
-        [],
+        [write],
     );
     return { updateNode, updateMediaNode };
 }

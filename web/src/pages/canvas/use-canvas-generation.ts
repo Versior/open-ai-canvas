@@ -255,6 +255,8 @@ export function useCanvasGeneration({ projectId, domainProjectId, projectLoaded,
             setNodes((current) =>
                 current.map((node) => {
                     if (node.id !== targetNodeId) return node;
+                    const updatedAt = task.updatedAt || task.updated_at;
+                    if (node.metadata?.taskId === task.id && node.metadata.taskUpdatedAt && updatedAt && Date.parse(node.metadata.taskUpdatedAt) > Date.parse(updatedAt)) return node;
                     const failed = task.status === "failed" || task.status === "cancelled";
                     const rejectedLayer = imageLayerOrder(node.metadata)?.rejectedTaskId === task.id;
                     const failure = failed
@@ -553,23 +555,26 @@ export function useCanvasGeneration({ projectId, domainProjectId, projectLoaded,
      * 用于页面轮询中断（任务其实仍在后台跑）或结果回写失败；任务未结束时继续观察到终态。
      */
     const resyncGenerationTaskNode = useCallback(
-        async (node: CanvasNodeData) => {
+        async (node: CanvasNodeData, retry?: { initialTask: GenerationTask; signal: AbortSignal }) => {
             const taskId = node.metadata?.taskId;
-            if (!taskId || recoveringTaskIdsRef.current.has(taskId)) return;
+            if (!taskId || (!retry && recoveringTaskIdsRef.current.has(taskId))) return;
             const layer = imageLayerOrder(node.metadata);
             if (layer && isLayerRequestBusy(node)) return;
-            recoveringTaskIdsRef.current.add(taskId);
-            const signal = consumerControllerRef.current.signal;
+            if (!retry) recoveringTaskIdsRef.current.add(taskId);
+            const signal = retry ? AbortSignal.any([consumerControllerRef.current.signal, retry.signal]) : consumerControllerRef.current.signal;
             const ownsTask = (item: CanvasNodeData) => item.id === node.id && item.metadata?.taskId === taskId && (!layer || canConsumeImageLayerTask(item.metadata, taskId));
             setNodes((current) => current.map((item) => (ownsTask(item) ? { ...item, metadata: { ...item.metadata, status: NODE_STATUS_LOADING, errorDetails: undefined, resourceReloadAvailable: undefined } } : item)));
             try {
                 const update = (task: GenerationTask) => {
                     // 成功结果交给 applyGenerationTaskResult 一次性写入，避免先把旧内容标成完成。
-                    if (task.status !== "succeeded" && nodesRef.current.some(ownsTask)) bindGenerationTask(node.id, task);
+                    if (!signal.aborted && task.status !== "succeeded" && nodesRef.current.some(ownsTask)) bindGenerationTask(node.id, task);
                 };
-                const completed = layer
-                    ? await observeImageLayerTask(taskId, projectId, node.id, signal, { read: queryGenerationTask, wait: waitForGenerationTask, nodeId: generationTaskNodeId, update })
-                    : await observeSubscribedGenerationTask(taskId, signal, update);
+                if (retry) update(retry.initialTask);
+                const completed = retry
+                    ? await waitForGenerationTask(taskId, { initialTask: retry.initialTask, signal, onTaskUpdate: update })
+                    : layer
+                      ? await observeImageLayerTask(taskId, projectId, node.id, signal, { read: queryGenerationTask, wait: waitForGenerationTask, nodeId: generationTaskNodeId, update })
+                      : await observeSubscribedGenerationTask(taskId, signal, update);
                 if (signal.aborted || !nodesRef.current.some(ownsTask)) return;
                 if (completed.status === "succeeded") {
                     if (layer) bindGenerationTask(node.id, completed);
@@ -587,7 +592,7 @@ export function useCanvasGeneration({ projectId, domainProjectId, projectLoaded,
                 );
                 message.error(translate("canvasPage.taskRecovery.resultUnavailable"));
             } finally {
-                recoveringTaskIdsRef.current.delete(taskId);
+                if (!retry) recoveringTaskIdsRef.current.delete(taskId);
             }
         },
         [applyGenerationTaskResult, bindGenerationTask, isLayerRequestBusy, message, nodesRef, observeSubscribedGenerationTask, projectId, setNodes],

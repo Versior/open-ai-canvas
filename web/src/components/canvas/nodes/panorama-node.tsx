@@ -6,6 +6,7 @@ import { useCanvasNodeActions } from "@/components/canvas/canvas-node-action-con
 import { useUpstreamNodes } from "@/components/canvas/canvas-node-graph-context";
 import { getNodeResourceKind } from "@/lib/canvas/node-registry";
 import type { CanvasTheme } from "@/lib/canvas-theme";
+import { resolveImageUrl } from "@/services/image-storage";
 import type { CanvasNodeData } from "@/types/canvas";
 
 type PanoramaNodeContentProps = {
@@ -54,14 +55,36 @@ export function PanoramaNodeContent({ node, theme, disableMediaEffects }: Panora
     const upstream = useUpstreamNodes(node.id);
     const actions = useCanvasNodeActions();
     const inherited = upstream.find((item) => getNodeResourceKind(item) === "image");
-    const url = node.metadata?.content || inherited?.metadata?.content || node.metadata?.panoramaConfig?.directImageUrl || "";
+    const rawUrl = node.metadata?.content || inherited?.metadata?.content || node.metadata?.panoramaConfig?.directImageUrl || "";
+    const storageKey = node.metadata?.storageKey || inherited?.metadata?.storageKey || "";
+    const [url, setUrl] = useState(rawUrl);
     const projection = node.metadata?.panoramaConfig?.projection || "spherical";
     const projectionLabel = projection === "spherical" ? "720° 球体" : "360° 环绕";
     const [active, setActive] = useState(false);
     const [expanded, setExpanded] = useState(false);
     const [failed, setFailed] = useState(false);
+    const [exporting, setExporting] = useState(false);
     const controllerRef = useRef<PanoramaViewportController | null>(null);
     const lastViewRef = useRef<PanoramaView | null>(null);
+
+    useEffect(() => {
+        let alive = true;
+        setUrl(rawUrl);
+        if (!storageKey)
+            return () => {
+                alive = false;
+            };
+        void resolveImageUrl(storageKey, rawUrl)
+            .then((resolved) => {
+                if (alive) setUrl(resolved || rawUrl);
+            })
+            .catch(() => {
+                if (alive) setUrl(rawUrl);
+            });
+        return () => {
+            alive = false;
+        };
+    }, [rawUrl, storageKey]);
 
     // 上游换图后退出环视，避免旧上下文继续持有已被替换的纹理。
     useEffect(() => {
@@ -70,54 +93,86 @@ export function PanoramaNodeContent({ node, theme, disableMediaEffects }: Panora
         setFailed(false);
     }, [url]);
 
+    useEffect(() => {
+        if (!expanded) return;
+        const onKeyDown = (event: KeyboardEvent) => {
+            if (event.key !== "Escape") return;
+            event.preventDefault();
+            event.stopPropagation();
+            const controller = controllerRef.current;
+            if (controller) lastViewRef.current = controller.getView();
+            setExpanded(false);
+        };
+        window.addEventListener("keydown", onKeyDown, true);
+        return () => window.removeEventListener("keydown", onKeyDown, true);
+    }, [expanded]);
+
     const rememberView = () => {
         const controller = controllerRef.current;
         if (controller) lastViewRef.current = controller.getView();
     };
 
     const handleScreenshot = async () => {
+        if (exporting) return;
         const controller = controllerRef.current;
         const exportNode = actions.addPanoramaCaptureNode;
         if (!controller || !exportNode) return;
-        const canvas = controller.captureCanvas();
-        if (!canvas) return;
-        await exportNode(node, canvas.toDataURL("image/png"), `${node.title || "全景"} · 当前视角`);
+        setExporting(true);
+        try {
+            const canvas = controller.captureCanvas();
+            if (!canvas) return;
+            await exportNode(node, canvas.toDataURL("image/png"), `${node.title || "全景"} · 当前视角`);
+        } catch (error) {
+            console.warn("全景视角截图导出失败", error);
+        } finally {
+            setExporting(false);
+        }
     };
 
     const handleQuadExport = async () => {
+        if (exporting) return;
         const controller = controllerRef.current;
         const exportNode = actions.addPanoramaCaptureNode;
         if (!controller || !exportNode) return;
+        setExporting(true);
         const restore = controller.getView();
         const off = document.createElement("canvas");
         off.width = PANORAMA_QUAD_SIZE * 2;
         off.height = PANORAMA_QUAD_SIZE * 2;
         const ctx = off.getContext("2d");
-        if (!ctx) return;
-        const yaws = [0, 90, 180, 270];
-        for (let index = 0; index < yaws.length; index += 1) {
-            controller.setView(yaws[index], 0);
-            const capture = controller.captureSquare(PANORAMA_QUAD_SIZE);
-            if (!capture) {
-                controller.setView(restore.lon, restore.lat);
-                return;
+        try {
+            if (!ctx) return;
+            const yaws = [0, 90, 180, 270];
+            for (let index = 0; index < yaws.length; index += 1) {
+                controller.setView(yaws[index], 0);
+                const capture = controller.captureSquare(PANORAMA_QUAD_SIZE);
+                if (!capture) return;
+                try {
+                    ctx.drawImage(capture.canvas, (index % 2) * PANORAMA_QUAD_SIZE, Math.floor(index / 2) * PANORAMA_QUAD_SIZE, PANORAMA_QUAD_SIZE, PANORAMA_QUAD_SIZE);
+                } finally {
+                    capture.release();
+                }
             }
-            ctx.drawImage(capture.canvas, (index % 2) * PANORAMA_QUAD_SIZE, Math.floor(index / 2) * PANORAMA_QUAD_SIZE, PANORAMA_QUAD_SIZE, PANORAMA_QUAD_SIZE);
-            capture.release();
+            const labels = ["前 (0°)", "右 (90°)", "后 (180°)", "左 (270°)"];
+            ctx.font = "bold 36px sans-serif";
+            ctx.fillStyle = "rgba(255,255,255,0.85)";
+            ctx.strokeStyle = "rgba(0,0,0,0.65)";
+            ctx.lineWidth = 4;
+            labels.forEach((label, index) => {
+                const x = (index % 2) * PANORAMA_QUAD_SIZE + 24;
+                const y = Math.floor(index / 2) * PANORAMA_QUAD_SIZE + 56;
+                ctx.strokeText(label, x, y);
+                ctx.fillText(label, x, y);
+            });
+            await exportNode(node, off.toDataURL("image/png"), `${node.title || "全景"} · 四向视图`);
+        } catch (error) {
+            console.warn("全景四向视图导出失败", error);
+        } finally {
+            controller.setView(restore.lon, restore.lat);
+            off.width = 0;
+            off.height = 0;
+            setExporting(false);
         }
-        const labels = ["前 (0°)", "右 (90°)", "后 (180°)", "左 (270°)"];
-        ctx.font = "bold 36px sans-serif";
-        ctx.fillStyle = "rgba(255,255,255,0.85)";
-        ctx.strokeStyle = "rgba(0,0,0,0.65)";
-        ctx.lineWidth = 4;
-        labels.forEach((label, index) => {
-            const x = (index % 2) * PANORAMA_QUAD_SIZE + 24;
-            const y = Math.floor(index / 2) * PANORAMA_QUAD_SIZE + 56;
-            ctx.strokeText(label, x, y);
-            ctx.fillText(label, x, y);
-        });
-        controller.setView(restore.lon, restore.lat);
-        await exportNode(node, off.toDataURL("image/png"), `${node.title || "全景"} · 四向视图`);
     };
 
     const handleViewportError = () => {
@@ -148,7 +203,11 @@ export function PanoramaNodeContent({ node, theme, disableMediaEffects }: Panora
                         className="shrink-0 rounded-[var(--r-md)] px-2 py-1 font-medium text-white outline-none transition-colors"
                         style={{ fontSize: "var(--fs-label)", background: "rgba(0,0,0,.78)", boxShadow: "0 1px 4px rgba(0,0,0,.5), inset 0 0 0 1px rgba(255,255,255,.32)" }}
                         onMouseDown={(event) => event.stopPropagation()}
-                        onClick={() => { setFailed(false); setActive(true); }}
+                        onPointerDown={(event) => event.stopPropagation()}
+                        onClick={() => {
+                            setFailed(false);
+                            setActive(true);
+                        }}
                     >
                         进入环视
                     </button>
@@ -170,20 +229,28 @@ export function PanoramaNodeContent({ node, theme, disableMediaEffects }: Panora
                         // click 被重定向到 body，覆盖层内所有按钮（含关闭）都收不到点击。
                         data-canvas-no-zoom
                         onMouseDown={(event) => event.stopPropagation()}
-                        onClick={() => { rememberView(); setExpanded(false); }}
+                        onClick={() => {
+                            rememberView();
+                            setExpanded(false);
+                        }}
                     >
                         <div className="flex h-[min(88vh,920px)] w-[min(94vw,1440px)] flex-col overflow-hidden rounded-[var(--r-2xl)] border border-white/15 bg-black shadow-2xl" onClick={(event) => event.stopPropagation()}>
                             <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
                                 <div className="min-w-0">
                                     <div className="truncate text-sm font-semibold text-white">{node.title || "全景环视"}</div>
-                                    <div className="mt-0.5 text-white/45" style={{ fontSize: "var(--fs-tiny)" }}>{projectionLabel} · 拖拽环视 · 方向键旋转 · 滚轮缩放</div>
+                                    <div className="mt-0.5 text-white/45" style={{ fontSize: "var(--fs-tiny)" }}>
+                                        {projectionLabel} · 拖拽环视 · 方向键旋转 · 滚轮缩放
+                                    </div>
                                 </div>
                                 <button
                                     type="button"
                                     aria-label="退出全屏"
                                     className="grid size-8 shrink-0 place-items-center rounded-[var(--r-md)] text-white/60 transition-colors hover:bg-white/10 hover:text-white"
                                     onMouseDown={(event) => event.stopPropagation()}
-                                    onClick={() => { rememberView(); setExpanded(false); }}
+                                    onClick={() => {
+                                        rememberView();
+                                        setExpanded(false);
+                                    }}
                                 >
                                     <X className="size-4" />
                                 </button>
@@ -195,7 +262,10 @@ export function PanoramaNodeContent({ node, theme, disableMediaEffects }: Panora
                                     onScreenshot={handleScreenshot}
                                     onQuadExport={handleQuadExport}
                                     onResetView={() => controllerRef.current?.setView(0, 0)}
-                                    onClose={() => { rememberView(); setExpanded(false); }}
+                                    onClose={() => {
+                                        rememberView();
+                                        setExpanded(false);
+                                    }}
                                     closeLabel="退出全屏"
                                 />
                             </div>
@@ -219,18 +289,27 @@ export function PanoramaNodeContent({ node, theme, disableMediaEffects }: Panora
                 onScreenshot={handleScreenshot}
                 onQuadExport={handleQuadExport}
                 onResetView={() => controllerRef.current?.setView(0, 0)}
-                onExpand={() => { rememberView(); setExpanded(true); }}
+                onExpand={() => {
+                    rememberView();
+                    setExpanded(true);
+                }}
                 onClose={() => setActive(false)}
                 closeLabel="退出环视"
             />
-            <div className="pointer-events-none absolute bottom-2 left-2 rounded bg-black/55 px-2 py-0.5 text-[var(--fs-label)] text-white/70 backdrop-blur-sm">
-                {projectionLabel} · 拖拽环视 · 方向键旋转
-            </div>
+            <div className="pointer-events-none absolute bottom-2 left-2 rounded bg-black/55 px-2 py-0.5 text-[var(--fs-label)] text-white/70 backdrop-blur-sm">{projectionLabel} · 拖拽环视 · 方向键旋转</div>
         </div>
     );
 }
 
-function PanoramaViewerToolbar({ canCapture, onScreenshot, onQuadExport, onResetView, onExpand, onClose, closeLabel }: {
+function PanoramaViewerToolbar({
+    canCapture,
+    onScreenshot,
+    onQuadExport,
+    onResetView,
+    onExpand,
+    onClose,
+    closeLabel,
+}: {
     canCapture: boolean;
     onScreenshot: () => void | Promise<void>;
     onQuadExport: () => void | Promise<void>;
@@ -240,18 +319,28 @@ function PanoramaViewerToolbar({ canCapture, onScreenshot, onQuadExport, onReset
     closeLabel: string;
 }) {
     return (
-        <div className="absolute right-2.5 top-2.5 flex gap-2" onMouseDown={(event) => event.stopPropagation()}>
+        <div className="absolute right-2.5 top-2.5 flex gap-2" onMouseDown={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()}>
             {onExpand ? (
-                <ViewerToolbarButton title="全屏环视" onClick={onExpand}><Maximize2 className="size-4" /></ViewerToolbarButton>
+                <ViewerToolbarButton title="全屏环视" onClick={onExpand}>
+                    <Maximize2 className="size-4" />
+                </ViewerToolbarButton>
             ) : null}
             {canCapture ? (
                 <>
-                    <ViewerToolbarButton title="截图当前视角" onClick={() => void onScreenshot()}><Camera className="size-4" /></ViewerToolbarButton>
-                    <ViewerToolbarButton title="导出四向视图" onClick={() => void onQuadExport()}><Grid3x3 className="size-4" /></ViewerToolbarButton>
+                    <ViewerToolbarButton title="截图当前视角" onClick={() => void onScreenshot()}>
+                        <Camera className="size-4" />
+                    </ViewerToolbarButton>
+                    <ViewerToolbarButton title="导出四向视图" onClick={() => void onQuadExport()}>
+                        <Grid3x3 className="size-4" />
+                    </ViewerToolbarButton>
                 </>
             ) : null}
-            <ViewerToolbarButton title="重置视角" onClick={onResetView}><RotateCcw className="size-4" /></ViewerToolbarButton>
-            <ViewerToolbarButton title={closeLabel} danger onClick={onClose}><X className="size-4" /></ViewerToolbarButton>
+            <ViewerToolbarButton title="重置视角" onClick={onResetView}>
+                <RotateCcw className="size-4" />
+            </ViewerToolbarButton>
+            <ViewerToolbarButton title={closeLabel} danger onClick={onClose}>
+                <X className="size-4" />
+            </ViewerToolbarButton>
         </div>
     );
 }
@@ -265,14 +354,25 @@ function ViewerToolbarButton({ title, danger, onClick, children }: { title: stri
             className={`grid size-8 place-items-center rounded-[var(--r-md)] text-white outline-none transition-colors focus-visible:ring-2 focus-visible:ring-white/40 ${danger ? "bg-black/70 hover:bg-red-500/90" : "bg-black/70 hover:bg-black/90"}`}
             style={{ boxShadow: "0 1px 4px rgba(0,0,0,.5), inset 0 0 0 1px rgba(255,255,255,.22)" }}
             onMouseDown={(event) => event.stopPropagation()}
-            onClick={(event) => { event.stopPropagation(); onClick(); }}
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={(event) => {
+                event.stopPropagation();
+                onClick();
+            }}
         >
             {children}
         </button>
     );
 }
 
-function PanoramaViewport({ url, controllerRef, initialView, allowWheelZoom, autoFocus, onError }: {
+function PanoramaViewport({
+    url,
+    controllerRef,
+    initialView,
+    allowWheelZoom,
+    autoFocus,
+    onError,
+}: {
     url: string;
     controllerRef: { current: PanoramaViewportController | null };
     initialView?: PanoramaView | null;
@@ -286,6 +386,8 @@ function PanoramaViewport({ url, controllerRef, initialView, allowWheelZoom, aut
     // 表现就是环视画面闪动、视角回到初始位置。用 ref 稳定它。
     const onErrorRef = useRef(onError);
     onErrorRef.current = onError;
+    const initialViewRef = useRef(initialView);
+    initialViewRef.current = initialView;
     const [loading, setLoading] = useState(true);
 
     useEffect(() => {
@@ -295,171 +397,212 @@ function PanoramaViewport({ url, controllerRef, initialView, allowWheelZoom, aut
     useEffect(() => {
         const host = hostRef.current;
         if (!host) return;
+        setLoading(true);
         let disposed = false;
         let frame = 0;
+        let dirty = true;
         // three 体积大，按需加载，不进主包。
         const teardown: Array<() => void> = [];
-        let lon = initialView?.lon ?? 0;
-        let lat = initialView?.lat ?? 0;
+        let lon = initialViewRef.current?.lon ?? 0;
+        let lat = initialViewRef.current?.lat ?? 0;
         let fov = 75;
 
         void (async () => {
-            const THREE = await import("three");
-            if (disposed) return;
+            let renderer: InstanceType<(typeof import("three"))["WebGLRenderer"]> | null = null;
+            let texture: InstanceType<(typeof import("three"))["Texture"]> | null = null;
+            try {
+                const THREE = await import("three");
+                if (disposed) return;
 
-            // 截图/四宫格导出要求渲染缓冲跨帧可读，必须开启 preserveDrawingBuffer。
-            const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
-            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-            const scene = new THREE.Scene();
-            const camera = new THREE.PerspectiveCamera(fov, 1, 0.1, 1100);
+                // 截图/四宫格导出要求渲染缓冲跨帧可读，必须开启 preserveDrawingBuffer。
+                renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+                renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+                const scene = new THREE.Scene();
+                const camera = new THREE.PerspectiveCamera(fov, 1, 0.1, 1100);
 
-            const loader = new THREE.TextureLoader();
-            loader.setCrossOrigin("anonymous");
-            const texture = await new Promise<InstanceType<typeof THREE.Texture> | null>((resolve) => {
-                loader.load(url, resolve, undefined, () => resolve(null));
-            });
-            if (disposed) { renderer.dispose(); return; }
-            if (!texture) { renderer.dispose(); onErrorRef.current(); return; }
+                const loader = new THREE.TextureLoader();
+                loader.setCrossOrigin("anonymous");
+                texture = await new Promise<InstanceType<typeof THREE.Texture> | null>((resolve) => {
+                    loader.load(url, resolve, undefined, () => resolve(null));
+                });
+                if (disposed) {
+                    texture?.dispose();
+                    renderer.forceContextLoss();
+                    renderer.dispose();
+                    return;
+                }
+                if (!texture) {
+                    renderer.forceContextLoss();
+                    renderer.dispose();
+                    setLoading(false);
+                    onErrorRef.current();
+                    return;
+                }
 
-            texture.colorSpace = THREE.SRGBColorSpace;
-            const geometry = new THREE.SphereGeometry(500, 60, 40);
-            const material = new THREE.MeshBasicMaterial({ map: texture, side: THREE.BackSide });
-            scene.add(new THREE.Mesh(geometry, material));
-            host.appendChild(renderer.domElement);
-            renderer.domElement.style.cssText = "width:100%;height:100%;display:block;cursor:grab";
+                texture.colorSpace = THREE.SRGBColorSpace;
+                const geometry = new THREE.SphereGeometry(500, 60, 40);
+                const material = new THREE.MeshBasicMaterial({ map: texture, side: THREE.BackSide });
+                scene.add(new THREE.Mesh(geometry, material));
+                host.appendChild(renderer.domElement);
+                renderer.domElement.style.cssText = "width:100%;height:100%;display:block;cursor:grab";
 
-            let dragging = false;
-            let lastX = 0;
-            let lastY = 0;
-
-            const onPointerDown = (event: PointerEvent) => {
-                dragging = true;
-                lastX = event.clientX;
-                lastY = event.clientY;
-                renderer.domElement.setPointerCapture(event.pointerId);
-                event.stopPropagation();
-            };
-            const onPointerMove = (event: PointerEvent) => {
-                if (!dragging) return;
-                lon -= (event.clientX - lastX) * 0.18;
-                lat += (event.clientY - lastY) * 0.18;
-                lat = Math.max(-85, Math.min(85, lat));
-                lastX = event.clientX;
-                lastY = event.clientY;
-            };
-            const onPointerUp = (event: PointerEvent) => {
-                dragging = false;
-                if (renderer.domElement.hasPointerCapture(event.pointerId)) renderer.domElement.releasePointerCapture(event.pointerId);
-            };
-            // 节点内滚轮留给画布缩放（见组件头注释 5）；仅全屏覆盖层消费滚轮调视场角。
-            const onWheel = (event: WheelEvent) => {
-                if (!allowWheelZoom) return;
-                event.preventDefault();
-                event.stopPropagation();
-                fov = clampFov(fov + event.deltaY * 0.05);
-                camera.fov = fov;
-                camera.updateProjectionMatrix();
-            };
-            const onKeyDown = (event: KeyboardEvent) => {
-                let lonStep = 0;
-                let latStep = 0;
-                if (event.key === "ArrowLeft") lonStep = -PANORAMA_KEY_STEP;
-                else if (event.key === "ArrowRight") lonStep = PANORAMA_KEY_STEP;
-                else if (event.key === "ArrowUp") latStep = PANORAMA_KEY_STEP;
-                else if (event.key === "ArrowDown") latStep = -PANORAMA_KEY_STEP;
-                else return;
-                event.preventDefault();
-                event.stopPropagation();
-                lon += lonStep;
-                lat = Math.max(-85, Math.min(85, lat + latStep));
-                host.focus({ preventScroll: true });
-            };
-            renderer.domElement.addEventListener("pointerdown", onPointerDown);
-            renderer.domElement.addEventListener("pointermove", onPointerMove);
-            renderer.domElement.addEventListener("pointerup", onPointerUp);
-            renderer.domElement.addEventListener("pointercancel", onPointerUp);
-            if (allowWheelZoom) renderer.domElement.addEventListener("wheel", onWheel, { passive: false });
-            host.addEventListener("keydown", onKeyDown);
-
-            const resize = () => {
-                const { clientWidth, clientHeight } = host;
-                if (!clientWidth || !clientHeight) return;
-                renderer.setSize(clientWidth, clientHeight, false);
-                camera.aspect = clientWidth / clientHeight;
-                camera.updateProjectionMatrix();
-            };
-            const observer = new ResizeObserver(resize);
-            observer.observe(host);
-            resize();
-
-            const applyView = () => {
-                const phi = THREE.MathUtils.degToRad(90 - lat);
-                const theta = THREE.MathUtils.degToRad(lon);
-                camera.lookAt(500 * Math.sin(phi) * Math.cos(theta), 500 * Math.cos(phi), 500 * Math.sin(phi) * Math.sin(theta));
-            };
-            const tick = () => {
-                applyView();
-                renderer.render(scene, camera);
-                frame = requestAnimationFrame(tick);
-            };
-            tick();
-            setLoading(false);
-
-            const controller: PanoramaViewportController = {
-                captureCanvas: () => {
+                const applyView = () => {
+                    const phi = THREE.MathUtils.degToRad(90 - lat);
+                    const theta = THREE.MathUtils.degToRad(lon);
+                    camera.lookAt(500 * Math.sin(phi) * Math.cos(theta), 500 * Math.cos(phi), 500 * Math.sin(phi) * Math.sin(theta));
+                };
+                const renderFrame = () => {
+                    frame = 0;
+                    if (disposed || !dirty || !renderer) return;
+                    dirty = false;
                     applyView();
                     renderer.render(scene, camera);
-                    return renderer.domElement;
-                },
-                captureSquare: (size) => {
-                    const { clientWidth, clientHeight } = host;
-                    if (!clientWidth || !clientHeight) return null;
-                    renderer.setSize(size, size, false);
-                    camera.aspect = 1;
+                };
+                const scheduleRender = () => {
+                    dirty = true;
+                    if (!frame && !disposed) frame = requestAnimationFrame(renderFrame);
+                };
+
+                let dragging = false;
+                let lastX = 0;
+                let lastY = 0;
+
+                const onPointerDown = (event: PointerEvent) => {
+                    dragging = true;
+                    lastX = event.clientX;
+                    lastY = event.clientY;
+                    renderer?.domElement.setPointerCapture(event.pointerId);
+                    event.stopPropagation();
+                };
+                const onPointerMove = (event: PointerEvent) => {
+                    if (!dragging) return;
+                    lon -= (event.clientX - lastX) * 0.18;
+                    lat += (event.clientY - lastY) * 0.18;
+                    lat = Math.max(-85, Math.min(85, lat));
+                    lastX = event.clientX;
+                    lastY = event.clientY;
+                    scheduleRender();
+                };
+                const onPointerUp = (event: PointerEvent) => {
+                    dragging = false;
+                    if (renderer?.domElement.hasPointerCapture(event.pointerId)) renderer.domElement.releasePointerCapture(event.pointerId);
+                };
+                // 节点内滚轮留给画布缩放（见组件头注释 4）；仅全屏覆盖层消费滚轮调视场角。
+                const onWheel = (event: WheelEvent) => {
+                    if (!allowWheelZoom) return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    fov = clampFov(fov + event.deltaY * 0.05);
+                    camera.fov = fov;
                     camera.updateProjectionMatrix();
-                    applyView();
-                    renderer.render(scene, camera);
-                    return {
-                        canvas: renderer.domElement,
-                        release: resize,
-                    };
-                },
-                getView: () => ({ lon, lat }),
-                setView: (lonDeg, latDeg) => {
-                    lon = lonDeg;
-                    lat = Math.max(-85, Math.min(85, latDeg));
-                },
-            };
-            controllerRef.current = controller;
+                    scheduleRender();
+                };
+                const onKeyDown = (event: KeyboardEvent) => {
+                    let lonStep = 0;
+                    let latStep = 0;
+                    if (event.key === "ArrowLeft") lonStep = -PANORAMA_KEY_STEP;
+                    else if (event.key === "ArrowRight") lonStep = PANORAMA_KEY_STEP;
+                    else if (event.key === "ArrowUp") latStep = PANORAMA_KEY_STEP;
+                    else if (event.key === "ArrowDown") latStep = -PANORAMA_KEY_STEP;
+                    else return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    lon += lonStep;
+                    lat = Math.max(-85, Math.min(85, lat + latStep));
+                    host.focus({ preventScroll: true });
+                    scheduleRender();
+                };
+                renderer.domElement.addEventListener("pointerdown", onPointerDown);
+                renderer.domElement.addEventListener("pointermove", onPointerMove);
+                renderer.domElement.addEventListener("pointerup", onPointerUp);
+                renderer.domElement.addEventListener("pointercancel", onPointerUp);
+                if (allowWheelZoom) renderer.domElement.addEventListener("wheel", onWheel, { passive: false });
+                host.addEventListener("keydown", onKeyDown);
 
-            teardown.push(() => {
-                cancelAnimationFrame(frame);
-                observer.disconnect();
-                renderer.domElement.removeEventListener("pointerdown", onPointerDown);
-                renderer.domElement.removeEventListener("pointermove", onPointerMove);
-                renderer.domElement.removeEventListener("pointerup", onPointerUp);
-                renderer.domElement.removeEventListener("pointercancel", onPointerUp);
-                if (allowWheelZoom) renderer.domElement.removeEventListener("wheel", onWheel);
-                host.removeEventListener("keydown", onKeyDown);
-                renderer.domElement.remove();
-                geometry.dispose();
-                material.dispose();
-                texture.dispose();
-                if (controllerRef.current === controller) controllerRef.current = null;
-                // forceContextLoss 才真正释放上下文；只 dispose 在部分浏览器上仍占着配额。
-                renderer.forceContextLoss();
-                renderer.dispose();
-            });
+                const resize = () => {
+                    const { clientWidth, clientHeight } = host;
+                    if (!clientWidth || !clientHeight || !renderer) return;
+                    renderer.setSize(clientWidth, clientHeight, false);
+                    camera.aspect = clientWidth / clientHeight;
+                    camera.updateProjectionMatrix();
+                    scheduleRender();
+                };
+                const observer = new ResizeObserver(resize);
+                observer.observe(host);
+                resize();
+                renderFrame();
+                setLoading(false);
+
+                const activeRenderer = renderer;
+                const activeTexture = texture;
+                const controller: PanoramaViewportController = {
+                    captureCanvas: () => {
+                        applyView();
+                        activeRenderer.render(scene, camera);
+                        return activeRenderer.domElement;
+                    },
+                    captureSquare: (size) => {
+                        const { clientWidth, clientHeight } = host;
+                        if (!clientWidth || !clientHeight) return null;
+                        activeRenderer.setSize(size, size, false);
+                        camera.aspect = 1;
+                        camera.updateProjectionMatrix();
+                        applyView();
+                        activeRenderer.render(scene, camera);
+                        return {
+                            canvas: activeRenderer.domElement,
+                            release: resize,
+                        };
+                    },
+                    getView: () => ({ lon, lat }),
+                    setView: (lonDeg, latDeg) => {
+                        lon = lonDeg;
+                        lat = Math.max(-85, Math.min(85, latDeg));
+                        scheduleRender();
+                    },
+                };
+                controllerRef.current = controller;
+
+                teardown.push(() => {
+                    if (frame) cancelAnimationFrame(frame);
+                    observer.disconnect();
+                    activeRenderer.domElement.removeEventListener("pointerdown", onPointerDown);
+                    activeRenderer.domElement.removeEventListener("pointermove", onPointerMove);
+                    activeRenderer.domElement.removeEventListener("pointerup", onPointerUp);
+                    activeRenderer.domElement.removeEventListener("pointercancel", onPointerUp);
+                    if (allowWheelZoom) activeRenderer.domElement.removeEventListener("wheel", onWheel);
+                    host.removeEventListener("keydown", onKeyDown);
+                    activeRenderer.domElement.remove();
+                    geometry.dispose();
+                    material.dispose();
+                    activeTexture.dispose();
+                    if (controllerRef.current === controller) controllerRef.current = null;
+                    // forceContextLoss 才真正释放上下文；只 dispose 在部分浏览器上仍占着配额。
+                    activeRenderer.forceContextLoss();
+                    activeRenderer.dispose();
+                });
+            } catch (error) {
+                console.warn("初始化全景 WebGL 查看器失败", error);
+                texture?.dispose();
+                if (renderer) {
+                    renderer.forceContextLoss();
+                    renderer.dispose();
+                }
+                if (!disposed) {
+                    setLoading(false);
+                    onErrorRef.current();
+                }
+            }
         })();
 
         return () => {
             disposed = true;
             teardown.forEach((fn) => fn());
         };
-    }, [allowWheelZoom, controllerRef, initialView, url]);
+    }, [allowWheelZoom, controllerRef, url]);
 
     return (
-        <div ref={hostRef} className="relative h-full w-full outline-none focus-visible:ring-2 focus-visible:ring-white/40" tabIndex={0} data-canvas-no-zoom onMouseDown={(event) => event.stopPropagation()}>
+        <div ref={hostRef} className="relative h-full w-full outline-none focus-visible:ring-2 focus-visible:ring-white/40" tabIndex={0} data-canvas-no-zoom={allowWheelZoom ? "" : undefined} onMouseDown={(event) => event.stopPropagation()}>
             {loading ? (
                 <div className="absolute inset-0 flex items-center justify-center gap-2 bg-black/70 text-xs text-white/85">
                     <Loader2 className="size-4 animate-spin" /> 全景加载中...

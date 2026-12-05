@@ -34,8 +34,22 @@
     overflow-wrap: anywhere;
 }
 .image-pack-progress .generation-phase-steps {
-    width: min(188px, 90%);
+    width: min(204px, 92%);
     margin-top: var(--space-1);
+}
+@container image-pack-slot (min-height: 440px) {
+    .image-pack-progress {
+        gap: 6px;
+        font-size: var(--fs-caption);
+    }
+    .image-pack-progress-title {
+        font-size: 15px;
+        font-weight: 600;
+    }
+    .image-pack-progress .generation-phase-steps {
+        width: min(248px, 84%);
+        margin-top: 6px;
+    }
 }
 @container image-pack-slot (max-height: 220px) {
     .image-pack-progress {

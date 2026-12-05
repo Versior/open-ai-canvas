@@ -1,6 +1,136 @@
 import assert from "node:assert/strict";
 import { addFunctionNode, functionGroups } from "./canvas-function-library.mjs";
 
+export async function checkImageSettingsMatrix({ browser, contextOptions, origin, project, fixture, observe }) {
+    let scrolled = false;
+    let swiped = false;
+    const placements = new Set();
+    for (const [zoom, width, height, theme, y, touch = false] of [
+        [0.3, 1440, 900, "light", 90],
+        [1, 1440, 900, "dark", 145],
+        [0.3, 350, 440, "dark", 88],
+        [1, 350, 550, "light", -236],
+        [0.3, 350, 440, "dark", 88, true],
+    ]) {
+        const ctx = await browser.newContext({ ...contextOptions, viewport: { width, height }, hasTouch: touch, isMobile: touch, reducedMotion: "reduce" });
+        try {
+            await ctx.addInitScript((theme) => localStorage.setItem("yingce:theme_store", JSON.stringify({ state: { theme }, version: 0 })), theme);
+            const data = {
+                ...structuredClone(project),
+                id: `settings-${zoom}-${width}${touch ? "-touch" : ""}`,
+                viewport: { x: 14, y: 90, k: zoom },
+                connections: [],
+                nodes: [{ id: "studio", type: "studio-detail", title: "服装工艺细节", position: { x: width < 400 ? 4 : 210, y }, width: 380, height: 530, metadata: {} }],
+            };
+            await ctx.route(/^https?:/, fixture(data));
+            const page = await ctx.newPage();
+            observe(page);
+            await page.goto(`${origin}/canvas/${data.id}`, { waitUntil: "domcontentloaded" });
+            const settings = page.getByRole("region", { name: "服装工艺细节工作区" }).locator(".canvas-generation-settings-trigger");
+            const popup = page.getByRole("region", { name: "图像设置", exact: true });
+            await settings.waitFor();
+            const guide = page.getByRole("button", { name: "关闭模型配置引导", exact: true });
+            if (await guide.isVisible()) await guide.click();
+            assert.equal(await page.evaluate(() => document.documentElement.classList.contains("dark")), theme === "dark");
+            const view = page.locator("[data-canvas-viewport]");
+            const cdp = touch ? await ctx.newCDPSession(page) : undefined;
+            const open = () => (touch ? settings.tap() : settings.click());
+            const committedZoom = () => view.evaluate((el) => Number(el.style.getPropertyValue("--canvas-committed-scale")));
+            assert.equal(await committedZoom(), zoom);
+            await open();
+            await popup.waitFor();
+            const p = await popup.evaluate(async (el) => {
+                await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                const panel = el.closest(".ant-popover");
+                await Promise.allSettled(panel.getAnimations().map((animation) => animation.finished));
+                const box = panel.getBoundingClientRect();
+                const anchor = document.querySelector(`[aria-controls="${el.id}"]`).getBoundingClientRect();
+                const toolbarBottom = document.querySelector(".canvas-topbar")?.getBoundingClientRect().bottom ?? 0;
+                return {
+                    x: box.left,
+                    y: box.top,
+                    right: box.right,
+                    bottom: box.bottom,
+                    width: box.width,
+                    toolbarBottom,
+                    placement: box.bottom <= anchor.top + 1 ? "above" : box.top >= anchor.bottom - 1 ? "below" : "overlap",
+                    overflow: el.scrollHeight - el.clientHeight,
+                };
+            });
+            assert.ok(p.width <= Math.min(360, width - 24) + 1 && p.x >= -1 && p.right <= width + 1 && p.y >= p.toolbarBottom - 1 && p.bottom <= height + 1 && p.placement !== "overlap", JSON.stringify({ zoom, width, height, theme, ...p }));
+            placements.add(p.placement);
+            if (p.overflow > 2) {
+                const originalAnchor = await settings.boundingBox();
+                if (touch) {
+                    const box = await popup.boundingBox();
+                    const x = box.x + box.width / 2,
+                        y = box.y + box.height * 0.8;
+                    await cdp.send("Input.synthesizeScrollGesture", { x, y, yDistance: -Math.floor(box.height * 0.6), gestureSourceType: "touch", preventFling: true });
+                    swiped = true;
+                } else {
+                    await popup.hover();
+                    await page.mouse.wheel(0, 150);
+                    scrolled = true;
+                }
+                await page.waitForFunction((id) => document.getElementById(id)?.scrollTop > 0, await popup.getAttribute("id"), { timeout: 3000 });
+                assert.equal(await committedZoom(), zoom);
+                assert.deepEqual(await settings.boundingBox(), originalAnchor);
+            }
+            await page.keyboard.press("Escape");
+            await popup.waitFor({ state: "hidden" });
+            assert.ok(await settings.evaluate((element) => element === document.activeElement));
+            await open();
+            await popup.waitFor();
+            const blank = await view.evaluate((el) => {
+                const rect = el.getBoundingClientRect();
+                for (const vertical of [0.8, 0.35, 0.55, 0.16, 0.94]) {
+                    for (const horizontal of [0.75, 0.45, 0.92, 0.1, 0.98, 0.02]) {
+                        const point = { x: rect.left + rect.width * horizontal, y: rect.top + rect.height * vertical };
+                        const hit = document.elementFromPoint(point.x, point.y);
+                        if (hit && el.contains(hit) && !hit.closest("[data-node-id], [data-canvas-no-zoom], button, .ant-popover")) return point;
+                    }
+                }
+                return null;
+            });
+            assert.ok(blank, `no accessible blank canvas at ${width}×${height}, ${zoom}`);
+            if (touch) await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [blank] });
+            else {
+                await page.mouse.move(blank.x, blank.y);
+                await page.mouse.down();
+            }
+            try {
+                await popup.waitFor({ state: "hidden", timeout: 2500 });
+            } finally {
+                if (touch) await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+                else await page.mouse.up();
+            }
+            console.log(`PASS Chrome: ${zoom * 100}% ${theme} ${width}×${height} ${touch ? "touch" : "mouse"}, ${Math.round(p.width)} px popup opens ${p.placement}, scroll overflow ${p.overflow}, Escape and pointerdown dismiss.`);
+            if (touch) {
+                await open();
+                await popup.waitFor();
+                await cdp.send("Emulation.setPageScaleFactor", { pageScaleFactor: 1.25 });
+                await page.waitForFunction(() => window.visualViewport?.scale > 1);
+                const viewportFit = await popup.evaluate(async (el) => {
+                    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                    const bounds = el.closest(".ant-popover").getBoundingClientRect();
+                    const { offsetLeft, offsetTop, width, height } = window.visualViewport;
+                    return { left: bounds.left - offsetLeft, top: bounds.top - offsetTop, right: offsetLeft + width - bounds.right, bottom: offsetTop + height - bounds.bottom };
+                });
+                assert.ok(
+                    Object.values(viewportFit).every((gap) => gap >= -1),
+                    `页面放大后弹层超出可视视口 ${JSON.stringify(viewportFit)}`,
+                );
+                assert.equal(await committedZoom(), zoom);
+                console.log(`PASS Chrome touch: page scale 125% keeps the open settings inside the visual viewport ${JSON.stringify(viewportFit)}; canvas zoom ${zoom * 100}%.`);
+            }
+        } finally {
+            await ctx.close();
+        }
+    }
+    assert.deepEqual([...placements].sort(), ["above", "below"]);
+    assert.ok(scrolled && swiped, "the matrix must scroll parameters with both a wheel and a touch swipe");
+}
+
 // A real saved viewport: no pointer enters a node before its resting appearance is checked.
 export async function checkFunctionOverview({ browser, contextOptions, origin, project, fixture }) {
     for (const touch of [false, true]) {
@@ -52,8 +182,8 @@ export async function checkFunctionOverview({ browser, contextOptions, origin, p
                     "20% 时屏内功能面板不依赖悬停或选中",
                 );
                 for (const [title, action] of [
-                    ["服装工艺细节", "保存生成草稿"],
-                    ["虚拟试穿", "保存生成草稿"],
+                    ["服装工艺细节", /^生成 \d+ 张$/],
+                    ["虚拟试穿", /^生成 \d+ 张$/],
                     ["局部修改", "编辑选区"],
                 ]) {
                     const card = p.getByRole("region", { name: `${title}工作区`, exact: true });
@@ -61,7 +191,7 @@ export async function checkFunctionOverview({ browser, contextOptions, origin, p
                     const button = card.getByRole("group", { name: `${title}操作` }).getByRole("button", { name: action });
                     await button.waitFor();
                     assert.ok(await button.isDisabled(), "没有原图时显示操作，但不能绕过输入校验");
-                    if (title !== "局部修改") await card.getByRole("combobox", { name: "出图张数" }).waitFor();
+                    if (title !== "局部修改") await card.locator(".canvas-generation-settings-trigger").waitFor();
                 }
                 await first.getByText("服装原图", { exact: true }).waitFor();
                 await first.getByRole("textbox", { name: "特写部位" }).waitFor();
@@ -77,6 +207,39 @@ export async function checkFunctionOverview({ browser, contextOptions, origin, p
             }
             await first.locator('.canvas-node-shell:is([data-node-state="selected"], [data-node-state="focus"])').waitFor();
             await panels();
+            const settings = first.locator(".canvas-generation-settings-trigger");
+            const popup = p.locator(".canvas-image-settings-popover");
+            await settings.click();
+            await popup.waitFor();
+            const placement = await popup.evaluate((el) => {
+                const box = el.closest(".ant-popover").getBoundingClientRect();
+                const top = document.querySelector(".canvas-topbar")?.getBoundingClientRect().bottom || 0;
+                return { left: box.left, right: box.right, top: box.top, bottom: box.bottom, width: box.width, topbar: top, viewportWidth: innerWidth, viewportHeight: innerHeight };
+            });
+            assert.ok(
+                placement.width <= 361 && placement.left >= -1 && placement.right <= placement.viewportWidth + 1 && placement.top >= placement.topbar - 1 && placement.bottom <= placement.viewportHeight + 1,
+                `图像设置超出可用区域 ${JSON.stringify(placement)}`,
+            );
+            await p.keyboard.press("Escape");
+            await popup.waitFor({ state: "hidden" });
+            assert.ok(await settings.evaluate((el) => el === document.activeElement), "Escape 应将焦点还给图像设置按钮");
+            await settings.click();
+            await popup.waitFor();
+            await popup.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+            const empty = await view.evaluate((el) => {
+                const box = el.getBoundingClientRect();
+                for (const y of [0.8, 0.28, 0.58, 0.94, 0.12])
+                    for (const x of [0.59, 0.78, 0.9]) {
+                        const point = { x: box.left + box.width * x, y: box.top + box.height * y };
+                        const hit = document.elementFromPoint(point.x, point.y);
+                        if (hit && el.contains(hit) && !hit.closest("[data-node-id], [data-canvas-no-zoom], button, .ant-popover")) return point;
+                    }
+                return null;
+            });
+            assert.ok(empty, "设置弹层外应留有可点击的画布空白");
+            if (touch) await p.touchscreen.tap(empty.x, empty.y);
+            else await p.mouse.click(empty.x, empty.y);
+            await popup.waitFor({ state: "hidden" });
             const clear = { position: { x: 310, y: 335 } };
             if (touch) await view.tap(clear);
             else await view.click(clear);
@@ -84,7 +247,7 @@ export async function checkFunctionOverview({ browser, contextOptions, origin, p
             await panels();
             assert.deepEqual(errors, []);
             assert.deepEqual(writes, []);
-            console.log(`PASS 20% ${touch ? "touch/dark" : "mouse/light"}: three full panels before input and after deselection; ordinary text stays in preview; no task or media writes.`);
+            console.log(`PASS 20% ${touch ? "touch/dark" : "mouse/light"}: full function panels and compact image settings; Escape restores focus and canvas clicks dismiss; no task or media writes.`);
         } finally {
             await ctx.close();
         }
@@ -250,6 +413,13 @@ export async function checkPalette({ browser, contextOptions, origin, fixture, p
                     const label = name.getBoundingClientRect();
                     return { height: button.getBoundingClientRect().height, inline: art.right <= label.left && art.top < label.bottom && label.top < art.bottom, fits: name.scrollWidth <= name.clientWidth };
                 }),
+            );
+            assert.deepEqual(
+                (await catalog.getByRole("button").evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-label")))).sort(),
+                Object.values(functionGroups)
+                    .flat()
+                    .map((name) => `添加${name}节点`)
+                    .sort(),
             );
             console.log(`${p.viewportSize().width}px: panel ${panel.width} × ${panel.height}px; tallest tool row ${Math.max(...rows.map((r) => r.height))}px`);
             assert.ok(panel.width <= 336 && panel.y + panel.height <= p.viewportSize().height + 1, "面板不能超出视口");

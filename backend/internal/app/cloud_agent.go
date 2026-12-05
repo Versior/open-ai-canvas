@@ -472,6 +472,13 @@ func (s *Service) CreateCloudAgentRun(userID string, req CloudAgentRequest, pare
 		if err := s.authorizeAgentPage(userID, req.PageContext); err != nil {
 			return nil, err
 		}
+		if req.PageContext.Kind == "workspace" {
+			actor, actorErr := agentWorkspaceActor(s.repo, userID)
+			if actorErr != nil {
+				return nil, actorErr
+			}
+			req.WorkspaceAdmin = actor.Role == model.UserRoleAdmin
+		}
 	}
 	// Freeze the preference document for new requests. A retry without an
 	// explicit revision still resolves the current profile before comparing the
@@ -627,7 +634,7 @@ func (s *Service) CreateCloudAgentRun(userID string, req CloudAgentRequest, pare
 	req.MemoryMode = memory.Mode
 	canvasSummary := ""
 	if cloudAgentCanvasScope(req) {
-		canvasSummary, err = cloudAgentCanvasSummaryWithOmitted(canvas, req.FocusNodeOmittedCount, req.FocusNodeIDs...)
+		canvasSummary, err = cloudAgentCanvasCatalog(canvas, CloudAgentRequest{DramaLinked: req.DramaLinked, FocusNodeOmittedCount: req.FocusNodeOmittedCount, FocusNodeIDs: req.FocusNodeIDs})
 		if err != nil {
 			return nil, err
 		}

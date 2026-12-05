@@ -23,6 +23,7 @@ export function resolvePrintResultImage(nodes: CanvasNodeData[], connections: Ca
     const position = findAvailableGenerationGroupPosition(nodes, { x: tool.position.x + tool.width + 64, y: tool.position.y }, size);
     const node = createCanvasNode(CanvasNodeType.Image, position, {
         copiedFromNodeId: tool.id,
+        functionResultKind: tool.type,
         status: "success",
         content: resourceFileUrl(resourceId),
         storageKey: expectedKey,

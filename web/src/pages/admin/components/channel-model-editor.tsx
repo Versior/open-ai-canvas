@@ -182,6 +182,7 @@ export function ChannelModelEditor({
         let cancelled = false;
         setProtocolSuggestion(undefined);
         setSuggestionError("");
+        form.setFieldValue("protocol", undefined);
         void getAdminChannelProtocolSuggestion(channel.id, modelUpstream, modelCapability)
             .then((suggestion) => {
                 if (cancelled || explicitProtocol.current || preserveConfiguredProtocol.current) return;

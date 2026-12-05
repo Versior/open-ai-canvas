@@ -12,10 +12,9 @@ export function ProductVariationNodeContent({ node, contentReadOnly, executionCo
     const inputs = useNodeInputs(node.id);
     if (!updateMetadata)
         return (
-            <section aria-label="商品裂变只读预览" className="space-y-2 p-4 text-xs text-foreground">
-                <strong>商品裂变 · 只读预览</strong>
-                <p className="text-muted-foreground">此节点不展示导出设置或提供下载。</p>
-            </section>
+            <FunctionCard tool={node.type} title="商品裂变" detail="此节点不展示导出设置或提供下载。" badge="只读预览" badgeTone="neutral" readOnly>
+                <p className="text-xs text-muted-foreground">保留商品原像素，批量更换背景。</p>
+            </FunctionCard>
         );
     const input = inputs.length === 1 && inputs[0].type === CanvasNodeType.Image && inputs[0].metadata?.workflowKind !== "character" ? inputs[0] : undefined;
     const key = input?.metadata?.storageKey;
@@ -26,6 +25,9 @@ export function ProductVariationNodeContent({ node, contentReadOnly, executionCo
             tool={node.type}
             title="商品裂变"
             detail="保留商品原像素，批量更换背景"
+            badge="本地换景"
+            badgeTone="local"
+            readOnly={locked}
             actions={
                 <>
                     <span role="status">{selected.length ? `已选 ${selected.length} 个背景 · PNG` : "请至少选择一个背景"}</span>
@@ -44,14 +46,14 @@ export function ProductVariationNodeContent({ node, contentReadOnly, executionCo
         >
             {executionControl}
             <FunctionSource label="透明底商品原图" input={key ? input : undefined} alt="商品原件预览" empty="连接透明底原图，不会自动抠图" />
-            <fieldset disabled={locked} className="grid gap-1.5" data-canvas-no-zoom onMouseDown={(e) => e.stopPropagation()}>
-                <legend className="mb-1 font-medium">导出背景</legend>
+            <fieldset disabled={locked} className="grid gap-1.5 border-0 p-0" data-canvas-no-zoom onMouseDown={(e) => e.stopPropagation()}>
+                <legend className="mb-1 text-xs font-medium text-muted-foreground">导出背景</legend>
                 {PRODUCT_SCENES.map((scene) => (
-                    <label key={scene.id} className="flex cursor-pointer items-center gap-2 rounded-md border border-border px-2.5 py-1.5 has-checked:border-primary/50 has-checked:bg-primary/5">
-                        <span aria-hidden className="size-5 rounded border border-black/10" style={{ background: `linear-gradient(rgb(${scene.top.join(" ")}), rgb(${scene.bottom.join(" ")}))` }} />
-                        {scene.label}
+                    <label key={scene.id} className="canvas-function-check-card">
+                        <span aria-hidden className="size-5 shrink-0 rounded border border-black/15 shadow-xs" style={{ background: `linear-gradient(rgb(${scene.top.join(" ")}), rgb(${scene.bottom.join(" ")}))` }} />
+                        <span className="truncate font-medium">{scene.label}</span>
                         <input
-                            className="ml-auto accent-primary"
+                            className="ml-auto"
                             type="checkbox"
                             checked={selected.includes(scene.id)}
                             onChange={(e) => updateMetadata(node.id, { productScenes: PRODUCT_SCENES.filter((s) => (s.id === scene.id ? e.target.checked : selected.includes(s.id))).map((s) => s.id) })}

@@ -8,7 +8,7 @@ import type { CanvasConnection, CanvasNodeData } from "@/types/canvas";
 export function createCanvasImageEditCopy(source: CanvasNodeData, nodes: CanvasNodeData[]) {
     if (!canRotateCanvasImage(source)) return undefined;
     const id = `image-${nanoid()}`;
-    const metadata = isolateCopiedNodeMetadata(source, new Map([[source.id, id]]));
+    const metadata = isolateCopiedNodeMetadata(source, new Map([[source.id, id]]), { sourceNodes: nodes });
     delete metadata.imageRotation;
     delete metadata.locked;
     metadata.imageEditSourceNodeId = source.id;

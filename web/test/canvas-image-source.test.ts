@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { createPortraitTextureNode, isCanvasImageSourceNode } from "../src/lib/canvas/canvas-image-source";
+import { createPortraitTextureNode, isCanvasFunctionImageResult, isCanvasImageSourceNode } from "../src/lib/canvas/canvas-image-source";
 import { canGenerateImageInPlace } from "../src/lib/canvas/canvas-generation-layout";
 import { CanvasNodeType, type CanvasNodeData } from "../src/types/canvas";
 import { moduleGroupSource } from "./helpers/module-group-source";
@@ -48,7 +48,9 @@ describe("上传图片是输入素材", () => {
         expect(canGenerateImageInPlace(source)).toBe(false);
     });
     test("页面和工具入口共享素材判定，人物质感接入原图连线", () => {
-        expect(flat(moduleGroupSource("pages/canvas/project.tsx"))).toContain("dialogNode && !isRetiredEcommerceNode(dialogNode) && !isCanvasImageSourceNode(dialogNode)");
+        const project = flat(moduleGroupSource("pages/canvas/project.tsx"));
+        expect(project).toContain("!isRetiredEcommerceNode(dialogNode) && !isCanvasImageSourceNode(dialogNode)");
+        expect(project).toContain("dialogNode && !isCanvasFunctionImageResult(dialogNode, nodes)");
         expect(read("lib/canvas/tool-registry/definitions/node-hover-tools.tsx")).toContain("!isCanvasImageSourceNode(ctx.node)");
         const mediaTools = read("pages/canvas/use-canvas-media-tools.ts");
         const portrait = mediaTools.slice(mediaTools.indexOf("const openPortraitTextureEditor"), mediaTools.indexOf("const cropImageNode"));
@@ -61,6 +63,14 @@ describe("上传图片是输入素材", () => {
         expect(dialog).toContain("ModelPicker");
         expect(dialog).toContain("CanvasImageSettingsPopover");
     });
+});
+
+test("current and saved function outputs are distinguishable from ordinary generated images", () => {
+    const generated = { ...source, metadata: { ...source.metadata, taskId: "task", composerContent: "原始参数" } };
+    expect(isCanvasFunctionImageResult(generated)).toBe(false);
+    expect(isCanvasFunctionImageResult({ ...generated, metadata: { ...generated.metadata, batchSourceNodeId: "hero", batchRowId: "studio-hero:1" } })).toBe(true);
+    expect(isCanvasFunctionImageResult({ ...generated, metadata: { ...generated.metadata, functionResultKind: CanvasNodeType.LocalEdit } })).toBe(true);
+    expect(isCanvasFunctionImageResult({ ...generated, metadata: { ...generated.metadata, transferNodeId: "transfer" } })).toBe(true);
 });
 
 test("底部菜单使用画布浮层管理并响应打开、鼠标和键盘交互", () => {

@@ -10,7 +10,7 @@ import { useUserStore } from "@/stores/use-user-store";
 import { progressFillStyle } from "@/lib/progress-fill";
 
 // 任务列表项：任务面板与历史面板共用；进度、时长、计费与取消菜单都在这里渲染。
-export const TaskListItem = memo(function TaskListItem({ task, onCancelTask }: { task: GenerationTask; onCancelTask?: (task: GenerationTask) => void }) {
+export const TaskListItem = memo(function TaskListItem({ task, hidePrompt, onCancelTask }: { task: GenerationTask; hidePrompt: boolean; onCancelTask?: (task: GenerationTask) => void }) {
     const { t } = useTranslation();
     const creditsEnabled = useUserStore((state) => state.features.creditsEnabled);
     const [expanded, setExpanded] = useState(false);
@@ -28,6 +28,7 @@ export const TaskListItem = memo(function TaskListItem({ task, onCancelTask }: {
     const elapsedMs = Math.max(0, (task.completedAt ? parseTime(task.completedAt) : now) - parseTime(startedAt));
     const durationLabel = t(task.status === "queued" ? "canvasC.taskItem.waited" : "canvasC.taskItem.running", { duration: formatDuration(elapsedMs) });
     const billingLabel = task.billing ? taskBillingLabel(task.billing) : "";
+    const kind = formatTaskKind(task);
     const isActive = task.status === "queued" || task.status === "running";
     const statusColor = task.status === "running" ? "var(--primary)" : task.status === "succeeded" ? "var(--success, #16a34a)" : task.status === "failed" ? "var(--danger, #dc2626)" : "color-mix(in srgb, var(--foreground) 40%, transparent)";
 
@@ -52,8 +53,8 @@ export const TaskListItem = memo(function TaskListItem({ task, onCancelTask }: {
                 </span>
                 <span className="min-w-0 flex-1">
                     <span className="flex items-center justify-between gap-2">
-                        <span className="truncate text-xs font-medium leading-4 text-foreground" title={`${formatTaskKind(task)}:${task.prompt}`}>
-                            {task.prompt}
+                        <span className="truncate text-xs font-medium leading-4 text-foreground" title={hidePrompt ? kind : `${kind}:${task.prompt}`}>
+                            {hidePrompt ? kind : task.prompt}
                         </span>
                         <span className="shrink-0 rounded-full border px-2 py-0.5 text-[var(--fs-label)] font-medium leading-none" style={{ borderColor: `color-mix(in srgb, ${statusColor} 30%, transparent)`, color: statusColor }}>
                             {generationTaskStatusLabel(task)}
@@ -89,7 +90,7 @@ export const TaskListItem = memo(function TaskListItem({ task, onCancelTask }: {
                             <span className="max-w-[200px] truncate text-right text-foreground/70">{task.model}</span>
                         </div>
                     ) : null}
-                    {task.prompt ? (
+                    {!hidePrompt && task.prompt ? (
                         <div className="mt-1">
                             <span className="block">{t("canvasC.taskItem.prompt")}</span>
                             <span className="mt-0.5 block line-clamp-2 text-foreground/60">{task.prompt}</span>

@@ -85,14 +85,16 @@ export default function SharedCanvasPage() {
         [connections, nodes],
     );
     const connectionBounds = useMemo(() => {
-        if (!nodes.length) return { left: -1, top: -1, width: 2, height: 2 };
-        const padding = 320;
-        const left = Math.min(...nodes.map((node) => node.position.x)) - padding;
-        const top = Math.min(...nodes.map((node) => node.position.y)) - padding;
-        const right = Math.max(...nodes.map((node) => node.position.x + node.width)) + padding;
-        const bottom = Math.max(...nodes.map((node) => node.position.y + node.height)) + padding;
-        return { left, top, width: right - left, height: bottom - top };
-    }, [nodes]);
+        const scale = Math.max(viewport.k, 0.05);
+        const width = typeof window !== "undefined" ? window.innerWidth : 1920;
+        const height = typeof window !== "undefined" ? window.innerHeight : 1080;
+        const padding = 360 / scale;
+        const left = -viewport.x / scale - padding;
+        const top = -viewport.y / scale - padding;
+        const viewWidth = width / scale + padding * 2;
+        const viewHeight = height / scale + padding * 2;
+        return { left, top, width: Math.max(2, viewWidth), height: Math.max(2, viewHeight) };
+    }, [viewport.k, viewport.x, viewport.y]);
 
     useEffect(() => {
         let active = true;
@@ -266,6 +268,27 @@ export default function SharedCanvasPage() {
                     >
                         <CanvasCharacterReferenceNodeContent node={node} />
                     </div>
+                );
+            if (node.metadata?.previsSceneId)
+                return (
+                    <section aria-label="3D 预演场景只读预览" className="space-y-2 p-4 text-xs text-foreground">
+                        <strong>{node.title || "3D 预演场景"} · 只读预览</strong>
+                        <p className="text-muted-foreground">公开分享页仅展示节点占位，不加载交互式 3D 预演编辑台。</p>
+                    </section>
+                );
+            if (node.metadata?.workflowKind === "story_input")
+                return (
+                    <section aria-label="故事输入只读预览" className="thin-scrollbar h-full w-full space-y-2 overflow-y-auto p-4 text-xs text-foreground">
+                        <strong>{node.title || "故事输入"}</strong>
+                        <p className="whitespace-pre-wrap break-words text-muted-foreground">{node.metadata?.content || node.metadata?.prompt || "暂无故事内容"}</p>
+                    </section>
+                );
+            if (node.metadata?.workflowKind === "styleboard" && !node.metadata.content)
+                return (
+                    <section aria-label="风格参考板只读预览" className="space-y-2 p-4 text-xs text-foreground">
+                        <strong>{node.title || "风格参考板"} · 只读预览</strong>
+                        <p className="text-muted-foreground">尚未绑定风格图片。</p>
+                    </section>
                 );
             if (node.type === CanvasNodeType.Script) return <SharedScriptNode node={node} onUnauthorized={unauthorized} />;
             if (node.type === CanvasNodeType.ProductDetailPage) return <SharedProductDetailPage node={node} />;
@@ -468,6 +491,7 @@ export default function SharedCanvasPage() {
             <CanvasNodeToolbar
                 node={dragRef.current ? null : toolbarNode}
                 viewport={viewport}
+                readOnly
                 containerRef={containerRef}
                 onKeep={keepToolbar}
                 onLeave={hideToolbar}

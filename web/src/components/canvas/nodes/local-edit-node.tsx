@@ -6,11 +6,11 @@ import { FunctionCard } from "./function-card";
 import { isFashionOriginal } from "@/lib/canvas/fashion-batch";
 import { IMAGE_REGION_COLOR } from "@/lib/canvas/image-region-edit";
 import { canRestoreLocalEditDraft, type LocalEditBinding, type LocalEditDraft } from "@/lib/canvas/local-edit";
-import { CanvasFunctionGenerationSettings } from "../canvas-function-generation-settings";
+import { CanvasFunctionGenerationSettings, type CanvasFunctionImageSettings } from "../canvas-function-generation-settings";
 import { useEffectiveConfig } from "@/stores/use-config-store";
-import type { CanvasNodeData, CanvasNodeMetadata } from "@/types/canvas";
+import type { CanvasNodeData } from "@/types/canvas";
 
-type Props = { node: CanvasNodeData; inputs: CanvasNodeData[]; onOpen: (binding: LocalEditBinding) => void; onPatch?: (patch: Partial<CanvasNodeMetadata>) => void };
+type Props = { node: CanvasNodeData; inputs: CanvasNodeData[]; onOpen: (binding: LocalEditBinding) => void; onSettingsChange: (patch: Partial<CanvasFunctionImageSettings>) => void };
 
 function InputGuide() {
     return (
@@ -99,7 +99,7 @@ function SourcePlate({ input, draft }: { input: CanvasNodeData; draft: LocalEdit
     );
 }
 
-export function LocalEditNodeContent({ node, inputs, onOpen, onPatch }: Props) {
+export function LocalEditNodeContent({ node, inputs, onOpen, onSettingsChange }: Props) {
     const globalConfig = useEffectiveConfig();
     const input = inputs.length === 1 && isFashionOriginal(inputs[0]) ? inputs[0] : undefined;
     const key = input?.metadata?.storageKey;
@@ -117,32 +117,26 @@ export function LocalEditNodeContent({ node, inputs, onOpen, onPatch }: Props) {
         transparentBackground: node.metadata?.transparentBackground,
         count: node.metadata?.count === undefined ? undefined : String(node.metadata.count),
     };
+    const locked = Boolean(node.metadata?.locked);
     return (
         <FunctionCard
             tool={node.type}
             title="局部修改"
             detail="只改选区，框外和保护区不变"
+            badge="AI 局改"
+            badgeTone="ai"
+            readOnly={locked}
             actions={
                 <>
                     <span role="status" className="local-edit-state" data-connected={!!binding}>
                         {!binding ? "未接入原图" : saved ? "草稿已保存" : "原图已连接"}
                     </span>
-                    <Button type="primary" icon={<Scan className="size-4" />} disabled={!binding || node.metadata?.locked} onClick={() => binding && onOpen(binding)}>
+                    <Button type="primary" icon={<Scan className="size-4" />} disabled={!binding || locked} onClick={() => binding && onOpen(binding)}>
                         {saved ? "继续编辑选区" : "编辑选区"}
                     </Button>
                 </>
             }
         >
-            <CanvasFunctionGenerationSettings
-                config={globalConfig}
-                values={generationSettings}
-                referenceCount={1}
-                onChange={(patch) => {
-                    if (saved) onPatch?.({ localEditDraft: { ...saved, settings: { ...saved.settings, ...patch } } });
-                    const { count, imageModel: _imageModel, ...rest } = patch;
-                    onPatch?.({ ...rest, ...(patch.model ? { model: patch.model } : {}), ...(count === undefined ? {} : { count: Math.max(1, Number(count) || 1) }) });
-                }}
-            />
             {binding && input ? <SourcePlate key={`${binding.storageKey}:${!!saved}`} input={input} draft={saved} /> : <InputGuide />}
             {saved ? (
                 <div className="local-edit-record">
@@ -152,8 +146,14 @@ export function LocalEditNodeContent({ node, inputs, onOpen, onPatch }: Props) {
                     {saved.prompt && <p className="line-clamp-2 break-words">{saved.prompt}</p>}
                 </div>
             ) : (
-                draft && <p role="status">原件或选区已变化，请重新框选</p>
+                binding &&
+                draft && (
+                    <p role="status" className="text-xs text-muted-foreground">
+                        原件或选区已变化，请重新框选
+                    </p>
+                )
             )}
+            <CanvasFunctionGenerationSettings disabled={locked} config={globalConfig} values={generationSettings} referenceCount={1} onChange={onSettingsChange} />
         </FunctionCard>
     );
 }

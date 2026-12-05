@@ -7,6 +7,8 @@ import { resetGenerationTaskMetadata } from "../src/lib/canvas/canvas-task-state
 import { synchronizeGenerationSpec } from "../src/lib/canvas/generation-contract";
 import { useCanvasContentUpdates } from "../src/pages/canvas/use-canvas-content-updates";
 import { useCanvasGenerationBatches } from "../src/pages/canvas/use-canvas-generation-batches";
+import { useCanvasBatchTable } from "../src/pages/canvas/use-canvas-batch-table";
+import { studioDraft } from "../src/lib/canvas/commerce-studio-generation";
 import { useCanvasGenerationExecutor } from "../src/pages/canvas/use-canvas-generation-executor";
 import { apiClient } from "../src/services/api/request";
 import { skillRuntime } from "../src/services/skill-runtime";
@@ -14,8 +16,9 @@ import type { CreateTaskInput, GenerationTask } from "../src/services/api/task-c
 import { setActiveUserScope } from "../src/lib/user-scope";
 import { useConfigStore } from "../src/stores/use-config-store";
 import { useUserStore } from "../src/stores/use-user-store";
-import { CanvasNodeType, type CanvasConnection, type CanvasNodeData } from "../src/types/canvas";
+import { CanvasNodeType, type CanvasConnection, type CanvasGenerationBatch, type CanvasNodeData } from "../src/types/canvas";
 import { createCanvasBatchInputSnapshot } from "../src/lib/canvas/canvas-batch-input-snapshot";
+import { batchRowReceipt } from "../src/lib/canvas/canvas-batch-receipt";
 import { batchImageTestConfig, confirmBatchImage } from "./helpers/confirmed-batch-image";
 
 const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
@@ -81,6 +84,7 @@ async function mountQueue(initial: CanvasNodeData[], realExecutor = false, conne
     });
     setActiveUserScope("user-a");
     const errors: string[] = [];
+    const confirmations: Array<{ onOk?: () => void }> = [];
     const app = {
         message: {
             warning() {},
@@ -90,16 +94,22 @@ async function mountQueue(initial: CanvasNodeData[], realExecutor = false, conne
                 errors.push(value);
             },
         },
-        modal: { confirm() {} },
+        modal: {
+            confirm(options: { onOk?: () => void }) {
+                confirmations.push(options);
+            },
+        },
     };
     App.useApp = (() => app) as typeof App.useApp;
     useConfigStore.setState({ config: batchImageTestConfig });
     useUserStore.setState({ runtimeLimits: { activeTaskLimit: 9, resourceUploadMB: 50 } });
     apiClient.request = (async () => envelope()) as typeof apiClient.request;
     const submitted: Array<{ id: string; prompt: string }> = [];
+    const resumed: Array<{ nodeId: string; taskId: string }> = [];
     const generationRequests = new Map<string, AbortController>();
     let runningNodeId: string | null = null;
     let api!: ReturnType<typeof useCanvasGenerationBatches> &
+        ReturnType<typeof useCanvasBatchTable> &
         ReturnType<typeof useCanvasContentUpdates> & {
             nodes: CanvasNodeData[];
             ref: { current: CanvasNodeData[] };
@@ -154,12 +164,31 @@ async function mountQueue(initial: CanvasNodeData[], realExecutor = false, conne
         const executor = useCanvasGenerationExecutor(executorOptions);
         generateNode = executor;
         const handleGenerateNode = realExecutor ? executor : fakeGenerate;
+        const resumeRetriedTask = useMemo(
+            () =>
+                async (node: CanvasNodeData, { initialTask }: { initialTask: GenerationTask }) => {
+                    resumed.push({ nodeId: node.id, taskId: initialTask.id });
+                    write((current) => current.map((item) => (item.id === node.id ? { ...item, metadata: { ...item.metadata, taskStatus: initialTask.status, status: "loading" } } : item)));
+                },
+            [write],
+        );
+        const batches = useCanvasGenerationBatches({ projectId: "test-project", projectLoaded: true, nodes, nodesRef: ref, connectionsRef: executorOptions.connectionsRef, assets: [], setNodes: write, handleGenerateNode, resumeRetriedTask });
         api = {
             nodes,
             ref,
             write,
             ...useCanvasContentUpdates(ref, publish),
-            ...useCanvasGenerationBatches({ projectId: "test-project", projectLoaded: true, nodes, nodesRef: ref, connectionsRef: executorOptions.connectionsRef, assets: [], setNodes: write, handleGenerateNode }),
+            ...batches,
+            ...useCanvasBatchTable({
+                projectId: "test-project",
+                assets: [],
+                nodesRef: ref,
+                connectionsRef: executorOptions.connectionsRef,
+                setNodes: write,
+                setConnections() {},
+                setSelectedNodeIds() {},
+                enqueueGenerationBatch: batches.enqueueGenerationBatch,
+            }),
         };
         return null;
     }
@@ -178,7 +207,9 @@ async function mountQueue(initial: CanvasNodeData[], realExecutor = false, conne
     return {
         api: () => api,
         submitted,
+        resumed,
         errors,
+        confirmations,
         generateNode,
         switchScope: setActiveUserScope,
         activeRequestIds: () => [...generationRequests.keys()],
@@ -196,7 +227,302 @@ async function mountQueue(initial: CanvasNodeData[], realExecutor = false, conne
     };
 }
 
+test("停止批次时取消本地等待项，保留原单和确认期间已收到的任务", async () => {
+    const source = { ...table, type: CanvasNodeType.ProductDetailPage };
+    const waiting = image("waiting");
+    const retry: CanvasNodeData = { ...image("retry"), metadata: { status: "error", taskId: "original-task", taskStatus: "failed" } };
+    const submitted = image("submitted");
+    const outputs = [waiting, retry, submitted].map((node) => ({ ...node, metadata: { ...node.metadata, batchSourceNodeId: source.id, batchRowId: node.id } }));
+    const batch: CanvasGenerationBatch = {
+        id: "stop-batch",
+        projectId: "test-project",
+        userScope: "user-a",
+        sourceNodeId: source.id,
+        mode: "batch_image",
+        status: "queued",
+        items: outputs.map((node) => ({ id: node.id, nodeId: node.id, rowId: node.id, status: "waiting", taskId: node.metadata.taskId, retryOriginalTask: node.id === retry.id ? true : undefined, retryCount: 0 })),
+        createdAt: "",
+        updatedAt: "",
+    };
+    const queue = await mountQueue([source, ...outputs]);
+    await act(async () => {
+        queue.api().write((nodes) => nodes.map((node) => (node.id === source.id ? { ...node, metadata: { generationBatches: [batch] } } : node)));
+    });
+    queue.api().stopRemainingBatchItems(source.id, batch.id);
+    expect(queue.confirmations).toHaveLength(1);
+    await act(async () => {
+        queue.api().updateNode(submitted.id, (node) => ({ ...node, metadata: { ...node.metadata, taskId: "accepted-task", taskStatus: "queued" } }));
+    });
+    await act(async () => queue.confirmations[0].onOk?.());
+    const items = queue.api().ref.current[0].metadata?.generationBatches?.[0].items;
+    expect(items).toMatchObject([
+        { id: waiting.id, status: "cancelled" },
+        { id: retry.id, status: "failed", taskId: "original-task" },
+        { id: submitted.id, status: "queued", taskId: "accepted-task" },
+    ]);
+    expect(items?.[1].retryOriginalTask).toBeUndefined();
+    expect(queue.resumed).toEqual([]);
+});
+
+test("selling point node turns one click into a single batch with the saved settings and no dialog", async () => {
+    const original = { ...image("shirt"), metadata: { storageKey: "resource:shirt" } };
+    const source: CanvasNodeData = {
+        ...table,
+        type: CanvasNodeType.StudioHero,
+        metadata: { batchTable: { operation: "creative", concurrency: 1, rows: [], generationSettings: { imageModel: batchImageTestConfig.imageModel, quality: "high", count: "2" } } },
+    };
+    const draft = studioDraft("studio-hero", [original], { brief: "可见袖口走线", count: 2 });
+    const queue = await mountQueue([original, source], false, [{ id: "original", fromNodeId: original.id, toNodeId: source.id }]);
+    await act(async () => {
+        queue.api().generateRows(source.id, undefined, draft);
+        queue.api().generateRows(source.id, undefined, draft);
+    });
+    const batches = queue.api().ref.current.find((node) => node.id === source.id)?.metadata?.generationBatches;
+    expect(queue.errors).toEqual([]);
+    expect(queue.api().batchGenDialogOpen).toBe(false);
+    expect(batches).toHaveLength(1);
+    expect(batches?.[0].items).toHaveLength(2);
+    for (const item of batches![0].items) {
+        expect(item.inputSnapshot?.studioSettings).toMatchObject({ model: batchImageTestConfig.imageModel, quality: "high", count: "1" });
+        expect(item.inputSnapshot?.prompt).toContain("可见袖口走线");
+    }
+});
+
+test("批量创作表保留已确认的请求规格，候选渠道改变协议后不提交", async () => {
+    const original = { ...image("shirt"), metadata: { storageKey: "resource:shirt" } };
+    const row = { id: "creative-row", enabled: true, inputNodeIds: [original.id], prompt: "保留袖口细节" };
+    const source: CanvasNodeData = { ...table, metadata: { batchTable: { operation: "creative", concurrency: 1, rows: [row], generationSettings: { model: batchImageTestConfig.model, quality: "high", count: "2" } } } };
+    const queue = await mountQueue([original, source]);
+    await act(async () => {
+        queue.api().generateRows(source.id);
+    });
+    const item = () => queue.api().ref.current.find((node) => node.id === source.id)?.metadata?.generationBatches?.[0].items[0];
+    expect(item()?.inputSnapshot).toMatchObject({ studioSettings: { model: batchImageTestConfig.imageModel, quality: "high", count: "2" }, studioSpec: { protocol: "openai-image" } });
+    await act(async () => {
+        useConfigStore.setState({ config: { ...batchImageTestConfig, channels: batchImageTestConfig.channels.map((channel) => ({ ...channel, interfaceType: "gemini-image" })) } });
+    });
+    expect(queue.submitted).toEqual([]);
+    expect(item()).toMatchObject({ status: "failed", notSubmitted: true });
+});
+
+test("旧草稿的张数超过账号上限时不入队，改成有效张数后才保存订单", async () => {
+    const original = { ...image("shirt"), metadata: { storageKey: "resource:shirt" } };
+    const row = { id: "creative-row", enabled: true, inputNodeIds: [original.id], prompt: "保留袖口细节" };
+    const source: CanvasNodeData = { ...table, metadata: { batchTable: { operation: "creative", concurrency: 1, rows: [row], generationSettings: { model: batchImageTestConfig.model, count: "2" } } } };
+    const queue = await mountQueue([original, source]);
+    const batch = () => queue.api().ref.current.find((node) => node.id === source.id)?.metadata?.generationBatches;
+    await act(async () => {
+        useUserStore.setState(({ runtimeLimits }) => ({ runtimeLimits: { ...runtimeLimits, activeTaskLimit: 1 } }));
+        queue.api().generateRows(source.id);
+    });
+    expect(batch()).toBeUndefined();
+    expect(queue.errors).toEqual(["生成张数须为 1 张"]);
+    expect(queue.submitted).toEqual([]);
+    await act(async () => {
+        queue.api().patchTable(source.id, { generationSettings: { count: "1" } });
+        queue.api().generateRows(source.id);
+    });
+    expect(batch()).toHaveLength(1);
+    expect(batch()?.[0].items[0].inputSnapshot?.studioSettings?.count).toBe("1");
+});
+
+test("等待期间账号上限下降时保留原张数和失败原因，未自动减张提交", async () => {
+    const original = { ...image("shirt"), metadata: { storageKey: "resource:shirt" } };
+    const row = { id: "creative-row", enabled: true, inputNodeIds: [original.id], prompt: "保留袖口细节" };
+    const source: CanvasNodeData = { ...table, metadata: { batchTable: { operation: "creative", concurrency: 1, rows: [row], generationSettings: { model: batchImageTestConfig.model, count: "2" } } } };
+    const queue = await mountQueue([original, source]);
+    const item = () => queue.api().ref.current.find((node) => node.id === source.id)?.metadata?.generationBatches?.[0].items[0];
+    await act(async () => {
+        queue.api().generateRows(source.id);
+        expect(item()?.status).toBe("waiting");
+        useUserStore.setState(({ runtimeLimits }) => ({ runtimeLimits: { ...runtimeLimits, activeTaskLimit: 1 } }));
+    });
+    await act(async () => queue.tick());
+    expect(item()).toMatchObject({ status: "failed", notSubmitted: true, errorDetails: "生成张数须为 1 张", inputSnapshot: { studioSettings: { count: "2" } } });
+    expect(queue.submitted).toEqual([]);
+});
+
+test("重开画布时未收到回执的批量行不会重复发单，找到原任务后可继续回填", async () => {
+    const first = { ...image("disconnected"), metadata: { ...image("disconnected").metadata, status: "loading" as const } };
+    const second = image("waiting");
+    const source: CanvasNodeData = {
+        ...table,
+        metadata: {
+            generationBatches: [
+                {
+                    id: "restoring",
+                    sourceNodeId: table.id,
+                    projectId: "test-project",
+                    userScope: "user-a",
+                    mode: "batch_image",
+                    status: "running",
+                    concurrency: 1,
+                    createdAt: "",
+                    updatedAt: "",
+                    items: [
+                        { id: "submitted", rowId: "first", nodeId: first.id, status: "submitting", retryCount: 0 },
+                        { id: "waiting", rowId: "second", nodeId: second.id, status: "waiting", retryCount: 0 },
+                    ],
+                },
+            ],
+        },
+    };
+    const queue = await mountQueue([source, first, second]);
+    const batch = () => queue.api().ref.current[0].metadata?.generationBatches?.[0];
+    await act(async () => {
+        queue.tick();
+    });
+    expect(queue.submitted.map(({ id }) => id)).toEqual([second.id]);
+    expect(batch()?.items[0]).toMatchObject({ status: "failed", costUncertain: true });
+    await act(async () => {
+        expect(queue.api().enqueueGenerationBatch(source.id, "batch_image", [{ nodeId: first.id, rowId: "first" }])).toBeUndefined();
+        await queue.api().retryFailedBatchItems(source.id, "restoring", "submitted");
+        queue.tick();
+    });
+    expect(queue.submitted.map(({ id }) => id)).toEqual([second.id]);
+    await act(async () => {
+        queue.api().updateNode(first.id, (node) => ({ ...node, metadata: { ...node.metadata, taskId: "original-task", taskStatus: "succeeded", status: "success", content: "/original.png", storageKey: "resource:original" } }));
+    });
+    expect(batch()?.items[0]).toMatchObject({ status: "succeeded", taskId: "original-task", costUncertain: false });
+});
+
 const roundTargets = Array.from({ length: 5 }, (_, index) => image("round-" + index));
+
+test("卖点主图旧单失败且费用待核对时，仍能重新选择模型并为失败行创建独立新单", async () => {
+    const original = { ...image("shirt"), metadata: { storageKey: "resource:shirt" } };
+    const draft = studioDraft("studio-hero", [original], { brief: "可见袖口走线" });
+    const row = { ...draft.rows[0], outputNodeId: "failed-output" };
+    const failed: CanvasNodeData = {
+        ...image(row.outputNodeId),
+        metadata: { batchSourceNodeId: table.id, batchRowId: row.id, status: "error", taskStatus: "failed", taskId: "old-task", model: batchImageTestConfig.imageModel, errorDetails: "模型服务暂时不可用" },
+    };
+    const source: CanvasNodeData = {
+        ...table,
+        type: CanvasNodeType.StudioHero,
+        metadata: {
+            batchTable: { ...draft, rows: [row] },
+            generationBatches: [
+                {
+                    id: "old-batch",
+                    sourceNodeId: table.id,
+                    projectId: "test-project",
+                    userScope: "user-a",
+                    mode: "batch_image",
+                    status: "partial_failed",
+                    createdAt: "",
+                    updatedAt: "",
+                    items: [{ id: "old-item", rowId: row.id, nodeId: failed.id, taskId: "old-task", status: "failed", costUncertain: false, retryCount: 0 }],
+                },
+            ],
+        },
+    };
+    const queue = await mountQueue([original, source, failed], false, [
+        { id: "input", fromNodeId: original.id, toNodeId: source.id },
+        { id: "output", fromNodeId: source.id, toNodeId: failed.id, relation: "batch-output", storyboardRowId: row.id },
+    ]);
+    const nextModel = "another::gpt-image-2";
+    const config = { ...batchImageTestConfig, channels: [...batchImageTestConfig.channels, { ...batchImageTestConfig.channels[0], id: "another" }] };
+    apiClient.request = (async () => ({
+        ...envelope(),
+        data: { code: 0, data: { id: "old-task", status: "failed", errorCode: "provider_execution_failed", projectId: "test-project", clientContext: { nodeId: failed.id }, billing: { status: "uncertain" } }, msg: "ok" },
+    })) as typeof apiClient.request;
+    await act(async () => {
+        useConfigStore.setState({ config });
+        await queue.api().generateRows(source.id, [row.id]);
+    });
+    expect(queue.api().batchGenDialogOpen).toBe(true);
+    expect(queue.api().batchGenDialogPreviousBillingUncertain).toBe(true);
+    expect(queue.api().ref.current.find((n) => n.id === failed.id)?.metadata?.taskId).toBe("old-task");
+    await act(async () => {
+        const selected = confirmBatchImage({ ...config, model: nextModel, imageModel: nextModel });
+        await Promise.all([queue.api().confirmBatchGenDialog(selected), queue.api().confirmBatchGenDialog(selected)]);
+    });
+    const batches = queue.api().ref.current.find((node) => node.id === source.id)?.metadata?.generationBatches;
+    expect(queue.errors).toEqual([]);
+    expect(queue.api().batchGenDialogOpen).toBe(false);
+    expect(batches).toHaveLength(2);
+    expect(batches?.[0].items[0]).toMatchObject({ taskId: "old-task", status: "failed", retryCount: 0 });
+    expect(batches?.[1].items[0]).toMatchObject({ rowId: row.id, status: "waiting", retryCount: 0, inputSnapshot: { studioSettings: { model: nextModel } } });
+    expect(batches?.[1].items[0].taskId).toBeUndefined();
+});
+
+test("批量表的多图行部分失败，核对失败子单后只补失败张数并保留原图", async () => {
+    const original = { ...image("original"), metadata: { storageKey: "resource:original" } };
+    const row = { id: "row", enabled: true, inputNodeIds: [original.id], prompt: "保留原商品", outputNodeId: "group" };
+    const source: CanvasNodeData = {
+        ...table,
+        metadata: {
+            batchTable: { operation: "creative", concurrency: 1, rows: [row], generationSettings: { count: "2" } },
+            generationBatches: [
+                {
+                    id: "old-batch",
+                    sourceNodeId: table.id,
+                    projectId: "test-project",
+                    userScope: "user-a",
+                    mode: "batch_image",
+                    status: "running",
+                    createdAt: "",
+                    updatedAt: "",
+                    items: [{ id: "old-item", rowId: row.id, nodeId: row.outputNodeId, status: "submitting", retryCount: 0 }],
+                },
+            ],
+        },
+    };
+    const stored = { ...image("existing"), metadata: { batchRootId: row.outputNodeId, status: "success" as const, taskStatus: "succeeded", taskId: "good-task", storageKey: "resource:good", content: "/good.png" } };
+    const failed: CanvasNodeData = { ...image("failed"), metadata: { batchRootId: row.outputNodeId, status: "error", taskStatus: "failed", taskId: "failed-task", model: batchImageTestConfig.imageModel } };
+    const group: CanvasNodeData = {
+        ...image(row.outputNodeId),
+        metadata: {
+            ...stored.metadata,
+            taskId: undefined,
+            taskStatus: undefined,
+            batchRootId: undefined,
+            batchSourceNodeId: source.id,
+            batchRowId: row.id,
+            isBatchRoot: true,
+            batchChildIds: [stored.id, failed.id],
+            batchFailedCount: 1,
+            primaryImageId: stored.id,
+        },
+    };
+    const queue = await mountQueue([source, original, group, stored, failed]);
+    const batches = () => queue.api().ref.current.find((node) => node.id === source.id)?.metadata?.generationBatches;
+    expect(batches()?.[0]).toMatchObject({ status: "partial_failed", items: [{ nodeId: group.id, status: "failed" }] });
+    let recoverable = true;
+    const checked: string[] = [];
+    apiClient.request = (async (request: { url?: string }) => {
+        checked.push(String(request.url));
+        return { ...envelope(), data: { code: 0, data: { id: "failed-task", status: "failed", canRecoverMedia: recoverable, projectId: "test-project", clientContext: { nodeId: failed.id } }, msg: "ok" } };
+    }) as typeof apiClient.request;
+    await act(async () => {
+        await queue.api().generateRows(source.id, [row.id], undefined, "replace");
+    });
+    expect(queue.api().batchGenDialogOpen).toBe(false);
+    expect(batches()).toHaveLength(1);
+    expect(queue.errors).toEqual(["请先在任务详情核对原结果或完成恢复"]);
+    recoverable = false;
+    await act(async () => {
+        await queue.api().generateRows(source.id, [row.id], undefined, "replace");
+    });
+    expect(queue.api().batchGenDialogInitialSettings?.count).toBe("1");
+    await act(async () => {
+        queue.api().closeBatchGenDialog();
+    });
+    expect(batches()).toHaveLength(1);
+    await act(async () => {
+        await queue.api().generateRows(source.id, [row.id], undefined, "replace");
+    });
+    await act(async () => {
+        await queue.api().confirmBatchGenDialog(confirmBatchImage(batchImageTestConfig));
+    });
+    expect(checked).toEqual(Array(4).fill("/tasks/failed-task"));
+    expect(batches()).toHaveLength(2);
+    const newItem = batches()?.[1].items[0];
+    expect(newItem?.nodeId).not.toBe(group.id);
+    expect(queue.api().ref.current.find((node) => node.id === newItem?.nodeId)?.metadata?.count).toBe(1);
+    expect(queue.api().ref.current.find((node) => node.id === stored.id)).toEqual(stored);
+    expect(queue.api().ref.current.find((node) => node.id === failed.id)?.metadata?.taskId).toBe("failed-task");
+});
 
 test("详情页等同一任务的原件真正落地才封存存储键，后续替换不改成功回执", async () => {
     const suite: CanvasNodeData = {
@@ -237,7 +563,69 @@ test("详情页等同一任务的原件真正落地才封存存储键，后续�
     expect(q.submitted).toEqual([]);
 });
 
-test("详情页只重试原批次的失败屏，已完成两屏保持原资源，费用或回执未定不重发", async () => {
+test("重新保存原任务后，补齐失败行和多图组的回执，不新建批次", async () => {
+    const rows = ["screen", "group"].map((id) => ({ id, outputNodeId: id, enabled: true, inputNodeIds: [], prompt: "原图" }));
+    const source: CanvasNodeData = {
+        ...table,
+        type: CanvasNodeType.ProductDetailPage,
+        metadata: {
+            batchTable: { operation: "product", concurrency: 1, rows },
+            generationBatches: [
+                {
+                    id: "original-batch",
+                    projectId: "test-project",
+                    userScope: "user-a",
+                    sourceNodeId: table.id,
+                    mode: "batch_image",
+                    status: "partial_failed",
+                    createdAt: "",
+                    updatedAt: "",
+                    items: rows.map((row) => ({
+                        id: row.id,
+                        nodeId: row.outputNodeId,
+                        rowId: row.id,
+                        status: "failed",
+                        errorDetails: "费用状态不确定",
+                        costUncertain: true,
+                        retryCount: 0,
+                        taskId: row.id === "screen" ? "screen-task" : undefined,
+                    })),
+                },
+            ],
+        },
+    };
+    const screen: CanvasNodeData = { ...image("screen"), metadata: { batchSourceNodeId: source.id, batchRowId: "screen", status: "error", taskStatus: "failed", taskId: "screen-task", taskCanRecoverMedia: true } };
+    const group: CanvasNodeData = {
+        ...image("group"),
+        metadata: { batchSourceNodeId: source.id, batchRowId: "group", status: "success", isBatchRoot: true, batchChildIds: ["ready", "save-failed"], primaryImageId: "ready", content: "/ready.png", storageKey: "resource:ready" },
+    };
+    const ready: CanvasNodeData = { ...image("ready"), metadata: { batchRootId: group.id, status: "success", taskStatus: "succeeded", taskId: "ready-task", content: "/ready.png", storageKey: "resource:ready" } };
+    const failed: CanvasNodeData = { ...image("save-failed"), metadata: { batchRootId: group.id, status: "error", taskStatus: "failed", taskId: "save-task", taskCanRecoverMedia: true } };
+    const q = await mountQueue([source, screen, group, ready, failed]);
+    const live = (id: string) => q.api().ref.current.find((node) => node.id === id)!;
+    const batches = () => live(source.id).metadata!.generationBatches!;
+    const patch = async (id: string, metadata: CanvasNodeData["metadata"]) => {
+        await act(async () => {
+            q.api().write((current) => current.map((node) => (node.id === id ? { ...node, metadata: { ...node.metadata, ...metadata } } : node)));
+        });
+    };
+    await patch(screen.id, { status: "success", taskStatus: "succeeded", taskId: "another-task", content: "/another.png", storageKey: "resource:another" });
+    expect(batches()[0].items[0]).toMatchObject({ status: "failed", taskId: "screen-task" });
+    await patch(screen.id, { taskId: "screen-task", content: "/screen.png", storageKey: undefined });
+    expect(batches()[0].items[0].status).toBe("failed");
+    await patch(screen.id, { storageKey: "resource:screen" });
+    expect(batches()[0].items[0]).toMatchObject({ status: "succeeded", taskId: "screen-task", resultStorageKey: "resource:screen", costUncertain: false });
+    expect(batches()[0].items[1].status).toBe("failed");
+    await patch(failed.id, { status: "success", taskStatus: "succeeded", content: "/saved.png", storageKey: "resource:saved" });
+    expect(batches()).toHaveLength(1);
+    expect(batches()[0]).toMatchObject({ id: "original-batch", status: "completed" });
+    expect(batches()[0].items[1]).toMatchObject({ status: "succeeded", resultStorageKey: "resource:ready", costUncertain: false });
+    expect(batches()[0].items[1].errorDetails).toBeUndefined();
+    for (const row of rows) expect(batchRowReceipt(live(source.id), row, live(row.outputNodeId)).state).toBe("done");
+    expect(q.submitted).toEqual([]);
+});
+
+test.each([false, true])("详情页只重试失败屏，保持已完成原件，后端支持原任务重试=%s", async (retryInPlace) => {
     const outputs = [0, 1, 2].map((i): CanvasNodeData => ({
         ...image(`screen-${i}`),
         metadata: {
@@ -274,13 +662,23 @@ test("详情页只重试原批次的失败屏，已完成两屏保持原资源�
                 concurrency: 1,
                 rows: items.map((i) => ({ id: i.rowId, inputNodeIds: [sku.id], enabled: true, prompt: "展示商品", outputNodeId: i.nodeId })),
             },
-            generationBatches: [{ id: "detail-batch", projectId: "test-project", userScope: "user-a", sourceNodeId: "detail", mode: "batch_image", status: "partial_failed", items, createdAt: "", updatedAt: "" }],
+            generationBatches: [{ id: "detail-batch", projectId: "test-project", userScope: "user-a", sourceNodeId: "detail", mode: "batch_image", status: "partial_failed", items, concurrency: 1, createdAt: "", updatedAt: "" }],
         },
     };
     const q = await mountQueue([suite, sku, ...outputs], false, [{ id: "in", fromNodeId: sku.id, toNodeId: suite.id }]);
+    const retryPosts: string[] = [];
+    apiClient.request = (async (request: { url?: string; method?: string }) => {
+        if (request.method?.toLowerCase() === "post" && request.url) retryPosts.push(request.url);
+        if (request.url === "/tasks/task-1/retry") {
+            const task: GenerationTask = { id: "task-1", projectId: "test-project", type: "canvas_image", status: "queued", prompt: "展示商品", attempts: 1, createdAt: "original", updatedAt: "retry" };
+            return { ...envelope(), data: { code: 0, data: task, msg: "ok" } };
+        }
+        return envelope();
+    }) as typeof apiClient.request;
+    const retryFailedScreen = () => q.api().retryFailedBatchItems("detail", "detail-batch", "item-1", retryInPlace ? "task-1" : undefined);
     const retry = async () => {
         await act(async () => {
-            await q.api().retryFailedBatchItems("detail", "detail-batch", "item-1");
+            await retryFailedScreen();
         });
     };
     const stage = async (taskStage: string | undefined) => {
@@ -291,18 +689,40 @@ test("详情页只重试原批次的失败屏，已完成两屏保持原资源�
     await stage("submission_unknown");
     await retry();
     expect(q.submitted).toEqual([]);
+    expect(retryPosts).toEqual([]);
     expect(q.api().ref.current[0].metadata!.generationBatches![0].items[1].retryCount).toBe(0);
     await stage(undefined);
+    const updateOtherScreen = async (running: boolean) => {
+        await act(async () => {
+            q.api().write((current) =>
+                current.map((node) => {
+                    if (node.id === outputs[2].id) return running ? { ...node, metadata: { ...node.metadata, taskStatus: "running", status: "loading" } } : outputs[2];
+                    if (node.id !== suite.id) return node;
+                    const batch = node.metadata!.generationBatches![0];
+                    return { ...node, metadata: { ...node.metadata, generationBatches: [{ ...batch, items: batch.items.map((item) => (item.id === "item-2" ? { ...item, status: running ? "running" : "succeeded" } : item)) }] } };
+                }),
+            );
+        });
+    };
+    if (retryInPlace) await updateOtherScreen(true);
     await act(async () => {
         q.api().retryFailedBatchItems("detail", "detail-batch", "item-0");
     });
     await act(async () => {
-        await Promise.all([q.api().retryFailedBatchItems("detail", "detail-batch", "item-1"), q.api().retryFailedBatchItems("detail", "detail-batch", "item-1")]);
+        await Promise.all([retryFailedScreen(), retryFailedScreen()]);
     });
+    if (retryInPlace) {
+        await act(async () => q.tick());
+        expect(retryPosts).toEqual([]);
+        expect(q.api().ref.current[0].metadata?.generationBatches?.[0].items[1]).toMatchObject({ status: "waiting", taskId: "task-1", retryCount: 1 });
+        await updateOtherScreen(false);
+    }
     await act(async () => {
         q.tick();
     });
-    expect(q.submitted.map((x) => x.id)).toEqual(["screen-1"]);
+    expect(retryPosts).toEqual(retryInPlace ? ["/tasks/task-1/retry"] : []);
+    expect(q.resumed).toEqual(retryInPlace ? [{ nodeId: "screen-1", taskId: "task-1" }] : []);
+    expect(q.submitted.map((x) => x.id)).toEqual(retryInPlace ? [] : ["screen-1"]);
     expect(q.api().ref.current[0].metadata!.generationBatches![0].items[1].retryCount).toBe(1);
     for (const output of [outputs[0], outputs[2]]) expect(q.api().ref.current.find((n) => n.id === output.id)?.metadata).toEqual(output.metadata);
 });

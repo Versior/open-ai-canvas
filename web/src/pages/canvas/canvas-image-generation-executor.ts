@@ -166,6 +166,7 @@ export async function executeImageGeneration(
             size: generationConfig.size,
             ...sizeSourceMetadata,
             batchRootId: rootId,
+            functionResultKind: rootNode.metadata?.functionResultKind,
             manualSize: outputNodeSize.manualSize,
             creationZoom,
             ...generationMetadata,
