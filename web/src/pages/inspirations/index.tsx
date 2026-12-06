@@ -9,6 +9,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { WorkspacePage } from "@/components/layout/workspace-page";
 import { WorkspaceErrorState, WorkspaceLoadingState, WorkspaceState } from "@/components/layout/workspace-state";
 import { Select } from "@/components/ui/base/select";
+import { SegmentedControl } from "@/components/ui/base/segmented-control";
 import { Tooltip } from "@/components/ui/base/tooltip";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { catalogIdOf, inspirationSources, type CreationInspiration, type InspirationSourceId } from "@/lib/inspirations/catalog";
@@ -296,6 +297,10 @@ export function InspirationHall({ onUse, creationMode, embedded = false }: { onU
         if (!embedded) return filtered;
         return filtered.sort((left, right) => ranks.get(catalogIdOf(left))! - ranks.get(catalogIdOf(right))!);
     }, [embedded, view, resolved, hiddenItems, debouncedSearch, favorites, source, modeFilter, category, sort, categoryLabel, dayKey]);
+    const freshCount = useMemo(() => {
+        const now = Date.now();
+        return visible.filter((item) => isFreshInspiration(item, now)).length;
+    }, [visible]);
 
     const lastPage = Math.max(1, Math.ceil(visible.length / pageSize));
     const currentPage = Math.min(page, lastPage);
@@ -418,20 +423,16 @@ export function InspirationHall({ onUse, creationMode, embedded = false }: { onU
     return (
         <section ref={sectionRef} id="creation-inspirations" className="inspiration-hall" aria-label="单次创作灵感">
             {!embedded ? (
-                <div className="inspiration-hall-toolbar">
-                    <div className="inspiration-hall-modes" role="group" aria-label="按创作类型筛选灵感">
-                        {MODE_OPTIONS.map((option) => (
-                            <button key={option.value} type="button" aria-pressed={modeFilter === option.value} onClick={() => setModeFilter(option.value)}>
-                                {option.label}
-                            </button>
-                        ))}
+                <header className="inspiration-hall-header inspiration-hall-toolbar">
+                    <div className="inspiration-hall-lead">
+                        <SegmentedControl options={modeOptions} value={modeFilter} onChange={(value) => setModeFilter(value as ModeFilter)} ariaLabel="按创作类型筛选灵感" className="inspiration-hall-modes" />
                     </div>
-                    <ListSearchInput placeholder="搜索灵感" aria-label="搜索灵感" value={search} onValueChange={setSearch} className="inspiration-hall-search" />
-                    <Button type="text" icon={<SlidersHorizontal className="size-4" />} aria-expanded={filtersOpen} aria-controls="inspiration-hall-filters" onClick={() => setFiltersOpen((open) => !open)} className="inspiration-hall-filter-toggle">
-                        筛选{advancedFilterCount ? ` · ${advancedFilterCount}` : ""}
-                        <ChevronDown className={filtersOpen ? "is-open" : undefined} aria-hidden="true" />
-                    </Button>
                     <div className="inspiration-hall-actions">
+                        <ListSearchInput placeholder="搜索标题或提示词…" aria-label="搜索灵感" value={search} onValueChange={setSearch} className="inspiration-hall-search" />
+                        <Button type="text" icon={<SlidersHorizontal className="size-4" />} aria-expanded={filtersOpen} aria-controls="inspiration-hall-filters" onClick={() => setFiltersOpen((open) => !open)} className="inspiration-hall-filter-toggle">
+                            更多筛选{advancedFilterCount ? ` · ${advancedFilterCount}` : ""}
+                            <ChevronDown className={filtersOpen ? "is-open" : undefined} aria-hidden="true" />
+                        </Button>
                         <Button
                             disabled={!hydrated}
                             icon={<Plus className="size-4" />}
@@ -460,6 +461,13 @@ export function InspirationHall({ onUse, creationMode, embedded = false }: { onU
                             <Button type="text" icon={<MoreHorizontal className="size-4" />} aria-label="更多灵感管理操作" title="更多操作" />
                         </Dropdown>
                     </div>
+                </header>
+            ) : null}
+            {!embedded && catalog && hydrated ? (
+                <div className="inspiration-hall-subline">
+                    <span className="inspiration-hall-count" role="status">
+                        共 {visible.length.toLocaleString("zh-CN")} 条{freshCount ? ` · 本周上新 ${freshCount.toLocaleString("zh-CN")} 条` : ""}
+                    </span>
                 </div>
             ) : null}
 

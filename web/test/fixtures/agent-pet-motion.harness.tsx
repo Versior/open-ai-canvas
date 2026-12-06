@@ -88,16 +88,16 @@ test("桌面拖拽位置不进入窄屏，窄屏移动与返回桌面各自恢�
         expect(launcher!.position).toEqual({ right: 140, bottom: 80 });
         dom.innerWidth = 390;
         await act(async () => dom.dispatchEvent(new Event("resize")));
-        expect(launcher!.position).toEqual({ right: 20, bottom: 20 });
+        expect(launcher!.position).toEqual({ right: 20, bottom: 144 });
         await act(async () => host.querySelector("button")!.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })));
-        expect(launcher!.position).toEqual({ right: 30, bottom: 20 });
+        expect(launcher!.position).toEqual({ right: 30, bottom: 144 });
         expect(JSON.parse(dom.localStorage.getItem(AGENT_LAUNCHER_POSITION_KEY)!)).toEqual({ right: 140, bottom: 80 });
         dom.innerWidth = 1280;
         await act(async () => dom.dispatchEvent(new Event("resize")));
         expect(launcher!.position).toEqual({ right: 140, bottom: 80 });
         dom.innerWidth = 390;
         await act(async () => dom.dispatchEvent(new Event("resize")));
-        expect(launcher!.position).toEqual({ right: 30, bottom: 20 });
+        expect(launcher!.position).toEqual({ right: 30, bottom: 144 });
     } finally {
         await act(async () => root.unmount());
         host.remove();

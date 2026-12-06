@@ -140,6 +140,7 @@ export function useCanvasSelectionController({
     const nodeDraggingRef = useRef(false);
     const stopDragCursorRef = useRef<(() => void) | null>(null);
     const dragRef = useRef<DragState>({ ...EMPTY_DRAG_STATE });
+    const dragPointerIdRef = useRef<number | null>(null);
     const frameDropIndexRef = useRef(EMPTY_FRAME_DROP_INDEX);
     const draggedNodesRef = useRef<CanvasNodeData[]>([]);
     const [selectionBox, setSelectionBox] = useState<SelectionBox | null>(null);
@@ -199,6 +200,7 @@ export function useCanvasSelectionController({
             cancelPendingConnectionCreate();
             onCanvasSelectionStart();
             if (event.button !== 0) return;
+            if ("pointerType" in event && event.pointerType === "touch" && !event.isPrimary) return;
             const world = screenToCanvas(event.clientX, event.clientY);
             const strategy = resolveCanvasSelectionStrategy(event);
             const nextSelectionBox: SelectionBox = {
@@ -219,6 +221,7 @@ export function useCanvasSelectionController({
         (event: ReactMouseEvent | ReactPointerEvent, nodeId: string) => {
             event.stopPropagation();
             if (event.button !== 0) return;
+            if ("pointerType" in event && event.pointerType === "touch" && !event.isPrimary) return;
             // 下拉菜单、弹层等经 React Portal 渲染，事件沿组件树冒泡到节点外壳，但 DOM 不在节点内。
             // 不能把它当成节点拖动：拖动预览会改写样式并让锚定弹层提前关闭，菜单项点击随之失效。
             if (event.target instanceof Node && event.currentTarget instanceof Node && !event.currentTarget.contains(event.target)) return;
@@ -274,6 +277,12 @@ export function useCanvasSelectionController({
             const { rootIds: draggedNodeIds, movingNodes: draggedNodes, renderIds: draggedRenderNodeIdSet, initialPositions } = snapshotDragSelection(currentNodes, nextSelected);
             if (!draggedNodes.length) return;
 
+            if ("pointerId" in event && event.pointerType === "touch") {
+                event.preventDefault();
+                event.currentTarget.setPointerCapture(event.pointerId);
+                dragPointerIdRef.current = event.pointerId;
+            } else dragPointerIdRef.current = null;
+
             frameDropIndexRef.current = buildCanvasFrameDropIndex(currentNodes);
             draggedNodesRef.current = draggedNodes;
             dragRef.current = {
@@ -307,6 +316,7 @@ export function useCanvasSelectionController({
                 dragFrameRef.current = null;
             }
             if (!dragRef.current.isDraggingNode) return;
+            dragPointerIdRef.current = null;
             const shouldOpenPanelOnClick = dragRef.current.openPanelOnClick;
             const draggedNodeIds = dragRef.current.draggedNodeIds;
             const isRelease = clientX != null && clientY != null;
@@ -357,6 +367,7 @@ export function useCanvasSelectionController({
     const handleNodeDragMove = useCallback(
         (event: MouseEvent | PointerEvent) => {
             if (!dragRef.current.isDraggingNode) return;
+            if (dragPointerIdRef.current !== null && (!("pointerId" in event) || event.pointerId !== dragPointerIdRef.current)) return;
             if (Math.abs(event.clientX - dragRef.current.startX) > 3 || Math.abs(event.clientY - dragRef.current.startY) > 3) dragRef.current.hasMoved = true;
             // 点击时指针常有 1~3px 抖动；未越过拖动阈值前不预览位移，否则对齐吸附会把节点
             // 临时拉偏最多 7px，松手判定为点击后又弹回原位，表现为“点一下左右抖动”。
@@ -459,32 +470,39 @@ export function useCanvasSelectionController({
 
     useEffect(() => {
         const handleMouseUp = (event: MouseEvent) => {
-            if (event.button !== 0) return;
+            if (event.button !== 0 || dragPointerIdRef.current !== null) return;
             gestureHandlersRef.current.finishNodeDrag(event.clientX, event.clientY);
         };
         const handlePointerUp = (event: PointerEvent) => {
-            if (event.button === 0) gestureHandlersRef.current.finishNodeDrag(event.clientX, event.clientY);
+            if (dragPointerIdRef.current === null || event.pointerId === dragPointerIdRef.current) {
+                if (event.button === 0 || dragPointerIdRef.current !== null) gestureHandlersRef.current.finishNodeDrag(event.clientX, event.clientY);
+            }
             const gesture = selectionGestureRef.current;
             if (gesture.phase !== "idle" && (event.pointerId === undefined || gesture.pointerId === event.pointerId)) {
                 gestureHandlersRef.current.finishSelection(event.clientX, event.clientY);
             }
         };
         const handlePointerCancel = (event: PointerEvent) => {
-            gestureHandlersRef.current.finishNodeDrag();
+            if (dragPointerIdRef.current === null || event.pointerId === dragPointerIdRef.current) gestureHandlersRef.current.finishNodeDrag();
             const gesture = selectionGestureRef.current;
             if (gesture.phase !== "idle" && (event.pointerId === undefined || gesture.pointerId === event.pointerId)) {
                 gestureHandlersRef.current.cancelSelectionBox();
             }
         };
         const cancel = () => {
+            dragRef.current.openPanelOnClick = false;
             gestureHandlersRef.current.finishNodeDrag();
             gestureHandlersRef.current.cancelSelectionBox();
         };
         const onMouseMove = (event: MouseEvent) => gestureHandlersRef.current.handleNodeDragMove(event);
         const onPointerMove = (event: PointerEvent) => gestureHandlersRef.current.handlePointerMove(event);
+        const onPointerDown = (event: PointerEvent) => {
+            if (event.pointerType === "touch" && !event.isPrimary && dragPointerIdRef.current !== null) cancel();
+        };
         window.addEventListener("mousemove", onMouseMove);
         window.addEventListener("mouseup", handleMouseUp);
         window.addEventListener("pointermove", onPointerMove);
+        window.addEventListener("pointerdown", onPointerDown, true);
         window.addEventListener("pointerup", handlePointerUp);
         window.addEventListener("pointercancel", handlePointerCancel);
         window.addEventListener("blur", cancel);
@@ -498,6 +516,7 @@ export function useCanvasSelectionController({
             window.removeEventListener("mousemove", onMouseMove);
             window.removeEventListener("mouseup", handleMouseUp);
             window.removeEventListener("pointermove", onPointerMove);
+            window.removeEventListener("pointerdown", onPointerDown, true);
             window.removeEventListener("pointerup", handlePointerUp);
             window.removeEventListener("pointercancel", handlePointerCancel);
             window.removeEventListener("blur", cancel);

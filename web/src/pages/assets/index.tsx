@@ -721,78 +721,123 @@ export default function AssetsPage() {
         <>
             <WorkspacePage grid className="library-page assets-library-page canvas-library-page">
                 <div className="studio-band assets-library-header">
-                    <PageHeader
-                        title={viewMode === "trash" ? t("library.assets.page.trashTitle") : t("library.assets.page.title")}
-                        description={viewMode === "trash" ? t("library.assets.page.trashDescription") : t("library.assets.page.description")}
-                        actions={
-                            <div className="assets-header-actions">
-                                <div className="assets-header-action-buttons">
-                                    {viewMode === "trash" ? (
-                                        <>
-                                            {userId || trashAssets.length > 0 ? (
-                                                <Popconfirm
-                                                    title={t("library.assets.trash.confirmTitle")}
-                                                    description={t("library.assets.trash.confirmDescription")}
-                                                    onConfirm={() => void emptyTrash()}
-                                                    okText={t("library.assets.trash.confirmOk")}
-                                                    okButtonProps={{ danger: true }}
-                                                    cancelText={t("common.cancel")}
-                                                >
-                                                    <Button danger loading={batchWorking} icon={<Trash2 className="size-3.5" />}>
-                                                        {t("library.assets.trash.empty")}
-                                                    </Button>
-                                                </Popconfirm>
-                                            ) : null}
-                                            <Button
-                                                icon={<RotateCcw className="size-3.5" />}
-                                                onClick={() => {
-                                                    setViewMode("library");
-                                                    setPage(1);
-                                                    setSelectedIds([]);
-                                                }}
-                                            >
-                                                {t("library.assets.page.backToLibrary")}
-                                            </Button>
-                                        </>
-                                    ) : (
-                                        <>
-                                            <Button icon={<Plus />} onClick={openCreate}>
-                                                {t("library.assets.page.create")}
-                                            </Button>
-                                            <Button type="primary" icon={<Upload />} onClick={openBatchUpload}>
-                                                {t("library.assets.page.uploadImages")}
-                                            </Button>
-                                            {arkEnabled ? (
-                                                <Button icon={<ShieldCheck />} onClick={() => navigate("/settings?section=ark-assets")}>
-                                                    {t("library.assets.page.ark")}
-                                                </Button>
-                                            ) : null}
-                                            <Dropdown
-                                                trigger={["click"]}
-                                                menu={{
-                                                    items: [
-                                                        { key: "eagle", icon: <FolderOpen />, label: t("library.assets.page.eagle"), onClick: () => navigate("/plugins/eagle") },
-                                                        { key: "package", icon: <FileUp />, label: t("library.assets.page.importPackage"), onClick: openImport },
-                                                        {
-                                                            key: "model",
-                                                            icon: <Upload />,
-                                                            label: t("library.assets.page.uploadModel"),
-                                                            onClick: () => {
-                                                                if (requireAssetLogin()) modelInputRef.current?.click();
-                                                            },
-                                                        },
-                                                        { key: "export", icon: <Download />, label: t("library.assets.page.exportAll"), onClick: () => void exportAllAssets() },
-                                                    ],
-                                                }}
-                                            >
-                                                <Button type="text" aria-label={t("library.assets.page.moreActions")} icon={<MoreHorizontal />} />
-                                            </Dropdown>
-                                        </>
-                                    )}
-                                </div>
+                    <div className="assets-header-main">
+                        <div className="assets-header-identity">
+                            <div className="assets-header-title-row">
+                                <h1>{viewMode === "trash" ? t("library.assets.page.trashTitle") : t("library.assets.page.title")}</h1>
+                                <span>{t("library.assets.page.count", { count: totalAssets })}</span>
                             </div>
+                            <AssetStorageUsage />
+                            {viewMode === "trash" ? <p>{t("library.assets.page.trashDescription")}</p> : null}
+                        </div>
+                        <div className="assets-header-action-buttons">
+                            {viewMode === "trash" ? (
+                                <>
+                                    {userId || trashAssets.length > 0 ? (
+                                        <Popconfirm
+                                            title={t("library.assets.trash.confirmTitle")}
+                                            description={t("library.assets.trash.confirmDescription")}
+                                            onConfirm={() => void emptyTrash()}
+                                            okText={t("library.assets.trash.confirmOk")}
+                                            okButtonProps={{ danger: true }}
+                                            cancelText={t("common.cancel")}
+                                        >
+                                            <Button danger loading={batchWorking} icon={<Trash2 className="size-3.5" />}>
+                                                {t("library.assets.trash.empty")}
+                                            </Button>
+                                        </Popconfirm>
+                                    ) : null}
+                                    <Button
+                                        icon={<RotateCcw className="size-3.5" />}
+                                        onClick={() => {
+                                            setViewMode("library");
+                                            setPage(1);
+                                            setSelectedIds([]);
+                                        }}
+                                    >
+                                        {t("library.assets.page.backToLibrary")}
+                                    </Button>
+                                </>
+                            ) : (
+                                <>
+                                    <Button icon={<Plus />} onClick={openCreate}>
+                                        {t("library.assets.page.create")}
+                                    </Button>
+                                    <Button type="primary" icon={<Upload />} onClick={openBatchUpload}>
+                                        {t("library.assets.page.uploadImages")}
+                                    </Button>
+                                    {arkEnabled ? (
+                                        <Button icon={<ShieldCheck />} onClick={() => navigate("/settings?section=ark-assets")}>
+                                            {t("library.assets.page.ark")}
+                                        </Button>
+                                    ) : null}
+                                    <Dropdown
+                                        trigger={["click"]}
+                                        menu={{
+                                            items: [
+                                                { key: "eagle", icon: <FolderOpen />, label: t("library.assets.page.eagle"), onClick: () => navigate("/plugins/eagle") },
+                                                { key: "package", icon: <FileUp />, label: t("library.assets.page.importPackage"), onClick: openImport },
+                                                {
+                                                    key: "model",
+                                                    icon: <Upload />,
+                                                    label: t("library.assets.page.uploadModel"),
+                                                    onClick: () => {
+                                                        if (requireAssetLogin()) modelInputRef.current?.click();
+                                                    },
+                                                },
+                                                { key: "export", icon: <Download />, label: t("library.assets.page.exportAll"), onClick: () => void exportAllAssets() },
+                                            ],
+                                        }}
+                                    >
+                                        <Button type="text" aria-label={t("library.assets.page.moreActions")} icon={<MoreHorizontal />} />
+                                    </Dropdown>
+                                </>
+                            )}
+                        </div>
+                    </div>
+                    <CollectionToolbar
+                        active={Boolean(keyword || kindFilter !== "all" || categoryFilter !== "all" || folderFilter !== "all")}
+                        onReset={() => {
+                            setKeyword("");
+                            setKindFilter("all");
+                            setCategoryFilter("all");
+                            setFolderFilter("all");
+                            setPage(1);
+                        }}
+                        trailing={
+                            <>
+                                <Select
+                                    aria-label={t("library.assets.page.density")}
+                                    value={gridDensity}
+                                    className="assets-density-select"
+                                    prefix={<LayoutGrid aria-hidden className="size-3.5" />}
+                                    options={assetGridDensityOptions}
+                                    onChange={(value) => setGridDensity(parseAssetGridDensity(value))}
+                                />
+                                <Button
+                                    aria-pressed={selectionMode}
+                                    onClick={() => {
+                                        setSelecting(!selectionMode);
+                                        setSelectedIds([]);
+                                        selectionAnchor.current = undefined;
+                                    }}
+                                    disabled={batchWorking}
+                                >
+                                    {selectionMode ? t("library.assets.page.exitSelection") : t("library.assets.page.batchSelect")}
+                                </Button>
+                            </>
                         }
-                    />
+                    >
+                        <ListSearchInput
+                            aria-label={t("library.assets.page.searchPlaceholder")}
+                            value={keyword}
+                            placeholder={t("library.assets.page.searchPlaceholder")}
+                            onValueChange={(value) => {
+                                setPage(1);
+                                setKeyword(value);
+                            }}
+                        />
+                    </CollectionToolbar>
                 </div>
 
                 <div className="collection-content assets-collection-content">

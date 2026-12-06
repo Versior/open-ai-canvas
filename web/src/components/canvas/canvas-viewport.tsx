@@ -98,6 +98,18 @@ export function CanvasViewport({
     const spacePressedRef = useRef(false);
     const [isSpacePressed, setIsSpacePressed] = useState(false);
     const [isPanning, setIsPanning] = useState(false);
+    const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const cancelLongPress = useCallback(() => {
+        if (longPressTimerRef.current) clearTimeout(longPressTimerRef.current);
+        longPressTimerRef.current = null;
+    }, []);
+    useEffect(() => {
+        window.addEventListener("blur", cancelLongPress);
+        return () => {
+            window.removeEventListener("blur", cancelLongPress);
+            cancelLongPress();
+        };
+    }, [cancelLongPress]);
 
     const resetViewportGesture = useCallback(
         (commitPending = false) => {
@@ -131,8 +143,9 @@ export function CanvasViewport({
 
     useLayoutEffect(() => {
         if (interactive) return;
+        cancelLongPress();
         resetViewportGesture();
-    }, [interactive, resetViewportGesture]);
+    }, [interactive, cancelLongPress, resetViewportGesture]);
 
     useLayoutEffect(() => {
         if (interactingRef.current) return;
@@ -305,6 +318,35 @@ export function CanvasViewport({
         [containerRef, interactive, onNodeWheelResize, scheduleViewportChange],
     );
 
+    const handlePointerDownCapture = (event: React.PointerEvent<HTMLDivElement>) => {
+        if (!interactive || event.pointerType !== "touch") return;
+        cancelLongPress();
+        const target = event.target instanceof Element ? event.target : null;
+        if (target?.closest(`${CANVAS_POINTER_IGNORE_SELECTOR},input,textarea,select,button,a[href],[contenteditable='true']`)) return;
+        touchPointsRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+        if (touchPointsRef.current.size < 2) return;
+        const [[firstId, first], [secondId, second]] = Array.from(touchPointsRef.current.entries());
+        event.preventDefault();
+        event.stopPropagation();
+        event.currentTarget.setPointerCapture(firstId);
+        event.currentTarget.setPointerCapture(secondId);
+        const rect = containerRectRef.current || event.currentTarget.getBoundingClientRect();
+        const current = viewportRef.current;
+        const centerX = (first.x + second.x) / 2 - rect.left;
+        const centerY = (first.y + second.y) / 2 - rect.top;
+        pinchStateRef.current = {
+            active: true,
+            pointerIds: [firstId, secondId],
+            initialDistance: Math.max(Math.hypot(second.x - first.x, second.y - first.y), 1),
+            worldX: (centerX - current.x) / current.k,
+            worldY: (centerY - current.y) / current.k,
+            initialScale: current.k,
+        };
+        panState.current.isPanning = false;
+        interactingRef.current = true;
+        setIsPanning(true);
+    };
+
     const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
         if (!interactive) return;
         // 若浏览器没有派发上一次拖动后的 contextmenu，下一次按下时丢弃过期抑制标记。
@@ -334,34 +376,6 @@ export function CanvasViewport({
         }
 
         if (isTouch) {
-            if (!isBackgroundClick && touchPointsRef.current.size === 0) return;
-            touchPointsRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
-            if (touchPointsRef.current.size >= 2) {
-                const [[firstId, first], [secondId, second]] = Array.from(touchPointsRef.current.entries());
-                event.preventDefault();
-                try {
-                    event.currentTarget.setPointerCapture(firstId);
-                    event.currentTarget.setPointerCapture(secondId);
-                } catch {
-                    // 过期或已释放的 pointerId 不应阻断后续手势。
-                }
-                const rect = containerRectRef.current || event.currentTarget.getBoundingClientRect();
-                const current = viewportRef.current;
-                const centerX = (first.x + second.x) / 2 - rect.left;
-                const centerY = (first.y + second.y) / 2 - rect.top;
-                pinchStateRef.current = {
-                    active: true,
-                    pointerIds: [firstId, secondId],
-                    initialDistance: Math.max(Math.hypot(second.x - first.x, second.y - first.y), 1),
-                    worldX: (centerX - current.x) / current.k,
-                    worldY: (centerY - current.y) / current.k,
-                    initialScale: current.k,
-                };
-                panState.current.isPanning = false;
-                interactingRef.current = true;
-                return;
-            }
-
             if (!isBackgroundClick) return;
             event.preventDefault();
             event.currentTarget.setPointerCapture(event.pointerId);
@@ -379,6 +393,16 @@ export function CanvasViewport({
                 hasMoved: false,
             };
             setIsPanning(true);
+            if (onCanvasDoubleClick && !target?.closest("[data-node-id],[data-connection-id],input,textarea,select,button,a[href],[contenteditable='true']")) {
+                longPressTimerRef.current = setTimeout(() => {
+                    longPressTimerRef.current = null;
+                    panState.current.isPanning = false;
+                    interactingRef.current = false;
+                    setCanvasGestureActive(containerRef.current, "canvasViewportInteracting", false);
+                    setIsPanning(false);
+                    onCanvasDoubleClick(event);
+                }, 500);
+            }
             return;
         }
 
@@ -431,6 +455,7 @@ export function CanvasViewport({
 
             const dx = event.clientX - panState.current.startX;
             const dy = event.clientY - panState.current.startY;
+            if (Math.hypot(dx, dy) > 8) cancelLongPress();
             if (Math.abs(dx) > 3 || Math.abs(dy) > 3) {
                 panState.current.hasMoved = true;
                 if (panState.current.button === 2) event.preventDefault();
@@ -445,6 +470,7 @@ export function CanvasViewport({
         };
 
         const handlePointerEnd = (event: PointerEvent) => {
+            cancelLongPress();
             if (event.pointerType === "touch" && pinchStateRef.current.active && pinchStateRef.current.pointerIds.includes(event.pointerId)) {
                 pinchStateRef.current.active = false;
                 touchPointsRef.current.clear();
@@ -496,7 +522,7 @@ export function CanvasViewport({
             window.removeEventListener("pointerup", handlePointerEnd);
             window.removeEventListener("pointercancel", handlePointerEnd);
         };
-    }, [interactive, containerRef, onCanvasDeselect, scheduleViewportChange, syncViewport]);
+    }, [interactive, containerRef, onCanvasDeselect, scheduleViewportChange, syncViewport, cancelLongPress]);
 
     useEffect(() => {
         const container = containerRef.current;
@@ -543,11 +569,16 @@ export function CanvasViewport({
                 } as React.CSSProperties
             }
             onPointerDown={handlePointerDown}
+            onPointerDownCapture={handlePointerDownCapture}
             onDoubleClick={(event) => {
                 const target = event.target instanceof Element ? event.target : null;
                 if (!target?.closest("[data-node-id],[data-connection-id],[data-canvas-no-zoom]")) onCanvasDoubleClick?.(event);
             }}
             onContextMenu={(event) => {
+                if ("pointerType" in event.nativeEvent && event.nativeEvent.pointerType === "touch") {
+                    event.preventDefault();
+                    return;
+                }
                 const isRightButtonDrag = panState.current.isPanning && panState.current.button === 2 && panState.current.hasMoved;
                 if (suppressNextContextMenuRef.current || isRightButtonDrag) {
                     suppressNextContextMenuRef.current = false;

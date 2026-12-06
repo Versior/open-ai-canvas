@@ -309,7 +309,7 @@ export function useCanvasGenerationRetry({
                 }
             }
             const prompt = (context?.characterReferences.length ? context.prompt : savedImageMetadata?.prompt || context?.prompt || "").trim();
-            if (!prompt) {
+            if (!prompt && !generationConfig.videoDraftMode) {
                 message.warning(translate("canvasPage.retry.promptMissing"));
                 return;
             }
@@ -454,6 +454,7 @@ export function useCanvasGenerationRetry({
                                           generateAudio: generationConfig.videoGenerateAudio,
                                           watermark: generationConfig.videoWatermark,
                                           ...videoGenerationMetadata,
+                                          ...(generationConfig.videoDraftMode ? { videoDraftStage: "draft_generating" as const, videoDraftSourceTaskId: undefined, videoDraftResolution: undefined, videoDraftError: undefined } : {}),
                                           ...styleMetadata,
                                           ...skillMetadata,
                                           references: videoContext ? generationReferenceUrls(videoContext) : item.metadata?.references,

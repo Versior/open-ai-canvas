@@ -1,8 +1,9 @@
 import { workspacePath, workspaceTeamId } from "@/lib/workspace-routes";
 import { captureSkillLibraryAccess, hasSkillLibraryAccess, isSkillLibraryAccessCurrent, useSkillLibraryAccess } from "@/lib/skill-access";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { App, Button, Segmented, Spin } from "antd";
-import { History, ArrowUp, PenLine } from "lucide-react";
+import { App, Button, Spin } from "antd";
+import { Tooltip } from "@/components/ui/base/tooltip";
+import { History, Maximize2, PenLine } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useNavigate, useLocation } from "react-router";
 import { useTranslation } from "react-i18next";
@@ -90,21 +91,23 @@ import {
     type PersistedCreationTask,
 } from "./creation-conversations";
 import { CreationComposer, CreationEmptySuggest, CreationHistoryDrawer, CreationMessageView, CreationModeCard, CreationWorkspaceToolbar, creationAssetCategoryLabels } from "./creation-workspace";
-import { CreationInspirationTunnel } from "./creation-inspiration-tunnel";
 import { appendCreationReference, creationAttachmentFromResult, type CreationReferenceDrop } from "./creation-reference-drop";
 import { fillablePrompt } from "@/lib/inspirations/resolve";
 import { declaredInspirationSources } from "@/lib/inspirations/catalog";
 import { CreationRecentCanvases } from "./creation-recent-canvases";
-import { CreationFeaturedWorks } from "./creation-workspace-empty";
 import { CreationAgentEntry } from "./creation-agent-entry";
 import { CreationHistoryConflicts } from "./creation-history-conflicts";
 import { createCreationSubmitGate } from "./creation-submit-gate";
 import { useCreationConversationRoute } from "./use-creation-conversation-route";
 import { creationVideoConfig, creationVideoSettings } from "./creation-generation-config";
 import { trackSiteTrafficAction } from "@/services/site-traffic";
+import { SegmentedControl } from "@/components/ui/base/segmented-control";
+import { getPublicHomeHallConfig } from "@/services/api/auth";
+import type { HomeHallMode } from "@/stores/use-user-store";
 
 const AssetLibraryPickerModal = lazy(() => import("@/components/assets/asset-library-picker-modal").then((module) => ({ default: module.AssetLibraryPickerModal })));
 const InspirationHall = lazy(() => import("@/pages/inspirations").then((module) => ({ default: module.InspirationHall })));
+const DiscoverHall = lazy(() => import("@/pages/discover"));
 const loadCreationRuntime = () => import("./creation-runtime");
 type CreationRuntime = Awaited<ReturnType<typeof loadCreationRuntime>>;
 
@@ -146,7 +149,6 @@ function writeComposerPref(key: string, value: boolean) {
 }
 
 export default function CreatePage() {
-    const [inspirationView, setInspirationView] = useState<"canvas" | "prompt">("canvas");
     const { t } = useTranslation();
     const [agentMode, setAgentMode] = useState(false);
     const { message: toast, modal } = App.useApp();
@@ -189,7 +191,31 @@ export default function CreatePage() {
     const historyTimerRef = useRef<number | null>(null);
     const remoteHistorySnapshots = useRef(new WeakSet<CreationConversation[]>());
     const [historySync, setHistorySync] = useState<HistorySyncStatus>({ phase: "local" });
-    const inspirationSourcesVisible = useUserStore((state) => state.features.inspirationSourcesVisible);
+    const storeInspirationSourcesVisible = useUserStore((state) => state.features.inspirationSourcesVisible);
+    const storeHomeHallMode = useUserStore((state) => state.features.homeHallMode);
+    const [publicHomeHall, setPublicHomeHall] = useState<{ homeHallMode: HomeHallMode; inspirationSourcesVisible: boolean } | null>(null);
+    const [bothActiveHall, setBothActiveHall] = useState<"discover" | "inspirations">("discover");
+
+    useEffect(() => {
+        if (workspaceTeamId || userId) {
+            setPublicHomeHall(null);
+            return;
+        }
+        let active = true;
+        void getPublicHomeHallConfig()
+            .then((res) => {
+                if (active) setPublicHomeHall(res);
+            })
+            .catch(() => {
+                // 保持默认配置兜底
+            });
+        return () => {
+            active = false;
+        };
+    }, [userId]);
+
+    const effectiveHomeHallMode: HomeHallMode = userId ? storeHomeHallMode : publicHomeHall?.homeHallMode || storeHomeHallMode;
+    const inspirationSourcesVisible = userId ? storeInspirationSourcesVisible : (publicHomeHall?.inspirationSourcesVisible ?? storeInspirationSourcesVisible);
     const [conversationScope, setConversationScope] = useState<string | null>(() => (initialConversationSnapshot ? activeConversationScope : null));
     const [mode, setMode] = useState<CreationMode>(() => (workspaceTeamId ? "text" : initialComposerPreferences.mode || defaultCreationMode));
     const [prompt, setPrompt] = useState("");
@@ -611,7 +637,7 @@ export default function CreatePage() {
                                 (item) =>
                                     runtime.applyGenerationConsumerEffect(item, effectKey, (current) => ({
                                         ...current,
-                                        status: "done" as const,
+                                        status: current.mode === "image" ? current.status : ("done" as const),
                                         content: current.mode === "video" ? t("create.status.videoGenerated") : t("create.status.imageGenerated"),
                                         error: undefined,
                                         errorKind: undefined,
@@ -1291,7 +1317,6 @@ export default function CreatePage() {
                                     (item) =>
                                         runtime.applyGenerationConsumerEffect(item, effectKey, (current) => ({
                                             ...current,
-                                            status: "done" as const,
                                             content: t("create.status.imageGenerated"),
                                             ...(resultUrls.length ? { resultUrls: Array.from(new Set([...(current.resultUrls || []), ...resultUrls])) } : {}),
                                             ...(resultStorageKeys.length ? { resultStorageKeys: Array.from(new Set([...(current.resultStorageKeys || []), ...resultStorageKeys])) } : {}),
@@ -1301,21 +1326,31 @@ export default function CreatePage() {
                             { signal: requestLifecycle.signal },
                         );
                         const urls = runtime.generationTaskMaterializedUrls(materialized);
-                        if (!urls.length) throw new Error(t("create.page.imageResultUnavailable"));
-                        return urls;
+                        const storageKeys = runtime.generationTaskMaterializedStorageKeys(materialized);
+                        if (!urls.length && !storageKeys.length) throw new Error(t("create.page.imageResultUnavailable"));
+                        return { urls, storageKeys };
                     }),
                 );
-                const resultUrls = storedImages.flatMap((entry) => (entry.status === "fulfilled" ? entry.value : []));
+                const results = storedImages.flatMap((entry) => (entry.status === "fulfilled" ? [entry.value] : []));
+                const resultUrls = results.flatMap(({ urls }) => urls);
+                const resultStorageKeys = results.flatMap(({ storageKeys }) => storageKeys);
                 const resourceFailures = storedImages.filter((entry): entry is PromiseRejectedResult => entry.status === "rejected");
                 const failedCount = taskFailures.length + resourceFailures.length;
-                if (!resultUrls.length) {
-                    // 只要有一张图是“页面没跟上”而不是后端确认失败，就交给恢复监听继续跟进，而不是整条判失败。
-                    const reasons = [...taskFailures, ...resourceFailures].map((entry) => entry.reason);
-                    const reason = reasons.find((candidate) => !runtime.isGenerationTaskTerminalError(candidate)) ?? reasons[0];
+                const reasons = [...taskFailures, ...resourceFailures].map((entry) => entry.reason);
+                const interrupted = reasons.find((reason) => !runtime.isGenerationTaskTerminalError(reason));
+                if (interrupted || !results.length) {
+                    // 一张图连接中断时，已返回的图片也不能让整批任务提前结束。
+                    const reason = interrupted ?? reasons[0];
                     throw reason instanceof Error ? reason : new Error(t("create.page.noImageResult"));
                 }
-                if (failedCount) toast.warning(t("create.page.imagesPartiallyGenerated", { done: resultUrls.length, failed: failedCount }));
-                updateOriginAssistant((item) => ({ ...item, content: failedCount ? t("create.status.imagesPartiallyGenerated", { done: resultUrls.length, failed: failedCount }) : t("create.status.imageGenerated") }));
+                const done = resultStorageKeys.length || resultUrls.length;
+                if (failedCount) toast.warning(t("create.page.imagesPartiallyGenerated", { done, failed: failedCount }));
+                updateOriginAssistant((item) => ({
+                    ...item,
+                    content: failedCount ? t("create.status.imagesPartiallyGenerated", { done, failed: failedCount }) : t("create.status.imageGenerated"),
+                    ...(resultUrls.length ? { resultUrls: Array.from(new Set([...(item.resultUrls || []), ...resultUrls])) } : {}),
+                    ...(resultStorageKeys.length ? { resultStorageKeys: Array.from(new Set([...(item.resultStorageKeys || []), ...resultStorageKeys])) } : {}),
+                }));
             } else {
                 const result = await runtime.runGenerationOperationOnce(retryContext?.clientOperationId, () =>
                     runtime.runBackendGenerationTask({
@@ -1742,10 +1777,18 @@ export default function CreatePage() {
         },
     };
 
+    const showHistorySyncBanner = historySync.phase === "error" || historySync.phase === "conflict" || Boolean(historySync.unresolvedCount) || Boolean(historySync.message);
+    const historyTrigger = (
+        <button type="button" className="creation-history-entry" aria-label={t("create.page.viewHistory")} aria-expanded={historyOpen} onClick={() => setHistoryOpen(true)}>
+            <History aria-hidden="true" />
+            <span>{t("create.history.title")}</span>
+        </button>
+    );
+
     return (
         <>
             <div className="creation-home relative flex h-full min-h-0 flex-col overflow-hidden">
-                <p role="status" aria-live="polite" className="mx-auto px-4 py-1 text-xs text-foreground/55">
+                <p role="status" aria-live="polite" className={showHistorySyncBanner ? "relative z-10 mx-auto px-4 py-1 text-xs text-foreground/55" : "sr-only"}>
                     <span title={historySync.message}>{t(`create.historySync.${historySync.phase}`)}</span>
                     {historySync.message ? <span> · {historySync.message}</span> : null}
                     {historySync.phase === "error" ? (
@@ -1756,7 +1799,7 @@ export default function CreatePage() {
                     <CreationHistoryConflicts key={activeConversationScope} session={historySessionRef.current} status={historySync} busy={busy} />
                 </p>
                 {conversationStorageError ? (
-                    <p role="status" className="mx-auto mb-3 max-w-3xl px-4 text-xs text-foreground/55">
+                    <p role="status" className="relative z-10 mx-auto mb-3 max-w-3xl px-4 text-xs text-foreground/55">
                         本地历史读取失败，当前会话仍保留。 {conversationStorageError}{" "}
                         <button
                             type="button"
@@ -1797,27 +1840,27 @@ export default function CreatePage() {
                                             returnToComposer();
                                         }}
                                     />
-                                    <button type="button" aria-label="返回顶部" onClick={returnToComposer}>
-                                        <ArrowUp aria-hidden="true" />
-                                        <span>返回顶部</span>
-                                    </button>
+                                    <Tooltip title={t("create.page.expandComposer")}>
+                                        <button type="button" aria-label={t("create.page.expandComposer")} onClick={returnToComposer}>
+                                            <Maximize2 />
+                                        </button>
+                                    </Tooltip>
                                 </motion.div>
                             ) : null}
                         </AnimatePresence>
-                        <main ref={threadScrollRef} onScroll={handleThreadScroll} className="creation-home-scroll creation-scrollbar">
-                            {!workspaceTeamId && <CreationInspirationTunnel mode={mode} hidden={launchpadCondensed} enabled={userSessionHydrated} onUseInspiration={(item) => startPrompt(item.mode, fillablePrompt(item))} />}
+                        <main ref={threadScrollRef} onScroll={handleThreadScroll} className="creation-home-scroll creation-scrollbar relative z-10">
                             <section ref={launchpadRef} className="creation-launchpad" aria-label={t("create.page.launchpadLabel")}>
                                 <header className="creation-start-heading">
-                                    <h1 className="sr-only">{themeHomeHeading || t("create.page.heading", { brand: brandName })}</h1>
-                                    <button type="button" className="creation-history-entry" aria-label={t("create.page.viewHistory")} aria-expanded={historyOpen} onClick={() => setHistoryOpen(true)}>
-                                        <History aria-hidden="true" />
-                                        <span>{t("create.history.title")}</span>
-                                    </button>
+                                    <div>
+                                        <h1>{themeHomeHeading || t("create.page.heading", { brand: brandName })}</h1>
+                                        <p>{t("create.page.subheading")}</p>
+                                    </div>
                                 </header>
                                 <div className={cn("creation-composer-stage is-home-mode", agentMode && "is-agent-mode")}>
                                     <CreationModeCard
                                         mode={mode}
                                         agentActive={agentMode}
+                                        headerAction={historyTrigger}
                                         onAgentSelect={() => setAgentMode(true)}
                                         onModeChange={(next) => {
                                             setAgentMode(false);
@@ -1833,76 +1876,66 @@ export default function CreatePage() {
                                         )}
                                     </CreationModeCard>
                                 </div>
-                                {!workspaceTeamId && (
-                                    <CreationEmptySuggest
-                                        onStartPrompt={startPrompt}
-                                        onOpenLibrary={() => {
-                                            if (!requireCreationLogin()) return;
-                                            setAgentMode(false);
-                                            selectMode("image");
-                                            openLibrary();
-                                        }}
-                                    />
-                                )}
                             </section>
-                            {!workspaceTeamId && <PersonalSpaceCreditOverview />}
-                            <CreationRecentCanvases onRequireLogin={() => openAuth()} />
                             {!workspaceTeamId && (
-                                <>
-                                    <div className="creation-inspiration-switch">
-                                        <h2>精选灵感</h2>
-                                        <Segmented
-                                            value={inspirationView}
-                                            onChange={setInspirationView}
-                                            options={[
-                                                { label: "画布灵感", value: "canvas" },
-                                                { label: "单次创作灵感", value: "prompt" },
-                                            ]}
-                                        />
-                                    </div>
-                                    {inspirationView === "canvas" ? (
-                                        userSessionHydrated ? (
-                                            <CreationFeaturedWorks showHeading={false} creationMode={mode} onUseInspiration={(item) => startPrompt(item.mode, fillablePrompt(item))} />
-                                        ) : (
-                                            <div className="creation-inspiration-load-status">
-                                                <span role="status">正在加载画布灵感…</span>
-                                            </div>
-                                        )
-                                    ) : (
-                                        <>
-                                            <Suspense
-                                                fallback={
-                                                    <div className="creation-hall-loading" role="status">
-                                                        {t("create.page.hallLoading")}
-                                                    </div>
-                                                }
-                                            >
-                                                <InspirationHall embedded creationMode={mode} onUse={(item) => startPrompt(item.mode, fillablePrompt(item))} />
-                                            </Suspense>
-                                        </>
-                                    )}
-                                    {inspirationSourcesVisible ? (
-                                        <div className="creation-source-notice">
-                                            <details>
-                                                <summary>{t("create.page.sourcesSummary")}</summary>
-                                                {declaredInspirationSources().map((source) => (
-                                                    <p key={source.name ?? source.label}>
-                                                        {source.notice}
-                                                        {source.repository ? (
-                                                            <>
-                                                                {" "}
-                                                                <a href={source.repository} target="_blank" rel="noreferrer">
-                                                                    {source.name} · {source.license}
-                                                                </a>
-                                                            </>
-                                                        ) : null}
-                                                    </p>
-                                                ))}
-                                            </details>
-                                        </div>
-                                    ) : null}
-                                </>
+                                <CreationEmptySuggest
+                                    onStartPrompt={startPrompt}
+                                    onRequireLogin={() => openAuth()}
+                                    onOpenLibrary={() => {
+                                        if (!requireCreationLogin()) return;
+                                        setAgentMode(false);
+                                        selectMode("image");
+                                        openLibrary();
+                                    }}
+                                />
                             )}
+                            {workspaceTeamId ? <CreationRecentCanvases onRequireLogin={() => openAuth()} /> : null}
+                            {!workspaceTeamId && effectiveHomeHallMode === "both" ? (
+                                <div className="mx-auto mt-8 flex w-[min(1180px,100%)] items-center justify-between gap-3">
+                                    <SegmentedControl
+                                        ariaLabel="切换发现广场与灵感大厅"
+                                        value={bothActiveHall}
+                                        onChange={(value) => setBothActiveHall(value as "discover" | "inspirations")}
+                                        options={[
+                                            { label: "发现广场 · 画布模板", value: "discover" },
+                                            { label: "灵感大厅 · 提示词库", value: "inspirations" },
+                                        ]}
+                                    />
+                                </div>
+                            ) : null}
+                            <Suspense
+                                fallback={
+                                    <div className="creation-hall-loading" role="status">
+                                        {t("create.page.hallLoading")}
+                                    </div>
+                                }
+                            >
+                                {!workspaceTeamId && (effectiveHomeHallMode === "discover" || (effectiveHomeHallMode === "both" && bothActiveHall === "discover")) ? <DiscoverHall /> : null}
+                                {!workspaceTeamId && (effectiveHomeHallMode === "inspirations" || (effectiveHomeHallMode === "both" && bothActiveHall === "inspirations")) ? (
+                                    <InspirationHall onUse={(item) => startPrompt(item.mode, fillablePrompt(item))} />
+                                ) : null}
+                            </Suspense>
+                            {!workspaceTeamId && <PersonalSpaceCreditOverview />}
+                            {inspirationSourcesVisible && (effectiveHomeHallMode === "inspirations" || (effectiveHomeHallMode === "both" && bothActiveHall === "inspirations")) ? (
+                                <div className="creation-source-notice">
+                                    <details>
+                                        <summary>{t("create.page.sourcesSummary")}</summary>
+                                        {declaredInspirationSources().map((source) => (
+                                            <p key={source.name ?? source.label}>
+                                                {source.notice}
+                                                {source.repository ? (
+                                                    <>
+                                                        {" "}
+                                                        <a href={source.repository} target="_blank" rel="noreferrer">
+                                                            {source.name} · {source.license}
+                                                        </a>
+                                                    </>
+                                                ) : null}
+                                            </p>
+                                        ))}
+                                    </details>
+                                </div>
+                            ) : null}
                         </main>
                     </>
                 ) : (

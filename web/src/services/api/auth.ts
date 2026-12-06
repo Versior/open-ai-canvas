@@ -547,6 +547,10 @@ export function getSystemChannels() {
     return http.get<{ channels: ModelChannel[] }>("/channels/system");
 }
 
+export function getPublicHomeHallConfig() {
+    return http.get<{ homeHallMode: FeatureAvailability["homeHallMode"]; inspirationSourcesVisible: boolean }>("/public/home-hall", { session: "public" });
+}
+
 export function getFeatureAvailability(signal?: AbortSignal) {
     return http.get<{ features: FeatureAvailability }>("/features", { signal });
 }
@@ -581,6 +585,7 @@ export function updateAdminFeatureAvailability(
             | "videoReplicationEnabled"
             | "socialVideoImportEnabled"
             | "interiorEnabled"
+            | "homeHallMode"
         >
     >,
 ) {

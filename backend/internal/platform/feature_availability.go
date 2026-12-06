@@ -33,7 +33,20 @@ const (
 	FeatureVideoReplication      = "videoReplication"
 	FeatureSocialVideoImport     = "socialVideoImport"
 	FeatureInterior              = "interior"
+
+	HomeHallModeInspirations = "inspirations"
+	HomeHallModeDiscover     = "discover"
+	HomeHallModeBoth         = "both"
 )
+
+func IsValidHomeHallMode(mode string) bool {
+	switch strings.TrimSpace(mode) {
+	case HomeHallModeInspirations, HomeHallModeDiscover, HomeHallModeBoth:
+		return true
+	default:
+		return false
+	}
+}
 
 type FeatureAvailability struct {
 	WelcomeEnabled               bool `json:"welcomeEnabled"`
@@ -54,8 +67,9 @@ type FeatureAvailability struct {
 	EcommerceStudioEnabled       bool `json:"ecommerceStudioEnabled"`
 	VideoReplicationEnabled      bool `json:"videoReplicationEnabled"`
 	// SocialVideoImportEnabled 管粘贴短视频分享链接导入（画布粘贴和视频复刻共用）。
-	SocialVideoImportEnabled bool `json:"socialVideoImportEnabled"`
-	InteriorEnabled          bool `json:"interiorEnabled"`
+	SocialVideoImportEnabled bool   `json:"socialVideoImportEnabled"`
+	InteriorEnabled          bool   `json:"interiorEnabled"`
+	HomeHallMode             string `json:"homeHallMode"`
 }
 
 type PublicFeatureAvailability struct {
@@ -87,6 +101,7 @@ func DefaultFeatureAvailability() FeatureAvailability {
 		VideoReplicationEnabled:      true,
 		SocialVideoImportEnabled:     true,
 		InteriorEnabled:              false,
+		HomeHallMode:                 HomeHallModeInspirations,
 	}
 }
 
@@ -112,6 +127,16 @@ func (s *Service) UpdateFeatureAvailability(actor *model.User, value FeatureAvai
 	current, before, err := s.readFeatureAvailability()
 	if err != nil {
 		return nil, err
+	}
+	if strings.TrimSpace(value.HomeHallMode) == "" {
+		value.HomeHallMode = before.HomeHallMode
+		if !IsValidHomeHallMode(value.HomeHallMode) {
+			value.HomeHallMode = HomeHallModeInspirations
+		}
+	} else if !IsValidHomeHallMode(value.HomeHallMode) {
+		return nil, kernel.BadAuthRequest("首页发现板块模式无效")
+	} else {
+		value.HomeHallMode = strings.TrimSpace(value.HomeHallMode)
 	}
 	encoded, err := json.Marshal(value)
 	if err != nil {
@@ -245,6 +270,9 @@ func (s *Service) readFeatureAvailability() (*model.SystemSetting, FeatureAvaila
 	value := DefaultFeatureAvailability()
 	if strings.TrimSpace(setting.ValueJSON) == "" || json.Unmarshal([]byte(setting.ValueJSON), &value) != nil {
 		return nil, FeatureAvailability{}, errors.New("功能开放配置格式无效")
+	}
+	if !IsValidHomeHallMode(value.HomeHallMode) {
+		value.HomeHallMode = HomeHallModeInspirations
 	}
 	return setting, value, nil
 }

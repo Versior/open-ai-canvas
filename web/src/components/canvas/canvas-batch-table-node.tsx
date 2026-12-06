@@ -28,6 +28,7 @@ import { sameBatchReferenceNode } from "@/lib/canvas/canvas-batch-row-equality";
 import { CanvasFunctionGenerationSettings } from "./canvas-function-generation-settings";
 import { CanvasFunctionTextAssist } from "./canvas-function-text-assist";
 import { useEffectiveConfig } from "@/stores/use-config-store";
+import { CANVAS_SCREEN_CONTROL_INVERSE_SCALE, CANVAS_SCREEN_CONTROL_SCALE, registerCanvasScreenControl } from "@/lib/canvas/canvas-live-viewport";
 import "./canvas-function-card.css";
 
 type ReferenceCell = { rowId: string; columnIndex: number };
@@ -848,45 +849,22 @@ function BatchChoiceGroup({
     );
 }
 
-function BatchReferenceHandles({
-    columns,
-    theme,
-    onConnectStart,
-    onConnectDrop,
-}: {
-    columns: ReturnType<typeof batchReferenceColumns>;
-    theme: CanvasTheme;
-    onConnectStart: (event: ReactPointerEvent, handleId: string) => void;
-    onConnectDrop?: (event: ReactPointerEvent, handleId: string) => void;
-}) {
-    const commonStyle = { left: 0, width: 36, height: 36, transform: "translate(-50%, -50%)", transformOrigin: "center" };
+function BatchReferenceHandles({ columns, theme, onConnectStart, onConnectDrop }: { columns: ReturnType<typeof batchReferenceColumns>; theme: CanvasTheme; onConnectStart: (event: ReactPointerEvent, handleId: string) => void; onConnectDrop?: (event: ReactPointerEvent, handleId: string) => void }) {
     return (
         <>
             {columns.map((column, index) => (
-                <BatchReferenceHandle key={column.id} column={column} index={index} theme={theme} commonStyle={commonStyle} onConnectStart={onConnectStart} onConnectDrop={onConnectDrop} />
+                <BatchReferenceHandle key={column.id} column={column} index={index} theme={theme} onConnectStart={onConnectStart} onConnectDrop={onConnectDrop} />
             ))}
         </>
     );
 }
 
-function BatchReferenceHandle({
-    column,
-    index,
-    theme,
-    commonStyle,
-    onConnectStart,
-    onConnectDrop,
-}: {
-    column: { id: string; label: string };
-    index: number;
-    theme: CanvasTheme;
-    commonStyle: { left: number; width: number; height: number; transform: string; transformOrigin: string };
-    onConnectStart: (event: ReactPointerEvent, handleId: string) => void;
-    onConnectDrop?: (event: ReactPointerEvent, handleId: string) => void;
-}) {
+function BatchReferenceHandle({ column, index, theme, onConnectStart, onConnectDrop }: { column: { id: string; label: string }; index: number; theme: CanvasTheme; onConnectStart: (event: ReactPointerEvent, handleId: string) => void; onConnectDrop?: (event: ReactPointerEvent, handleId: string) => void }) {
+    const buttonRef = useRef<HTMLButtonElement>(null);
     const [hovered, setHovered] = useState(false);
     const [offset, setOffset] = useState({ x: 0, y: 0 });
     const handleId = batchReferenceHandleId(column.id);
+    useLayoutEffect(() => registerCanvasScreenControl(buttonRef.current), []);
     const reset = useCallback(() => {
         setHovered(false);
         setOffset({ x: 0, y: 0 });
@@ -901,11 +879,18 @@ function BatchReferenceHandle({
     return (
         <Tooltip title={`${column.label} · 按列填充：一张图供各行共用，多张图按顺序分配；也可直接连到目标格`} placement="left">
             <button
+                ref={buttonRef}
                 type="button"
                 data-icon-only
                 aria-label={`${column.label}连线点`}
-                className="group absolute z-[var(--node-z-handle)] grid place-items-center rounded-full outline-none"
-                style={{ ...commonStyle, top: BATCH_REFERENCE_HANDLE_TOP + index * BATCH_REFERENCE_HANDLE_GAP, cursor: "crosshair" }}
+                className="group absolute left-0 z-[var(--node-z-handle)] cursor-crosshair rounded-full outline-none"
+                style={{
+                    top: BATCH_REFERENCE_HANDLE_TOP + index * BATCH_REFERENCE_HANDLE_GAP,
+                    width: 36,
+                    // 缩小时按相邻端口间距分配命中范围，避免重叠抢占。
+                    height: `min(36px, calc(${BATCH_REFERENCE_HANDLE_GAP}px / ${CANVAS_SCREEN_CONTROL_INVERSE_SCALE}))`,
+                    transform: `translate(-50%, -50%) ${CANVAS_SCREEN_CONTROL_SCALE}`,
+                }}
                 onPointerEnter={(event) => {
                     setHovered(true);
                     update(event);
@@ -922,7 +907,7 @@ function BatchReferenceHandle({
                 }}
             >
                 <span
-                    className="grid size-[18px] place-items-center rounded-full border text-[var(--fs-label)] font-semibold shadow-sm transition-transform duration-150 group-hover:brightness-110 group-focus-visible:ring-2 group-focus-visible:ring-current"
+                    className="pointer-events-none absolute left-1/2 top-1/2 grid size-[18px] -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border text-[var(--fs-label)] font-semibold shadow-sm transition-transform duration-150 group-hover:brightness-110 group-focus-visible:ring-2 group-focus-visible:ring-current"
                     style={{ transform: `translate(${offset.x}px, ${offset.y}px) scale(${hovered ? 1.06 : 1})`, background: theme.node.panel, borderColor: theme.accent.primary, color: theme.accent.primary }}
                 >
                     {index + 1}

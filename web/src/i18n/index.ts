@@ -6,9 +6,10 @@ import { DEFAULT_LOCALE, type AppLocale } from "./locales";
 import zhCN from "./catalogs/zh-CN";
 import { personalAppearanceMessages } from "./personal-appearance-messages";
 import { personalAvatarMessages } from "./personal-avatar-messages";
+import { membershipMessages } from "./membership-messages";
 
 function translation(locale: AppLocale, catalog: object) {
-    return { ...catalog, personalAppearance: personalAppearanceMessages[locale], personalAvatar: personalAvatarMessages[locale] };
+    return { ...catalog, personalAppearance: personalAppearanceMessages[locale], personalAvatar: personalAvatarMessages[locale], membership: membershipMessages[locale] };
 }
 
 const loaders = {

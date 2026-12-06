@@ -51,6 +51,7 @@ func TestPostgresChannelWebsiteMigrationUpgradesVersion103(t *testing.T) {
 
 	// Upstream v96 maps to canonical v103. Build its physical schema and
 	// migration ledger before removing the not-yet-migrated website column.
+	createPreMembershipTables(t, db)
 	if err := db.AutoMigrate(&schemaMigration{}, &model.ModelChannel{}, &model.ChannelModel{}, &model.ChannelModelPriceTier{}); err != nil {
 		t.Fatal(err)
 	}

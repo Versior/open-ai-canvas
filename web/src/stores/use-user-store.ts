@@ -31,6 +31,8 @@ export type RuntimeLimits = {
     recycleBinRetentionDays?: number;
 };
 
+export type HomeHallMode = "inspirations" | "discover" | "both";
+
 export type FeatureAvailability = {
     welcomeEnabled: boolean;
     shortDramaEnabled: boolean;
@@ -51,6 +53,7 @@ export type FeatureAvailability = {
     /** 粘贴短视频分享链接导入（画布粘贴和视频复刻共用）。 */
     socialVideoImportEnabled: boolean;
     interiorEnabled: boolean;
+    homeHallMode: HomeHallMode;
     configured?: boolean;
     updatedBy?: string;
     updatedAt?: string;
@@ -75,6 +78,7 @@ export const defaultFeatureAvailability: FeatureAvailability = {
     videoReplicationEnabled: true,
     socialVideoImportEnabled: true,
     interiorEnabled: false,
+    homeHallMode: "inspirations",
 };
 
 type UserStore = {

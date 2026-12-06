@@ -33,9 +33,10 @@ import type { GenerationTask } from "@/services/api/task-center";
 import { currentEffectiveConfig, useConfigStore, useEffectiveConfig } from "@/stores/use-config-store";
 import type { Asset } from "@/stores/use-asset-store";
 import { CanvasNodeType, type CanvasBatchInputSnapshot, type CanvasConnection, type CanvasNodeData, type CanvasNodeMetadata } from "@/types/canvas";
+import { workspaceTeamId } from "@/lib/workspace-routes";
 
 import { executeImageGeneration } from "./canvas-image-generation-executor";
-import { executeAudioGeneration, executeVideoGeneration } from "./canvas-media-generation-executors";
+import { executeAudioGeneration, executeVideoDraftUpgrade, executeVideoGeneration } from "./canvas-media-generation-executors";
 import { executeTextGeneration } from "./canvas-text-generation-executor";
 
 type UseCanvasGenerationExecutorOptions = {
@@ -70,6 +71,7 @@ export type CanvasNodeGenerationOptions = {
     onTaskUpdate?: (task: GenerationTask) => void;
     onPreflightFailure?: (message: string) => void;
     skipDuplicateConfirmation?: boolean;
+    videoDraftFinalResolution?: string;
     inputSnapshot?: CanvasBatchInputSnapshot;
 };
 
@@ -126,6 +128,10 @@ export function useCanvasGenerationExecutor({
                         throw new DOMException("Account changed during generation", "AbortError");
                     };
                     assertUserScope();
+                    if (workspaceTeamId && mode !== "text") {
+                        message.info("团队空间当前仅支持文本生成，图片和视频模型暂不可用");
+                        return;
+                    }
                     const sourceNode = nodesRef.current.find((node) => node.id === nodeId);
                     const failPreflight = (error: unknown) => {
                         const failure = generationFailureMetadata(error, prompt);
@@ -193,6 +199,28 @@ export function useCanvasGenerationExecutor({
                     }
                     if (!isAiConfigReady(generationConfig, generationConfig.model)) {
                         navigateToSettings({ continueCreation: true });
+                        return;
+                    }
+                    if (mode === "video" && options?.videoDraftFinalResolution) {
+                        const draftTaskId = sourceNode?.metadata?.videoDraftSourceTaskId?.trim();
+                        if (sourceNode?.metadata?.videoDraftStage !== "draft_ready" || !draftTaskId || sourceNode.metadata.locked) {
+                            message.warning("当前样片无法生成成片");
+                            return;
+                        }
+                        const controller = startGenerationRequest(nodeId, nodeId, nodeId, options?.controller);
+                        setRunningNodeId(nodeId);
+                        try {
+                            await executeVideoDraftUpgrade(
+                                { nodeId, generationConfig, sourceNode, controller, projectId, taskContext: options?.context, setNodes, bindGenerationTask, applyGenerationTaskResult, showError: (content) => message.error(content) },
+                                draftTaskId,
+                                options.videoDraftFinalResolution,
+                            );
+                        } catch (error) {
+                            if (!isGenerationCanceled(error)) message.error(generationErrorMessage(error));
+                        } finally {
+                            finishGenerationRequest(nodeId, controller);
+                            setRunningNodeId(null);
+                        }
                         return;
                     }
 
@@ -353,7 +381,7 @@ export function useCanvasGenerationExecutor({
                             mode,
                             prompt: effectivePrompt,
                             model: generationConfig.model,
-                            options: modelRequestOptions(generationConfig, mode),
+                            options: { ...modelRequestOptions(generationConfig, mode), ...(generationConfig.videoDraftMode ? { draft: true } : {}) },
                             workflow:
                                 generationConfig.taskWorkflowProvider && generationConfig.taskWorkflowProvider !== "model"
                                     ? {
@@ -381,7 +409,7 @@ export function useCanvasGenerationExecutor({
                             promptTemplateVariables: sourceNode?.metadata?.promptTemplateVariables,
                             context: generationContext,
                         });
-                        const duplicateConfirmationRequired = !options?.skipDuplicateConfirmation && !options?.retryContext && sourceNode?.metadata?.lastGenerationRequestFingerprint === requestFingerprint;
+                        const duplicateConfirmationRequired = !generationConfig.videoDraftMode && !options?.skipDuplicateConfirmation && !options?.retryContext && sourceNode?.metadata?.lastGenerationRequestFingerprint === requestFingerprint;
                         if (duplicateConfirmationRequired && !(await confirmDuplicateSubmission())) {
                             return;
                         }

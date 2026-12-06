@@ -9,6 +9,7 @@ import { Check, Clapperboard, Expand, Film, Grid3X3, Image as ImageIcon, ListTre
 import { CanvasResourceMentionTextarea } from "@/components/canvas/canvas-resource-mention-textarea";
 import { StoryboardAssetsCell } from "@/components/canvas/storyboard-assets-cell";
 import { ModelPicker } from "@/components/model-picker";
+import { CANVAS_SCREEN_CONTROL_SCALE, registerCanvasScreenControl } from "@/lib/canvas/canvas-live-viewport";
 import { buildGenerationConfig } from "@/lib/canvas/canvas-project-generation";
 import type { CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
 import { type CanvasStoryboardPipelineProgress } from "@/lib/canvas/canvas-storyboard-progress";
@@ -35,7 +36,6 @@ export function CanvasScriptNodeContent({
     nodes,
     batch,
     pipeline,
-    scale,
     mentionReferences,
     onOpen,
     onCreateImageNodes,
@@ -66,7 +66,6 @@ export function CanvasScriptNodeContent({
     nodes: CanvasNodeData[];
     batch?: CanvasGenerationBatch;
     pipeline: CanvasStoryboardPipelineProgress;
-    scale: number;
     mentionReferences: CanvasResourceReference[];
     onOpen: () => void;
     onCreateImageNodes: () => void;
@@ -111,8 +110,7 @@ export function CanvasScriptNodeContent({
     }, [node.id]);
     const composerHeightChangeRef = useRef(onComposerHeightChange);
     const reportedComposerHeightRef = useRef<number | null>(null);
-    const { scale: contentScale, composerHeight, tableHeight } = storyboardLayout(useCanvasVisualNode(node));
-    const handleScale = scale * contentScale;
+    const { composerHeight, tableHeight } = storyboardLayout(useCanvasVisualNode(node));
     const totalDuration = rows.reduce((sum, row) => sum + (Number(row.durationSeconds) || 0), 0);
     const shotDuration = node.metadata?.storyboardShotDuration || "auto";
     const shotCount = node.metadata?.storyboardShotCount || "auto";
@@ -428,7 +426,7 @@ export function CanvasScriptNodeContent({
                         onClick={submitPrompt}
                     />
                 </div>
-                <RowHandle side="left" top={composerHeight / 2} scale={handleScale} tone="idle" theme={theme} title="连接文本节点作为项目设定" onPointerDown={(event) => onConnectStart(event, "context", "target")} />
+                <RowHandle side="left" top={composerHeight / 2} tone="idle" theme={theme} title="连接文本节点作为项目设定" onPointerDown={(event) => onConnectStart(event, "context", "target")} />
             </div>
             {rows.map((row, index) => {
                 const top = storyboardRowTop(index, scrollTop);
@@ -438,7 +436,6 @@ export function CanvasScriptNodeContent({
                         <RowHandle
                             side="left"
                             top={top}
-                            scale={handleScale}
                             tone={batchItemTone(batchItemByRowId.get(row.id)) || row.status}
                             theme={theme}
                             title={`镜头 ${row.shotNumber} 输入连接点`}
@@ -447,7 +444,6 @@ export function CanvasScriptNodeContent({
                         <RowHandle
                             side="right"
                             top={top}
-                            scale={handleScale}
                             tone={batchItemTone(batchItemByRowId.get(row.id)) || row.status}
                             theme={theme}
                             title={`镜头 ${row.shotNumber} 输出连接点`}
@@ -504,7 +500,6 @@ function HeaderCell({ children, borderColor, align = "left" }: { children: React
 function RowHandle({
     side,
     top,
-    scale,
     tone,
     theme,
     title,
@@ -512,21 +507,20 @@ function RowHandle({
 }: {
     side: "left" | "right";
     top: number;
-    scale: number;
     tone?: StoryboardRow["status"];
     theme: (typeof canvasThemes)[keyof typeof canvasThemes];
     title?: string;
     onPointerDown: (event: ReactPointerEvent) => void;
 }) {
     const color = tone === "loading" ? theme.accent.primary : tone === "error" ? theme.accent.danger : tone === "success" ? theme.node.activeStroke : theme.node.muted;
-    const inverseHitScale = 1 / Math.max(scale, 0.05);
     return (
         <button
+            ref={registerCanvasScreenControl}
             type="button"
             aria-label={title || `${side === "left" ? "输入" : "输出"}连接点`}
             title={title || `${side === "left" ? "引入参考" : "连接到图片、视频或生成节点"}`}
             className={`canvas-connection-handle absolute z-[var(--node-z-handle)] flex -translate-y-1/2 cursor-pointer items-center justify-center rounded-full outline-none focus-visible:ring-2 ${side === "left" ? "left-0 -translate-x-1/2" : "right-0 translate-x-1/2"}`}
-            style={{ top, width: 32 * inverseHitScale, height: 32 * inverseHitScale, "--tw-ring-color": theme.accent.primary } as CSSProperties}
+            style={{ top, width: 32, height: 32, transform: CANVAS_SCREEN_CONTROL_SCALE, "--tw-ring-color": theme.accent.primary } as CSSProperties}
             onPointerDown={onPointerDown}
         >
             <span className="block size-2.5 rounded-full border-2 shadow-sm transition-opacity duration-150 hover:opacity-80" style={{ boxSizing: "border-box", borderColor: theme.node.panel, background: color }} />

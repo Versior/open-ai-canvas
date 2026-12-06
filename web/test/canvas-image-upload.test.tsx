@@ -571,6 +571,7 @@ test("所有资源渲染真实百分比，100% 仍等待保存，磨砂渐淡但
 });
 
 test("短剧关联顶栏链接回短剧制作台，且不再有旧电商画布的模式切换和模特库入口", async () => {
+    if (!("__APP_VERSION__" in globalThis)) Object.defineProperty(globalThis, "__APP_VERSION__", { configurable: true, value: "test" });
     const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
     const { MemoryRouter } = await import("react-router");
     const { CanvasProjectHeading, CanvasTopBar } = await import("../src/pages/canvas/canvas-project-top-bar");

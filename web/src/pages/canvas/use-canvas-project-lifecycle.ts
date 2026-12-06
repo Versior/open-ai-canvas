@@ -165,13 +165,26 @@ export function useCanvasProjectLifecycle({
             observedContentRef.current = snapshot;
             chatSessionsRef.current = snapshot.chatSessions;
             activeChatIdRef.current = snapshot.activeChatId;
+            const rawViewport = targetProject.viewport;
+            const safeViewport =
+                rawViewport &&
+                typeof rawViewport === "object" &&
+                typeof rawViewport.x === "number" &&
+                Number.isFinite(rawViewport.x) &&
+                typeof rawViewport.y === "number" &&
+                Number.isFinite(rawViewport.y) &&
+                typeof rawViewport.k === "number" &&
+                Number.isFinite(rawViewport.k) &&
+                rawViewport.k > 0
+                    ? rawViewport
+                    : { x: 0, y: 0, k: 1 };
             nodesRef.current = snapshot.nodes;
             connectionsRef.current = snapshot.connections;
             // 缓存秒开后，云端内容回填不能覆盖首次居中或用户刚调整的视角。
             if (restoredViewportProjectRef.current !== projectId) {
                 restoredViewportProjectRef.current = projectId;
-                viewportRef.current = targetProject.viewport;
-                setViewport(targetProject.viewport);
+                viewportRef.current = safeViewport;
+                setViewport(safeViewport);
             }
             setNodes(snapshot.nodes);
             setConnections(snapshot.connections);

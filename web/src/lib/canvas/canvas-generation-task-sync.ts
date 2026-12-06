@@ -27,6 +27,7 @@ import { composeCanvasImageLayerGroup, decodeAndComposeImageLayers, inspectImage
 import { patchImageLayerBackground } from "@/services/canvas-image-layer-source";
 import { imageLayerTargetName } from "@/lib/canvas/canvas-image-layer-plan";
 import { canvasResultTool, generationTaskInput, resetGenerationTaskMetadata } from "@/lib/canvas/canvas-task-state";
+import { formatVideoResolutionLabel } from "@/lib/video-generation-options";
 import { CanvasNodeType, type CanvasGenerationMode, type CanvasNodeData, type CanvasNodeMetadata } from "@/types/canvas";
 
 export { generationTaskInput };
@@ -258,6 +259,19 @@ export async function buildGenerationTaskNodeResult(node: CanvasNodeData, task: 
     if (mode === "video") {
         if (!result.video?.storageKey && !result.video?.dataUrl) throw new Error("后端任务没有返回视频");
         const video = result.video.storageKey ? await resolveGeneratedStoredVideo({ ...result.video, storageKey: result.video.storageKey }) : await storeGeneratedVideo({ url: result.video.dataUrl, mimeType: result.video.mimeType || "video/mp4" });
+        const completion = completedTaskMetadata(task);
+        if (node.metadata?.videoDraftStage === "draft_generating") {
+            const draftTaskId = task.providerRequestId?.trim();
+            completion.videoDraftStage = "draft_ready";
+            completion.videoDraftSourceTaskId = draftTaskId ? task.id : undefined;
+            completion.videoDraftResolution = node.metadata.vquality;
+            completion.taskStage = draftTaskId ? "样片已完成" : "样片已完成，缺少成片所需的上游任务 ID";
+        } else if (node.metadata?.videoDraftStage === "final_generating") {
+            completion.videoDraftStage = "final_ready";
+            completion.videoDraftSourceTaskId = undefined;
+            completion.videoDraftResolution = undefined;
+            completion.taskStage = `${formatVideoResolutionLabel(node.metadata.vquality)} 成片已完成`;
+        }
         const videoSize = video.width && video.height ? preserveImageNodeSize(node, fitNodeSize(video.width, video.height, VIDEO_NODE_MAX_SIZE.width, VIDEO_NODE_MAX_SIZE.height)) : { width: node.width, height: node.height };
         const geometry = node.metadata?.locked
             ? {}
@@ -270,7 +284,7 @@ export async function buildGenerationTaskNodeResult(node: CanvasNodeData, task: 
             ...node,
             type: CanvasNodeType.Video,
             ...geometry,
-            metadata: applyGeneratedMediaResultMetadata(node, videoMetadata(video), { prompt, ...completedTaskMetadata(task) }, task.model),
+            metadata: applyGeneratedMediaResultMetadata(node, videoMetadata(video), { prompt, ...completion }, task.model),
         };
     }
 
