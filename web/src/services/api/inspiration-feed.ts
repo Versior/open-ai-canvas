@@ -6,6 +6,7 @@ export type InspirationFeedEntry = {
     title: string;
     description: string;
     image: string;
+    videoUrl?: string;
     mode: "text" | "image" | "video";
     prompt: string;
     category?: string;
@@ -22,6 +23,8 @@ export type InspirationFeed = {
     entries: InspirationFeedEntry[];
     /** 来源 → 分类码 → 中文名。 */
     categories: Record<string, Record<string, string>>;
+    /** 上游视频条目的播放地址映射（条目 ID → https MP4 URL），用于给静态内容包补全可播视频。 */
+    videoUrls?: Record<string, string>;
     syncedAt?: string;
 };
 

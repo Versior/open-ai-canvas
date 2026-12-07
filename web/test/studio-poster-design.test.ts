@@ -92,7 +92,7 @@ test("逐屏展示内容与依据进入出图，策划模型给的美术蓝图�
     const roles = studioDetailPlanRoles(product);
     const prompt = buildDetailPlanPrompt(product, roles);
     expect(prompt).toContain('"visualFocus"');
-    expect(prompt).not.toContain('"artDirection"');
+    expect(prompt).toContain('"artDirection"');
     expect(prompt).toContain("图片模型直接看商品原图");
     const visual = "先看右侧完整餐椅辨认弧背与坐垫，随后读左侧两行标题，再读同组注解；左四成文字、右六成主图，标题轴线与摄影边界对齐，组间留白，侧光展示轮廓。";
     const elements = "标题和注解就近成组；主图的弧背轮廓引向标题，说明紧邻其依据，深棕字与浅底形成主次，不加无信息职责的色块。";

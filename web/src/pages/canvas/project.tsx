@@ -2707,7 +2707,6 @@ function CanvasViewportPage() {
                 const targetField = pairedTargetField(contentNode.type);
                 return (
                     <PairedRegionEditNodeContent
-                        key={JSON.stringify([contentNode.id, contentNode.metadata?.[targetField], contentNode.metadata?.locked, ...inputs.map((n) => [n.id, n.metadata?.storageKey])])}
                         kind={contentNode.type}
                         node={contentNode}
                         inputs={inputs}

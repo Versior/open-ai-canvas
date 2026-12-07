@@ -101,13 +101,15 @@ export function AssetCard({
         }
         onOpen();
     };
+    const isCompactMeta = !isTrash && asset.kind !== "text" && asset.kind !== "audio";
+    const metaHint = [assetSummaryDetail(asset), asset.source, project !== "未关联项目" ? project : ""].filter(Boolean).join(" · ");
     return (
         <AssetLibraryCard selected={selected} className="assets-content-card">
             <AssetCover asset={asset} selected={selected} isTrash={isTrash} onSelect={onSelect} onOpen={handleCardClick} menuItems={menuItems} arkProgress={arkProgress} />
-            <div className="relative flex flex-1 flex-col">
+            <div className="assets-content-card-meta-wrap">
                 <button type="button" className="asset-collection-body assets-content-card-body text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--workspace-accent)]" onClick={handleCardClick}>
-                    <div className="flex min-w-0 items-center justify-between gap-2">
-                        <h2 className={`truncate text-[var(--fs-body)] font-semibold text-foreground ${!isTrash && onRename ? "pr-8" : ""}`} title={asset.title}>
+                    <div className="assets-content-card-title-row">
+                        <h2 className="assets-content-card-title" title={asset.title}>
                             {asset.title}
                         </h2>
                     </div>
@@ -118,29 +120,35 @@ export function AssetCard({
                         </div>
                     ) : asset.kind === "audio" ? (
                         <AudioAssetSummary asset={asset} />
-                    ) : (
-                        <div className={`asset-collection-summary assets-content-card-summary ${asset.kind === "text" ? "is-text" : ""}`} title={assetSummaryDetail(asset)}>
+                    ) : asset.kind === "text" ? (
+                        <div className="asset-collection-summary assets-content-card-summary is-text" title={assetSummaryDetail(asset)}>
                             {summary}
                         </div>
-                    )}
-                    {asset.source || project !== "未关联项目" ? (
-                        <div className="asset-collection-source assets-content-card-origin">
-                            {asset.source ? <span>{asset.source}</span> : null}
-                            {project !== "未关联项目" ? <span>{project}</span> : null}
-                        </div>
                     ) : null}
-                    <div className="assets-content-card-footer">
-                        <span>
-                            <KindIcon aria-hidden />
-                            {assetKindLabel(asset.kind, asset.category)}
-                        </span>
-                        <time className="asset-collection-date" dateTime={asset.updatedAt}>
-                            {formatAssetTime(asset.updatedAt)}
-                        </time>
-                    </div>
+                    {isCompactMeta ? (
+                        <div className="assets-content-card-footer is-compact" title={metaHint}>
+                            <span className="assets-content-card-spec">
+                                <KindIcon aria-hidden />
+                                <span className="truncate">{summary || assetKindLabel(asset.kind, asset.category)}</span>
+                            </span>
+                            <time className="asset-collection-date" dateTime={asset.updatedAt}>
+                                {formatAssetTime(asset.updatedAt)}
+                            </time>
+                        </div>
+                    ) : (
+                        <div className="assets-content-card-footer">
+                            <span>
+                                <KindIcon aria-hidden />
+                                {assetKindLabel(asset.kind, asset.category)}
+                            </span>
+                            <time className="asset-collection-date" dateTime={asset.updatedAt}>
+                                {formatAssetTime(asset.updatedAt)}
+                            </time>
+                        </div>
+                    )}
                 </button>
                 {!isTrash && onRename ? (
-                    <button type="button" className="product-icon-button absolute right-1 top-1" aria-label={`修改素材名称：${asset.title}`} title="修改名称" onClick={onRename}>
+                    <button type="button" className="product-icon-button assets-card-rename-btn" aria-label={`修改素材名称：${asset.title}`} title="修改名称" onClick={onRename}>
                         <PencilLine className="size-3.5" />
                     </button>
                 ) : null}

@@ -67,6 +67,12 @@ function resetTracking() {
     inflight.clear();
 }
 
+let abortProductHandler: ((productId: string, cancelRemote?: boolean) => void) | undefined;
+
+export function registerStudioProductAbortHandler(handler: (productId: string, cancelRemote?: boolean) => void) {
+    abortProductHandler = handler;
+}
+
 export const useStudioStore = create<StudioStore>((set, get) => {
     function forget(id: string) {
         const timer = timers.get(id);
@@ -241,6 +247,7 @@ export const useStudioStore = create<StudioStore>((set, get) => {
             const scope = get().scope;
             const generation = session;
             if (scope !== getActiveUserScope()) throw new DOMException("账号已切换", "AbortError");
+            abortProductHandler?.(id, true);
             const timer = timers.get(id);
             if (timer) clearTimeout(timer);
             timers.delete(id);
@@ -249,7 +256,13 @@ export const useStudioStore = create<StudioStore>((set, get) => {
             await deleteStudioProduct(id);
             if (session !== generation || scope !== getActiveUserScope()) return;
             forget(id);
-            set((state) => ({ products: state.products.filter((item) => item.id !== id) }));
+            set((state) => {
+                const saveStates = { ...state.saveStates };
+                const saveErrors = { ...state.saveErrors };
+                delete saveStates[id];
+                delete saveErrors[id];
+                return { products: state.products.filter((item) => item.id !== id), saveStates, saveErrors };
+            });
         },
         async flush(id) {
             const scope = get().scope;

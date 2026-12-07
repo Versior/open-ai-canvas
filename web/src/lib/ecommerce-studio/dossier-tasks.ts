@@ -79,12 +79,11 @@ export function buildRecognitionPrompt(input: { photos: Pick<StudioPhoto, "view"
         `目标平台：${input.platformName}（只用来判断哪些信息重要，不要写平台规则）。`,
         input.sellerNotes?.trim() ? `卖家补充（可当作已确认事实）：${input.sellerNotes.trim()}` : "卖家补充：无。",
         "",
-        "逐项读取：品类；颜色（写名称，能判断时附近似色值 #RRGGBB）；形状与结构部件；材质；刻字、印字或标签原文（逐字照抄，看不清就放进 questions）；尺寸、容量、重量等参数；可见细节；包装与配件。",
+        "聚焦对出图和卖点最有价值的 8–12 条核心信息：品类；颜色（写名称，能判断时附近似色值 #RRGGBB）；轮廓与关键结构；表面材质质感（如磨砂/哑光/金属光泽）；商品本体上清晰的刻字或标签原文；卖家已给的参数/包装。原图角落叠加的电商水印、品牌角标、促销贴片不是商品本体，不要写进 facts。",
         "每条信息标注 evidence：visible 表示图上直接可见或从吊牌、包装文字直接读出；inferred 表示根据外观推测，需要卖家确认；unknown 表示看不清或图片无法提供。",
-        "按证据命名部位：单张静物照能说明孔、格栅、轮廓或控件的位置和形状，不能证明介质往哪流、哪个端面在工作、刻度代表的档位或性能。从图上无法确认的用途不写进 label、概括、卖点或不变量；只写能定位的外观。",
-        "直接可见的外观与印字用 source 标注具体图号。即使看见规格、材质或功效文字，也只作为待核对信息；不要把读图结果标为卖家已确认。卖家明确提供的原文在 source 写「卖家」，不要改写数值或条件。不编造品牌、参数、成分、认证、功效和价格。",
-        "",
-        "只输出下面这个 JSON，不要任何解释：",
+        "按证据命名部位，不编造具体数值、功率、转速、成分、认证、功效承诺和价格；直接可见的外观与印字用 source 标注图号，卖家原文在 source 写「卖家」。",
+        "questions 只保留最多 3 个真正影响成图或核心卖点的关键问题（如核心功能卖点或适用人群）；不要追问官方色号名、印字是否完整这类对出图帮助极小的琐碎问题。",
+        "直接输出紧凑 JSON，不做冗长推理或任何解释：",
         `{"name":"简短的商品称呼","category":"品类，如 保温杯","family":"${FAMILIES.join("|")}","summary":"一句话说清这是什么","facts":[{"group":"${GROUPS.join("|")}","label":"颜色","value":"哑光雾蓝 #6F8CA6","evidence":"visible","source":"图1"}],"invariants":["出图时绝不能改动的外观要点"],"questions":["需要卖家确认的问题"]}`,
     ].join("\n");
 }
@@ -100,6 +99,7 @@ function readRecognition(data: Record<string, unknown>, createId: StudioIdFactor
             const value = text(record.value, 240);
             if (!label || !value) return undefined;
             const group = GROUPS.includes(record.group as StudioFactGroup) ? (record.group as StudioFactGroup) : "appearance";
+            if (group === "text" && /(?:图片角标|角标文字|水印|电商贴片|促销贴片|图片物料|页面角标)/.test(`${label} ${value}`)) return undefined;
             const source = text(record.source, 40);
             const valueKey = value.normalize("NFKC").replace(/\s+/g, "").toLowerCase();
             const labelKey = label.normalize("NFKC").replace(/\s+/g, "").toLowerCase();
@@ -135,10 +135,10 @@ function readRecognition(data: Record<string, unknown>, createId: StudioIdFactor
         family,
         summary: supportedStudioDescription(text(data.summary, 120), seller),
         facts,
-        invariants: list(data.invariants, 10, 120)
+        invariants: list(data.invariants, 8, 120)
             .map((value) => supportedStudioDescription(value, seller))
             .filter(Boolean),
-        questions: list(data.questions, 10, 120),
+        questions: list(data.questions, 4, 120),
         recognizedAt: new Date().toISOString(),
         ...(recognizedWith ? { recognizedWith } : {}),
     };
@@ -159,11 +159,11 @@ export function buildFillPrompt(input: { photos: Pick<StudioPhoto, "view">[]; pl
     return [
         buildRecognitionPrompt({ photos: input.photos, platformName: input.platformName, sellerNotes: known.join("；") }).split("\n\n只输出")[0],
         "",
-        "在档案之外再给出表单要用的内容：brand 是商品上能读出的品牌（读不出就留空，不要猜）；category 用 2–6 个字说清商品类型；title 是一句不超过 12 个字的主标题；points 是 3–5 条卖点，每条 title 不超过 12 个字、detail 不超过 30 个字，facts 写出依据的事实名称（facts 列表里的 label）。",
-        "卖点只能建立在图片可见或卖家已提供的信息上；不用「最」「第一」「顶级」「100%」这类极限词，不写功效承诺、价格和促销。",
-        "品牌字样、印字、logo、商标和型号是商品的身份，不是买它的理由，不写成卖点；看得见的卖点不够 3 条时少写几条，不拿外观凑数。",
+        "在档案之外再给出表单要用的内容：brand 是商品上能读出的品牌（读不出就留空，不要猜）；category 用 2–6 个字说清商品类型；title 是一句不超过 12 个字、有大牌质感的主标题；points 是 3 条有购买吸引力的核心卖点，每条 title 不超过 12 个字、detail 不超过 30 个字，facts 写出依据的事实名称（facts 列表里的 label）。",
+        "卖点结合图上可见设计、质感与品类日常使用体验提炼；不用「最」「第一」「顶级」「100%」这类极限词，不编造未确认的数值、功率、认证、功效承诺、价格和促销。",
+        "品牌字样、印字、logo、商标和型号是商品的身份，不是买它的理由，不写成卖点。",
         "",
-        "只输出下面这个 JSON，不要任何解释：",
+        "直接输出下面这个紧凑 JSON，不做冗长推理或任何解释：",
         `{"name":"简短的商品称呼","brand":"","category":"保温杯","family":"${FAMILIES.join("|")}","summary":"一句话说清这是什么","title":"","points":[{"title":"","detail":"","facts":["事实名称"]}],"facts":[{"group":"${GROUPS.join("|")}","label":"颜色","value":"哑光雾蓝 #6F8CA6","evidence":"visible","source":"图1"}],"invariants":["出图时绝不能改动的外观要点"],"questions":["需要卖家确认的问题"]}`,
     ].join("\n");
 }

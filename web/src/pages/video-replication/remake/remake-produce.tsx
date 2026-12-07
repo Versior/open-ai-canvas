@@ -5,7 +5,7 @@ import { formatTeardownTime } from "@/lib/canvas/video-teardown";
 import { REMAKE_TREATMENT_LABEL, remakeKeptDurationMs, type RemakeJob, type RemakeUnit } from "@/lib/remake/job";
 import { remakeLines, remakePieces, remakeSourceTime } from "@/lib/remake/timeline";
 import { remakeTakeReviewError, remakeUnitTake } from "@/lib/remake/units";
-import { resourceFileUrl } from "@/services/api/resources";
+import { playbackVariantUrl, resourceFileUrl } from "@/services/api/resources";
 import type { AiConfig } from "@/stores/use-config-store";
 import { productVideoThumbUrl } from "../replace/product-video-assets";
 import { approveRemakeTake, chooseRemakeTake, redoRemakeUnit, useRemakeRuntime } from "./remake-runner";
@@ -124,7 +124,7 @@ export function RemakeProduce({ job, config, onEditRecipe, onAddLut }: { job: Re
         if (styleReference) return;
         void leftRef.current?.play().catch(() => setPlaybackError("原片暂时无法同步播放，请检查素材或重新点击播放"));
     };
-    const rightSrc = selection.kind === "final" ? (finalId ? resourceFileUrl(finalId) : "") : take ? resourceFileUrl(take.resourceId) : "";
+    const rightSrc = selection.kind === "final" ? (finalId ? playbackVariantUrl(finalId) : "") : take ? playbackVariantUrl(take.resourceId) : "";
     const startOffset = unit ? unitOffsetSeconds(unit) : 0;
 
     return (
@@ -155,7 +155,7 @@ export function RemakeProduce({ job, config, onEditRecipe, onAddLut }: { job: Re
                             <video
                                 ref={leftRef}
                                 controls={styleReference}
-                                src={resourceFileUrl(job.source.resourceId)}
+                                src={playbackVariantUrl(job.source.resourceId)}
                                 muted={!hearOriginal && !(selection.kind === "unit" && job.audio === "original")}
                                 playsInline
                                 preload="metadata"
@@ -255,7 +255,7 @@ export function RemakeProduce({ job, config, onEditRecipe, onAddLut }: { job: Re
                                         disabled={active}
                                         onClick={() => void perform(() => chooseRemakeTake(job.id, unit.key, index))}
                                     >
-                                        <video src={`${resourceFileUrl(item.resourceId)}#t=0.5`} muted playsInline preload="metadata" aria-hidden />
+                                        <video src={`${playbackVariantUrl(item.resourceId)}#t=0.5`} muted playsInline preload="metadata" aria-hidden />
                                         <span>{unit.chosen === index ? "✓ 用这条" : `候选 ${index + 1}`}</span>
                                     </button>
                                 ))}
@@ -359,7 +359,7 @@ export function RemakeProduce({ job, config, onEditRecipe, onAddLut }: { job: Re
                                     title={unitTitle(item)}
                                     aria-label={`${unitTitle(item)} · ${STATUS_TEXT[item.status]}`}
                                 >
-                                    {chosenTake ? <video key={chosenTake.resourceId} src={`${resourceFileUrl(chosenTake.resourceId)}#t=${unitOffsetSeconds(item) + 0.04}`} muted playsInline preload="metadata" aria-hidden /> : null}
+                                    {chosenTake ? <video key={chosenTake.resourceId} src={`${playbackVariantUrl(chosenTake.resourceId)}#t=${unitOffsetSeconds(item) + 0.04}`} muted playsInline preload="metadata" aria-hidden /> : null}
                                     <span>{item.status === "running" && progress?.units?.[item.key] !== undefined ? `${progress.units[item.key]}%` : item.takes.length > 1 ? `${item.takes.length} 条` : STATUS_TEXT[item.status]}</span>
                                 </button>
                             );

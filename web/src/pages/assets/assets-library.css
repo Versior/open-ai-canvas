@@ -1,190 +1,638 @@
-.assets-library-header {
-    padding-bottom: var(--space-5);
-    border-bottom: 1px solid var(--user-border);
+/* ===== 资产库 · 现代 DAM 宽屏双栏重构 =====
+   左 216px 精致文件夹导航轨 + 右侧舒展画廊舞台；单套顶栏、单套横向胶囊筛选条与搜索栏，
+   全面适配亮/暗双主题语义 token，同时高权重收拢全局遗留覆盖。 */
+
+.app-product-workspace .assets-library-page > div,
+.app-user-workspace .assets-library-page > div {
+    width: min(1760px, calc(100% - 48px));
+    margin-inline: auto;
+    padding: 18px 0 48px;
 }
+
+/* 顶栏：极致利落单行，去掉厚重毛玻璃盒子与重复控件 */
+:root .assets-library-page .assets-library-header,
+:root:not([data-skin="longying-ink"]) .assets-library-page .assets-library-header {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    margin: 0 0 18px;
+    padding: 0 0 14px;
+    border: 0;
+    border-bottom: 1px solid color-mix(in srgb, var(--user-border) 78%, transparent);
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+}
+
+:root .assets-library-page .assets-header-main,
+:root:not([data-skin="longying-ink"]) .assets-library-page .assets-header-main {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 16px;
+}
+
+.assets-library-page .assets-header-title-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.assets-library-page .assets-header-title-row h1 {
+    margin: 0;
+    color: var(--user-ink);
+    font-size: 22px;
+    font-weight: 650;
+    letter-spacing: -0.028em;
+    line-height: 1.25;
+}
+
+:root .assets-library-page .assets-header-count,
+:root:not([data-skin="longying-ink"]) .assets-library-page .assets-header-title-row > span {
+    display: inline-flex;
+    align-items: center;
+    height: 22px;
+    padding: 0 9px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--user-ink) 6%, transparent);
+    color: var(--user-ink-muted);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+}
+
+/* 主双栏结构：216px 左侧紧凑文件夹轨 + 右侧全宽素材画廊 */
 .assets-collection-layout {
     display: grid;
-    grid-template-columns: 176px minmax(0, 1fr);
+    grid-template-columns: 216px minmax(0, 1fr);
     align-items: start;
-    gap: var(--space-8);
-    margin-top: var(--space-6);
+    gap: 24px;
+    margin-top: 0;
 }
-.assets-collection-filters {
+
+/* 左侧文件夹轨：独立柔和表面 + sticky 悬浮 */
+.assets-collection-filters,
+:root:not([data-skin="longying-ink"]) .assets-library-page .assets-collection-filters {
     position: sticky;
-    top: var(--space-4);
+    top: 16px;
     display: flex;
     min-width: 0;
     flex-direction: column;
-    gap: var(--space-5);
-    max-height: calc(100dvh - 140px);
+    gap: 12px;
+    max-height: calc(100dvh - 116px);
+    padding: 12px 10px;
+    border: 1px solid color-mix(in srgb, var(--user-border) 72%, transparent);
+    border-radius: 16px;
+    background: color-mix(in srgb, var(--user-surface) 86%, transparent);
+    box-shadow: 0 1px 2px color-mix(in srgb, #000 3%, transparent);
+    overflow: hidden;
 }
+
+.dark .assets-collection-filters,
+html.dark:not([data-skin="longying-ink"]) .assets-library-page .assets-collection-filters {
+    background: color-mix(in srgb, var(--user-surface) 72%, transparent);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 5%, transparent);
+}
+
 .assets-collection-filter-scroll {
     min-height: 0;
+    flex: 1;
     overflow: auto;
+    padding-right: 2px;
 }
+
 .collection-filter-group {
     display: flex;
     flex-direction: column;
-    gap: var(--space-3);
+    gap: 6px;
 }
+
 .collection-filter-label {
     color: var(--user-ink-soft);
-    font-size: var(--fs-caption);
-    font-weight: 500;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
 }
+
 .collection-folder-heading {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding-inline: var(--space-2);
+    padding: 2px 8px 4px;
 }
+
+.assets-folder-add {
+    display: inline-flex;
+    width: 24px;
+    height: 24px;
+    align-items: center;
+    justify-content: center;
+    border-radius: 7px;
+    color: var(--user-ink-soft);
+    transition:
+        background-color 150ms ease,
+        color 150ms ease;
+}
+
+.assets-folder-add:hover {
+    background: color-mix(in srgb, var(--user-ink) 7%, transparent);
+    color: var(--user-ink);
+}
+
 .assets-collection-filters .collection-folder-list {
     display: flex;
     flex-direction: column;
-    gap: var(--space-1);
+    gap: 2px;
 }
+
 .assets-collection-filters .assets-filter-item {
     width: 100%;
     min-width: 0;
-    min-height: var(--user-control-height);
+    height: 34px;
+    padding: 0 9px;
+    border-radius: 9px;
+    color: var(--user-ink-muted);
+    font-size: 13px;
+    font-weight: 500;
+    transition:
+        background-color 150ms ease,
+        color 150ms ease;
 }
+
+.assets-collection-filters .assets-filter-item:hover {
+    background: color-mix(in srgb, var(--user-ink) 5%, transparent);
+    color: var(--user-ink);
+}
+
+:root .assets-library-page .assets-collection-filters .assets-filter-item.is-active,
+:root:not([data-skin="longying-ink"]) .assets-library-page .assets-collection-filters .assets-filter-item.is-active {
+    background: color-mix(in srgb, var(--user-ink) 8%, transparent);
+    color: var(--user-ink);
+    font-weight: 600;
+    box-shadow: none;
+}
+
+html.dark:not([data-skin="longying-ink"]) .assets-library-page .assets-collection-filters .assets-filter-item.is-active {
+    background: color-mix(in srgb, #fff 11%, transparent);
+    color: var(--user-ink);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, #fff 6%, transparent);
+}
+
 .assets-collection-filters .assets-filter-item-label {
     display: flex;
+    min-width: 0;
     align-items: center;
-    gap: var(--space-2);
+    gap: 8px;
 }
+
 .assets-collection-filters .assets-filter-item-label svg {
+    width: 15px;
+    height: 15px;
     flex-shrink: 0;
+    opacity: 0.78;
 }
-.assets-collection-filters .assets-filter-count {
+
+.assets-collection-filters .assets-filter-item.is-active .assets-filter-item-label svg {
+    opacity: 1;
+}
+
+:root .assets-library-page .assets-collection-filters .assets-filter-count,
+:root:not([data-skin="longying-ink"]) .assets-library-page .assets-collection-filters .assets-filter-count {
+    min-width: 22px;
+    height: 18px;
+    padding: 0 6px;
+    border-radius: 999px;
     background: transparent;
+    color: var(--user-ink-soft);
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 18px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
 }
+
+.assets-collection-filters .assets-filter-item.is-active .assets-filter-count {
+    color: var(--user-ink-muted);
+}
+
+.assets-folder-row {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+}
+
 .assets-folder-row > .assets-filter-item {
     width: auto;
     flex: 1;
 }
+
 .assets-folder-row > .product-icon-button,
 .assets-folder-row > .product-delete {
     display: none;
 }
+
 .assets-folder-row:is(:hover, :focus-within) > .product-icon-button,
 .assets-folder-row:is(:hover, :focus-within) > .product-delete {
     display: inline-flex;
 }
+
 .collection-trash-entry {
-    padding-top: var(--space-3);
-    border-top: 1px solid var(--user-border);
+    flex-shrink: 0;
+    padding-top: 8px;
+    border-top: 1px solid color-mix(in srgb, var(--user-border) 72%, transparent);
 }
+
+/* 左侧底部唯一账号容量仪表卡：三行网格精准排布 */
 .assets-library-storage {
-    padding: var(--space-3) var(--space-2);
-    border-top: 1px solid var(--user-border);
+    flex-shrink: 0;
+    padding: 0;
+    border-top: 0;
 }
-.assets-library-storage .assets-storage-usage {
-    display: flex;
+
+:root .assets-library-page .assets-library-storage .assets-storage-usage,
+:root:not([data-skin="longying-ink"]) .assets-library-page .assets-library-storage .assets-storage-usage {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 6px;
+    row-gap: 7px;
+    width: 100%;
+    min-height: 0;
     height: auto;
-    flex-wrap: wrap;
-    line-height: 1.6;
+    margin: 0;
+    padding: 11px 12px;
+    border: 1px solid color-mix(in srgb, var(--user-border) 68%, transparent);
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--user-surface-muted) 72%, transparent);
+    box-shadow: none;
+    line-height: 1.3;
 }
+
+.assets-library-storage .assets-storage-usage-icon {
+    grid-column: 1;
+    grid-row: 1;
+}
+
+.assets-library-storage .assets-storage-usage-title {
+    grid-column: 2;
+    grid-row: 1;
+    font-size: 12px;
+    font-weight: 550;
+    color: var(--user-ink-muted);
+    white-space: nowrap;
+}
+
+.assets-library-storage .assets-storage-usage-action {
+    grid-column: 3;
+    grid-row: 1;
+    padding: 0;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--user-ink-muted);
+    white-space: nowrap;
+}
+
+.assets-library-storage .assets-storage-usage-action:hover {
+    color: var(--user-ink);
+}
+
+:root .assets-library-page .assets-library-storage .assets-storage-usage-track,
+:root:not([data-skin="longying-ink"]) .assets-library-page .assets-library-storage .assets-storage-usage-track {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    width: 100%;
+    height: 5px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--user-ink) 10%, transparent);
+}
+
 .assets-library-storage .assets-storage-usage-value {
-    flex-basis: 100%;
+    grid-column: 1 / 3;
+    grid-row: 3;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--user-ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
-.assets-library-storage .assets-storage-usage-track {
-    flex: 1;
+
+.assets-library-storage .assets-storage-usage-percent {
+    grid-column: 3;
+    grid-row: 3;
+    min-width: 0;
+    font-size: 11px;
+    color: var(--user-ink-soft);
+    text-align: right;
 }
+
+.assets-library-storage .assets-storage-usage-status {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    font-size: 11.5px;
+    color: var(--user-ink-soft);
+}
+
+/* 右侧主舞台：顶行紧凑横向类型胶囊 + 单行搜索控制条 */
 .assets-library-results {
     min-width: 0;
 }
-.assets-library-results .collection-toolbar {
-    margin: var(--space-4) 0 var(--space-5);
+
+.assets-stage-controls {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-bottom: 18px;
 }
+
+.assets-stage-tabs-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    min-width: 0;
+}
+
+/* 横向媒体类型胶囊条：显式锁定 row 方向，彻底压制全局 column 继承 */
 .assets-kind-tabs {
+    min-width: 0;
+    flex: 1;
     gap: 0;
-    border-bottom: 1px solid var(--user-border);
+    border-bottom: 0;
 }
+
 .assets-kind-tabs > .collection-filter-label {
     display: none;
 }
+
 .assets-kind-tabs .collection-filter-options {
     display: flex;
-    gap: var(--space-4);
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: nowrap;
+    gap: 6px;
     overflow-x: auto;
     scrollbar-width: none;
+    padding: 2px 0;
 }
-.assets-kind-tabs .assets-filter-item {
+
+.assets-kind-tabs .collection-filter-options::-webkit-scrollbar {
+    display: none;
+}
+
+.app-user-workspace .assets-library-page .assets-kind-tabs .assets-filter-item,
+:root:not([data-skin="longying-ink"]) .assets-library-page .assets-kind-tabs .assets-filter-item {
     position: relative;
+    display: inline-flex;
     width: auto;
-    height: calc(var(--user-control-height) + var(--space-3));
+    height: 32px;
     flex: 0 0 auto;
-    gap: var(--space-2);
-    padding: 0 var(--space-1) var(--space-3);
-    border-radius: 0;
-    background: transparent;
-}
-.assets-kind-tabs .assets-filter-item-label {
-    display: flex;
     align-items: center;
-    gap: var(--space-2);
+    justify-content: center;
+    gap: 6px;
+    padding: 0 12px;
+    border: 1px solid color-mix(in srgb, var(--user-border) 78%, transparent);
+    border-radius: 999px;
+    background: var(--user-surface);
+    color: var(--user-ink-muted);
+    font-size: 12.5px;
+    font-weight: 500;
+    box-shadow: none;
+    white-space: nowrap;
+    transition:
+        background-color 160ms ease,
+        border-color 160ms ease,
+        color 160ms ease;
 }
-.assets-kind-tabs .assets-filter-item:is(:hover, .is-active) {
-    background: transparent;
+
+.app-user-workspace .assets-library-page .assets-kind-tabs .assets-filter-item:hover,
+:root:not([data-skin="longying-ink"]) .assets-library-page .assets-kind-tabs .assets-filter-item:hover {
+    border-color: color-mix(in srgb, var(--user-ink) 20%, transparent);
+    background: color-mix(in srgb, var(--user-ink) 4%, var(--user-surface));
     color: var(--user-ink);
 }
-.assets-kind-tabs .assets-filter-item.is-active::after {
-    position: absolute;
-    right: 0;
-    bottom: 0;
-    left: 0;
-    height: 2px;
-    border-radius: var(--r-full);
+
+.app-user-workspace .assets-library-page .assets-kind-tabs .assets-filter-item.is-active,
+:root:not([data-skin="longying-ink"]) .assets-library-page .assets-kind-tabs .assets-filter-item.is-active {
+    border-color: var(--user-ink);
     background: var(--user-ink);
-    content: "";
+    color: var(--user-page-bg);
+    font-weight: 600;
+    box-shadow: none;
 }
-.assets-kind-tabs .assets-filter-count,
-.assets-kind-tabs .assets-filter-item.is-active .assets-filter-count {
-    background: var(--user-surface-muted);
-    color: var(--user-ink-muted);
+
+html.dark:not([data-skin="longying-ink"]) .assets-library-page .assets-kind-tabs .assets-filter-item.is-active {
+    border-color: #f4f4f6;
+    background: #f4f4f6;
+    color: #111216;
+    font-weight: 600;
+    box-shadow: none;
 }
-.assets-library-results .collection-toolbar-controls > .ant-input-affix-wrapper {
-    width: auto;
-    min-width: min(100%, 180px);
-    flex: 1;
+
+.assets-kind-tabs .assets-filter-item.is-active::after {
+    display: none;
+    content: none;
 }
-.assets-category-select {
-    width: 140px;
+
+.assets-kind-tabs .assets-filter-item-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
 }
-.assets-density-select {
-    width: 128px;
+
+.assets-kind-tabs .assets-filter-item-label svg {
+    width: 13.5px;
+    height: 13.5px;
+    flex-shrink: 0;
 }
+
+.app-user-workspace .assets-library-page .assets-kind-tabs .assets-filter-count,
+:root:not([data-skin="longying-ink"]) .assets-library-page .assets-kind-tabs .assets-filter-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+    height: 17px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--user-ink) 7%, transparent);
+    color: var(--user-ink-soft);
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+}
+
+.app-user-workspace .assets-library-page .assets-kind-tabs .assets-filter-item.is-active .assets-filter-count,
+:root:not([data-skin="longying-ink"]) .assets-library-page .assets-kind-tabs .assets-filter-item.is-active .assets-filter-count {
+    background: color-mix(in srgb, var(--user-page-bg) 18%, transparent);
+    color: var(--user-page-bg);
+}
+
+html.dark:not([data-skin="longying-ink"]) .assets-library-page .assets-kind-tabs .assets-filter-item.is-active .assets-filter-count {
+    background: rgba(17, 18, 22, 0.14);
+    color: #111216;
+}
+
+/* 当前视图标题与计数：贴在 Tab 条最右侧，零额外垂直占位 */
 .assets-library-section-heading {
-    display: flex;
+    display: inline-flex;
+    flex-shrink: 0;
     align-items: baseline;
-    gap: var(--space-2);
-    margin-bottom: var(--space-4);
+    gap: 6px;
+    margin: 0;
+    white-space: nowrap;
 }
+
 .assets-library-section-heading h2 {
     margin: 0;
     color: var(--user-ink);
-    font-size: var(--fs-body);
+    font-size: 13px;
     font-weight: 600;
 }
+
 .assets-library-section-heading > span {
     color: var(--user-ink-soft);
-    font-size: var(--fs-caption);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
 }
+
+/* 单套统一搜索与筛选控制条 */
+.app-product-workspace .assets-library-results .assets-stage-controls .collection-toolbar,
+.app-user-workspace .assets-library-results .assets-stage-controls .collection-toolbar {
+    margin: 0;
+    padding: 0;
+    gap: 10px;
+}
+
+.assets-library-results .assets-stage-controls .collection-toolbar .collection-toolbar-controls {
+    gap: 8px;
+}
+
+.assets-library-results .assets-stage-controls .collection-toolbar .collection-toolbar-controls > .ant-input-affix-wrapper {
+    width: min(360px, 100%);
+    min-width: min(100%, 200px);
+    flex: 0 1 360px;
+}
+
+.assets-category-select {
+    width: 136px;
+}
+
+.assets-density-select {
+    width: 112px;
+}
+
+/* 画廊网格与卡片全面提质 */
 .app-user-workspace .assets-collection-content .assets-library-grid {
     margin-top: 0;
+    gap: 18px 16px;
 }
+
+.app-user-workspace .assets-library-page .assets-content-card {
+    padding: 6px !important;
+    border: 1px solid color-mix(in srgb, var(--user-border) 72%, transparent) !important;
+    border-radius: 14px !important;
+    background: var(--user-surface) !important;
+    transition:
+        border-color 180ms ease,
+        background-color 180ms ease,
+        box-shadow 180ms ease;
+}
+
+.app-user-workspace .assets-library-page .assets-content-card:is(:hover, :focus-within) {
+    border-color: color-mix(in srgb, var(--user-ink) 22%, transparent) !important;
+    background: var(--user-surface) !important;
+    box-shadow: 0 10px 26px -18px color-mix(in srgb, #000 32%, transparent) !important;
+}
+
+.dark .app-user-workspace .assets-library-page .assets-content-card:is(:hover, :focus-within) {
+    border-color: color-mix(in srgb, #fff 20%, transparent) !important;
+    background: color-mix(in srgb, var(--user-surface) 92%, #fff 4%) !important;
+    box-shadow: 0 12px 28px -16px rgba(0, 0, 0, 0.65) !important;
+}
+
+/* 1:1 黄金方形封面画框：同时优雅兼容 3:4 电商竖图、1:1 主图与 16:9 横版镜头 */
+.assets-library-page .assets-content-card .assets-cover {
+    aspect-ratio: 1 / 1;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--user-surface-muted) 88%, transparent);
+}
+
+.assets-library-page .assets-content-card .assets-cover-media {
+    background: transparent;
+}
+
+.assets-content-card-meta-wrap {
+    position: relative;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+}
+
 .assets-content-card-body {
     width: 100%;
-    padding: var(--space-3) var(--space-2) var(--space-2);
+    padding: 9px 6px 5px;
 }
+
+.assets-content-card-title-row {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 6px;
+}
+
+.assets-content-card-title {
+    min-width: 0;
+    flex: 1;
+    margin: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: var(--user-ink);
+    font-size: 13px;
+    font-weight: 550;
+    line-height: 1.4;
+    transition: padding-right 140ms ease;
+}
+
+.assets-content-card:is(:hover, :focus-within) .assets-content-card-title {
+    padding-right: 26px;
+}
+
+/* 重命名微按钮：静态隐藏、hover 顺滑显现，彻底消灭满屏小铅笔噪音 */
+.assets-card-rename-btn {
+    position: absolute;
+    top: 4px;
+    right: 2px;
+    width: 26px;
+    height: 26px;
+    opacity: 0;
+    pointer-events: none;
+    transition:
+        opacity 140ms ease,
+        background-color 140ms ease,
+        color 140ms ease;
+}
+
+.assets-content-card:is(:hover, :focus-within) .assets-card-rename-btn {
+    opacity: 1;
+    pointer-events: auto;
+}
+
 .assets-content-card-summary {
-    margin-top: var(--space-1);
+    margin-top: 4px;
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
     font-variant-numeric: tabular-nums;
 }
+
 .assets-content-card-summary.is-text {
     display: -webkit-box;
     min-height: 2.8em;
@@ -193,35 +641,46 @@
     white-space: normal;
     line-height: 1.4;
 }
-.assets-content-card-origin {
-    display: flex;
-    min-width: 0;
-    gap: var(--space-2);
-    margin-top: var(--space-2);
-}
-.assets-content-card-origin > span {
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-}
+
 .assets-content-card-footer {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: var(--space-2);
-    margin-top: var(--space-3);
+    gap: 8px;
+    margin-top: 6px;
     color: var(--user-ink-soft);
-    font-size: var(--fs-caption);
+    font-size: 11.5px;
+    line-height: 1.3;
 }
-.assets-content-card-footer > span {
-    display: flex;
+
+.assets-content-card-footer.is-compact {
+    margin-top: 4px;
+}
+
+.assets-content-card-footer > span,
+.assets-content-card-spec {
+    display: inline-flex;
+    min-width: 0;
     align-items: center;
-    gap: var(--space-1);
+    gap: 4px;
+    font-variant-numeric: tabular-nums;
 }
+
 .assets-content-card-footer svg {
-    width: var(--user-button-icon-size);
-    height: var(--user-button-icon-size);
+    width: 12.5px;
+    height: 12.5px;
+    flex-shrink: 0;
+    opacity: 0.78;
 }
+
+.assets-content-card-footer .asset-collection-date {
+    flex-shrink: 0;
+    color: var(--user-ink-soft);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+}
+
+/* 空态 */
 .assets-library-empty {
     display: flex;
     min-height: 360px;
@@ -231,11 +690,13 @@
     padding: var(--space-8) var(--space-4);
     text-align: center;
 }
+
 .assets-library-empty-art {
     display: flex;
     align-items: center;
     margin-bottom: var(--space-6);
 }
+
 .assets-library-empty-art > span {
     display: grid;
     width: 80px;
@@ -247,9 +708,11 @@
     background: var(--user-surface);
     color: var(--user-ink-soft);
 }
+
 .assets-library-empty-art > :first-child {
     transform: rotate(-12deg) translateX(var(--space-3));
 }
+
 .assets-library-empty-art > :nth-child(2) {
     z-index: 1;
     width: 96px;
@@ -257,25 +720,30 @@
     background: var(--user-surface-muted);
     color: var(--user-ink-muted);
 }
+
 .assets-library-empty-art > :last-child {
     transform: rotate(12deg) translateX(calc(-1 * var(--space-3)));
 }
+
 .assets-library-empty-art svg {
     width: 28px;
     height: 28px;
     stroke-width: 1.2;
 }
+
 .assets-library-empty-art img {
     width: 100%;
     height: 100%;
     object-fit: cover;
 }
+
 .assets-library-empty h2 {
     margin: 0;
     color: var(--user-ink);
     font-size: var(--fs-title);
     font-weight: 600;
 }
+
 .assets-library-empty p {
     max-width: 360px;
     margin: var(--space-2) 0 var(--space-5);
@@ -283,87 +751,125 @@
     font-size: var(--fs-body);
     line-height: 1.8;
 }
+
 .assets-library-empty-actions {
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
     gap: var(--space-2);
 }
+
 .assets-library-empty-link {
     margin-top: var(--space-4);
     color: var(--user-ink-soft);
     font-size: var(--fs-caption);
 }
+
 .assets-library-empty-link:hover {
     color: var(--user-ink);
 }
+
 .assets-library-empty-link:focus-visible {
     outline: 2px solid var(--control-focus-ring);
     outline-offset: var(--space-1);
 }
-@media (max-width: 900px) {
+
+@media (max-width: 960px) {
+    .app-product-workspace .assets-library-page > div,
+    .app-user-workspace .assets-library-page > div {
+        width: calc(100% - 28px);
+    }
+
     .assets-collection-layout {
         grid-template-columns: minmax(0, 1fr);
-        gap: var(--space-4);
+        gap: 16px;
     }
-    .assets-collection-filters {
+
+    .assets-collection-filters,
+    :root:not([data-skin="longying-ink"]) .assets-library-page .assets-collection-filters {
         position: static;
         max-height: none;
         flex-direction: row;
         flex-wrap: wrap;
-        align-items: end;
-        gap: var(--space-2);
+        align-items: center;
+        gap: 10px;
+        padding: 10px 12px;
     }
+
     .assets-collection-filter-scroll {
         flex: 1;
         min-width: 0;
     }
+
     .assets-collection-filters .collection-folder-list {
         flex-direction: row;
         overflow-x: auto;
         scrollbar-width: none;
     }
+
     .assets-collection-filters .assets-folder-row {
         flex-shrink: 0;
     }
+
     .assets-collection-filters .assets-filter-item {
         width: auto;
         flex-shrink: 0;
     }
+
     .collection-trash-entry {
         padding: 0;
         border: 0;
     }
+
     .collection-trash-entry .assets-filter-count {
         display: none;
     }
+
     .assets-library-storage {
         width: 100%;
-        padding-block: var(--space-2);
     }
-    .assets-library-storage .assets-storage-usage-value {
-        flex-basis: auto;
-    }
-    .assets-kind-tabs .collection-filter-options {
-        gap: var(--space-3);
+
+    .assets-stage-tabs-row {
+        flex-wrap: wrap;
+        gap: 8px;
     }
 }
+
 @media (max-width: 640px) {
-    .assets-library-results .collection-toolbar-controls > .ant-input-affix-wrapper {
-        flex-basis: 100%;
+    .app-product-workspace .assets-library-page > div,
+    .app-user-workspace .assets-library-page > div {
+        width: calc(100% - 20px);
+        padding-top: 12px;
     }
+
+    .assets-library-results .assets-stage-controls .collection-toolbar .collection-toolbar-controls > .ant-input-affix-wrapper {
+        flex: 1 1 100%;
+        width: 100%;
+    }
+
     .assets-category-select {
         width: auto;
         min-width: 0;
         flex: 1;
     }
+
     .assets-density-select {
-        width: 100px;
+        width: 104px;
     }
 }
+
 @media (hover: none) {
     .assets-folder-row > .product-icon-button,
     .assets-folder-row > .product-delete {
         display: inline-flex;
+    }
+
+    .assets-card-rename-btn {
+        opacity: 1;
+        pointer-events: auto;
+    }
+
+    .assets-content-card-title {
+        padding-right: 26px;
     }
 }

@@ -69,20 +69,43 @@ function isWebLink(value: string | undefined, httpsOnly = false) {
     }
 }
 
-/** 静态目录已有的条目以静态目录为准（带人工译审和本地缩略图），上新只补目录里没有的。 */
+/** 静态目录已有的条目以静态目录为准（带人工译审和本地缩略图），上新只补目录里没有的；同时用后端同步的视频地址补全静态目录里缺少的 videoUrl。 */
 function mergeFeed(entriesBySource: Map<InspirationSourceId, CreationInspiration[]>, feed: InspirationFeed | null, labelsOf: (sourceId: InspirationSourceId) => Record<string, string>) {
     if (!feed?.enabled) return;
+    const videoUrlById = new Map<string, string>();
+    for (const [id, url] of Object.entries(feed.videoUrls ?? {})) {
+        if (isWebLink(url, true)) videoUrlById.set(id, url);
+    }
+    for (const entry of feed.entries) {
+        if (entry.mode === "video" && isWebLink(entry.videoUrl, true)) {
+            videoUrlById.set(entry.id, entry.videoUrl!);
+        }
+    }
+    if (videoUrlById.size > 0) {
+        for (const [sourceId, list] of entriesBySource) {
+            entriesBySource.set(
+                sourceId,
+                list.map((item) => {
+                    if (item.mode !== "video" || item.videoUrl) return item;
+                    const resolvedUrl = videoUrlById.get(catalogIdOf(item));
+                    return resolvedUrl ? { ...item, videoUrl: resolvedUrl } : item;
+                }),
+            );
+        }
+    }
     const known = new Set([...entriesBySource.values()].flat().map(catalogIdOf));
     for (const entry of feed.entries) {
         const sourceId = entry.sourceId as InspirationSourceId;
         if (!FEED_SOURCES.has(sourceId) || known.has(entry.id) || !entry.title || !entry.prompt || !isWebLink(entry.image, true)) continue;
         known.add(entry.id);
+        const videoUrl = entry.mode === "video" && isWebLink(entry.videoUrl, true) ? entry.videoUrl : videoUrlById.get(entry.id);
         entriesBySource.get(sourceId)?.push({
             id: entry.id,
             title: entry.title,
             // 与静态目录一致：没有中文摘要时用分类名做描述。
             description: entry.description || (entry.category ? (labelsOf(sourceId)[entry.category] ?? "") : ""),
             image: entry.image,
+            ...(videoUrl ? { videoUrl } : {}),
             mode: entry.mode,
             prompt: entry.prompt,
             sourceId,

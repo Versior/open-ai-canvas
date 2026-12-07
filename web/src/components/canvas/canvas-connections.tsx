@@ -33,8 +33,8 @@ export const ConnectionPath = React.memo(
         toBatchScroll?: BatchScroll;
         active: boolean;
         visualMode?: "full" | "hover-only";
-        onSelect: () => void;
-        onContextMenu?: (event: ReactMouseEvent<SVGPathElement>) => void;
+        onSelect: (connectionId: string) => void;
+        onContextMenu?: (event: ReactMouseEvent<SVGPathElement>, connectionId: string) => void;
     }) {
         const { t } = useTranslation();
         const theme = canvasThemes[useActiveTheme()];
@@ -62,12 +62,12 @@ export const ConnectionPath = React.memo(
                     onMouseLeave={() => setHovered(false)}
                     onClick={(event) => {
                         event.stopPropagation();
-                        onSelect();
+                        onSelect(connection.id);
                     }}
                     onContextMenu={(event) => {
                         event.preventDefault();
                         event.stopPropagation();
-                        onContextMenu?.(event);
+                        onContextMenu?.(event, connection.id);
                     }}
                 />
                 {showVisual || emphasized ? (
@@ -103,7 +103,9 @@ export const ConnectionPath = React.memo(
         previous.fromBatchScroll?.headerHeight === next.fromBatchScroll?.headerHeight &&
         previous.toBatchScroll?.top === next.toBatchScroll?.top &&
         previous.toBatchScroll?.left === next.toBatchScroll?.left &&
-        previous.toBatchScroll?.headerHeight === next.toBatchScroll?.headerHeight,
+        previous.toBatchScroll?.headerHeight === next.toBatchScroll?.headerHeight &&
+        previous.onSelect === next.onSelect &&
+        previous.onContextMenu === next.onContextMenu,
 );
 
 const BEAM_LAYERS = [0.35, 0.6, 0.9, 1.2, CANVAS_CONNECTION_STROKE_WIDTH, 1.65, 1.9, 2.1].map((width, index) => ({

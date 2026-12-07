@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
 	"time"
@@ -19,7 +20,11 @@ import (
 // 是否到期按数据库里的上次同步时间判断，重启或多实例部署都不会重复同步。
 func (s *Service) StartSyncWorker() {
 	s.runWorkerLoop(func(ctx context.Context) {
-		timer := time.NewTimer(startupDelay)
+		initialDelay := startupDelay
+		if state, err := s.readState(); err == nil && len(state.VideoURLs) == 0 {
+			initialDelay = 3 * time.Second
+		}
+		timer := time.NewTimer(initialDelay)
 		defer timer.Stop()
 		for {
 			select {
@@ -47,7 +52,7 @@ func (s *Service) syncIfDue(ctx context.Context) {
 		slog.Warn("inspiration feed state load failed", "error", err)
 		return
 	}
-	if next := nextSyncAt(state); next != nil && s.now().Before(*next) {
+	if next := nextSyncAt(state); next != nil && s.now().Before(*next) && len(state.VideoURLs) > 0 {
 		return
 	}
 	syncCtx, cancel := context.WithTimeout(ctx, syncTimeout)
@@ -112,12 +117,14 @@ func (s *Service) sync(ctx context.Context, trigger string, actorID string) (*Sy
 		Trigger:       trigger,
 		Sources:       make([]SourceResult, 0, len(s.sources)),
 		Categories:    map[string]map[string]string{},
+		VideoURLs:     map[string]string{},
 	}
 	for id, labels := range previous.Categories {
 		state.Categories[id] = labels
 	}
+	maps.Copy(state.VideoURLs, previous.VideoURLs)
 	for _, src := range s.sources {
-		result, labels, err := s.syncSource(ctx, src, startedAt)
+		result, labels, videoURLs, err := s.syncSource(ctx, src, startedAt)
 		if err != nil {
 			result.Error = clipText(err.Error(), 300)
 			if state.LastError == "" {
@@ -126,8 +133,13 @@ func (s *Service) sync(ctx context.Context, trigger string, actorID string) (*Sy
 			if ctx.Err() == nil {
 				slog.Warn("inspiration feed source sync failed", "source", src.id, "error", err)
 			}
-		} else if len(labels) > 0 {
-			state.Categories[src.id] = labels
+		} else {
+			if len(labels) > 0 {
+				state.Categories[src.id] = labels
+			}
+			if len(videoURLs) > 0 {
+				maps.Copy(state.VideoURLs, videoURLs)
+			}
 		}
 		state.Sources = append(state.Sources, result)
 	}
@@ -147,11 +159,11 @@ func (s *Service) sync(ctx context.Context, trigger string, actorID string) (*Sy
 	return state, true, nil
 }
 
-func (s *Service) syncSource(ctx context.Context, src source, seenAt time.Time) (SourceResult, map[string]string, error) {
+func (s *Service) syncSource(ctx context.Context, src source, seenAt time.Time) (SourceResult, map[string]string, map[string]string, error) {
 	result := SourceResult{SourceID: src.id}
 	parsed, err := src.load(ctx, s.fetch)
 	if err != nil {
-		return result, nil, err
+		return result, nil, nil, err
 	}
 	result.Upstream = parsed.upstream
 	result.Accepted = len(parsed.entries)
@@ -161,7 +173,7 @@ func (s *Service) syncSource(ctx context.Context, src source, seenAt time.Time) 
 	}
 	hashes, err := s.repo.InspirationFeedContentHashes(ids)
 	if err != nil {
-		return result, nil, fmt.Errorf("读取已收录条目：%w", err)
+		return result, nil, nil, fmt.Errorf("读取已收录条目：%w", err)
 	}
 	var created, updated []model.InspirationFeedEntry
 	for _, entry := range parsed.entries {
@@ -176,10 +188,10 @@ func (s *Service) syncSource(ctx context.Context, src source, seenAt time.Time) 
 		}
 	}
 	if err := s.repo.SaveInspirationFeedEntries(created, updated); err != nil {
-		return result, nil, fmt.Errorf("保存条目：%w", err)
+		return result, nil, nil, fmt.Errorf("保存条目：%w", err)
 	}
 	result.Created, result.Updated = len(created), len(updated)
-	return result, parsed.categories, nil
+	return result, parsed.categories, parsed.videoURLs, nil
 }
 
 // fetch 经出站客户端下载上游文件；超过 maxBytes 视为异常，不截断使用。

@@ -44,23 +44,41 @@ func (s *Service) startResourceDeletionWorker(ctx context.Context) {
 }
 
 func (s *Service) cleanupDetachedResources() {
+	const batchSize = 500
+	const maxBatches = 200
 	now := time.Now()
-	candidates, err := s.repo.ResourceCleanupCandidates(
-		now.Add(-incompleteResourceRetention),
-		now.Add(-detachedReadyResourceRetention),
-		500,
-	)
-	if err != nil {
-		log.Printf("detached resource cleanup query failed: %v", err)
-		return
-	}
-	byUser := map[string][]model.Resource{}
-	for _, resource := range candidates {
-		byUser[resource.UserID] = append(byUser[resource.UserID], resource)
-	}
-	for userID, resources := range byUser {
-		if err := s.cleanupDetachedUserResources(userID, resources); err != nil {
-			log.Printf("detached resource cleanup failed for user %s: %v", userID, err)
+	incompleteBefore := now.Add(-incompleteResourceRetention)
+	readyBefore := now.Add(-detachedReadyResourceRetention)
+	var afterCreatedAt time.Time
+	var afterID string
+	for batch := 0; batch < maxBatches; batch++ {
+		candidates, err := s.repo.ResourceCleanupCandidatesAfter(
+			incompleteBefore,
+			readyBefore,
+			afterCreatedAt,
+			afterID,
+			batchSize,
+		)
+		if err != nil {
+			log.Printf("detached resource cleanup query failed: %v", err)
+			return
+		}
+		if len(candidates) == 0 {
+			return
+		}
+		last := candidates[len(candidates)-1]
+		afterCreatedAt, afterID = last.CreatedAt, last.ID
+		byUser := map[string][]model.Resource{}
+		for _, resource := range candidates {
+			byUser[resource.UserID] = append(byUser[resource.UserID], resource)
+		}
+		for userID, resources := range byUser {
+			if err := s.cleanupDetachedUserResources(userID, resources); err != nil {
+				log.Printf("detached resource cleanup failed for user %s: %v", userID, err)
+			}
+		}
+		if len(candidates) < batchSize {
+			return
 		}
 	}
 }

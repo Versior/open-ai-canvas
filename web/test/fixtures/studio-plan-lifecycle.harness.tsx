@@ -603,7 +603,7 @@ for (const firstOnly of [false, true]) {
             await edit((product) => ({
                 ...product,
                 planReceipt: undefined,
-                brief: { ...product.brief, outputType: "detail-set", suite: undefined, detailPlan: undefined, detailScreens: 6, shotOrder: [], shotSkip: [] },
+                brief: { ...product.brief, outputType: "detail-set", seamlessDetail: true, suite: undefined, detailPlan: undefined, detailScreens: 6, shotOrder: [], shotSkip: [] },
             }));
             const before = requests.length;
             const runsBefore = local().runs.length;
@@ -638,7 +638,7 @@ for (const firstOnly of [false, true]) {
                 expect(preview.textContent).not.toContain("product:name");
                 await act(async () => dom.document.querySelector<HTMLButtonElement>(".ant-modal-close")!.click());
             }
-            expect(dom.document.querySelector('[aria-label="整套美术方向"]')).toBeNull();
+            expect(dom.document.querySelector('[aria-label="整套美术方向"]')?.textContent).toContain(artDirection.visualWorld);
             expect(dom.document.querySelector(".es-plan-review-summary")?.textContent).toBe("测试稿6");
             expect(dom.document.querySelector(".es-plan-workspace")?.textContent).not.toContain(concept);
             expect(dom.document.querySelector(".es-plan-adjust")?.textContent).toContain("可补充的商品资料");
@@ -687,7 +687,7 @@ for (const firstOnly of [false, true]) {
 
 test("上一屏失败时后续等待，补齐后续画，刷新沿用已保存的衔接图与原请求号", async () => {
     replyCount = 3;
-    await edit((product) => ({ ...product, brief: { ...product.brief, detailScreens: 3, shotOrder: [], shotSkip: [], detailPlan: undefined } }));
+    await edit((product) => ({ ...product, brief: { ...product.brief, seamlessDetail: true, detailScreens: 3, shotOrder: [], shotSkip: [], detailPlan: undefined } }));
     await click("策划 3 屏");
     await settle(() => Boolean(button("确认生成 · 3 屏")));
     const before = requests.length;
@@ -743,7 +743,7 @@ test("上一屏失败时后续等待，补齐后续画，刷新沿用已保存�
 
 test("退出时旧轮询还没有结束，返回仍接回原任务并继续下一屏，不重复提交", async () => {
     replyCount = 3;
-    await edit((product) => ({ ...product, brief: { ...product.brief, detailScreens: 3, detailPlan: undefined, shotOrder: [], shotSkip: [] } }));
+    await edit((product) => ({ ...product, brief: { ...product.brief, seamlessDetail: true, detailScreens: 3, detailPlan: undefined, shotOrder: [], shotSkip: [] } }));
     await click("策划 3 屏");
     await settle(() => Boolean(button("确认生成 · 3 屏")));
     const before = requests.length;
@@ -788,7 +788,7 @@ test("确认后实际提交长参考局部，报价计入局部和接边；丢�
     await edit((product) => ({
         ...product,
         references: [{ id: styleSource, resourceId: styleSource, name: "卖家长参考", width: 750, height: 9000, view: "other", truth: false, url: "", addedAt: base.createdAt }],
-        brief: { ...product.brief, sameLayout: false, detailScreens: 3, detailPlan: undefined, shotOrder: [], shotSkip: [] },
+        brief: { ...product.brief, sameLayout: false, seamlessDetail: true, detailScreens: 3, detailPlan: undefined, shotOrder: [], shotSkip: [] },
     }));
     finishImages = true;
     loseImageReplyForScreen = 2;
@@ -833,7 +833,7 @@ test("确认后实际提交长参考局部，报价计入局部和接边；丢�
 
 test("接边精修丢回执时刷新重放同一请求；保留原图，查看两侧后才采用候选", async () => {
     replyCount = 3;
-    await edit((product) => ({ ...product, brief: { ...product.brief, detailScreens: 3, detailPlan: undefined, shotOrder: [], shotSkip: [] } }));
+    await edit((product) => ({ ...product, brief: { ...product.brief, seamlessDetail: true, detailScreens: 3, detailPlan: undefined, shotOrder: [], shotSkip: [] } }));
     await click("策划 3 屏");
     await settle(() => Boolean(button("确认生成 · 3 屏")));
     const shots = () => local().runs[0].shots;

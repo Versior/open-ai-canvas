@@ -11,10 +11,13 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"yingce/backend/internal/model"
 )
+
+const mediaHydrationConcurrency = 4
 
 func (s *Service) hydrateGenerationMedia(userID string, input *canvasGenerationInput, policy providerMediaHydrationPolicy) error {
 	if _, cropped := input.Metadata["regionCrop"]; cropped {
@@ -32,9 +35,9 @@ func (s *Service) hydrateGenerationMedia(userID string, input *canvasGenerationI
 	groups := [][]providerMedia{input.ReferenceImages, input.ReferenceVideos, input.ReferenceAudios}
 	for groupIndex, group := range groups {
 		mediaPolicy := policy
-		// 识图规划与 Agent 看图都发送归属校验后的实际像素，避免供应商无法读取签名 URL。
-		// 视频、音频及其他普通生成任务保留原来的协议策略。
-		inlineVision := input.Mode == "text" && ((input.AgentRequests != nil && input.AgentRequests.Canonical != nil) || metadataString(input.Metadata, "edit") == "layer-planning")
+		// 识图规划、Agent 看图与电商生图台识图/策划都发送归属校验后的实际像素（超限时自动压缩），
+		// 避免高清实拍超模型单图限制直接失败或供应商无法读取签名 URL。
+		inlineVision := input.Mode == "text" && ((input.AgentRequests != nil && input.AgentRequests.Canonical != nil) || metadataString(input.Metadata, "edit") == "layer-planning" || metadataString(input.Metadata, "source") == ecommerceStudioSource)
 		if groupIndex == 0 && inlineVision {
 			mediaPolicy = providerMediaHydrationPolicy{imageOnly: true}
 			if input.Config.CapabilityConfig != nil && input.Config.CapabilityConfig.Text != nil {
@@ -54,10 +57,8 @@ func (s *Service) hydrateGenerationMedia(userID string, input *canvasGenerationI
 				return err
 			}
 		}
-		for index := range group {
-			if err := s.hydrateProviderMedia(userID, &group[index], mediaPolicy); err != nil {
-				return err
-			}
+		if err := s.hydrateProviderMediaGroup(userID, group, mediaPolicy); err != nil {
+			return err
 		}
 	}
 	if input.Mask != nil {
@@ -66,7 +67,47 @@ func (s *Service) hydrateGenerationMedia(userID string, input *canvasGenerationI
 	return nil
 }
 
+func (s *Service) hydrateProviderMediaGroup(userID string, group []providerMedia, policy providerMediaHydrationPolicy) error {
+	if len(group) == 0 {
+		return nil
+	}
+	var uploadLimit int64
+	if !policy.requireURL {
+		runtimePolicy, err := s.RuntimePolicy()
+		if err != nil {
+			return err
+		}
+		uploadLimit = megabytes(runtimePolicy.Resource.ResourceUploadMB)
+	}
+	if len(group) == 1 {
+		return s.hydrateProviderMediaWithLimit(userID, &group[0], policy, uploadLimit)
+	}
+	sem := make(chan struct{}, min(mediaHydrationConcurrency, len(group)))
+	errs := make([]error, len(group))
+	var wg sync.WaitGroup
+	for index := range group {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(i int) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			errs[i] = s.hydrateProviderMediaWithLimit(userID, &group[i], policy, uploadLimit)
+		}(index)
+	}
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (s *Service) hydrateProviderMedia(userID string, media *providerMedia, policy providerMediaHydrationPolicy) error {
+	return s.hydrateProviderMediaWithLimit(userID, media, policy, 0)
+}
+
+func (s *Service) hydrateProviderMediaWithLimit(userID string, media *providerMedia, policy providerMediaHydrationPolicy, uploadLimit int64) error {
 	if !strings.HasPrefix(media.StorageKey, "resource:") {
 		if policy.explicitTransport == "url" {
 			value := strings.TrimSpace(media.URL)
@@ -144,11 +185,14 @@ func (s *Service) hydrateProviderMedia(userID string, media *providerMedia, poli
 	}
 	body := stream.Body
 	defer body.Close()
-	runtimePolicy, err := s.RuntimePolicy()
-	if err != nil {
-		return err
+	resourceLimit := uploadLimit
+	if resourceLimit <= 0 {
+		runtimePolicy, err := s.RuntimePolicy()
+		if err != nil {
+			return err
+		}
+		resourceLimit = megabytes(runtimePolicy.Resource.ResourceUploadMB)
 	}
-	resourceLimit := megabytes(runtimePolicy.Resource.ResourceUploadMB)
 	if !policy.imageOnly && policy.maxBytes > 0 {
 		resourceLimit = min(resourceLimit, policy.maxBytes)
 	}

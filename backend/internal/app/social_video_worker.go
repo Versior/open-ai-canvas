@@ -88,6 +88,22 @@ func (w *taskWorkerCoordinator) runSocialVideoImport(ctx context.Context, task *
 			s.logInfo(task.UserID, task.ID, "短链接展开失败，直接把原链接交给解析接口", socialVideoShortError(err))
 		}
 	}
+	if canonicalID == "" {
+		canonicalID = socialVideoCanonicalIDFromURL(input.Platform, input.URL)
+	}
+	// 已解析出视频规范 ID 时先按 uploadKey 查重，命中就绪视频直接复用，避免重复消耗第三方解析池与下载带宽。
+	if canonicalID != "" {
+		identity := "social-video:" + input.Platform + ":" + canonicalID
+		if existing, lookupErr := s.resourceForUploadKey(task.UserID, normalizedResourceUploadKey([]string{identity})); lookupErr == nil &&
+			existing != nil && existing.Status == model.ResourceStatusReady && strings.HasPrefix(existing.MimeType, "video/") &&
+			(input.MaxDurationSeconds <= 0 || existing.DurationMs <= int64(input.MaxDurationSeconds)*1000) {
+			return socialVideoImportResult{
+				Platform: input.Platform, CanonicalID: canonicalID, Title: "",
+				ResourceID: existing.ID, Width: existing.Width, Height: existing.Height, DurationMs: existing.DurationMs,
+				MimeType: existing.MimeType, Size: existing.Size,
+			}, nil
+		}
+	}
 
 	policy, err := s.RuntimePolicy()
 	if err != nil {

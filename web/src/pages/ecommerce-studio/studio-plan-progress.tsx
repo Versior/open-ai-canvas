@@ -1,3 +1,4 @@
+import { Button } from "antd";
 import { useEffect, useState } from "react";
 import type { StudioClaimSource } from "@/lib/ecommerce-studio/claim-evidence";
 import { studioPlanEvidenceMatch } from "@/lib/ecommerce-studio/detail-plan-tasks";
@@ -5,7 +6,7 @@ import { getActiveUserScope } from "@/lib/user-scope";
 import { studioPlanProgressKey, useStudioPlanProgress } from "./use-studio-plan-progress";
 import "./studio-plan-progress.css";
 
-export function StudioPlanProgressPanel({ productId, inputSignature, claimSources }: { productId: string; inputSignature: string; claimSources: StudioClaimSource[] }) {
+export function StudioPlanProgressPanel({ productId, inputSignature, claimSources, onCancel }: { productId: string; inputSignature: string; claimSources: StudioClaimSource[]; onCancel?: () => void }) {
     const userScope = getActiveUserScope();
     const progress = useStudioPlanProgress((state) => state.items[studioPlanProgressKey(userScope, productId)]);
     const [now, setNow] = useState(Date.now());
@@ -48,8 +49,13 @@ export function StudioPlanProgressPanel({ productId, inputSignature, claimSource
         <section className="es-plan-progress" aria-label="实时页面设计进度">
             <header className="es-plan-progress-head">
                 <strong aria-live="polite">{title}</strong>
-                <span>
+                <span className="inline-flex items-center gap-2">
                     {screens.length} / {progress.totalScreens} {progress.unit} · {elapsed < 60 ? `${elapsed} 秒` : `${Math.floor(elapsed / 60)} 分 ${elapsed % 60} 秒`}
+                    {active && onCancel ? (
+                        <Button size="small" type="text" danger onClick={onCancel}>
+                            停止
+                        </Button>
+                    ) : null}
                 </span>
             </header>
             <div className="es-plan-progress-track" role="progressbar" aria-label={detail ? "逐屏策划进度" : "逐张草稿进度"} aria-valuemin={0} aria-valuemax={progress.totalScreens} aria-valuenow={Math.min(progress.totalScreens, screens.length)}>

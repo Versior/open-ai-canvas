@@ -27,9 +27,12 @@
     --function-ink: var(--cn-type-audio, #10b981);
 }
 
-/* 保留浅色静止轮廓契约（参见 test/canvas-function-surface.test.mjs） */
+/* 保留浅色静止轮廓契约（参见 test/canvas-function-surface.test.mjs），改用极淡冷灰发丝轮廓避免黑框感 */
 html:not(.dark) .canvas-node-shell[data-node-state="idle"]:has(> .canvas-function-surface) {
-    outline: clamp(1px, calc(1px / var(--canvas-committed-scale, 1)), 5px) solid var(--muted-foreground);
+    outline: clamp(1px, calc(1px / var(--canvas-committed-scale, 1)), 2.5px) solid rgba(15, 23, 42, 0.11);
+    box-shadow:
+        0 8px 24px -12px rgba(15, 23, 42, 0.12),
+        0 1px 3px rgba(15, 23, 42, 0.05);
 }
 
 /* 图版色盘：浅色清爽纸感，深色低明度精致暗调（彻底消除刺眼白块） */

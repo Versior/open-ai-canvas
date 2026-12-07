@@ -217,6 +217,8 @@ export type StudioShot = {
     displayContent?: string;
     /** 普通详情：不看文案也能与其他屏区分的画面主体、状态或实物关系。 */
     visualBeat?: string;
+    /** 本屏专属的商业舞台、视觉特效与平面排版方向（逐屏差异化，防止整套同质化）。 */
+    visualDirection?: string;
     /** 本屏与下一屏之间的衔接方向，不是成品文案或画面模板。 */
     transitionOut?: string;
     /** 新版内容 brief：图片模型的停留入口和主次关系。 */
@@ -270,6 +272,7 @@ export type StudioPlannedScreen = {
     purchaseQuestion?: string;
     displayContent?: string;
     visualBeat?: string;
+    visualDirection?: string;
     transitionOut?: string;
     visualFocus?: string;
     /** 可选的图片模型补充提示，不承载成品文案或固定排版。 */
@@ -449,6 +452,8 @@ export type StudioBrief = {
     extra: string;
     /** 按参考图的版式出图（同款）；没有参考图时不生效。 */
     sameLayout: boolean;
+    /** 详情页长图无缝接边：开启后相邻屏衔接底边并逐张串行生成；默认关闭，改用整套视觉总控并并发出图。 */
+    seamlessDetail?: boolean;
     useProofLayout?: true;
     count: number;
     /** 详情页的总屏数，与单张类型的每种数量分别保存。 */

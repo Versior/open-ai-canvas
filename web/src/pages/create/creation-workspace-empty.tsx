@@ -4,8 +4,7 @@ import { useAppearanceStore } from "@/stores/use-appearance-store";
 import type { CreationMode } from "./creation-assets";
 import { ArrowRight, ArrowUp, ChevronDown, Clapperboard, FileText, Image as ImageIcon, Blocks, Bookmark, FolderOpen, Plus } from "lucide-react";
 import { Button, Popover } from "antd";
-import { useReducedMotion } from "motion/react";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { ProjectPreview } from "@/components/canvas/canvas-project-card";
 import { RelativeTime } from "@/components/ui/product/relative-time";
@@ -106,36 +105,27 @@ export const creationEmptySuggestions: Array<{ mode: CreationMode; icon: typeof 
     },
 ];
 
-type BentoSpotlightSlide = {
-    id: string;
-    tag: string;
-    title: string;
-    desc: string;
-    cover: string;
-    to: string;
-};
-
-const BENTO_SKILLS: Array<{ title: string; mode: CreationMode; cover: string; prompt: string }> = [
+const QUICK_SKILLS: Array<{ title: string; mode: CreationMode; cover: string; prompt: string }> = [
     {
-        title: "人物三视图",
+        title: "角色三视图",
         mode: "image",
         cover: "/skill-covers/character-choice.webp",
         prompt: "生成角色三视图（正、侧、背同尺度全身设定与头肩特写），人物身份特征保持一致：",
     },
     {
-        title: "分镜九宫格",
+        title: "九宫格分镜",
         mode: "image",
         cover: "/skill-covers/shot-board.webp",
         prompt: "生成同一场景的多机位分镜九宫格，冻结动作只改变镜头方位、高度和景别：",
     },
     {
-        title: "商品卖点",
+        title: "商品主图",
         mode: "image",
         cover: "/skill-covers/product-opening.webp",
         prompt: "围绕商品核心卖点设计高质感主图套系与光影氛围：",
     },
     {
-        title: "短剧叙事",
+        title: "故事大纲",
         mode: "text",
         cover: "/skill-covers/series-pitch.webp",
         prompt: "帮我策划一个短剧故事大纲并拆分第 1 集的分场与核心冲突：",
@@ -145,205 +135,49 @@ const BENTO_SKILLS: Array<{ title: string; mode: CreationMode; cover: string; pr
 export function CreationEmptySuggest({ onStartPrompt, onOpenLibrary, onRequireLogin }: { onStartPrompt: (mode: CreationMode, prompt: string) => void; onOpenLibrary: () => void; onRequireLogin?: () => void }) {
     const { t } = useTranslation();
     const navigate = useNavigate();
-    const reducedMotion = useReducedMotion();
-    const features = useUserStore((state) => state.features);
     const canUseSkills = useSkillLibraryAccess();
     const { userId, sessionHydrated, canvasHydrated, recentProjects, creating, preload, createCanvas } = useRecentCanvases(onRequireLogin || onOpenLibrary);
-
-    const slides = useMemo<BentoSpotlightSlide[]>(() => {
-        const list: BentoSpotlightSlide[] = [];
-        if (features.shortDramaEnabled) {
-            list.push({
-                id: "drama",
-                tag: "短剧制作工作台",
-                title: "一站成片 · 从小说到成片",
-                desc: "智能分段 · 造型锁定 · 精修画布与剪映导出",
-                cover: "/short-drama-styles/space-opera.jpg",
-                to: "/projects",
-            });
-        }
-        list.push({
-            id: "canvas",
-            tag: "自由无限画布",
-            title: "节点编排 · 视频复刻与预演",
-            desc: "多模型串联 · 3D 导演台 · 姿势库与小影协作",
-            cover: "/short-drama-styles/cyberpunk-neon.jpg",
-            to: "/canvas",
-        });
-        if (features.ecommerceEnabled) {
-            list.push({
-                id: "ecommerce",
-                tag: "电商视觉 Agent",
-                title: "商品卖点 · 多平台成套出图",
-                desc: "跨平台风格适配 · 主图精修与详情短片",
-                cover: "/short-drama-styles/retro-hong-kong.jpg",
-                to: "/ecommerce",
-            });
-        }
-        return list;
-    }, [features.ecommerceEnabled, features.shortDramaEnabled]);
-
-    const [slideIndex, setSlideIndex] = useState(0);
-    const activeSlide = slides[slideIndex % slides.length] || slides[0];
-
-    useEffect(() => {
-        if (reducedMotion || slides.length <= 1) return;
-        const timer = window.setInterval(() => {
-            setSlideIndex((current) => (current + 1) % slides.length);
-        }, 5600);
-        return () => window.clearInterval(timer);
-    }, [reducedMotion, slides.length]);
 
     const latestCanvas = recentProjects[0];
     const [recentPopoverOpen, setRecentPopoverOpen] = useState(false);
 
-    const studioTiles = useMemo(() => {
-        const tiles: Array<{ id: string; title: string; subtitle: string; cover: string; to: string }> = [];
-        if (features.shortDramaEnabled) {
-            tiles.push({
-                id: "projects",
-                title: "短剧制作",
-                subtitle: "精修画布与 3D 导演台",
-                cover: "/skill-covers/continuity-board.webp",
-                to: "/projects",
-            });
-        }
-        if (features.videoWorkbenchEnabled) {
-            tiles.push({
-                id: "video-workbench",
-                title: "视频工作台",
-                subtitle: "首尾帧与参考片段生成",
-                cover: "/skill-covers/prompt-timeline.webp",
-                to: "/toolbox/video",
-            });
-        }
-        if (features.imageWorkbenchEnabled) {
-            tiles.push({
-                id: "image-workbench",
-                title: "图片工作台",
-                subtitle: "预设构图与批量出图",
-                cover: "/skill-covers/comparison-sheet.webp",
-                to: "/toolbox/image",
-            });
-        }
-        if (features.ecommerceEnabled) {
-            tiles.push({
-                id: "ecommerce",
-                title: "电商 Agent",
-                subtitle: "商品卖点与主图套系",
-                cover: "/skill-covers/reference-frames.webp",
-                to: "/ecommerce",
-            });
-        }
-        tiles.push({
-            id: "assets",
-            title: "资产库",
-            subtitle: "素材管理 · Eagle 与团队共享",
-            cover: "/skill-covers/dialogue-tracks.webp",
-            to: "/assets",
-        });
-        if (features.taskCenterEnabled) {
-            tiles.push({
-                id: "tasks",
-                title: "创作历史",
-                subtitle: "生成记录与任务队列",
-                cover: "/skill-covers/edit-points.webp",
-                to: "/tasks",
-            });
-        }
-        return tiles.slice(0, 4);
-    }, [features.ecommerceEnabled, features.imageWorkbenchEnabled, features.shortDramaEnabled, features.taskCenterEnabled, features.videoWorkbenchEnabled]);
-
-    const recentPopoverContent = recentProjects.length ? (
-        <div className="creation-recent-popover-list">
-            <div className="creation-recent-popover-head">
-                <span>{t("create.recent.title")}</span>
-                <Link to={workspacePath("/canvas")} onClick={() => setRecentPopoverOpen(false)}>
-                    {t("create.recent.viewAll")}
-                </Link>
-            </div>
-            {recentProjects.map((project) => (
-                <Link key={project.id} to={workspacePath(`/canvas/${project.id}`)} className="creation-recent-popover-item" onPointerEnter={preload} onClick={() => setRecentPopoverOpen(false)}>
-                    <span className="creation-recent-popover-thumb">
-                        <ProjectPreview project={{ id: project.id, nodes: project.previewNodes }} preferLatestImage />
-                    </span>
-                    <span className="creation-recent-popover-copy">
-                        <strong>{project.title || t("create.recent.untitledCanvas")}</strong>
-                        <small>
-                            {t("create.recent.nodeCount", { count: project.nodeCount })} · <RelativeTime value={project.updatedAt} />
-                        </small>
-                    </span>
-                </Link>
-            ))}
-        </div>
-    ) : null;
-
-    return (
-        <section className="creation-studio-bento" aria-label={t("create.empty.suggestLabel")}>
-            {/* Left: Flagship Workflow Carousel */}
-            {activeSlide ? (
-                <div className="creation-bento-spotlight">
-                    <img className="creation-bento-spotlight-bg" src={activeSlide.cover} alt="" aria-hidden="true" />
-                    <div className="creation-bento-spotlight-glaze" aria-hidden="true" />
-                    <div className="creation-bento-spotlight-copy">
-                        <span className="creation-bento-spotlight-tag">{activeSlide.tag}</span>
-                        <h3>{activeSlide.title}</h3>
-                        <p>{activeSlide.desc}</p>
-                    </div>
-                    <div className="creation-bento-spotlight-footer">
-                        <div className="creation-bento-dots" role="tablist" aria-label="特色工坊切换">
-                            {slides.map((slide, index) => (
-                                <button
-                                    key={slide.id}
-                                    type="button"
-                                    role="tab"
-                                    aria-selected={index === slideIndex % slides.length}
-                                    aria-label={slide.tag}
-                                    className={index === slideIndex % slides.length ? "is-active" : undefined}
-                                    onClick={() => setSlideIndex(index)}
-                                />
-                            ))}
-                        </div>
-                        <button type="button" className="creation-bento-spotlight-cta" onClick={() => navigate(workspacePath(activeSlide.to))}>
-                            <span>立即进入</span>
-                            <ArrowRight aria-hidden="true" />
-                        </button>
-                    </div>
-                </div>
-            ) : null}
-
-            {/* Middle: Featured Skills 2x2 */}
-            <div className="creation-bento-skills">
-                <header className="creation-bento-skills-head">
-                    <h3>创作技能</h3>
-                    {canUseSkills ? (
-                        <Link to={workspacePath("/skills")} className="creation-bento-skills-more">
-                            全部技能 &gt;
+    const recentPopoverContent = useMemo(
+        () =>
+            recentProjects.length ? (
+                <div className="creation-recent-popover-list">
+                    <div className="creation-recent-popover-head">
+                        <span>{t("create.recent.title")}</span>
+                        <Link to={workspacePath("/canvas")} onClick={() => setRecentPopoverOpen(false)}>
+                            {t("create.recent.viewAll")}
                         </Link>
-                    ) : null}
-                </header>
-                <div className="creation-bento-skills-grid">
-                    {BENTO_SKILLS.map((skill) => (
-                        <button key={skill.title} type="button" className="creation-bento-skill-item" onClick={() => onStartPrompt(skill.mode, skill.prompt)}>
-                            <img src={skill.cover} alt="" loading="lazy" />
-                            <span>{skill.title}</span>
-                        </button>
+                    </div>
+                    {recentProjects.map((project) => (
+                        <Link key={project.id} to={workspacePath(`/canvas/${project.id}`)} className="creation-recent-popover-item" onPointerEnter={preload} onClick={() => setRecentPopoverOpen(false)}>
+                            <span className="creation-recent-popover-thumb">
+                                <ProjectPreview project={{ id: project.id, nodes: project.previewNodes }} preferLatestImage />
+                            </span>
+                            <span className="creation-recent-popover-copy">
+                                <strong>{project.title || t("create.recent.untitledCanvas")}</strong>
+                                <small>
+                                    {t("create.recent.nodeCount", { count: project.nodeCount })} · <RelativeTime value={project.updatedAt} />
+                                </small>
+                            </span>
+                        </Link>
                     ))}
                 </div>
-            </div>
+            ) : null,
+        [preload, recentProjects, t],
+    );
 
-            {/* Right: 3x2 Studio Matrix (Create Canvas + Recent Canvas + 4 Real Modules) */}
-            <div className="creation-bento-matrix">
-                <button type="button" className="creation-bento-tile" disabled={!sessionHydrated || !canvasHydrated || creating} onClick={() => void createCanvas()} onPointerEnter={preload} onFocus={preload}>
-                    <span className="creation-bento-tile-thumb is-create">
-                        <Plus aria-hidden="true" />
+    return (
+        <nav className="creation-quick-bar" aria-label={t("create.empty.suggestLabel")}>
+            <div className="creation-quick-group">
+                <button type="button" className="creation-quick-pill is-primary" disabled={!sessionHydrated || !canvasHydrated || creating} onClick={() => void createCanvas()} onPointerEnter={preload} onFocus={preload}>
+                    <span className="creation-quick-thumb is-plus" aria-hidden="true">
+                        <Plus size={13} strokeWidth={2.3} />
                     </span>
-                    <span className="creation-bento-tile-copy">
-                        <strong>{creating ? t("create.recent.creating") : "新建自由画布"}</strong>
-                        <small>{t("create.recent.fromBlank")}</small>
-                    </span>
+                    <span>{creating ? t("create.recent.creating") : "新建画布"}</span>
                 </button>
-
                 {latestCanvas ? (
                     <Popover
                         open={recentPopoverOpen}
@@ -354,43 +188,41 @@ export function CreationEmptySuggest({ onStartPrompt, onOpenLibrary, onRequireLo
                         classNames={{ root: "creation-control-popover", container: "creation-control-popover-surface", content: "creation-control-popover-content" }}
                         content={recentPopoverContent}
                     >
-                        <Link to={workspacePath(`/canvas/${latestCanvas.id}`)} className="creation-bento-tile" onPointerEnter={preload} onFocus={preload} title={latestCanvas.title}>
-                            <span className="creation-bento-tile-thumb">
+                        <Link to={workspacePath(`/canvas/${latestCanvas.id}`)} className="creation-quick-pill is-recent" onPointerEnter={preload} onFocus={preload} title={`继续编辑：${latestCanvas.title}`}>
+                            <span className="creation-quick-thumb" aria-hidden="true">
                                 <ProjectPreview project={{ id: latestCanvas.id, nodes: latestCanvas.previewNodes }} preferLatestImage />
                             </span>
-                            <span className="creation-bento-tile-copy">
-                                <strong>{latestCanvas.title || t("create.recent.untitledCanvas")}</strong>
-                                <small>
-                                    {t("create.recent.nodeCount", { count: latestCanvas.nodeCount })} · <RelativeTime value={latestCanvas.updatedAt} />
-                                </small>
-                            </span>
+                            <span>{latestCanvas.title || t("create.recent.untitledCanvas")}</span>
+                            <ChevronDown size={12} aria-hidden="true" />
                         </Link>
                     </Popover>
                 ) : (
-                    <button type="button" className="creation-bento-tile" onClick={() => (userId ? navigate(workspacePath("/canvas")) : onRequireLogin?.())} onPointerEnter={preload}>
-                        <span className="creation-bento-tile-thumb is-icon">
-                            <FolderOpen aria-hidden="true" />
+                    <button type="button" className="creation-quick-pill" onClick={() => (userId ? navigate(workspacePath("/canvas")) : onRequireLogin?.())} onPointerEnter={preload}>
+                        <span className="creation-quick-thumb is-icon" aria-hidden="true">
+                            <FolderOpen size={13} strokeWidth={1.9} />
                         </span>
-                        <span className="creation-bento-tile-copy">
-                            <strong>{t("create.recent.title")}</strong>
-                            <small>{userId ? "查看画布库" : "登录后同步云端画布"}</small>
-                        </span>
+                        <span>{t("create.recent.title")}</span>
                     </button>
                 )}
-
-                {studioTiles.map((tile) => (
-                    <Link key={tile.id} to={workspacePath(tile.to)} className="creation-bento-tile">
-                        <span className="creation-bento-tile-thumb">
-                            <img src={tile.cover} alt="" loading="lazy" />
-                        </span>
-                        <span className="creation-bento-tile-copy">
-                            <strong>{tile.title}</strong>
-                            <small>{tile.subtitle}</small>
-                        </span>
-                    </Link>
-                ))}
             </div>
-        </section>
+            <span className="creation-quick-sep" aria-hidden="true" />
+            <div className="creation-quick-group">
+                {QUICK_SKILLS.map((skill) => (
+                    <button key={skill.title} type="button" className="creation-quick-pill is-media" onClick={() => onStartPrompt(skill.mode, skill.prompt)}>
+                        <span className="creation-quick-thumb" aria-hidden="true">
+                            <img src={skill.cover} alt="" loading="lazy" />
+                        </span>
+                        <span>{skill.title}</span>
+                    </button>
+                ))}
+                {canUseSkills ? (
+                    <Link to={workspacePath("/skills")} className="creation-quick-link">
+                        <span>更多技能</span>
+                        <ArrowRight size={12} aria-hidden="true" />
+                    </Link>
+                ) : null}
+            </div>
+        </nav>
     );
 }
 

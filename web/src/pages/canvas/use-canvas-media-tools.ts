@@ -5,6 +5,7 @@ import { nanoid } from "nanoid";
 import type { CanvasImageCropRect } from "@/components/canvas/canvas-node-crop-dialog";
 import type { CanvasImageRegionEditPayload } from "@/components/canvas/canvas-node-region-edit-dialog";
 import { buildRegionEditPrompt, localEditCrop, regionsInCrop, regionEditIssue } from "@/lib/canvas/image-region-edit";
+import { detectTransparentBackgroundNode, flattenTransparentBlobToWhiteDataUrl, resolvePairedBackgroundPreservation, syncTransparentImageParameters } from "@/lib/canvas/target-background-preservation";
 import { currentPairedEditInputs, isPairedEditKind, pairedSourceReference } from "@/lib/canvas/paired-region-edit";
 import { currentLocalEditInput, localEditSettings } from "@/lib/canvas/local-edit";
 import type { CanvasImageEditPayload } from "@/components/canvas/canvas-node-image-edit-dialog";
@@ -976,7 +977,7 @@ export function useCanvasMediaTools({
                 return;
             }
             const userPrompt = payload.prompt.trim();
-            const prompt = buildRegionEditPrompt({
+            const rawPrompt = buildRegionEditPrompt({
                 prompt: userPrompt,
                 regions: crop ? regionsInCrop(crop, payload.regions) : payload.regions,
                 size: crop ?? payload.size,
@@ -985,8 +986,30 @@ export function useCanvasMediaTools({
                 mask: payload.editMode === "strict",
                 pairedEdit: paired,
             });
-            const source = composed ? { id: node.id, name: "original.png", type: "image/png", dataUrl: payload.sourcePNG! } : nodeReferenceImage(node);
+            let source = composed ? { id: node.id, name: "original.png", type: "image/png", dataUrl: payload.sourcePNG! } : nodeReferenceImage(node);
             if (!source) return;
+            let prompt = rawPrompt;
+            if (!composed) {
+                const targetBg = await detectTransparentBackgroundNode(node);
+                const bgPlan = resolvePairedBackgroundPreservation({
+                    targetHasTransparentBackground: targetBg.transparent,
+                    modelSupportsTransparent: Boolean(modelCapabilityConfigFor(generationConfig, generationConfig.model).image?.transparentBackground.supported),
+                    explicitTransparentSetting: generationConfig.transparentBackground,
+                    basePrompt: rawPrompt,
+                });
+                prompt = bgPlan.prompt;
+                generationConfig = {
+                    ...generationConfig,
+                    transparentBackground: bgPlan.transparentBackground,
+                    imageParameters: syncTransparentImageParameters(generationConfig.imageParameters, bgPlan.transparentBackground),
+                };
+                if (bgPlan.flattenTargetToWhite && targetBg.blob) {
+                    const whiteDataUrl = await flattenTransparentBlobToWhiteDataUrl(targetBg.blob);
+                    if (whiteDataUrl) {
+                        source = { id: node.id, name: "target-white.png", type: "image/png", dataUrl: whiteDataUrl };
+                    }
+                }
+            }
             const annotatedReference = { id: `${node.id}-regions`, name: "regions.jpg", type: "image/jpeg", dataUrl: payload.annotatedDataUrl };
             const referenceImages = paired ? [source, pairedSourceReference(paired)] : useAnnotatedReference ? [source, annotatedReference] : [source];
             const mask = composed ? { id: `${node.id}-mask`, name: "mask.png", type: "image/png", dataUrl: payload.maskDataUrl } : undefined;
@@ -1182,14 +1205,31 @@ export function useCanvasMediaTools({
                 return;
             }
             const requestedCount = Math.max(1, Math.min(15, Number(owner.metadata?.count) || 1));
+            const rawPrompt = transfer
+                ? `万物迁移：图1是目标底图，图2是来源图。请精准识别图2中的「${subject}」，将其自然无缝地迁移融合到图1中的合理位置（如人物穿戴、桌面摆放或场景主体位）。严格保留图1原有底图场景、人物身份、姿态与背景不变，完整还原图2该物件的款式、图案、材质、颜色和细节，自动匹配图1的透视比例、遮挡关系、光影色温与自然阴影。严禁复制图2的背景或其他无关物体，严禁添加任何文字或水印。`
+                : "模特换装：图1是目标人物原图，图2是指定服装图。只将图1人物身上的对应服装完整替换为图2中的服装款式，严格保留图1人物的面部身份、发型、姿态、手部动作与原始背景，精准还原图2服装的版型、领口袖口结构、面料质感、花纹图案与颜色，自然处理肢体遮挡与衣物垂坠褶皱。严禁引入图2的人物或背景，严禁添加文字或水印。";
+            const targetBg = await detectTransparentBackgroundNode(payload.target);
+            const bgPlan = resolvePairedBackgroundPreservation({
+                targetHasTransparentBackground: targetBg.transparent,
+                modelSupportsTransparent: Boolean(selectedProfile?.transparentBackground.supported),
+                explicitTransparentSetting: owner.metadata?.transparentBackground,
+                basePrompt: rawPrompt,
+            });
+            let resolvedTargetRef = targetRef;
+            if (bgPlan.flattenTargetToWhite && targetBg.blob) {
+                const whiteDataUrl = await flattenTransparentBlobToWhiteDataUrl(targetBg.blob);
+                if (whiteDataUrl) {
+                    resolvedTargetRef = { id: payload.target.id, name: "target-white.png", type: "image/png", dataUrl: whiteDataUrl };
+                }
+            }
             const generationConfig = {
                 ...baseConfig,
                 model: selectedModel,
                 imageModel: selectedModel,
                 quality: owner.metadata?.quality || modelDefaults.quality,
                 imageResolution: owner.metadata?.imageResolution || modelDefaults.imageResolution,
-                imageParameters: owner.metadata?.imageParameters || "{}",
-                transparentBackground: owner.metadata?.transparentBackground || "false",
+                imageParameters: syncTransparentImageParameters(owner.metadata?.imageParameters || "{}", bgPlan.transparentBackground),
+                transparentBackground: bgPlan.transparentBackground,
                 size: owner.metadata?.size || modelDefaults.size,
                 count: String(requestedCount),
             };
@@ -1197,13 +1237,10 @@ export function useCanvasMediaTools({
                 navigateToSettings({ continueCreation: true });
                 return;
             }
-            const prompt = transfer
-                ? `万物迁移：图1是目标底图，图2是来源图。请精准识别图2中的「${subject}」，将其自然无缝地迁移融合到图1中的合理位置（如人物穿戴、桌面摆放或场景主体位）。严格保留图1原有底图场景、人物身份、姿态与背景不变，完整还原图2该物件的款式、图案、材质、颜色和细节，自动匹配图1的透视比例、遮挡关系、光影色温与自然阴影。严禁复制图2的背景或其他无关物体，严禁添加任何文字或水印。`
-                : "模特换装：图1是目标人物原图，图2是指定服装图。只将图1人物身上的对应服装完整替换为图2中的服装款式，严格保留图1人物的面部身份、发型、姿态、手部动作与原始背景，精准还原图2服装的版型、领口袖口结构、面料质感、花纹图案与颜色，自然处理肢体遮挡与衣物垂坠褶皱。严禁引入图2的人物或背景，严禁添加文字或水印。";
-            const styleExecution = resolveImageEditStyle(owner, prompt, generationConfig);
+            const styleExecution = resolveImageEditStyle(owner, bgPlan.prompt, generationConfig);
             if (!styleExecution) return;
             const { prompt: effectivePrompt, metadata: styleMetadata } = styleExecution;
-            const referenceImages = [targetRef, sourceRef];
+            const referenceImages = [resolvedTargetRef, sourceRef];
             const generationMetadata = {
                 ...buildImageGenerationMetadata("edit", generationConfig, requestedCount, referenceImages),
                 ...(transfer ? { transferNodeId: owner.id } : { tryOnNodeId: owner.id }),

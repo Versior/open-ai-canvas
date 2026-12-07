@@ -17,8 +17,10 @@ describe("asset library browsing layout", () => {
         expect(libraryZh.assets.page).toMatchObject({ kindFilter: "素材类型", myFolders: "我的文件夹" });
         expect(libraryZh.assets.batch.category).toBe("业务分类");
         expect(JSON.stringify(libraryZh)).not.toContain("全部自定义分类");
-        expect(css).toMatch(/\.assets-collection-layout\s*\{[^}]*grid-template-columns:\s*176px minmax\(0, 1fr\)/s);
-        expect(css).toMatch(/\.assets-kind-tabs \.collection-filter-options\s*\{[^}]*overflow-x:\s*auto/s);
+        expect(css).toMatch(/\.assets-collection-layout\s*\{[^}]*grid-template-columns:\s*216px minmax\(0, 1fr\)/s);
+        expect(css).toMatch(/\.assets-kind-tabs \.collection-filter-options\s*\{[^}]*flex-direction:\s*row[^}]*overflow-x:\s*auto/s);
+        expect(page.match(/<AssetStorageUsage\b/g)?.length).toBe(1);
+        expect(page.match(/<CollectionToolbar\b/g)?.length).toBe(1);
     });
 });
 

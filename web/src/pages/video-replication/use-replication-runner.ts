@@ -8,7 +8,8 @@ import { getActiveUserScope, scopedLocalStorage } from "@/lib/user-scope";
 import { getResource, uploadResourceFile } from "@/services/api/resources";
 import { ApiError } from "@/services/api/request";
 import { createSocialVideoImport, loadSocialVideoPlatforms, parseSocialVideoImportResult, socialVideoLinkFromText, socialVideoPlatformNames, validateSocialVideoResource } from "@/services/api/social-video";
-import { waitForGenerationTask, type GenerationTask } from "@/services/api/task-center";
+import { cancelGenerationTask, waitForGenerationTask, type GenerationTask } from "@/services/api/task-center";
+import { useUserStore } from "@/stores/use-user-store";
 import { createVideoTeardown, getVideoReplication, parseVideoTeardownBundle, saveVideoReplicationAnalysis, type VideoReplicationRecord, type VideoTeardownBundle } from "@/services/api/video-replication";
 import type { AiConfig } from "@/stores/use-config-store";
 import { analyzeVideoTeardown } from "./replication-analysis";
@@ -54,6 +55,8 @@ const useReplicationRunStore = create<{ run: ReplicationRun | null }>(() => ({ r
 // 运行状态放在模块里而不是页面组件里：离开页面（去画布、素材库）拆解照样跑，回来还能看到进度。
 // 只有账号切换会中止（每一步都核对当前账号）。
 let controller: AbortController | null = null;
+let activeRunScope = "";
+let activeTaskIds = new Set<string>();
 let recordListener: ((id: string) => void) | null = null;
 
 function readPending(): PendingReplication[] {
@@ -143,7 +146,7 @@ function readVideoFileInfo(file: File): Promise<{ width: number; height: number;
     });
 }
 
-type RunContext = { signal: AbortSignal; scope: string; assertCurrent: () => void; update: (patch: Partial<ReplicationRun>) => void };
+type RunContext = { signal: AbortSignal; scope: string; assertCurrent: () => void; update: (patch: Partial<ReplicationRun>) => void; trackTask: (taskId?: string) => void };
 
 /** 已经有一次拆解或分析在跑时返回 false，调用方提示用户等它结束；一次只跑一个，避免同时提交两批计费任务。 */
 async function execute(initial: ReplicationRun, body: (context: RunContext) => Promise<void>) {
@@ -151,6 +154,11 @@ async function execute(initial: ReplicationRun, body: (context: RunContext) => P
     const current = new AbortController();
     controller = current;
     const scope = getActiveUserScope();
+    activeRunScope = scope;
+    activeTaskIds = new Set<string>();
+    const trackTask = (taskId?: string) => {
+        if (controller === current && taskId) activeTaskIds.add(taskId);
+    };
     const assertCurrent = () => {
         if (!current.signal.aborted && getActiveUserScope() !== scope) current.abort();
         if (current.signal.aborted) throw new DOMException("拆解已中止", "AbortError");
@@ -162,21 +170,48 @@ async function execute(initial: ReplicationRun, body: (context: RunContext) => P
     };
     update({});
     try {
-        await body({ signal: current.signal, scope, assertCurrent, update });
+        await body({ signal: current.signal, scope, assertCurrent, update, trackTask });
         useReplicationRunStore.setState({ run: null });
     } catch (error) {
         if (isAbort(error)) useReplicationRunStore.setState({ run: null });
         else update({ error: error instanceof Error ? error.message : "视频拆解失败" });
         refresh(scope, run.id);
     } finally {
-        if (controller === current) controller = null;
+        if (controller === current) {
+            controller = null;
+            activeRunScope = "";
+            activeTaskIds.clear();
+        }
     }
     return true;
+}
+
+/** 主动取消当前视频拆解或模型分析：中止前端等待、取消未终态后端任务止损，并清理本地待办记录避免刷新重跑。 */
+export async function cancelReplication() {
+    const current = controller;
+    const { run } = useReplicationRunStore.getState();
+    const scope = activeRunScope || getActiveUserScope();
+    const taskIds = new Set<string>(activeTaskIds);
+    if (run?.id) {
+        taskIds.add(run.id);
+        const pending = readPending().find((item) => item.id === run.id);
+        if (pending) {
+            for (const textTaskId of Object.values(pending.textTasks)) {
+                if (textTaskId) taskIds.add(textTaskId);
+            }
+            updatePending(run.id, () => undefined);
+        }
+    }
+    current?.abort(new DOMException("已手动取消拆解", "AbortError"));
+    useReplicationRunStore.setState({ run: null });
+    await Promise.all([...taskIds].map((taskId) => cancelGenerationTask(taskId).catch(() => undefined)));
+    refresh(scope, run?.id);
 }
 
 /** 等拆解任务完成 → 分析 → 存回服务端；成功或确定失败后清掉本机的未完成记录。 */
 async function finishReplication(pending: PendingReplication, config: AiConfig, context: RunContext, initialTask?: GenerationTask) {
     const { id } = pending;
+    context.trackTask(id);
     context.update({ id, stage: "teardown", detail: "切镜头、截关键帧" });
     const task =
         initialTask?.status === "succeeded"
@@ -212,6 +247,7 @@ async function finishReplication(pending: PendingReplication, config: AiConfig, 
             },
             onTaskCreated: (key, taskId) => {
                 context.assertCurrent();
+                context.trackTask(taskId);
                 updatePending(id, (item) => (item ? { ...item, textTasks: { ...item.textTasks, [key]: taskId } } : item));
             },
         });
@@ -246,6 +282,7 @@ export function startReplication(source: ReplicationSource, options: VideoTeardo
             // 把后台的时长上限交给服务端：超长的视频在导入时就失败，不先下载存成资源。
             const created = await createSocialVideoImport(url, undefined, signal, { maxDurationSeconds: limits?.maxDurationSeconds });
             assertCurrent();
+            context.trackTask(created.id);
             const task = await waitForGenerationTask(created.id, { initialTask: created, signal, timeoutMs: IMPORT_TIMEOUT_MS, onTaskUpdate: (item) => update({ detail: "下载并校验视频", percent: taskPercent(item) }) });
             assertCurrent();
             const result = parseSocialVideoImportResult(task);
@@ -272,6 +309,7 @@ export function startReplication(source: ReplicationSource, options: VideoTeardo
         update({ stage: "teardown", detail: "提交拆解任务", percent: undefined });
         const created = await createVideoTeardown({ resourceId, transcribe: options.transcribe }, signal);
         assertCurrent();
+        context.trackTask(created.id);
         const pending: PendingReplication = { id: created.id, model: options.model, transcribe: options.transcribe, fallbackTitle, startedAt: Date.now(), textTasks: {}, operations: {} };
         updatePending(created.id, () => pending);
         update({ id: created.id });
@@ -347,6 +385,12 @@ export function useReplicationRunId() {
 /** 页面订阅运行状态；新建的拆解任务一出来就在页面上选中它（离开页面后不再跳转）。 */
 export function useReplicationRun(onRecord: (id: string) => void) {
     const run = useReplicationRunStore((state) => state.run);
+    const userId = useUserStore((state) => state.user?.id || "");
+    useEffect(() => {
+        if (controller && activeRunScope && activeRunScope !== getActiveUserScope()) {
+            controller.abort(new DOMException("账号已切换", "AbortError"));
+        }
+    }, [userId]);
     useEffect(() => {
         recordListener = onRecord;
         return () => {

@@ -100,6 +100,7 @@ mock.module("@/pages/video-replication/use-replication-runner", () => ({
         receiveRecord = onRecord;
         return { run: null, running: false };
     },
+    cancelReplication: async () => {},
     dismissReplicationError: () => {},
     reanalyzeReplication: async () => {},
     resumePendingReplication: () => {},

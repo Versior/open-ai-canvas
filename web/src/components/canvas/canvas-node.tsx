@@ -523,7 +523,7 @@ function areCanvasNodePropsEqual(previous: CanvasNodeProps, next: CanvasNodeProp
         previous.renderLOD === next.renderLOD &&
         previous.dragOffset?.x === next.dragOffset?.x &&
         previous.dragOffset?.y === next.dragOffset?.y &&
-        previous.scale === next.scale &&
+        (previous.scale === next.scale || (!next.isSelected && previous.scale < NODE_EXTERNAL_HEADER_MIN_SCALE === next.scale < NODE_EXTERNAL_HEADER_MIN_SCALE)) &&
         previous.isSelected === next.isSelected &&
         previous.useActiveSlot === next.useActiveSlot &&
         previous.mediaActive === next.mediaActive &&
@@ -830,7 +830,7 @@ function NodeExternalHeader({
     if (scale < NODE_EXTERNAL_HEADER_MIN_SCALE && !editing) return null;
     const inverseScale = 1 / Math.max(scale, 0.05);
     const Icon = nodeTypeIcon(node);
-    const maxHeaderWidth = Math.min(240, node.width * scale);
+    const maxHeaderWidth = "min(240px, calc(var(--canvas-node-width) * var(--canvas-live-scale, 1)))";
 
     return (
         <div

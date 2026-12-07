@@ -1,295 +1,708 @@
 .vr-page[data-view="home"] {
     height: 100%;
 }
+
 .vchat-page {
     display: flex;
     flex-direction: column;
     height: 100%;
     min-height: 0;
-    padding: var(--space-4) var(--space-5);
+    padding: var(--space-4) var(--space-6) var(--space-5);
     color: var(--user-ink);
+    background: radial-gradient(920px 360px at 50% -80px, color-mix(in srgb, var(--user-accent) 7%, transparent), transparent 72%);
+}
+
+.vchat-page > header.vchat-page-head {
+    flex-shrink: 0;
+    width: min(1080px, 100%);
+    margin: 0 auto var(--space-4);
+    padding-bottom: var(--space-3);
+    border-bottom: 1px solid color-mix(in srgb, var(--user-border) 75%, transparent);
+}
+
+.vchat-brand {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
 }
 
 .vchat-history {
     display: grid;
-    gap: 8px;
+    gap: var(--space-2);
 }
+
 .vchat-history button {
     display: grid;
     gap: 6px;
     width: 100%;
-    padding: 14px;
-    border: 1px solid var(--border);
-    border-radius: var(--r-md);
+    padding: var(--space-3) var(--space-4);
+    border: 1px solid var(--user-border);
+    border-radius: var(--r-lg);
+    background: var(--user-surface);
     text-align: left;
     overflow-wrap: anywhere;
+    transition:
+        border-color 160ms ease,
+        background-color 160ms ease;
 }
+
+.vchat-history button:hover:not(:disabled) {
+    border-color: var(--control-selected-border);
+    background: var(--user-surface-hover);
+}
+
 .vchat-history button[aria-current="true"] {
-    background: var(--muted);
-    border-color: var(--muted-foreground);
+    background: var(--control-selected-bg);
+    border-color: var(--control-selected-border);
 }
+
 .vchat-history button span {
-    color: var(--muted-foreground);
-    font-size: var(--fs-label);
+    color: var(--user-ink-soft);
+    font-size: var(--fs-caption);
 }
-.vchat-page > header {
-    flex-shrink: 0;
-    margin-bottom: var(--space-3);
-}
+
 .vchat-session {
     display: flex;
     flex: 1;
     flex-direction: column;
-    width: min(860px, 100%);
+    width: min(960px, 100%);
     min-height: 0;
     margin: 0 auto;
 }
+
 .vchat-session[hidden] {
     display: none;
 }
+
 .vchat-toolbar,
-.vchat-toolbar > div,
+.vchat-toolbar-lead,
+.vchat-toolbar-actions,
 .vchat-compose-tools,
 .vchat-compose-tools > div,
 .vchat-speaker,
 .vchat-status,
-.vchat-cost {
+.vchat-cost,
+.vchat-card-head {
     display: flex;
     align-items: center;
     gap: var(--space-2);
 }
+
 .vchat-toolbar,
-.vchat-compose-tools {
+.vchat-compose-tools,
+.vchat-card-head {
     justify-content: space-between;
 }
+
 .vchat-toolbar {
     flex-shrink: 0;
-    padding-bottom: var(--space-3);
+    padding: var(--space-2) var(--space-3);
+    margin-bottom: var(--space-2);
+    border: 1px solid color-mix(in srgb, var(--user-border) 80%, transparent);
+    border-radius: var(--r-lg);
+    background: color-mix(in srgb, var(--user-surface) 82%, transparent);
+    backdrop-filter: blur(10px);
     color: var(--user-ink-muted);
     font-size: var(--fs-caption);
 }
+
+.vchat-toolbar-lead {
+    min-width: 0;
+    gap: var(--space-2);
+}
+
+.vchat-mode-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--user-ink);
+    font-size: var(--fs-label);
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.vchat-mode-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    background: var(--agent-accent, var(--user-accent));
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--agent-accent, var(--user-accent)) 20%, transparent);
+}
+
+.vchat-save-pill {
+    padding: 2px 8px;
+    border-radius: var(--r-full);
+    background: var(--user-surface-muted);
+    font-size: 11px;
+    white-space: nowrap;
+}
+
+.vchat-save-pill[data-tone="error"] {
+    color: var(--status-error);
+    background: color-mix(in srgb, var(--status-error) 10%, transparent);
+}
+
 .vchat-page button:not(.vr-create-command, .pv-add, .pv-thumb-remove, .vchat-function),
 .vchat-replies button {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: var(--space-2);
+    gap: 6px;
 }
+
 .vchat-toolbar button,
 .vchat-compose-tools button:not(.agent-composer-send),
 .vchat-text-action {
-    padding: var(--space-2);
+    padding: 5px 10px;
+    border: 1px solid transparent;
     border-radius: var(--r-md);
     color: var(--user-ink-muted);
     font-size: var(--fs-caption);
     white-space: nowrap;
+    transition:
+        background-color 150ms ease,
+        border-color 150ms ease,
+        color 150ms ease;
 }
+
+.vchat-toolbar-new {
+    width: 30px;
+    height: 30px;
+    padding: 0 !important;
+    border-color: var(--user-border) !important;
+    background: var(--user-surface);
+}
+
 .vchat-toolbar button > svg,
-.vchat-compose-tools button > svg {
+.vchat-compose-tools button > svg,
+.vchat-replies button > svg {
     flex-shrink: 0;
 }
+
 .vchat-compose-tools > div {
     flex-wrap: wrap;
     min-width: 0;
 }
+
 .vchat-page button:disabled,
 .vchat-replies button:disabled {
     cursor: not-allowed;
-    opacity: 0.5;
+    opacity: 0.48;
 }
+
 .vchat-toolbar button:hover:not(:disabled),
 .vchat-compose-tools button:hover:not(:disabled),
-.vchat-replies button:hover:not(:disabled) {
+.vchat-text-action:hover:not(:disabled) {
     background: var(--user-surface-hover);
+    border-color: var(--user-border);
+    color: var(--user-ink);
 }
+
 .vchat-page button:focus-visible,
 .vchat-page summary:focus-visible,
 .vchat-replies button:focus-visible {
     outline: 2px solid var(--user-accent);
-    outline-offset: 3px;
+    outline-offset: 2px;
 }
+
+/* ── 对话区与首屏聚焦态 ────────────────────────────── */
 .vchat-turns {
     display: flex;
     flex: 1;
     flex-direction: column;
-    gap: var(--space-5);
+    gap: var(--space-4);
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: var(--space-5) var(--space-4) var(--space-6);
+    padding: var(--space-4) var(--space-2) var(--space-5);
     scrollbar-gutter: stable;
 }
+
+.vchat-session[data-empty="true"] .vchat-turns {
+    justify-content: center;
+    padding-block: var(--space-6);
+}
+
 .vchat-turns > * {
     flex-shrink: 0;
 }
-.vchat-assistant {
-    max-width: 100%;
-    line-height: 1.8;
-    overflow-wrap: anywhere;
+
+.vchat-opening {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: var(--space-2);
+    max-width: 600px;
+    margin: 0 auto;
+    padding: var(--space-5) var(--space-4);
 }
-.vchat-speaker {
-    margin-bottom: var(--space-2);
-    color: var(--agent-caption);
+
+.vchat-opening-mark {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    margin-bottom: var(--space-1);
+    border: 1px solid color-mix(in srgb, var(--agent-accent, var(--user-accent)) 28%, var(--user-border));
+    border-radius: 14px;
+    background: linear-gradient(145deg, color-mix(in srgb, var(--agent-accent, var(--user-accent)) 14%, var(--user-surface)), var(--user-surface));
+    color: var(--agent-accent, var(--user-accent));
+    box-shadow: 0 8px 24px -12px color-mix(in srgb, var(--agent-accent, var(--user-accent)) 45%, transparent);
+}
+
+.vchat-opening h2 {
+    margin: 0;
+    font-size: clamp(22px, 3vw, 28px);
+    font-weight: 650;
+    letter-spacing: -0.025em;
+    line-height: 1.3;
+    color: var(--user-ink);
+}
+
+.vchat-opening > p {
+    margin: 0;
+    font-size: var(--fs-ui);
+    color: var(--user-ink-muted);
+}
+
+.vchat-opening-specs {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+    margin-top: var(--space-2);
+}
+
+.vchat-opening-specs span {
+    padding: 3px 10px;
+    border: 1px solid var(--user-border);
+    border-radius: var(--r-full);
+    background: var(--user-surface);
+    color: var(--user-ink-muted);
     font-size: var(--fs-caption);
 }
-.vchat-opening h2 {
-    margin: var(--space-3) 0;
-    font-size: var(--fs-title);
-    font-weight: 600;
-    letter-spacing: -0.02em;
-}
-.vchat-opening > p,
-.vchat-next > p {
-    margin-bottom: var(--space-3);
-}
-.vchat-assistant > p,
-.vchat-user > p {
-    white-space: pre-wrap;
-}
-.vchat-user {
-    align-self: flex-end;
-    max-width: 82%;
-    padding: var(--space-2) var(--space-3);
-    font-size: var(--fs-body);
-    line-height: var(--space-6);
+
+.vchat-assistant {
+    max-width: 100%;
+    line-height: 1.75;
     overflow-wrap: anywhere;
 }
+
+.vchat-speaker {
+    color: var(--agent-caption, var(--user-ink-muted));
+    font-size: var(--fs-caption);
+    font-weight: 600;
+}
+
+.vchat-assistant:not(.vchat-card) .vchat-speaker {
+    margin-bottom: var(--space-1);
+}
+
+.vchat-assistant > p,
+.vchat-user > p {
+    margin: 0;
+    white-space: pre-wrap;
+}
+
+.vchat-user {
+    align-self: flex-end;
+    max-width: min(78%, 620px);
+    padding: 10px 14px;
+    font-size: var(--fs-body);
+    line-height: 1.65;
+    overflow-wrap: anywhere;
+}
+
 .vchat-muted,
 .vchat-status {
     color: var(--user-ink-muted);
     font-size: var(--fs-caption);
 }
-.vchat-replies {
-    display: grid;
-    flex-shrink: 0;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-    gap: var(--space-1);
-    margin-bottom: var(--space-2);
-    padding: var(--space-2);
+
+/* ── 导演结构化工作卡（参考视频 & 接着聊） ──────────── */
+.vchat-card {
+    padding: var(--space-4) var(--space-5);
     border: 1px solid var(--user-border);
-    border-radius: var(--r-lg);
+    border-radius: var(--r-xl);
     background: var(--user-surface);
     box-shadow: var(--elevation-card);
 }
-.vchat-replies button {
-    min-width: 0;
-    min-height: var(--space-8);
-    padding: var(--space-1);
-    border: 1px solid transparent;
-    border-radius: var(--r-md);
-    color: var(--user-ink-muted);
-    font-size: var(--fs-label);
-    white-space: nowrap;
-    line-height: 1.5;
+
+.vchat-card-head {
+    padding-bottom: var(--space-3);
+    margin-bottom: var(--space-3);
+    border-bottom: 1px solid color-mix(in srgb, var(--user-border) 75%, transparent);
 }
-.vchat-replies button[aria-pressed="true"] {
+
+.vchat-card-meta {
+    padding: 2px 10px;
+    border-radius: var(--r-full);
+    background: var(--user-surface-muted);
+    color: var(--user-ink-muted);
+    font-size: var(--fs-caption);
+    font-variant-numeric: tabular-nums;
+}
+
+.vchat-source-title {
+    font-size: var(--fs-ui);
+    font-weight: 600;
+    color: var(--user-ink);
+    margin-bottom: var(--space-1) !important;
+}
+
+.vchat-source-hook {
+    color: var(--user-ink-muted);
+    font-size: var(--fs-body);
+}
+
+.vchat-next-stack {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+}
+
+.vchat-next-stack > p {
+    margin: 0;
+    color: var(--user-ink);
+    font-size: var(--fs-ui);
+}
+
+.vchat-media-row {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-2);
+}
+
+.vchat-pick-studio {
+    border-color: var(--user-border) !important;
+    background: var(--user-surface-muted);
+    color: var(--user-ink) !important;
+}
+
+.vchat-recognition-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    margin: 0;
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--r-md);
+    background: var(--user-surface-muted);
+    color: var(--user-ink-muted);
+    font-size: var(--fs-caption);
+}
+
+.vchat-recognition-bar[data-error="true"] {
+    background: color-mix(in srgb, var(--status-error) 10%, transparent);
+    color: var(--status-error);
+}
+
+.vchat-recognition-bar button {
+    padding: 3px 10px;
+    border: 1px solid var(--user-border);
+    border-radius: var(--r-sm);
+    background: var(--user-surface);
+    color: var(--user-ink);
+    font-size: var(--fs-caption);
+}
+
+.vchat-secondary-btn {
+    padding: 7px 14px;
+    border: 1px solid var(--user-border);
+    border-radius: var(--r-md);
+    background: var(--user-surface-muted);
+    color: var(--user-ink);
+    font-size: var(--fs-caption);
+    font-weight: 500;
+}
+
+.vchat-secondary-btn:hover:not(:disabled) {
+    border-color: var(--control-selected-border);
+    background: var(--user-surface-hover);
+}
+
+.vchat-confirm-box {
+    padding: var(--space-2) var(--space-3);
+    border: 1px dashed var(--user-border);
+    border-radius: var(--r-md);
+    background: var(--user-surface-muted);
+    transition:
+        border-color 150ms ease,
+        background-color 150ms ease;
+}
+
+.vchat-confirm-box[data-confirmed="true"] {
+    border-style: solid;
     border-color: var(--control-selected-border);
     background: var(--control-selected-bg);
-    color: var(--user-ink);
 }
+
+.vchat-cast-details {
+    margin: 0 !important;
+    padding: var(--space-3) !important;
+    border: 1px solid var(--user-border) !important;
+    border-radius: var(--r-lg);
+    background: var(--user-surface-muted);
+}
+
+.vchat-spec-summary {
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--r-md);
+    background: var(--user-surface-muted);
+}
+
+.vchat-spec-summary p {
+    margin: 0;
+}
+
+.vchat-next-cta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3);
+    padding-top: var(--space-2);
+    border-top: 1px solid color-mix(in srgb, var(--user-border) 70%, transparent);
+}
+
+.vchat-next-cta p {
+    margin: 0;
+}
+
 .vchat-assistant details {
-    margin: var(--space-3) 0;
-    padding: var(--space-3) 0;
-    border-block: 1px solid var(--user-border);
+    margin: var(--space-3) 0 0;
+    padding: var(--space-3) 0 0;
+    border-top: 1px solid var(--user-border);
 }
+
 .vchat-assistant summary {
     cursor: pointer;
     color: var(--user-ink-muted);
     font-size: var(--fs-caption);
+    font-weight: 500;
 }
+
 .vchat-assistant ol {
     padding-left: var(--space-5);
     list-style: decimal;
 }
+
 .vchat-video {
     max-width: 100%;
-    max-height: 260px;
+    max-height: 280px;
     margin: var(--space-3) 0;
-    border-radius: var(--r-md);
+    border-radius: var(--r-lg);
+    background: #000;
 }
+
 .vchat-fields {
     display: grid;
     gap: var(--space-3);
-    margin: var(--space-3) 0;
+    margin: 0;
 }
+
 .vchat-fields label {
     display: grid;
-    gap: var(--space-2);
+    gap: 6px;
     color: var(--user-ink-muted);
     font-size: var(--fs-caption);
+    font-weight: 500;
 }
+
 .vchat-fields input,
 .vchat-fields textarea,
 .vchat-fields select {
     width: 100%;
     min-width: 0;
-    padding: var(--space-2) var(--space-3);
+    padding: 9px 12px;
     border: 1px solid var(--user-border);
     border-radius: var(--r-md);
-    background: var(--user-surface);
+    background: var(--user-page-bg);
     color: var(--user-ink);
     font: inherit;
+    font-size: var(--fs-body);
+    transition:
+        border-color 150ms ease,
+        box-shadow 150ms ease;
 }
+
+.vchat-fields :is(input, textarea, select):focus {
+    outline: none;
+    border-color: var(--user-accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--user-accent) 16%, transparent);
+}
+
 .vchat-fields textarea {
-    min-height: 72px;
+    min-height: 76px;
     resize: vertical;
 }
+
+/* ── 12 项功能矩阵（紧贴输入框上方，带语义图标与主次分层） ── */
+.vchat-replies {
+    display: grid;
+    flex-shrink: 0;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 6px;
+    margin-bottom: var(--space-2);
+    padding: 8px;
+    border: 1px solid var(--user-border);
+    border-radius: var(--r-xl);
+    background: color-mix(in srgb, var(--user-surface) 92%, transparent);
+    box-shadow: var(--elevation-card);
+}
+
+.vchat-replies button {
+    min-width: 0;
+    min-height: 36px;
+    padding: 6px 8px;
+    border: 1px solid transparent;
+    border-radius: var(--r-md);
+    background: transparent;
+    color: var(--user-ink-muted);
+    font-size: var(--fs-caption);
+    font-weight: 500;
+    white-space: nowrap;
+    line-height: 1.4;
+    transition:
+        background-color 150ms ease,
+        border-color 150ms ease,
+        color 150ms ease,
+        box-shadow 150ms ease;
+}
+
+.vchat-replies button[data-tier="core"] {
+    background: var(--user-surface-muted);
+    border-color: color-mix(in srgb, var(--user-border) 80%, transparent);
+    color: var(--user-ink);
+}
+
+.vchat-replies button:hover:not(:disabled) {
+    background: var(--user-surface-hover);
+    border-color: var(--user-border);
+    color: var(--user-ink);
+}
+
+.vchat-replies button[aria-pressed="true"] {
+    border-color: var(--control-selected-border);
+    background: var(--control-selected-bg);
+    color: var(--user-ink);
+    font-weight: 600;
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--control-selected-border) 35%, transparent);
+}
+
+.vchat-replies button[aria-pressed="true"] > svg {
+    color: var(--agent-accent, var(--user-accent));
+}
+
+/* ── 导演控制台输入框 ──────────────────────────────── */
 .vchat-composer {
     flex-shrink: 0;
+    padding: var(--space-3) var(--space-3) var(--space-2);
+    border-radius: var(--r-xl) !important;
+    transition:
+        border-color 160ms ease,
+        box-shadow 160ms ease;
 }
+
+.vchat-composer:focus-within {
+    border-color: color-mix(in srgb, var(--agent-accent, var(--user-accent)) 55%, var(--user-border)) !important;
+    box-shadow: 0 8px 28px -14px color-mix(in srgb, var(--agent-accent, var(--user-accent)) 35%, transparent);
+}
+
 .vchat-composer > textarea {
     display: block;
     width: 100%;
-    height: 70px;
-    padding: var(--space-2);
+    height: 74px;
+    padding: 4px 6px var(--space-2);
     border: 0;
     outline: 0;
     resize: none;
     background: transparent;
     color: var(--user-ink);
     font: inherit;
-    line-height: 1.6;
+    font-size: var(--fs-ui);
+    line-height: 1.65;
 }
+
+.vchat-compose-tools {
+    padding-top: var(--space-2);
+    border-top: 1px solid color-mix(in srgb, var(--user-border) 65%, transparent);
+}
+
+.vchat-compose-tools button:not(.agent-composer-send) {
+    border-color: color-mix(in srgb, var(--user-border) 70%, transparent);
+    background: var(--user-surface-muted);
+}
+
 .vchat-compose-tools .agent-composer-send {
     flex-shrink: 0;
-    height: var(--space-7);
-    padding: 0 var(--space-3);
+    height: 32px;
+    padding: 0 14px;
     border-radius: var(--r-full);
     font-size: var(--fs-label);
-    font-weight: 500;
+    font-weight: 600;
+    transition:
+        opacity 150ms ease,
+        transform 120ms ease;
 }
+
+.vchat-compose-tools .agent-composer-send:active:not(:disabled) {
+    transform: scale(0.97);
+}
+
 .vchat-assistant.agent-message-body {
     font-size: var(--fs-body);
-    line-height: var(--space-6);
+    line-height: 1.7;
 }
+
 .vchat-cost {
     flex-wrap: wrap;
-    padding: var(--space-2) var(--space-2) 0;
+    margin-top: var(--space-2);
+    padding: var(--space-2) 4px 2px;
+    border-top: 1px dashed color-mix(in srgb, var(--user-border) 60%, transparent);
     color: var(--user-ink-soft);
     font-size: var(--fs-caption);
 }
+
 .vchat-error {
-    padding: var(--space-3);
-    border: 1px solid var(--status-error);
-    border-radius: var(--r-md);
+    margin: 0;
+    padding: var(--space-3) var(--space-4);
+    border: 1px solid color-mix(in srgb, var(--status-error) 45%, transparent);
+    border-radius: var(--r-lg);
+    background: color-mix(in srgb, var(--status-error) 8%, transparent);
     color: var(--status-error);
+    font-size: var(--fs-caption);
 }
+
+@media (max-width: 900px) {
+    .vchat-replies {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+}
+
 @media (max-width: 640px) {
     .vchat-replies {
         grid-template-columns: repeat(3, minmax(0, 1fr));
+        padding: 6px;
+        gap: 4px;
     }
     .vchat-page {
-        padding: var(--space-3) var(--space-2);
+        padding: var(--space-3) var(--space-3);
     }
     .vchat-toolbar {
         flex-wrap: wrap;
+        gap: var(--space-2);
     }
-    .vchat-toolbar > div {
+    .vchat-toolbar-actions {
         max-width: 100%;
         flex-wrap: wrap;
     }
     .vchat-turns {
-        padding: var(--space-3) var(--space-2) var(--space-4);
+        padding: var(--space-3) 0 var(--space-4);
+    }
+    .vchat-card {
+        padding: var(--space-3);
     }
     .vchat-opening h2 {
         font-size: var(--fs-section);
@@ -299,18 +712,8 @@
     }
     .vchat-composer > textarea,
     .vchat-fields input,
-    .vchat-fields select,
-    .vchat-fields textarea {
+    .vchat-fields textarea,
+    .vchat-fields select {
         font-size: 16px;
-    }
-    .vchat-compose-tools,
-    .vchat-compose-tools > div {
-        gap: var(--space-1);
-    }
-    .vchat-compose-tools button {
-        padding-inline: var(--space-2);
-    }
-    .vchat-cost > span:last-child {
-        flex-basis: 100%;
     }
 }

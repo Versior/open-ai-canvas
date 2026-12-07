@@ -13,6 +13,17 @@ export function confirmStudioFact(dossier: StudioDossier, factId: string): Studi
     return { ...dossier, facts: dossier.facts.map((fact) => (fact.id === factId ? { ...fact, evidence: "confirmed", source: STUDIO_SELLER_SOURCE } : fact)) };
 }
 
+export function confirmAllStudioFacts(dossier: StudioDossier): StudioDossier {
+    return {
+        ...dossier,
+        facts: dossier.facts.map((fact) => (fact.evidence === "visible" || fact.evidence === "confirmed" ? fact : { ...fact, evidence: "confirmed", source: STUDIO_SELLER_SOURCE })),
+    };
+}
+
+export function dismissAllStudioQuestions(dossier: StudioDossier): StudioDossier {
+    return { ...dossier, questions: [] };
+}
+
 export function removeStudioFact(dossier: StudioDossier, factId: string): StudioDossier {
     return { ...dossier, facts: dossier.facts.filter((fact) => fact.id !== factId) };
 }

@@ -11,7 +11,7 @@ import { Tooltip } from "@/components/ui/base/tooltip";
 import { Reorder, LayoutGroup, motion, useReducedMotion } from "motion/react";
 import { type ThinkingLevel, type ThinkingRequest } from "@/lib/text-thinking";
 import { ThinkingLevelSlider } from "@/components/thinking-level-slider";
-import { ArrowUp, ChevronDown, ChevronLeft, ChevronRight, Clapperboard, Clock3, Film, History, Image as ImageIcon, LoaderCircle, Maximize2, MessageSquareText, Minimize2, Plus, SlidersHorizontal, Trash2, Waves, X, Orbit, PenLine } from "lucide-react";
+import { ArrowUp, ChevronDown, ChevronLeft, ChevronRight, Clapperboard, Clock3, Film, History, Image as ImageIcon, LoaderCircle, Maximize2, MessageSquareText, Minimize2, Plus, SlidersHorizontal, Trash2, Waves, X, PenLine } from "lucide-react";
 
 import { WorkingGlow } from "@/components/ai/working-indicator";
 import { formatVideoResolutionLabel as videoResolutionLabel } from "@/lib/video-generation-options";
@@ -729,61 +729,44 @@ const creationModeItems: { mode: CreationMode; icon: ReactNode; label: string }[
     { mode: "text", icon: <MessageSquareText />, label: "文本" },
 ];
 
-type CreationModeKey = CreationMode | "agent";
+const homeModeOptions: { mode: CreationMode; icon: ReactNode; label: string }[] = workspaceTeamId ? creationModeItems.filter((item) => item.mode === "text") : creationModeItems;
 
-const homeModeOptions: { mode: CreationModeKey; icon: ReactNode; label: string }[] = workspaceTeamId ? creationModeItems.filter((item) => item.mode === "text") : [...creationModeItems, { mode: "agent", icon: <Orbit />, label: "Agent" }];
-
-export function CreationModeCard({
-    mode,
-    agentActive,
-    onModeChange,
-    onAgentSelect,
-    headerAction,
-    children,
-}: {
-    mode: CreationMode;
-    agentActive: boolean;
-    onModeChange: (mode: CreationMode) => void;
-    onAgentSelect: () => void;
-    headerAction?: ReactNode;
-    children: ReactNode;
-}) {
+export function CreationModeCard({ mode, onModeChange, headerAction, children }: { mode: CreationMode; onModeChange: (mode: CreationMode) => void; headerAction?: ReactNode; children: ReactNode }) {
     const reducedMotion = useReducedMotion();
-    const activeKey: CreationModeKey = agentActive ? "agent" : mode;
     return (
-        <div className="creation-mode-card">
-            <div className="creation-mode-card-inner">
-                <div className="creation-mode-top">
-                    <LayoutGroup id="creation-mode-pills">
-                        <div className="creation-mode-pills" role="group" aria-label="创作模式" data-active-mode={activeKey}>
-                            {homeModeOptions.map(({ mode: next, icon, label }) => {
-                                const active = activeKey === next;
-                                return (
-                                    <button
-                                        key={next}
-                                        type="button"
-                                        className="creation-mode-pill"
-                                        data-mode={next}
-                                        aria-pressed={active}
-                                        aria-label={next === "agent" ? label : `${label}生成`}
-                                        onClick={() => {
-                                            if (next === activeKey) return;
-                                            if (next === "agent") onAgentSelect();
-                                            else onModeChange(next);
-                                        }}
-                                    >
-                                        {active ? <motion.span layoutId="creation-mode-pill-indicator" className="creation-mode-pill-indicator" aria-hidden transition={reducedMotion ? { duration: 0 } : aceternityMotion.spring.dock} /> : null}
-                                        {icon}
-                                        <span>{label}</span>
-                                        {next === "agent" && <i className="creation-mode-spark" aria-hidden />}
-                                    </button>
-                                );
-                            })}
-                        </div>
-                    </LayoutGroup>
+        <div className="creation-mode-stage">
+            <div className="creation-mode-top">
+                <LayoutGroup id="creation-mode-pills">
+                    <div className="creation-mode-pills" role="group" aria-label="创作模式" data-active-mode={mode}>
+                        {homeModeOptions.map(({ mode: next, icon, label }) => {
+                            const active = mode === next;
+                            return (
+                                <button
+                                    key={next}
+                                    type="button"
+                                    className="creation-mode-pill"
+                                    data-mode={next}
+                                    aria-pressed={active}
+                                    aria-label={`${label}生成`}
+                                    onClick={() => {
+                                        if (next === mode) return;
+                                        onModeChange(next);
+                                    }}
+                                >
+                                    {active ? <motion.span layoutId="creation-mode-pill-indicator" className="creation-mode-pill-indicator" aria-hidden transition={reducedMotion ? { duration: 0 } : aceternityMotion.spring.dock} /> : null}
+                                    {icon}
+                                    <span>{label}</span>
+                                </button>
+                            );
+                        })}
+                    </div>
+                </LayoutGroup>
+            </div>
+            <div className="creation-mode-card">
+                <div className="creation-mode-card-inner">
                     {headerAction ? <div className="creation-mode-top-action">{headerAction}</div> : null}
+                    <div className="creation-mode-panel">{children}</div>
                 </div>
-                <div className="creation-mode-panel">{children}</div>
             </div>
         </div>
     );
@@ -831,9 +814,10 @@ function GenerationSettingsMenu(props: ComposerProps) {
         if (!referenceImageSizeValue) return;
         props.setRatio(referenceImageSizeValue);
     };
+    const formatRatioLabel = (value?: string) => (typeof value === "string" && value.trim().toLowerCase() === "auto" ? "自动" : (value ?? ""));
     const videoResolutionSupported = props.mode === "video" && resolutions.length > 0;
     const imageSummary = [
-        ...(mergedProfile.size.parameter !== "none" ? [referenceImageSizeSelected ? referenceImageSizeLabel : usesImageResolutionPicker ? formatImageResolutionSize(props.ratio, imageResolutionOptions) : props.ratio] : []),
+        ...(mergedProfile.size.parameter !== "none" ? [referenceImageSizeSelected ? referenceImageSizeLabel : usesImageResolutionPicker ? formatImageResolutionSize(props.ratio, imageResolutionOptions) : formatRatioLabel(props.ratio)] : []),
         ...(props.imageProfile.resolution.supported && props.imageResolution && !imageResolutionOptions.some((option) => option.size === props.ratio && option.tier === props.imageResolution.toLowerCase())
             ? [props.imageResolution === "auto" ? "自动分辨率" : props.imageResolution.toUpperCase()]
             : []),
@@ -841,7 +825,7 @@ function GenerationSettingsMenu(props: ComposerProps) {
         ...(imageBatchLimit > 1 ? [props.count] : []),
     ].join(" · ");
     const videoRatioSupported = props.mode === "video" && ratios.length > 0;
-    const summary = props.mode === "video" ? [...(videoRatioSupported ? [props.ratio] : []), ...(videoResolutionSupported ? [videoResolutionLabel(props.videoQuality)] : [])].join(" · ") : imageSummary;
+    const summary = props.mode === "video" ? [...(videoRatioSupported ? [formatRatioLabel(props.ratio)] : []), ...(videoResolutionSupported ? [videoResolutionLabel(props.videoQuality)] : [])].join(" · ") : imageSummary;
     const panel =
         props.mode === "image" && props.imageProfile.parameters ? (
             <div className="creation-parameter-menu max-h-[65vh] overflow-y-auto">
@@ -878,14 +862,14 @@ function GenerationSettingsMenu(props: ComposerProps) {
                         }}
                     />
                 ) : videoRatioSupported ? (
-                    <SettingSection title="画幅" value={props.ratio}>
+                    <SettingSection title="画幅" value={formatRatioLabel(props.ratio)}>
                         <div className="creation-choice-grid is-ratio">
                             {ratios.map((value) => (
                                 <button key={value} type="button" aria-pressed={value === props.ratio} className={value === props.ratio ? "is-selected" : ""} onClick={() => props.setRatio(value)}>
                                     <span className="creation-ratio-preview">
                                         <span style={ratioPreviewStyle(value)} />
                                     </span>
-                                    <span>{value}</span>
+                                    <span>{formatRatioLabel(value)}</span>
                                 </button>
                             ))}
                         </div>

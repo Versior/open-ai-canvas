@@ -170,8 +170,8 @@ export const CanvasProjectWorldLayers = memo(function CanvasProjectWorldLayers(p
                         toBatchScroll={props.batchScrollById?.[to.id]}
                         active={props.selectedConnectionId === connection.id || props.relatedConnectionIds.has(connection.id)}
                         visualMode="full"
-                        onSelect={() => props.onConnectionSelect(connection.id)}
-                        onContextMenu={(event) => props.onConnectionContextMenu(event, connection.id)}
+                        onSelect={props.onConnectionSelect}
+                        onContextMenu={props.onConnectionContextMenu}
                     />
                 ))}
             </svg>

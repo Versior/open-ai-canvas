@@ -427,8 +427,8 @@ test("生图台顶栏保留商品、页签与创作工具，刷新时不重复�
     try {
         const opened = await mount(`${studioPath}&view=results`);
         expect(active()).toBe("生成记录");
-        expect(host.querySelector(".es-head")?.textContent).not.toContain("商品视频策划");
-        expect(host.querySelector(".es-head")?.textContent).not.toContain("换装 · 换脸 · 印花");
+        expect(host.querySelector('.es-head button[aria-label="商品视频策划"]')).not.toBeNull();
+        expect(host.querySelector('.es-head button[aria-label="换装 · 换脸 · 印花"]')).not.toBeNull();
         await select("电商生图台工作阶段", "商品与设置");
         expect(active()).toBe("商品与设置");
         expect(opened.state.historyAction).toBe("REPLACE");
@@ -447,11 +447,9 @@ test("生图台顶栏保留商品、页签与创作工具，刷新时不重复�
         expect(active()).toBe("商品与设置");
         await headerAction("新建商品");
         expect(new URLSearchParams(draftFlow.state.location.search).get("product")).not.toBe(product.id);
-        await headerAction("更多操作");
-        expect(menuItem("商品视频策划")?.getAttribute("aria-disabled")).toBe("true");
-        expect(menuItem("删除商品")).toBeUndefined();
-        expect(menuItem("换装 · 换脸 · 印花")).toBeDefined();
-        await act(async () => menuItem("换装 · 换脸 · 印花")!.click());
+        expect(host.querySelector<HTMLButtonElement>('.es-head button[aria-label="商品视频策划"]')?.disabled).toBe(true);
+        expect(host.querySelector('.es-head button[aria-label="更多操作"]')).toBeNull();
+        await headerAction("换装 · 换脸 · 印花");
         const fashion = document.querySelector(".fashion-workbench");
         expect(fashion?.textContent).toContain("服装与人物 · 图片");
         await act(async () => fashion!.querySelector<HTMLButtonElement>('button[aria-label="关闭模特工作台"]')!.click());
@@ -471,8 +469,7 @@ test("生图台顶栏保留商品、页签与创作工具，刷新时不重复�
         expect(resume.mock.calls.map(([id]) => id)).toEqual(["existing-plan-task"]);
         await headerAction("更多操作");
         expect(menuItem("删除商品")).toBeDefined();
-        expect(menuItem("商品视频策划")?.getAttribute("aria-disabled")).not.toBe("true");
-        await act(async () => menuItem("商品视频策划")!.click());
+        await headerAction("商品视频策划");
         expect(save).toHaveBeenCalledTimes(1);
         expect(videoFlow.state.location.pathname).toBe("/video-replication");
         expect(new URLSearchParams(videoFlow.state.location.search).get("remake")).toBeTruthy();

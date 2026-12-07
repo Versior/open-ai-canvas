@@ -136,22 +136,22 @@ func runVideoTaskWithPolicy(ctx context.Context, input canvasGenerationInput, ov
 		status := strings.ToLower(stringField(state, "status"))
 		if status == "completed" || status == "succeeded" || status == "success" || status == "done" {
 			if videoURL := newAPIVideoResultURL(state); videoURL != "" {
-				data, mimeType, err := runVideoDownload(ctx, id, pollPolicy, func(ctx context.Context) ([]byte, string, error) {
+				result, err := finishProviderVideoDownload(ctx, input.Config, id, pollPolicy, videoURL, func(ctx context.Context) ([]byte, string, error) {
 					return getProviderExternalBinary(withProviderRequestKind(ctx, "download"), input.Config, videoURL)
-				})
+				}, fmt.Sprintf("视频结果下载失败（任务 %s）", id), true)
 				if err != nil {
-					return videoPollOutcome{}, fmt.Errorf("视频结果下载失败（任务 %s）：%w", id, err)
+					return videoPollOutcome{}, err
 				}
-				mimeType = normalizedMediaMimeType(mimeType, data)
-				return videoPollOutcome{Done: true, Result: map[string]interface{}{"mode": "video", "video": map[string]interface{}{"dataUrl": dataURL(mimeType, data), "mimeType": mimeType}}}, nil
+				return videoPollOutcome{Done: true, Result: result}, nil
 			}
-			data, mimeType, err := runVideoDownload(ctx, id, pollPolicy, func(ctx context.Context) ([]byte, string, error) {
-				return getBinary(withProviderRequestKind(ctx, "download"), input.Config, "/videos/"+id+"/content")
-			})
+			contentPath := "/videos/" + id + "/content"
+			result, err := finishProviderVideoDownload(ctx, input.Config, id, pollPolicy, contentPath, func(ctx context.Context) ([]byte, string, error) {
+				return getBinary(withProviderRequestKind(ctx, "download"), input.Config, contentPath)
+			}, "", false)
 			if err != nil {
 				return videoPollOutcome{}, err
 			}
-			return videoPollOutcome{Done: true, Result: map[string]interface{}{"mode": "video", "video": map[string]interface{}{"dataUrl": dataURL(mimeType, data), "mimeType": mimeType}}}, nil
+			return videoPollOutcome{Done: true, Result: result}, nil
 		}
 		if status == "failed" || status == "cancelled" {
 			return videoPollOutcome{}, errors.New("视频生成失败")
@@ -253,21 +253,22 @@ func runSeedanceVideosTask(ctx context.Context, input canvasGenerationInput, pol
 		if status == "completed" || status == "succeeded" {
 			videoURL := stringField(state, "video_url")
 			if videoURL != "" {
-				data, mimeType, err := runVideoDownload(ctx, id, pollPolicy, func(ctx context.Context) ([]byte, string, error) {
+				result, err := finishProviderVideoDownload(ctx, input.Config, id, pollPolicy, videoURL, func(ctx context.Context) ([]byte, string, error) {
 					return getExternalBinary(withProviderRequestKind(ctx, "download"), videoURL)
-				})
+				}, "视频结果下载失败", false)
 				if err != nil {
-					return videoPollOutcome{}, fmt.Errorf("视频结果下载失败：%w", err)
+					return videoPollOutcome{}, err
 				}
-				return videoPollOutcome{Done: true, Result: map[string]interface{}{"mode": "video", "video": map[string]interface{}{"dataUrl": dataURL(mimeType, data), "mimeType": mimeType}}}, nil
+				return videoPollOutcome{Done: true, Result: result}, nil
 			}
-			data, mimeType, err := runVideoDownload(ctx, id, pollPolicy, func(ctx context.Context) ([]byte, string, error) {
-				return getBinary(withProviderRequestKind(ctx, "download"), input.Config, "/videos/"+id+"/content")
-			})
+			contentPath := "/videos/" + id + "/content"
+			result, err := finishProviderVideoDownload(ctx, input.Config, id, pollPolicy, contentPath, func(ctx context.Context) ([]byte, string, error) {
+				return getBinary(withProviderRequestKind(ctx, "download"), input.Config, contentPath)
+			}, "Seedance 任务成功但未返回视频 URL，备用内容下载失败", false)
 			if err != nil {
-				return videoPollOutcome{}, fmt.Errorf("Seedance 任务成功但未返回视频 URL，备用内容下载失败：%w", err)
+				return videoPollOutcome{}, err
 			}
-			return videoPollOutcome{Done: true, Result: map[string]interface{}{"mode": "video", "video": map[string]interface{}{"dataUrl": dataURL(mimeType, data), "mimeType": mimeType}}}, nil
+			return videoPollOutcome{Done: true, Result: result}, nil
 		}
 		if status == "failed" || status == "cancelled" || status == "expired" {
 			return videoPollOutcome{}, errors.New(defaultString(seedanceErrorMessage(state), "Seedance 视频生成失败"))
@@ -346,19 +347,49 @@ func runSeedanceAgentPlanVideoTask(ctx context.Context, input canvasGenerationIn
 			if videoURL == "" {
 				return videoPollOutcome{}, fmt.Errorf("%s任务成功但没有返回视频 URL", providerName)
 			}
-			data, mimeType, err := runVideoDownload(ctx, id, pollPolicy, func(ctx context.Context) ([]byte, string, error) {
+			result, err := finishProviderVideoDownload(ctx, input.Config, id, pollPolicy, videoURL, func(ctx context.Context) ([]byte, string, error) {
 				return getExternalBinary(withProviderRequestKind(ctx, "download"), videoURL)
-			})
+			}, "视频结果下载失败", false)
 			if err != nil {
-				return videoPollOutcome{}, fmt.Errorf("视频结果下载失败：%w", err)
+				return videoPollOutcome{}, err
 			}
-			return videoPollOutcome{Done: true, Result: map[string]interface{}{"mode": "video", "video": map[string]interface{}{"dataUrl": dataURL(mimeType, data), "mimeType": mimeType}}}, nil
+			return videoPollOutcome{Done: true, Result: result}, nil
 		}
 		if status == "failed" || status == "cancelled" || status == "expired" {
 			return videoPollOutcome{}, fmt.Errorf("%s视频生成失败", providerName)
 		}
 		return videoPollOutcome{}, nil
 	})
+}
+
+// finishProviderVideoDownload 优先走任务媒体流式落盘暂存（recoverProtocolMedia），避免将整段大视频读入内存
+// 并编码为 Base64 DataURL 引发并发 OOM；仅在无任务上下文的独立调用场景回退到内存下载。
+func finishProviderVideoDownload(
+	ctx context.Context,
+	config providerConfig,
+	taskID string,
+	pollPolicy videoPollPolicy,
+	targetURL string,
+	fallback func(context.Context) ([]byte, string, error),
+	errPrefix string,
+	normalizeMime bool,
+) (map[string]interface{}, error) {
+	if strings.TrimSpace(targetURL) != "" {
+		if output, handled, err := recoverProtocolMedia(ctx, config, "video", []protocol.MediaReference{{URL: targetURL}}); handled {
+			return output, err
+		}
+	}
+	data, mimeType, err := runVideoDownload(ctx, taskID, pollPolicy, fallback)
+	if err != nil {
+		if errPrefix != "" {
+			return nil, fmt.Errorf("%s：%w", errPrefix, err)
+		}
+		return nil, err
+	}
+	if normalizeMime {
+		mimeType = normalizedMediaMimeType(mimeType, data)
+	}
+	return map[string]interface{}{"mode": "video", "video": map[string]interface{}{"dataUrl": dataURL(mimeType, data), "mimeType": mimeType}}, nil
 }
 
 func seedanceContent(input canvasGenerationInput) ([]map[string]interface{}, error) {

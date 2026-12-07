@@ -1,6 +1,6 @@
 import { workspacePath, workspaceTeamId } from "@/lib/workspace-routes";
 import { captureSkillLibraryAccess, hasSkillLibraryAccess, isSkillLibraryAccessCurrent, useSkillLibraryAccess } from "@/lib/skill-access";
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { App, Button, Spin } from "antd";
 import { Tooltip } from "@/components/ui/base/tooltip";
 import { History, Maximize2, PenLine } from "lucide-react";
@@ -92,24 +92,64 @@ import {
 } from "./creation-conversations";
 import { CreationComposer, CreationEmptySuggest, CreationHistoryDrawer, CreationMessageView, CreationModeCard, CreationWorkspaceToolbar, creationAssetCategoryLabels } from "./creation-workspace";
 import { appendCreationReference, creationAttachmentFromResult, type CreationReferenceDrop } from "./creation-reference-drop";
-import { fillablePrompt } from "@/lib/inspirations/resolve";
-import { declaredInspirationSources } from "@/lib/inspirations/catalog";
 import { CreationRecentCanvases } from "./creation-recent-canvases";
-import { CreationAgentEntry } from "./creation-agent-entry";
+import { CreationCreativeHub } from "./creation-creative-hub";
 import { CreationHistoryConflicts } from "./creation-history-conflicts";
 import { createCreationSubmitGate } from "./creation-submit-gate";
 import { useCreationConversationRoute } from "./use-creation-conversation-route";
 import { creationVideoConfig, creationVideoSettings } from "./creation-generation-config";
 import { trackSiteTrafficAction } from "@/services/site-traffic";
-import { SegmentedControl } from "@/components/ui/base/segmented-control";
 import { getPublicHomeHallConfig } from "@/services/api/auth";
 import type { HomeHallMode } from "@/stores/use-user-store";
 
 const AssetLibraryPickerModal = lazy(() => import("@/components/assets/asset-library-picker-modal").then((module) => ({ default: module.AssetLibraryPickerModal })));
-const InspirationHall = lazy(() => import("@/pages/inspirations").then((module) => ({ default: module.InspirationHall })));
 const DiscoverHall = lazy(() => import("@/pages/discover"));
 const loadCreationRuntime = () => import("./creation-runtime");
 type CreationRuntime = Awaited<ReturnType<typeof loadCreationRuntime>>;
+
+function renderHeroHeadingWithBrand(heading: string, brand: string) {
+    const token = brand.trim();
+    if (!token) return heading;
+    const isStandaloneBrand = heading.trim() === token;
+    const isLatinBrand = /^[A-Za-z0-9\s.&-]+$/.test(token);
+    const index = heading.indexOf(token);
+    if (index < 0) return heading;
+    const before = heading.slice(0, index).trimEnd();
+    const after = heading.slice(index + token.length).trimStart();
+    const chars = Array.from(token);
+    const wordmark = (
+        <span className={`creation-brand-word${isStandaloneBrand ? " is-standalone" : ""}${isLatinBrand ? " is-latin" : ""}`} aria-label={token}>
+            {isStandaloneBrand ? (
+                <>
+                    <span className="creation-brand-spotlight" aria-hidden="true" />
+                    <span className="creation-brand-frame is-tl" aria-hidden="true" />
+                    <span className="creation-brand-frame is-tr" aria-hidden="true" />
+                    <span className="creation-brand-frame is-bl" aria-hidden="true" />
+                    <span className="creation-brand-frame is-br" aria-hidden="true" />
+                </>
+            ) : null}
+            <span className="creation-brand-face" aria-hidden="true">
+                {chars.map((char, charIndex) => (
+                    <span key={`${char}-${charIndex}`} className="creation-brand-char" style={{ "--char-index": charIndex } as CSSProperties}>
+                        {char === " " ? "\u00A0" : char}
+                    </span>
+                ))}
+            </span>
+            <span className="creation-brand-sheen" aria-hidden="true">
+                {token}
+            </span>
+            {isStandaloneBrand ? <span className="creation-brand-horizon" aria-hidden="true" /> : null}
+        </span>
+    );
+    if (isStandaloneBrand) return wordmark;
+    return (
+        <>
+            {before ? <span className="creation-heading-text">{before}</span> : null}
+            {wordmark}
+            {after ? <span className="creation-heading-text">{after}</span> : null}
+        </>
+    );
+}
 
 const TEXT_STREAMING_PREF_KEY = "creation.composer.text-streaming";
 // 思考档位按模型分别记住：{ [model]: level }。只存小型 UI 偏好。
@@ -150,7 +190,6 @@ function writeComposerPref(key: string, value: boolean) {
 
 export default function CreatePage() {
     const { t } = useTranslation();
-    const [agentMode, setAgentMode] = useState(false);
     const { message: toast, modal } = App.useApp();
     const navigate = useNavigate();
     const location = useLocation();
@@ -191,10 +230,8 @@ export default function CreatePage() {
     const historyTimerRef = useRef<number | null>(null);
     const remoteHistorySnapshots = useRef(new WeakSet<CreationConversation[]>());
     const [historySync, setHistorySync] = useState<HistorySyncStatus>({ phase: "local" });
-    const storeInspirationSourcesVisible = useUserStore((state) => state.features.inspirationSourcesVisible);
     const storeHomeHallMode = useUserStore((state) => state.features.homeHallMode);
-    const [publicHomeHall, setPublicHomeHall] = useState<{ homeHallMode: HomeHallMode; inspirationSourcesVisible: boolean } | null>(null);
-    const [bothActiveHall, setBothActiveHall] = useState<"discover" | "inspirations">("discover");
+    const [publicHomeHall, setPublicHomeHall] = useState<{ homeHallMode: HomeHallMode } | null>(null);
 
     useEffect(() => {
         if (workspaceTeamId || userId) {
@@ -215,7 +252,6 @@ export default function CreatePage() {
     }, [userId]);
 
     const effectiveHomeHallMode: HomeHallMode = userId ? storeHomeHallMode : publicHomeHall?.homeHallMode || storeHomeHallMode;
-    const inspirationSourcesVisible = userId ? storeInspirationSourcesVisible : (publicHomeHall?.inspirationSourcesVisible ?? storeInspirationSourcesVisible);
     const [conversationScope, setConversationScope] = useState<string | null>(() => (initialConversationSnapshot ? activeConversationScope : null));
     const [mode, setMode] = useState<CreationMode>(() => (workspaceTeamId ? "text" : initialComposerPreferences.mode || defaultCreationMode));
     const [prompt, setPrompt] = useState("");
@@ -401,7 +437,6 @@ export default function CreatePage() {
         if (workspaceTeamId || !composerPreferencesInitialized || !location.state) return;
         const state = location.state as { mode?: CreationMode; ratio?: string; prompt?: string };
         if (state.mode !== "image" && state.mode !== "video") return;
-        setAgentMode(false);
         setMode(state.mode);
         rememberMode(state.mode);
         if (typeof state.ratio === "string" && state.ratio) {
@@ -813,7 +848,6 @@ export default function CreatePage() {
     useEffect(() => {
         const handoffPrompt = inspirationHandoff?.inspirationPrompt;
         if (!handoffPrompt) return;
-        setAgentMode(false);
         if (inspirationHandoff?.inspirationMode) selectMode(inspirationHandoff.inspirationMode);
         setPrompt(handoffPrompt);
         navigate(".", { replace: true, state: null });
@@ -1441,7 +1475,6 @@ export default function CreatePage() {
     const startNewConversation = () => {
         if (busy || openingCanvas || !conversationStorageReady) return activeId;
         const next = newConversation();
-        setAgentMode(false);
         followLatestMessageRef.current = true;
         setConversations((current) => [next, ...current]);
         setActiveId(next.id);
@@ -1498,7 +1531,6 @@ export default function CreatePage() {
 
     const selectConversation = (conversation: CreationConversation) => {
         if (busy || openingCanvas || !conversationStorageReady) return;
-        setAgentMode(false);
         followLatestMessageRef.current = true;
         setActiveId(conversation.id);
         setPrompt("");
@@ -1705,7 +1737,6 @@ export default function CreatePage() {
         !attachments.some((attachment) => creationAttachmentKind(attachment) === "image") &&
         activeConversation.messages.some((message) => message.mode === "image" && message.status === "done" && (message.resultStorageKeys?.length || message.resultUrls?.length));
     const startPrompt = (nextMode: CreationMode, nextPrompt: string) => {
-        setAgentMode(false);
         selectMode(nextMode);
         setPrompt(nextPrompt);
         threadScrollRef.current?.scrollTo({ top: 0, behavior: reducedMotion ? "auto" : "smooth" });
@@ -1816,7 +1847,7 @@ export default function CreatePage() {
                 {isEmpty ? (
                     <>
                         <AnimatePresence>
-                            {launchpadCondensed && !agentMode ? (
+                            {launchpadCondensed ? (
                                 <motion.div
                                     className="creation-floating-prompt"
                                     key="floating-prompt"
@@ -1851,29 +1882,35 @@ export default function CreatePage() {
                         <main ref={threadScrollRef} onScroll={handleThreadScroll} className="creation-home-scroll creation-scrollbar relative z-10">
                             <section ref={launchpadRef} className="creation-launchpad" aria-label={t("create.page.launchpadLabel")}>
                                 <header className="creation-start-heading">
-                                    <div>
-                                        <h1>{themeHomeHeading || t("create.page.heading", { brand: brandName })}</h1>
+                                    <div className="creation-start-hero">
+                                        <span className="creation-brand-eyebrow" aria-hidden="true">
+                                            <span className="creation-brand-eyebrow-dot" />
+                                            <span>VISUAL CREATION STUDIO</span>
+                                        </span>
+                                        <h1>{renderHeroHeadingWithBrand(themeHomeHeading || t("create.page.heading", { brand: brandName }), brandName)}</h1>
                                         <p>{t("create.page.subheading")}</p>
+                                        <div className="creation-brand-pillars" aria-hidden="true">
+                                            <span>自由画布</span>
+                                            <i />
+                                            <span>电商视觉</span>
+                                            <i />
+                                            <span>短剧视频</span>
+                                            <i />
+                                            <span>高定换装</span>
+                                            <i />
+                                            <span>室内空间</span>
+                                            <i />
+                                            <span>品牌包装</span>
+                                            <i />
+                                            <span>智能 Agent</span>
+                                        </div>
                                     </div>
                                 </header>
-                                <div className={cn("creation-composer-stage is-home-mode", agentMode && "is-agent-mode")}>
-                                    <CreationModeCard
-                                        mode={mode}
-                                        agentActive={agentMode}
-                                        headerAction={historyTrigger}
-                                        onAgentSelect={() => setAgentMode(true)}
-                                        onModeChange={(next) => {
-                                            setAgentMode(false);
-                                            selectMode(next);
-                                        }}
-                                    >
-                                        {agentMode ? (
-                                            <CreationAgentEntry />
-                                        ) : (
-                                            <div className="creation-empty-composer">
-                                                <CreationComposer {...composerProps} variant="empty" />
-                                            </div>
-                                        )}
+                                <div className="creation-composer-stage is-home-mode">
+                                    <CreationModeCard mode={mode} headerAction={historyTrigger} onModeChange={selectMode}>
+                                        <div className="creation-empty-composer">
+                                            <CreationComposer {...composerProps} variant="empty" />
+                                        </div>
                                     </CreationModeCard>
                                 </div>
                             </section>
@@ -1883,59 +1920,32 @@ export default function CreatePage() {
                                     onRequireLogin={() => openAuth()}
                                     onOpenLibrary={() => {
                                         if (!requireCreationLogin()) return;
-                                        setAgentMode(false);
                                         selectMode("image");
                                         openLibrary();
                                     }}
                                 />
                             )}
                             {workspaceTeamId ? <CreationRecentCanvases onRequireLogin={() => openAuth()} /> : null}
-                            {!workspaceTeamId && effectiveHomeHallMode === "both" ? (
-                                <div className="mx-auto mt-8 flex w-[min(1180px,100%)] items-center justify-between gap-3">
-                                    <SegmentedControl
-                                        ariaLabel="切换发现广场与灵感大厅"
-                                        value={bothActiveHall}
-                                        onChange={(value) => setBothActiveHall(value as "discover" | "inspirations")}
-                                        options={[
-                                            { label: "发现广场 · 画布模板", value: "discover" },
-                                            { label: "灵感大厅 · 提示词库", value: "inspirations" },
-                                        ]}
-                                    />
-                                </div>
+                            {!workspaceTeamId && (effectiveHomeHallMode === "discover" || effectiveHomeHallMode === "both") ? (
+                                <Suspense
+                                    fallback={
+                                        <div className="creation-hall-loading" role="status">
+                                            {t("create.page.hallLoading")}
+                                        </div>
+                                    }
+                                >
+                                    <DiscoverHall />
+                                </Suspense>
                             ) : null}
-                            <Suspense
-                                fallback={
-                                    <div className="creation-hall-loading" role="status">
-                                        {t("create.page.hallLoading")}
-                                    </div>
-                                }
-                            >
-                                {!workspaceTeamId && (effectiveHomeHallMode === "discover" || (effectiveHomeHallMode === "both" && bothActiveHall === "discover")) ? <DiscoverHall /> : null}
-                                {!workspaceTeamId && (effectiveHomeHallMode === "inspirations" || (effectiveHomeHallMode === "both" && bothActiveHall === "inspirations")) ? (
-                                    <InspirationHall onUse={(item) => startPrompt(item.mode, fillablePrompt(item))} />
-                                ) : null}
-                            </Suspense>
+                            {!workspaceTeamId && (
+                                <CreationCreativeHub
+                                    onStartPrompt={(nextMode, nextPrompt) => {
+                                        startPrompt(nextMode, nextPrompt);
+                                        returnToComposer();
+                                    }}
+                                />
+                            )}
                             {!workspaceTeamId && <PersonalSpaceCreditOverview />}
-                            {inspirationSourcesVisible && (effectiveHomeHallMode === "inspirations" || (effectiveHomeHallMode === "both" && bothActiveHall === "inspirations")) ? (
-                                <div className="creation-source-notice">
-                                    <details>
-                                        <summary>{t("create.page.sourcesSummary")}</summary>
-                                        {declaredInspirationSources().map((source) => (
-                                            <p key={source.name ?? source.label}>
-                                                {source.notice}
-                                                {source.repository ? (
-                                                    <>
-                                                        {" "}
-                                                        <a href={source.repository} target="_blank" rel="noreferrer">
-                                                            {source.name} · {source.license}
-                                                        </a>
-                                                    </>
-                                                ) : null}
-                                            </p>
-                                        ))}
-                                    </details>
-                                </div>
-                            ) : null}
                         </main>
                     </>
                 ) : (

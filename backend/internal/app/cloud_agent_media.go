@@ -384,6 +384,10 @@ func cloudAgentReferenceDescriptor(node map[string]any) (cloudAgentNodeCapabilit
 }
 
 func cloudAgentReference(repo *repository.Repository, userID string, node map[string]any) (map[string]any, string, error) {
+	return cloudAgentReferenceWithCache(repo, userID, node, nil)
+}
+
+func cloudAgentReferenceWithCache(repo *repository.Repository, userID string, node map[string]any, prefetched map[string]model.Resource) (map[string]any, string, error) {
 	descriptor, adapter, err := cloudAgentReferenceDescriptor(node)
 	if err != nil {
 		return nil, "", err
@@ -393,9 +397,20 @@ func cloudAgentReference(repo *repository.Repository, userID string, node map[st
 	if !strings.HasPrefix(key, "resource:") {
 		return nil, "", BadAuthRequest("参考资产尚未保存到账号资源库，请先上传；不能用外部地址代替")
 	}
-	resource, err := repo.ResourceForUser(userID, strings.TrimPrefix(key, "resource:"))
-	if err != nil {
-		return nil, "", BadAuthRequest("参考资产不存在或不属于当前用户")
+	resourceID := strings.TrimPrefix(key, "resource:")
+	var resource *model.Resource
+	if prefetched != nil {
+		if cached, ok := prefetched[resourceID]; ok {
+			resource = &cached
+		} else {
+			return nil, "", BadAuthRequest("参考资产不存在或不属于当前用户")
+		}
+	} else {
+		var lookupErr error
+		resource, lookupErr = repo.ResourceForUser(userID, resourceID)
+		if lookupErr != nil {
+			return nil, "", BadAuthRequest("参考资产不存在或不属于当前用户")
+		}
 	}
 	if resource.Status != "ready" || !strings.HasPrefix(strings.ToLower(resource.MimeType), adapter.MIMEMajor+"/") {
 		return nil, "", BadAuthRequest("参考资产尚未就绪或媒体类型不匹配")

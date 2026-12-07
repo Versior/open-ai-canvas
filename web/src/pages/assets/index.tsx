@@ -720,14 +720,13 @@ export default function AssetsPage() {
     return (
         <>
             <WorkspacePage grid className="library-page assets-library-page canvas-library-page">
-                <div className="studio-band assets-library-header">
+                <header className="assets-library-header">
                     <div className="assets-header-main">
                         <div className="assets-header-identity">
                             <div className="assets-header-title-row">
                                 <h1>{viewMode === "trash" ? t("library.assets.page.trashTitle") : t("library.assets.page.title")}</h1>
-                                <span>{t("library.assets.page.count", { count: totalAssets })}</span>
+                                <span className="assets-header-count">{t("library.assets.page.count", { count: totalAssets })}</span>
                             </div>
-                            <AssetStorageUsage />
                             {viewMode === "trash" ? <p>{t("library.assets.page.trashDescription")}</p> : null}
                         </div>
                         <div className="assets-header-action-buttons">
@@ -795,50 +794,7 @@ export default function AssetsPage() {
                             )}
                         </div>
                     </div>
-                    <CollectionToolbar
-                        active={Boolean(keyword || kindFilter !== "all" || categoryFilter !== "all" || folderFilter !== "all")}
-                        onReset={() => {
-                            setKeyword("");
-                            setKindFilter("all");
-                            setCategoryFilter("all");
-                            setFolderFilter("all");
-                            setPage(1);
-                        }}
-                        trailing={
-                            <>
-                                <Select
-                                    aria-label={t("library.assets.page.density")}
-                                    value={gridDensity}
-                                    className="assets-density-select"
-                                    prefix={<LayoutGrid aria-hidden className="size-3.5" />}
-                                    options={assetGridDensityOptions}
-                                    onChange={(value) => setGridDensity(parseAssetGridDensity(value))}
-                                />
-                                <Button
-                                    aria-pressed={selectionMode}
-                                    onClick={() => {
-                                        setSelecting(!selectionMode);
-                                        setSelectedIds([]);
-                                        selectionAnchor.current = undefined;
-                                    }}
-                                    disabled={batchWorking}
-                                >
-                                    {selectionMode ? t("library.assets.page.exitSelection") : t("library.assets.page.batchSelect")}
-                                </Button>
-                            </>
-                        }
-                    >
-                        <ListSearchInput
-                            aria-label={t("library.assets.page.searchPlaceholder")}
-                            value={keyword}
-                            placeholder={t("library.assets.page.searchPlaceholder")}
-                            onValueChange={(value) => {
-                                setPage(1);
-                                setKeyword(value);
-                            }}
-                        />
-                    </CollectionToolbar>
-                </div>
+                </header>
 
                 <div className="collection-content assets-collection-content">
                     <div className="assets-collection-layout">
@@ -961,77 +917,85 @@ export default function AssetsPage() {
                             </div>
                         </aside>
                         <section className="assets-library-results">
-                            <AssetFilterGroup
-                                className="assets-kind-tabs"
-                                title={t("library.assets.page.kindFilter")}
-                                options={kindOptions}
-                                icons={assetKindIcons}
-                                value={kindFilter}
-                                counts={kindCounts}
-                                onChange={(value) => {
-                                    setKindFilter(value as AssetKind | "all");
-                                    setPage(1);
-                                }}
-                            />
-                            <CollectionToolbar
-                                active={Boolean(keyword || kindFilter !== "all" || categoryFilter !== "all" || folderFilter !== "all")}
-                                onReset={() => {
-                                    setKeyword("");
-                                    setKindFilter("all");
-                                    setCategoryFilter("all");
-                                    setFolderFilter("all");
-                                    setPage(1);
-                                }}
-                            >
-                                <ListSearchInput
-                                    aria-label={t("library.assets.page.searchPlaceholder")}
-                                    className="w-full sm:w-80"
-                                    value={keyword}
-                                    placeholder={t("library.assets.page.searchPlaceholder")}
-                                    onValueChange={(value) => {
-                                        setPage(1);
-                                        setKeyword(value);
-                                    }}
-                                />
-                                <Select
-                                    aria-label={t("library.assets.batch.category")}
-                                    value={categoryFilter}
-                                    className="assets-category-select"
-                                    options={categoryOptions}
-                                    onChange={(value) => {
-                                        setCategoryFilter(value as AssetCategory | "all");
+                            <div className="assets-stage-controls">
+                                <div className="assets-stage-tabs-row">
+                                    <AssetFilterGroup
+                                        className="assets-kind-tabs"
+                                        title={t("library.assets.page.kindFilter")}
+                                        options={kindOptions}
+                                        icons={assetKindIcons}
+                                        value={kindFilter}
+                                        counts={kindCounts}
+                                        onChange={(value) => {
+                                            setKindFilter(value as AssetKind | "all");
+                                            setPage(1);
+                                        }}
+                                    />
+                                    <div className="assets-library-section-heading">
+                                        <h2>
+                                            {viewMode === "trash"
+                                                ? t("library.picker.recycleBin")
+                                                : folderFilter === "uncategorized"
+                                                  ? t("library.assets.uncategorized")
+                                                  : folders.find((folder) => folder.id === folderFilter)?.name || kindOptions.find((option) => option.value === kindFilter)?.label}
+                                        </h2>
+                                        <span>{t("library.assets.page.count", { count: totalAssets })}</span>
+                                    </div>
+                                </div>
+                                <CollectionToolbar
+                                    active={Boolean(keyword || kindFilter !== "all" || categoryFilter !== "all" || folderFilter !== "all")}
+                                    onReset={() => {
+                                        setKeyword("");
+                                        setKindFilter("all");
+                                        setCategoryFilter("all");
+                                        setFolderFilter("all");
                                         setPage(1);
                                     }}
-                                />
-                                <Select
-                                    aria-label={t("library.assets.page.density")}
-                                    value={gridDensity}
-                                    className="assets-density-select"
-                                    prefix={<LayoutGrid aria-hidden className="size-3.5" />}
-                                    options={assetGridDensityOptions}
-                                    onChange={(value) => setGridDensity(parseAssetGridDensity(value))}
-                                />
-                                <Button
-                                    aria-pressed={selectionMode}
-                                    onClick={() => {
-                                        setSelecting(!selectionMode);
-                                        setSelectedIds([]);
-                                        selectionAnchor.current = undefined;
-                                    }}
-                                    disabled={batchWorking}
+                                    trailing={
+                                        <>
+                                            <Select
+                                                aria-label={t("library.assets.page.density")}
+                                                value={gridDensity}
+                                                className="assets-density-select"
+                                                prefix={<LayoutGrid aria-hidden className="size-3.5" />}
+                                                options={assetGridDensityOptions}
+                                                onChange={(value) => setGridDensity(parseAssetGridDensity(value))}
+                                            />
+                                            <Button
+                                                aria-pressed={selectionMode}
+                                                onClick={() => {
+                                                    setSelecting(!selectionMode);
+                                                    setSelectedIds([]);
+                                                    selectionAnchor.current = undefined;
+                                                }}
+                                                disabled={batchWorking}
+                                            >
+                                                {selectionMode ? t("library.assets.page.exitSelection") : t("library.assets.page.batchSelect")}
+                                            </Button>
+                                        </>
+                                    }
                                 >
-                                    {selectionMode ? t("library.assets.page.exitSelection") : t("library.assets.page.batchSelect")}
-                                </Button>
-                            </CollectionToolbar>
-                            <div className="assets-library-section-heading">
-                                <h2>
-                                    {viewMode === "trash"
-                                        ? t("library.picker.recycleBin")
-                                        : folderFilter === "uncategorized"
-                                          ? t("library.assets.uncategorized")
-                                          : folders.find((folder) => folder.id === folderFilter)?.name || kindOptions.find((option) => option.value === kindFilter)?.label}
-                                </h2>
-                                <span>{t("library.assets.page.count", { count: totalAssets })}</span>
+                                    <ListSearchInput
+                                        aria-label={t("library.assets.page.searchPlaceholder")}
+                                        className="assets-search-input"
+                                        value={keyword}
+                                        placeholder={t("library.assets.page.searchPlaceholder")}
+                                        onValueChange={(value) => {
+                                            setPage(1);
+                                            setKeyword(value);
+                                        }}
+                                    />
+                                    <Select
+                                        aria-label={t("library.assets.batch.category")}
+                                        value={categoryFilter}
+                                        className="assets-category-select"
+                                        options={categoryOptions}
+                                        onChange={(value) => {
+                                            setCategoryFilter(value as AssetCategory | "all");
+                                            setPage(1);
+                                        }}
+                                    />
+                                </CollectionToolbar>
                             </div>
                             {viewMode === "trash" ? (
                                 <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-600 dark:text-amber-300">

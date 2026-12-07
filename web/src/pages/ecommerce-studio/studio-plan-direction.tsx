@@ -1,9 +1,9 @@
 import type { StudioDetailPlan } from "@/lib/ecommerce-studio/types";
 
-export function StudioPlanDirectionCard({ plan }: { plan: StudioDetailPlan }) {
+export function StudioPlanDirectionCard({ plan, detail = false }: { plan: StudioDetailPlan; detail?: boolean }) {
     const { artDirection: direction } = plan;
-    const title = plan.concept?.trim();
-    const notes = [...new Set([direction?.visualWorld?.trim() || "", direction?.screenVariationPlan?.trim() || ""])].filter((value) => value && value !== title);
+    const title = detail ? (direction ? "整套美术方向" : "") : plan.concept?.trim();
+    const notes = [...new Set([direction?.visualWorld?.trim() || "", direction?.typographyTreatment?.trim() || "", direction?.screenVariationPlan?.trim() || ""])].filter((value) => value && value !== title);
     if (!title && !notes.length) return null;
 
     return (

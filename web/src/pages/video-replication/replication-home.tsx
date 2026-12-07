@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useRequireLogin } from "@/hooks/use-require-login";
 import { useUserStore } from "@/stores/use-user-store";
 import { Checkbox } from "antd";
-import { ArrowUp, Film, Link2, LoaderCircle, Paperclip, Plus, SlidersHorizontal, Sparkles } from "lucide-react";
+import { ArrowUp, Clapperboard, Clock, Film, Flame, History, ImagePlus, Layers, Link2, LoaderCircle, Package, Palette, Paperclip, Plus, Shirt, SlidersHorizontal, Sparkles, UserRound, Users, Wand2 } from "lucide-react";
 import { useEffect, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from "react";
 import { useActiveAgentPet } from "@/hooks/use-active-agent-pet";
 import { useAgentPetPalette } from "@/hooks/use-agent-pet-palette";
@@ -20,7 +20,7 @@ import { CREATIVE_SCENES, CREATIVE_TONES, creativeFactsInput, creativeCastDefaul
 import type { RemakeProduct } from "@/lib/remake/job";
 import { VIDEO_CHAT_INTENTS, type VideoChatIntent } from "@/lib/remake/video-chat";
 import { getActiveUserScope } from "@/lib/user-scope";
-import { resourceFileUrl } from "@/services/api/resources";
+import { playbackVariantUrl } from "@/services/api/resources";
 import { getVideoReplication, parseVideoTeardownBundle, type VideoReplicationDetail, type VideoReplicationRecord } from "@/services/api/video-replication";
 import { CreativeCastFields } from "./creative-cast-fields";
 import { HotTopicPicker } from "./hot-topic-picker";
@@ -57,6 +57,29 @@ type Props = {
 };
 const emptyProduct = (): RemakeProduct => ({ name: "", sellingPoints: "", images: [] });
 const initialBrief = (): CreativeBrief => ({ scene: "showcase", tone: "natural", seconds: 15, audience: "", objective: "", brand: "" });
+const CORE_INTENT_IDS = new Set<string>(["creative", "structure", "style", "elements"]);
+
+function intentIcon(id: string) {
+    switch (id) {
+        case "creative":
+            return <ImagePlus size={14} aria-hidden />;
+        case "structure":
+            return <Clapperboard size={14} aria-hidden />;
+        case "style":
+            return <Palette size={14} aria-hidden />;
+        case "elements":
+            return <Package size={14} aria-hidden />;
+        case "video-face-swap":
+        case "video-head-swap":
+            return <UserRound size={14} aria-hidden />;
+        case "video-outfit-swap":
+            return <Shirt size={14} aria-hidden />;
+        case "multi-model-video":
+            return <Users size={14} aria-hidden />;
+        default:
+            return <Wand2 size={14} aria-hidden />;
+    }
+}
 
 /** 对话整理需求，解析、素材识别、策划与生成使用现有真实任务。 */
 export function ReplicationHome({ composer, records, loading, error, activeRun, onOpen, tabs, tab, works, onCreative, creating, referenceId, onReferenceChange, onRemake }: Props) {
@@ -255,39 +278,65 @@ export function ReplicationHome({ composer, records, loading, error, activeRun, 
             setStarting(false);
         }
     };
+    const saveStateText = history.error ? (history.ready ? "未保存" : "读取失败") : !history.ready ? "正在读取对话…" : history.saving ? "正在保存…" : scope === "guest" ? "登录后保存" : "已保存到本机";
+    const saveStateTone = history.error ? "error" : !history.ready || history.saving ? "pending" : "ready";
     return (
         <div className="vchat-page">
-            <header className="vr-home-head">
-                <h1 className="vr-home-title">视频创作</h1>
+            <header className="vr-home-head vchat-page-head">
+                <div className="vchat-brand">
+                    <h1 className="vr-home-title">视频创作</h1>
+                </div>
                 {tabs}
             </header>
-            <div hidden={tab !== "new"} className="vchat-session agent-chat-theme" data-skin={skin} style={{ "--agent-surface-base": theme.node.panel, "--agent-ink": theme.node.text, "--agent-accent": theme.accent.primary } as CSSProperties}>
+            <div
+                hidden={tab !== "new"}
+                className="vchat-session agent-chat-theme"
+                data-skin={skin}
+                data-empty={!started ? "true" : undefined}
+                style={{ "--agent-surface-base": theme.node.panel, "--agent-ink": theme.node.text, "--agent-accent": theme.accent.primary } as CSSProperties}
+            >
                 <div className="vchat-toolbar">
-                    <span>{started ? chosen.title : "和视频导演聊聊"}</span>
-                    <div>
-                        <span className="vchat-muted" role="status">
-                            {history.error ? (history.ready ? "未保存" : "读取失败") : !history.ready ? "正在读取对话…" : history.saving ? "正在保存…" : scope === "guest" ? "登录后保存" : "已保存到本机"}
+                    <div className="vchat-toolbar-lead">
+                        <span className="vchat-mode-badge">
+                            <span className="vchat-mode-dot" aria-hidden />
+                            {started ? chosen.title : "和视频导演聊聊"}
                         </span>
-                        <button disabled={locked} onClick={() => setPanel("conversations")}>
+                        <span className="vchat-muted vchat-save-pill" data-tone={saveStateTone} role="status">
+                            {saveStateText}
+                        </span>
+                    </div>
+                    <div className="vchat-toolbar-actions">
+                        <button type="button" disabled={locked} onClick={() => setPanel("conversations")}>
+                            <History size={14} aria-hidden />
                             对话历史
                         </button>
-                        <button disabled={locked} onClick={() => setPanel("history")}>
+                        <button type="button" disabled={locked} onClick={() => setPanel("history")}>
+                            <Clock size={14} aria-hidden />
                             最近拆解
                         </button>
-                        <button disabled={locked} title="设置时长、画幅与拍摄要求，导演会参考这些资料继续对话" onClick={() => setPanel("settings")}>
-                            <SlidersHorizontal size={15} />
+                        <button type="button" disabled={locked} title="设置时长、画幅与拍摄要求，导演会参考这些资料继续对话" onClick={() => setPanel("settings")}>
+                            <SlidersHorizontal size={14} aria-hidden />
                             视频要求
                         </button>
-                        <button disabled={locked} aria-label="新建视频对话" onClick={reset}>
-                            <Plus size={17} />
+                        <button type="button" className="vchat-toolbar-new" disabled={locked} aria-label="新建视频对话" title="新建视频对话" onClick={reset}>
+                            <Plus size={16} aria-hidden />
                         </button>
                     </div>
                 </div>
                 <div className="vchat-turns" ref={scroll}>
                     {!started ? (
                         <article className="vchat-assistant vchat-opening">
+                            <div className="vchat-opening-mark" aria-hidden>
+                                <Clapperboard size={20} />
+                            </div>
                             <h2>今天，我们拍点什么？</h2>
                             <p className="vchat-muted">选一种拍法，发视频链接、图片，或直接说你的想法。</p>
+                            <div className="vchat-opening-specs" aria-label="当前默认视频规格">
+                                <span>{CREATIVE_SCENES.find((item) => item.id === brief.scene)?.name || "商品展示"}</span>
+                                <span>{ratio}</span>
+                                <span>{brief.seconds}秒</span>
+                                <span>{CREATIVE_TONES[brief.tone].name}</span>
+                            </div>
                         </article>
                     ) : null}
                     {chat.turns.map((turn, index) => (
@@ -320,18 +369,21 @@ export function ReplicationHome({ composer, records, loading, error, activeRun, 
                         </p>
                     ) : null}
                     {source ? (
-                        <article className="vchat-assistant">
-                            <span className="vchat-speaker">
-                                <Film size={15} />
-                                参考视频
-                            </span>
-                            <p>
-                                {analysisResult?.title || "视频已拆解"} · {(source.source.durationMs / 1000).toFixed(1)}秒 · {source.shots.length}个镜头
-                            </p>
-                            {analysisResult?.summary ? <p>{analysisResult.summary.hook}</p> : <p className="vchat-muted">镜头已就绪，完整画面分析尚未完成。</p>}
+                        <article className="vchat-assistant vchat-card vchat-source-card">
+                            <div className="vchat-card-head">
+                                <span className="vchat-speaker">
+                                    <Film size={14} aria-hidden />
+                                    参考视频
+                                </span>
+                                <span className="vchat-card-meta">
+                                    {(source.source.durationMs / 1000).toFixed(1)}秒 · {source.shots.length}个镜头
+                                </span>
+                            </div>
+                            <p className="vchat-source-title">{analysisResult?.title || "视频已拆解"}</p>
+                            {analysisResult?.summary ? <p className="vchat-source-hook">{analysisResult.summary.hook}</p> : <p className="vchat-muted">镜头已就绪，完整画面分析尚未完成。</p>}
                             <details>
                                 <summary>展开镜头与口播</summary>
-                                <video className="vchat-video" src={resourceFileUrl(source.source.resourceId)} controls preload="metadata" />
+                                <video className="vchat-video" src={playbackVariantUrl(source.source.resourceId)} controls preload="metadata" />
                                 <ol>
                                     {source.shots.map((shot) => (
                                         <li key={shot.index}>
@@ -340,53 +392,71 @@ export function ReplicationHome({ composer, records, loading, error, activeRun, 
                                     ))}
                                 </ol>
                                 <p>{source.transcript.segments.map((segment) => segment.text).join(" ") || source.transcript.note || "没有可用的口播转写"}</p>
-                                <button onClick={() => onOpen(referenceId)}>打开完整拆解</button>
+                                <button type="button" className="vchat-secondary-btn" onClick={() => onOpen(referenceId)}>
+                                    打开完整拆解
+                                </button>
                             </details>
                         </article>
                     ) : null}
                     {started && !chat.busy ? (
-                        <article ref={nextStep} className="vchat-assistant vchat-next">
-                            <span className="vchat-speaker">
-                                <Sparkles size={15} />
-                                接着聊
-                            </span>
+                        <article ref={nextStep} className="vchat-assistant vchat-card vchat-next">
+                            <div className="vchat-card-head">
+                                <span className="vchat-speaker">
+                                    <Sparkles size={14} aria-hidden />
+                                    接着聊
+                                </span>
+                                <span className="vchat-card-meta">{chosen.title}</span>
+                            </div>
                             {fashionTool ? (
-                                <>
+                                <div className="vchat-next-stack">
                                     <p>{source ? "原片有了，接着确认目标图片与处理范围。" : "把原视频链接发我，或在素材面板上传视频与目标图片。"}</p>
-                                    <button className="vr-create-command" disabled={locked} onClick={() => setFashion(fashionTool.id)}>
-                                        准备{fashionTool.title}素材
-                                    </button>
-                                    <p className="vchat-muted">素材、选段、模型与费用确认后才开始生成。</p>
-                                </>
+                                    <div className="vchat-next-cta">
+                                        <button type="button" className="vr-create-command" disabled={locked} onClick={() => setFashion(fashionTool.id)}>
+                                            准备{fashionTool.title}素材
+                                        </button>
+                                        <p className="vchat-muted">素材、选段、模型与费用确认后才开始生成。</p>
+                                    </div>
+                                </div>
                             ) : intent !== "creative" && !source ? (
-                                <>
+                                <div className="vchat-next-stack">
                                     <p>先把参考视频链接发到下面，也可以直接上传本地视频。</p>
-                                    <button disabled={locked} onClick={() => videoInput.current?.click()}>
-                                        <Film size={15} />
-                                        上传参考视频
-                                    </button>
-                                </>
+                                    <div>
+                                        <button type="button" className="vchat-secondary-btn" disabled={locked} onClick={() => videoInput.current?.click()}>
+                                            <Film size={15} aria-hidden />
+                                            上传参考视频
+                                        </button>
+                                    </div>
+                                </div>
                             ) : (
-                                <>
+                                <div className="vchat-next-stack">
                                     <p>{product.images.length ? "核对一下主体资料，再告诉我想保留或改变什么。" : "发我一张主体图片，我们接着聊拍法。"}</p>
-                                    <ProductVideoImageSlot
-                                        slot="products"
-                                        displayLabel="主体图片"
-                                        hint="上传、拖入或从素材库选择"
-                                        items={product.images}
-                                        disabled={locked}
-                                        onPendingChange={setUploading}
-                                        onAdd={(images) => setProduct((current) => ({ ...current, images: [...current.images, ...images].slice(0, 4) }))}
-                                        onRemove={(id) => setProduct((current) => ({ ...current, images: current.images.filter((image) => image.id !== id) }))}
-                                    />
-                                    <button className="vchat-text-action" disabled={locked} onClick={() => setPicking(true)}>
-                                        从生图台选择商品
-                                    </button>
-                                    {materialAnalysis.busy ? <p role="status">正在识别图片中的主体与可见资料…</p> : null}
+                                    <div className="vchat-media-row">
+                                        <ProductVideoImageSlot
+                                            slot="products"
+                                            displayLabel="主体图片"
+                                            hint="上传、拖入或从素材库选择"
+                                            items={product.images}
+                                            disabled={locked}
+                                            onPendingChange={setUploading}
+                                            onAdd={(images) => setProduct((current) => ({ ...current, images: [...current.images, ...images].slice(0, 4) }))}
+                                            onRemove={(id) => setProduct((current) => ({ ...current, images: current.images.filter((image) => image.id !== id) }))}
+                                        />
+                                        <button type="button" className="vchat-text-action vchat-pick-studio" disabled={locked} onClick={() => setPicking(true)}>
+                                            <Layers size={14} aria-hidden />
+                                            从生图台选择商品
+                                        </button>
+                                    </div>
+                                    {materialAnalysis.busy ? (
+                                        <p role="status" className="vchat-status">
+                                            <LoaderCircle className="vr-spin" size={14} aria-hidden />
+                                            正在识别图片中的主体与可见资料…
+                                        </p>
+                                    ) : null}
                                     {materialAnalysis.error || restoredMaterials || materialAnalysis.recognized ? (
-                                        <p role={materialAnalysis.error ? "alert" : "status"}>
-                                            {materialAnalysis.error || (restoredMaterials ? "已恢复素材资料" : "识别结果可以修改")}
+                                        <p role={materialAnalysis.error ? "alert" : "status"} className="vchat-recognition-bar" data-error={materialAnalysis.error ? "true" : undefined}>
+                                            <span>{materialAnalysis.error || (restoredMaterials ? "已恢复素材资料" : "识别结果可以修改")}</span>
                                             <button
+                                                type="button"
                                                 disabled={locked}
                                                 title="按当前拍摄要求重新分析素材，会创建新的分析任务"
                                                 onClick={() => {
@@ -426,27 +496,33 @@ export function ReplicationHome({ composer, records, loading, error, activeRun, 
                                                     />
                                                 </label>
                                             </div>
-                                            <Checkbox disabled={locked || !product.name.trim()} checked={confirmedInput === factsInput} onChange={(event) => setConfirmedInput(event.target.checked ? factsInput : "")}>
-                                                图片与主体资料已核对
-                                            </Checkbox>
+                                            <div className="vchat-confirm-box" data-confirmed={confirmedInput === factsInput ? "true" : undefined}>
+                                                <Checkbox disabled={locked || !product.name.trim()} checked={confirmedInput === factsInput} onChange={(event) => setConfirmedInput(event.target.checked ? factsInput : "")}>
+                                                    图片与主体资料已核对
+                                                </Checkbox>
+                                            </div>
                                             {intent === "creative" ? (
-                                                <details open={Boolean(creativeCastError(brief.scene, cast))}>
+                                                <details className="vchat-cast-details" open={Boolean(creativeCastError(brief.scene, cast))}>
                                                     <summary>人物、场景与声音</summary>
                                                     <CreativeCastFields scene={brief.scene} value={cast} subjectImages={product.images} config={composer.config} disabled={locked} onChange={setCast} onPendingChange={setCastUploading} />
                                                 </details>
                                             ) : null}
-                                            <p className="vchat-muted">
-                                                {intent === "structure" || intent === "elements" ? "沿用原片时长" : `${brief.seconds}秒`} · {intent === "creative" || edited.current.has("ratio") ? ratio : "沿用原片画幅"} ·{" "}
-                                                {intent === "creative" || edited.current.has("tone") ? CREATIVE_TONES[brief.tone].name : "参考原片风格"}
-                                                {note ? ` · ${note}` : ""}
-                                            </p>
-                                            <button className="vr-create-command" disabled={locked || Boolean(planProblem)} onClick={() => void startPlan()}>
-                                                {starting || creating ? "正在准备方案…" : "好，开始策划"}
-                                            </button>
-                                            <p className="vchat-muted">{planProblem || (intent === "creative" ? "生成导演方案后，进入工作台确认首镜与成片。" : "进入复刻工作台，确认方案后再生成视频。")}</p>
+                                            <div className="vchat-spec-summary">
+                                                <p className="vchat-muted">
+                                                    {intent === "structure" || intent === "elements" ? "沿用原片时长" : `${brief.seconds}秒`} · {intent === "creative" || edited.current.has("ratio") ? ratio : "沿用原片画幅"} ·{" "}
+                                                    {intent === "creative" || edited.current.has("tone") ? CREATIVE_TONES[brief.tone].name : "参考原片风格"}
+                                                    {note ? ` · ${note}` : ""}
+                                                </p>
+                                            </div>
+                                            <div className="vchat-next-cta">
+                                                <button type="button" className="vr-create-command" disabled={locked || Boolean(planProblem)} onClick={() => void startPlan()}>
+                                                    {starting || creating ? "正在准备方案…" : "好，开始策划"}
+                                                </button>
+                                                <p className="vchat-muted">{planProblem || (intent === "creative" ? "生成导演方案后，进入工作台确认首镜与成片。" : "进入复刻工作台，确认方案后再生成视频。")}</p>
+                                            </div>
                                         </>
                                     ) : null}
-                                </>
+                                </div>
                             )}
                         </article>
                     ) : null}
@@ -476,8 +552,19 @@ export function ReplicationHome({ composer, records, loading, error, activeRun, 
                 </div>
                 <div className="vchat-replies" role="group" aria-label="视频创作功能">
                     {VIDEO_CHAT_INTENTS.map((item) => (
-                        <button key={item.id} className="vchat-function" type="button" aria-label={item.reply} title={item.description} aria-pressed={started && intent === item.id} disabled={locked} onClick={() => choose(item.id)}>
-                            {item.reply}
+                        <button
+                            key={item.id}
+                            className="vchat-function"
+                            data-tier={CORE_INTENT_IDS.has(item.id) ? "core" : "tool"}
+                            type="button"
+                            aria-label={item.reply}
+                            title={item.description}
+                            aria-pressed={started && intent === item.id}
+                            disabled={locked}
+                            onClick={() => choose(item.id)}
+                        >
+                            {intentIcon(item.id)}
+                            <span className="truncate">{item.reply}</span>
                         </button>
                     ))}
                 </div>
@@ -536,6 +623,7 @@ export function ReplicationHome({ composer, records, loading, error, activeRun, 
                                 解析链接
                             </button>
                             <button type="button" disabled={locked} onClick={() => setPanel("inspiration")}>
+                                <Flame size={14} aria-hidden />
                                 热点与投放灵感
                             </button>
                         </div>

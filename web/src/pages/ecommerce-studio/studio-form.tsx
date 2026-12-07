@@ -2,7 +2,7 @@ import { App, Button, Input, Popover, Tooltip } from "antd";
 import { useRequireLogin } from "@/hooks/use-require-login";
 import { useUserStore } from "@/stores/use-user-store";
 import { ArrowRight, Check, ChevronDown, Images, LayoutTemplate, ListChecks, RotateCcw, Rows3, ScanSearch } from "lucide-react";
-import { useMemo, useRef, useState, useSyncExternalStore, type ClipboardEvent, type ReactNode } from "react";
+import { useDeferredValue, useMemo, useRef, useState, useSyncExternalStore, type ClipboardEvent, type ReactNode } from "react";
 import { studioPromptOverridesRevision, subscribeStudioPromptOverrides } from "@/lib/ecommerce-studio/prompt-overrides";
 import { studioImageInput, studioImageReferenceSummary, studioLocateRunShot, type StudioImageReferenceSummary } from "@/lib/ecommerce-studio/generation-input";
 import { Checkbox } from "@/components/ui/base/checkbox";
@@ -242,18 +242,19 @@ export function StudioForm({
     const castReferences = castRelevant ? [brief.model?.figure ?? brief.model?.face, brief.model?.pose].filter((pick) => pick?.resourceId).length : 0;
     const referenceCount = Math.min(profile?.references.maxImages || 4, truthCount + castReferences + product.references.length);
     const promptRevision = useSyncExternalStore(subscribeStudioPromptOverrides, studioPromptOverridesRevision);
+    const deferredProduct = useDeferredValue(product);
     const estimateSpec = useMemo(() => {
         const inputs: ReturnType<typeof studioImageInput>[] = [];
-        if (!image.value || !product.photos.length) return { inputs, complete: false };
+        if (!image.value || !deferredProduct.photos.length) return { inputs, complete: false };
         try {
             let index = 0;
-            const run = createStudioRun(product, () => `estimate-${++index}`);
-            for (const [index] of run.shots.entries()) inputs.push(studioImageInput(product, studioLocateRunShot(run, index), image.value, image.config));
+            const run = createStudioRun(deferredProduct, () => `estimate-${++index}`);
+            for (const [index] of run.shots.entries()) inputs.push(studioImageInput(deferredProduct, studioLocateRunShot(run, index), image.value, image.config));
             return { inputs, complete: true };
         } catch {
             return { inputs: inputs.slice(0, 1), complete: false };
         }
-    }, [product, image.value, image.config, promptRevision]);
+    }, [deferredProduct, image.value, image.config, promptRevision]);
     const referenceSummary = useMemo<StudioImageReferenceSummary | undefined>(() => {
         const first = estimateSpec.inputs[0];
         return first ? studioImageReferenceSummary(first) : undefined;
@@ -298,6 +299,7 @@ export function StudioForm({
     const planningImages = studioPlanningImages(product, planCapacity);
     // 明确不收图的文本模型识别不了商品：「AI 分析并策划」跳过识别，直接按表单和档案的文字策划。
     const textSeesPhotos = !text.value || modelCapabilityConfigFor(text.config, text.value).text?.references.maxImages !== 0;
+    const needsRecognitionFirst = Boolean(detailNeedsPlan && !product.dossier && textSeesPhotos && text.value);
     const analysisBlock = !product.photos.length ? "先上传商品图，再分析或策划" : !truthCount ? "请点亮至少一张非吊牌商品图的星标，再分析或策划" : !text.value ? "请先选择文本模型" : "";
     const planningBlock = uploading ? "图片上传中，请稍候" : analysisBlock;
     const canTryFirst = Boolean(images > 1 && activePlan && (scope === "detail" || scope === "template"));
@@ -431,6 +433,16 @@ export function StudioForm({
         if (!(await prepare(true))) return;
         message.success("商品已识别；补充问题和设计方向可选，不影响页面设计或出图");
     };
+    /** 第 1 步：只做商品识别建档并停下来，让用户核对档案、增改卖点或回答问题后再策划。 */
+    const recognizeOnly = async () => {
+        if (!requireLogin()) return;
+        if (!truthCount) return void message.warning("先上传商品图并点亮星标，再识别商品");
+        if (!text.value) return void message.warning("没有可用的文本模型，先到模型设置里添加");
+        const ok = await fill(true);
+        if (!ok) return;
+        message.success(`商品档案已生成，可先核对或补充信息，确认后再点「策划 ${planScreens} ${planUnit}」`);
+    };
+
     const planDetail = () => {
         if (!requireLogin()) return;
         const note = brief.planNote?.trim();
@@ -458,8 +470,13 @@ export function StudioForm({
             break;
         }
     }
-    const planQuote = useStudioTextEstimate(text.value, planningAvailable ? planInputCount : null);
-    const planEstimate = planningAvailable && (planQuote || recognitionQuote || (!detailNeedsPlan && estimate.all)) ? `${needsRecognition ? `识别：${recognitionQuote || "待报价"}；` : ""}策划：${planQuote || "待报价"}` : "";
+    const planQuote = useStudioTextEstimate(text.value, planningAvailable && !needsRecognitionFirst ? planInputCount : null);
+    const planEstimate =
+        planningAvailable && (planQuote || recognitionQuote || (!detailNeedsPlan && estimate.all))
+            ? needsRecognitionFirst
+                ? `识别：${recognitionQuote || "待报价"}`
+                : `${needsRecognition ? `识别：${recognitionQuote || "待报价"}；` : ""}策划：${planQuote || "待报价"}`
+            : "";
     const imageEstimate =
         (!detailNeedsPlan || scope === "template") && estimate.all
             ? `${canTryFirst && estimate.first ? `首屏：${estimate.first}；` : ""}${detailNeedsPlan ? "按模板直接出图" : "出图"} ×${images}：${estimateSpec.complete ? estimate.all : "按实际出图规格计费"}`
@@ -842,7 +859,7 @@ export function StudioForm({
                     ) : null}
                     {setKind || scope ? (
                         <>
-                            {activePlan && !planning && scope !== "detail" ? <StudioPlanDirectionCard key={activePlan.id} plan={activePlan} /> : null}
+                            {activePlan && !planning ? <StudioPlanDirectionCard key={activePlan.id} plan={activePlan} detail={scope === "detail"} /> : null}
                             {entries.length && !planMissing ? (
                                 <section className="es-plan-review" aria-labelledby="es-plan-review-heading">
                                     <div className="es-plan-review-head es-section-head">
@@ -1039,35 +1056,39 @@ export function StudioForm({
                     ) : null}
                     <Tooltip title={primaryBlock || undefined}>
                         <Button
-                            key={detailNeedsPlan ? "plan" : "generate"}
+                            key={needsRecognitionFirst ? "recognize" : detailNeedsPlan ? "plan" : "generate"}
                             type="primary"
                             size="large"
                             className="es-generate"
                             disabled={Boolean(user) && (Boolean(primaryBlock) || Boolean(running) || starting)}
                             loading={detailNeedsPlan ? planning || filling : starting}
-                            onClick={detailNeedsPlan ? planDetail : () => void generate()}
+                            onClick={needsRecognitionFirst ? () => void recognizeOnly() : detailNeedsPlan ? planDetail : () => void generate()}
                         >
-                            {detailNeedsPlan
+                            {needsRecognitionFirst
                                 ? filling
-                                    ? "分析商品中…"
-                                    : planning
-                                      ? "策划中…"
-                                      : `策划 ${planScreens} 屏`
-                                : setKind === "detail" && activePlan
-                                  ? `确认生成 · ${images} 屏`
-                                  : planBeforeGenerate
-                                    ? setKind
-                                        ? `AI 策划并生成${setLabel}（${images} ${unit}）`
-                                        : `AI 策划并生成 ${images} 张`
-                                    : setKind
-                                      ? `生成${setLabel}${images ? `（${images} ${unit}）` : ""}`
-                                      : activePlan
-                                        ? `按策划生成 ${images} 张`
-                                        : singles.length > 1
-                                          ? `生成 ${singles.length} 种共 ${images} 张`
-                                          : brief.count > 1
-                                            ? `生成 ${brief.count} 张商品图`
-                                            : "生成商品图"}
+                                    ? "识别商品中…"
+                                    : "识别商品建档"
+                                : detailNeedsPlan
+                                  ? filling
+                                      ? "分析商品中…"
+                                      : planning
+                                        ? "策划中…"
+                                        : `策划 ${planScreens} 屏`
+                                  : setKind === "detail" && activePlan
+                                    ? `确认生成 · ${images} 屏`
+                                    : planBeforeGenerate
+                                      ? setKind
+                                          ? `AI 策划并生成${setLabel}（${images} ${unit}）`
+                                          : `AI 策划并生成 ${images} 张`
+                                      : setKind
+                                        ? `生成${setLabel}${images ? `（${images} ${unit}）` : ""}`
+                                        : activePlan
+                                          ? `按策划生成 ${images} 张`
+                                          : singles.length > 1
+                                            ? `生成 ${singles.length} 种共 ${images} 张`
+                                            : brief.count > 1
+                                              ? `生成 ${brief.count} 张商品图`
+                                              : "生成商品图"}
                         </Button>
                     </Tooltip>
                 </footer>

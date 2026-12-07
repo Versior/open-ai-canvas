@@ -1,5 +1,5 @@
 import { App, Button, Skeleton } from "antd";
-import { RotateCw, Shirt, Clapperboard } from "lucide-react";
+import { RotateCw, Shirt, Clapperboard, LayoutGrid, Images, SlidersHorizontal } from "lucide-react";
 import { nanoid } from "nanoid";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
@@ -40,10 +40,10 @@ const newProductId = () => `p_${nanoid(12)}`;
 const MAX_REFERENCES = 3;
 type StudioStage = "form" | "plan" | "results";
 const desktopViews: SegmentedOption<Exclude<StudioStage, "form">>[] = [
-    { value: "plan", label: "页面设计" },
-    { value: "results", label: "生成记录" },
+    { value: "plan", label: "页面设计", icon: <LayoutGrid size={14} strokeWidth={1.8} aria-hidden /> },
+    { value: "results", label: "生成记录", icon: <Images size={14} strokeWidth={1.8} aria-hidden /> },
 ];
-const mobileViews: SegmentedOption<StudioStage>[] = [{ value: "form", label: "商品与设置" }, ...desktopViews];
+const mobileViews: SegmentedOption<StudioStage>[] = [{ value: "form", label: "商品与设置", icon: <SlidersHorizontal size={14} strokeWidth={1.8} aria-hidden /> }, ...desktopViews];
 
 function studioPendingPlanView(product?: StudioProduct) {
     const receipt = product?.planReceipt;
@@ -81,8 +81,16 @@ export default function EcommerceStudioPage() {
     const update = useStudioStore((state) => state.update);
     const [draft, setDraft] = useState(() => createStudioProduct(newProductId()));
     const [viewer, setViewer] = useState<StudioViewerTarget>();
-    const [fashionOpen, setFashionOpen] = useState(false);
+    const [fashionOpen, setFashionOpen] = useState(() => params.get("tool") === "fashion");
     const runner = useStudioRunner();
+
+    useEffect(() => {
+        if (params.get("tool") !== "fashion") return;
+        setFashionOpen(true);
+        const next = new URLSearchParams(params);
+        next.delete("tool");
+        setParams(next, { replace: true });
+    }, [params, setParams]);
     const { resume } = runner;
     const image = useStudioModel("image");
 
@@ -267,12 +275,21 @@ export default function EcommerceStudioPage() {
                             tools={[
                                 {
                                     key: "video",
-                                    icon: <Clapperboard size={15} aria-hidden />,
-                                    label: openingVideo ? "打开商品视频策划中…" : "商品视频策划",
+                                    icon: <Clapperboard size={14} strokeWidth={1.85} aria-hidden />,
+                                    label: openingVideo ? "打开中…" : "商品视频",
+                                    ariaLabel: "商品视频策划",
+                                    tooltip: Boolean(userId) && !product.photos.length ? "先上传商品图，再转入商品视频策划" : "用当前商品资料一键做商品视频策划",
                                     disabled: openingVideo || (Boolean(userId) && !product.photos.length),
                                     onClick: () => void openProductVideo(),
                                 },
-                                { key: "fashion", icon: <Shirt size={15} aria-hidden />, label: "换装 · 换脸 · 印花", onClick: () => setFashionOpen(true) },
+                                {
+                                    key: "fashion",
+                                    icon: <Shirt size={14} strokeWidth={1.85} aria-hidden />,
+                                    label: "换装换脸",
+                                    ariaLabel: "换装 · 换脸 · 印花",
+                                    tooltip: "打开服装换装、换脸与印花工作台",
+                                    onClick: () => setFashionOpen(true),
+                                },
                             ]}
                         >
                             <SegmentedControl<Exclude<StudioStage, "form">> block className="es-tabs es-tabs-desktop" ariaLabel="右侧工作区" value={tab === "results" ? "results" : "plan"} onChange={setTab} options={desktopViews} />

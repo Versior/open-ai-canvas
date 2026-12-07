@@ -135,6 +135,17 @@ func (s *Service) createGenerationTask(userID string, req CreateTaskRequest, sub
 			normalizedInput["textOptions"] = options
 		}
 	}
+	if metadata, ok := normalizedInput["metadata"].(map[string]any); ok && stringValue(metadata["source"]) == ecommerceStudioSource && taskType == "canvas_text" {
+		options, _ := normalizedInput["textOptions"].(map[string]any)
+		if options == nil {
+			options = map[string]any{}
+		}
+		if strings.TrimSpace(stringValue(options["thinkingLevel"])) == "" {
+			// 生图台识图与策划属于结构化 JSON 输出，默认关闭深度思考（不支持关闭的模型会自动降到最低思考档），避免推理链空转拖慢首屏响应。
+			options["thinkingLevel"] = ThinkingLevelOff
+			normalizedInput["textOptions"] = options
+		}
+	}
 	// 视频处理（kind=processing）以源视频为主体，不要求 prompt；提示词由服务端生成，
 	// 源时长、帧率档和处理参数在这里按资源记录与后台配置重算。
 	processing, err := s.prepareVideoProcessingTask(userID, normalizedInput)

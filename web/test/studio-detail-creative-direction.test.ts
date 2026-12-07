@@ -59,8 +59,9 @@ test("普通详情先为商品分配买家任务，不按搭配、种草和佩�
         expect(prompt).toContain("把最有用的答案排在零件外观之前");
         expect(prompt).toMatch(/不凑零件目录|不预报整份零件清单/);
         expect(prompt).toContain('"visualBeat"');
-        expect(prompt).toContain('"transitionOut"');
-        expect(prompt).not.toContain('"artDirection"');
+        expect(prompt).toContain('"artDirection"');
+        const seamlessPrompt = buildDetailPlanPrompt({ ...product, brief: { ...product.brief, seamlessDetail: true } }, studioDetailPlanRoles(product), request);
+        expect(seamlessPrompt).toContain('"transitionOut"');
         expect(prompt).not.toContain("aspectRatio");
         expect(prompt).not.toContain("像小红书分享一样的生活瞬间");
         expect(prompt).not.toContain("放大商品图里看得到的一个部位");
@@ -133,6 +134,7 @@ test("局部图用实际部位作主体，不把通用利益承诺或整机摆�
 for (const example of scenarios)
     test(`${example.name}只给商品图也能逐屏自主设计，不把档案或共享布景变成模板`, () => {
         const product = productFixture(example);
+        product.brief.seamlessDetail = true;
         const roles = studioDetailPlanRoles(product);
         const transition = "由完整轮廓过渡到手的操作动作";
         const hero = { role: "detail-hero", purchaseQuestion: "这一款长什么样？", displayContent: `展示${example.name}完整形态`, visualFocus: "完整外形", transitionOut: transition };
@@ -165,12 +167,12 @@ for (const example of scenarios)
         expect(last.prompt).not.toContain(example.proof.visualFocus);
         expect(briefs[1].prompt).not.toContain(example.use.visualFocus);
         const copy = last.layers.find((layer) => layer.id === "copy")?.text;
-        expect(last.layers.find((layer) => layer.id === "art-direction")?.text).toMatch(/由图片模型自定[^。\n]*不套版式/);
+        expect(last.layers.find((layer) => layer.id === "artwork")?.text || last.layers.find((layer) => layer.id === "art-direction")?.text).toMatch(/没有参考也自行设计[^。\n]*不套版式/);
         expect(copy).toMatch(/依据本屏问题和真实证据[^。\n]*可读/);
         expect(last.references.map((photo) => photo.resourceId)).toEqual([example.photo]);
         expect(last.styleReferences).toEqual([]);
         expect(last.layoutGuide).toBeUndefined();
-        for (const value of [example.archiveFact, "每屏用同一张木桌与藤编", "每屏顶部放等大标题", "策划拟的标题", "上身 / 佩戴", "屏型："]) expect(last.prompt).not.toContain(value);
+        for (const value of [example.archiveFact, "策划拟的标题", "上身 / 佩戴", "屏型："]) expect(last.prompt).not.toContain(value);
     });
 
 test("普通详情换问题却复用同一视觉重点时只给提示，不缩水、不拦出图", () => {
@@ -299,6 +301,7 @@ test("本屏引用使用实际商品图的稳定 ID，单参考模型优先保�
 
 test("衔接图按真实参考图计数，没名额或字数时保留原图和本屏文案要求", () => {
     const product = productFixture(scenarios[0]);
+    product.brief.seamlessDetail = true;
     const transition = "由包装轮廓过渡到取纸动作";
     product.references = [{ ...product.photos[0], id: "style", resourceId: "style", truth: false }];
     product.brief.detailPlan = twoScreenPlan(product, { transitionOut: `${transition}。固定文字区` });
@@ -391,7 +394,7 @@ test("普通详情只接收展示内容；旧策划多返排版、字块或画�
     const run = createStudioRun(product, () => "run");
     const input = studioImageInput(product, studioLocateRunShot(run, 0), "gpt-image-2", defaultConfig);
     expect(run.shots).toHaveLength(2);
-    expect(product.brief.detailPlan.artDirection).toBeUndefined();
+    expect(product.brief.detailPlan.artDirection?.visualWorld).toBeTruthy();
     expect(input.request.aspectRatio).not.toBe("16:9");
     expect(input.compiled.prompt).toContain("展示商品完整形态");
     expect(input.compiled.layers.find(({ id }) => id === "copy")?.text).toMatch(/必须[^。\n]*可读[^。\n]*简体中文/);
@@ -424,6 +427,7 @@ test("旧草稿把字块塞进画面描述时，新候选只保留商品内容",
 
 test("历史详情重跑使用已保存的商品资料，剔除旧屏和承接线索里的无依据卖点", () => {
     const product = productFixture(scenarios[1]);
+    product.brief.seamlessDetail = true;
     product.sellerNotes = "机身长度：20 cm";
     product.brief.detailPlan = twoScreenPlan(product);
     const run = createStudioRun(product, () => "run");

@@ -1,7 +1,7 @@
 import { App, Button, Dropdown, Spin, Tooltip } from "antd";
 import { saveAs } from "file-saver";
 import { CircleStop, Download, Ellipsis, ImageOff, ImagePlus, LocateFixed, Maximize2, RefreshCw, Rows3, Trash2 } from "lucide-react";
-import { Fragment, useEffect, useId, useRef, useState } from "react";
+import { Fragment, memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import { assertCurrentUserSession, captureUserSession, getActiveUserScope } from "@/lib/user-scope";
 import { workspacePath } from "@/lib/workspace-routes";
@@ -603,7 +603,7 @@ export function ResultTile({
     );
 }
 
-function GroupCard({
+const GroupCard = memo(function GroupCard({
     product,
     group,
     imageModel,
@@ -626,13 +626,14 @@ function GroupCard({
     const [exporting, setExporting] = useState<StudioResultExport>();
     const [reading, setReading] = useState(false);
     const [acting, setActing] = useState<string[]>([]);
+    const [cancelling, setCancelling] = useState(false);
     const [observation, setObservation] = useState(0);
     const [taskSnapshot, setTaskSnapshot] = useState<{ scope: string; items: Record<string, GenerationTask> }>({ scope: getActiveUserScope(), items: {} });
     const [reviewResult, setReviewResult] = useState<{ signature: string; report: StudioDeliveryReview }>();
     const exportController = useRef<AbortController | undefined>(undefined);
     const scope = getActiveUserScope();
-    const signature = JSON.stringify([scope, product.platform, product.sellingPoints, product.dossier, product.style, group]);
-    const review = reviewResult?.signature === signature ? reviewResult.report : undefined;
+    const computeReviewSignature = useCallback(() => JSON.stringify([scope, product.platform, product.sellingPoints, product.dossier, product.style, group]), [scope, product.platform, product.sellingPoints, product.dossier, product.style, group]);
+    const review = useMemo(() => (reviewResult && reviewResult.signature === computeReviewSignature() ? reviewResult.report : undefined), [computeReviewSignature, reviewResult]);
     useEffect(
         () => () => {
             exportController.current?.abort();
@@ -751,7 +752,7 @@ function GroupCard({
             } else {
                 const checked = await inspectStudioDelivery(product, shots, composed, group.kind ?? "single", controller.signal);
                 assertCurrent();
-                setReviewResult({ signature, report: checked });
+                setReviewResult({ signature: computeReviewSignature(), report: checked });
                 if (mode === "review") return;
                 const zip = await exportStudioZip(product, plan, composed, mode, checked, controller.signal, group.plannedDetail);
                 assertCurrent();
@@ -818,6 +819,25 @@ function GroupCard({
                 </div>
                 <div className="es-group-actions">
                     {complete && !active && !progress.recover && !progress.review ? <span className="es-group-status">已保存</span> : null}
+                    {active ? (
+                        <Button
+                            size="small"
+                            danger
+                            icon={<CircleStop size={13} />}
+                            loading={cancelling}
+                            onClick={() => {
+                                setCancelling(true);
+                                void runner
+                                    .cancelGroup(product.id, group.ref)
+                                    .then((count) => {
+                                        if (count > 0) message.info(`已停止 ${count} 项未完成任务`);
+                                    })
+                                    .finally(() => setCancelling(false));
+                            }}
+                        >
+                            停止生成
+                        </Button>
+                    ) : null}
                     {pending.length || failed ? (
                         <Tooltip title={blocked || undefined}>
                             <Button size="small" loading={Boolean(acting.length)} disabled={Boolean(blocked)} onClick={() => rerun(shots.filter((shot) => !studioShotPreview(shot)).map((shot) => shot.id))}>
@@ -988,7 +1008,7 @@ function GroupCard({
             </div>
         </article>
     );
-}
+});
 
 /** 助手排好页面后交来的出图请求；生成是一次明确的计费动作，页面设计本身不需要额外审批。 */
 function AgentRequestCard({ product, blocked, onConfirm, onDismiss }: { product: StudioProduct; blocked: string; onConfirm: (shotIds: string[]) => void; onDismiss: () => void }) {

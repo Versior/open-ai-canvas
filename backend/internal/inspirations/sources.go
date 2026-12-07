@@ -72,6 +72,7 @@ type batch struct {
 	upstream   int
 	entries    []model.InspirationFeedEntry
 	categories map[string]string
+	videoURLs  map[string]string
 }
 
 type source struct {
@@ -94,6 +95,8 @@ type seedanceCase struct {
 	Title             string   `json:"title"`
 	Summary           string   `json:"summary"`
 	PosterURL         string   `json:"posterUrl"`
+	MediaType         string   `json:"mediaType"`
+	MediaURL          string   `json:"mediaUrl"`
 	PromptFull        string   `json:"promptFull"`
 	Tags              []string `json:"tags"`
 	Creator           string   `json:"creator"`
@@ -140,7 +143,7 @@ func decodeSeedanceCases(data []byte) ([]seedanceCase, error) {
 // buildSeedanceBatch 只收中文标题的条目（与静态目录一致），再从中挑出正文已是中文的。
 // 描述只用中文摘要；英文摘要里常混着样板文字，留空后由前端按静态目录的做法补上分类名。
 func buildSeedanceBatch(cases []seedanceCase, assignments map[string]string) (batch, error) {
-	result := batch{}
+	result := batch{videoURLs: map[string]string{}}
 	seen := map[string]bool{}
 	for _, item := range cases {
 		slug := strings.TrimSpace(item.Slug)
@@ -150,8 +153,13 @@ func buildSeedanceBatch(cases []seedanceCase, assignments map[string]string) (ba
 			continue
 		}
 		result.upstream++
-		image, ok := httpsURL(item.PosterURL)
 		id := "seedance:" + slug
+		if strings.EqualFold(strings.TrimSpace(item.MediaType), "video") && len(id) <= maxIDLength {
+			if parsed, ok := httpsURL(item.MediaURL); ok {
+				result.videoURLs[id] = parsed
+			}
+		}
+		image, ok := httpsURL(item.PosterURL)
 		if !ok || len(id) > maxIDLength || seen[id] || !chineseText(prompt) {
 			continue
 		}

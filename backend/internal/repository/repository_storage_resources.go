@@ -269,14 +269,22 @@ func (r *Repository) ResetStuckPlaybackTranscodes() error {
 }
 
 func (r *Repository) ResourceCleanupCandidates(incompleteBefore time.Time, readyBefore time.Time, limit int) ([]model.Resource, error) {
+	return r.ResourceCleanupCandidatesAfter(incompleteBefore, readyBefore, time.Time{}, "", limit)
+}
+
+func (r *Repository) ResourceCleanupCandidatesAfter(incompleteBefore time.Time, readyBefore time.Time, afterCreatedAt time.Time, afterID string, limit int) ([]model.Resource, error) {
 	var resources []model.Resource
 	if limit <= 0 || limit > 500 {
 		limit = 100
 	}
-	err := r.db.Where(
-		"(status IN ? AND updated_at <= ?) OR (status = ? AND created_at <= ?)",
+	query := r.db.Where(
+		"((status IN ? AND updated_at <= ?) OR (status = ? AND created_at <= ?))",
 		[]model.ResourceStatus{model.ResourceStatusPending, model.ResourceStatusFailed}, incompleteBefore,
 		model.ResourceStatusReady, readyBefore,
-	).Order("created_at asc, id asc").Limit(limit).Find(&resources).Error
+	)
+	if !afterCreatedAt.IsZero() {
+		query = query.Where("(created_at > ? OR (created_at = ? AND id > ?))", afterCreatedAt, afterCreatedAt, afterID)
+	}
+	err := query.Order("created_at asc, id asc").Limit(limit).Find(&resources).Error
 	return resources, err
 }

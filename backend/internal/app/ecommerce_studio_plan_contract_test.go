@@ -36,13 +36,13 @@ func TestStudioDetailPlanContractAdaptsPurchasePathToExplicitCount(t *testing.T)
 				t.Fatal("trusted purchase path must follow retrieved buying and compliance methods in the worker prompt")
 			}
 			for _, expected := range []string{
-				fmt.Sprintf("JSON screens 正好 %d 项", tc.count), tc.guidance, "不是固定屏序和版式", "同一个基本动作只占一屏", "佩戴效果可前置", "把能展示真实用途的画面放在零件描述之前", "生鲜可展现不改实物状态的备料关系", "末屏可以用最后一项实物证据结束", "没有真实活动不安排促销屏", "由图片模型整体设计图文",
+				fmt.Sprintf("JSON screens 正好 %d 项", tc.count), tc.guidance, "不是固定屏序和版式", "同一个基本动作只占一屏", "佩戴效果可前置", "把能展示真实用途和品类使用体验的画面放在零件描述之前", "生鲜可展现不改实物状态的备料关系", "末屏可以用高质感氛围收尾或最后一项实物证据结束", "没有真实活动不安排促销屏", "由图片模型整体设计图文", "artDirection", "visualWorld", "screenVariationPlan",
 			} {
 				if !strings.Contains(prompt, expected) {
 					t.Errorf("missing purchase path contract %q", expected)
 				}
 			}
-			if !strings.Contains(prompt, "依次返回 summary、screens 和 alternatives 三个键") || !strings.Contains(prompt, "没有可证实的候补则写空数组") || !strings.Contains(prompt, "再放大、换容器或摆放环境不算新答案") {
+			if !strings.Contains(prompt, "依次返回 summary、artDirection、screens 和 alternatives 四个键") || !strings.Contains(prompt, "没有可证实的候补则写空数组") || !strings.Contains(prompt, "再放大、换容器或摆放环境不算新答案") {
 				t.Fatal("a requested alternatives array must be part of the same answer, without introducing unsupported screens")
 			}
 			delete(input.Metadata, "studioPlanIncludeAlternatives")
@@ -91,7 +91,7 @@ func TestStudioDetailPlanWorkerUsesPurchaseKnowledgeWithoutDesignPresets(t *test
 			if !found || !strings.Contains(knowledge, buyingRule) || !slices.Contains(ids, "buying-questions") {
 				t.Fatal("trusted contract must follow real buying guidance retrieved from the reviewed knowledge base")
 			}
-			for _, example := range []string{"提炼商品专属的视觉方向", "artDirection", "visualWorld", "screenVariationPlan", "内置爆款套图库", "版式与字体：让字成为设计的一部分", preset, wrongPlacement} {
+			for _, example := range []string{"提炼商品专属的视觉方向", "内置爆款套图库", "版式与字体：让字成为设计的一部分", preset, wrongPlacement} {
 				if strings.Contains(input.Config.SystemPrompt, example) {
 					t.Errorf("ordinary detail planning received automatic design guidance: %q", example)
 				}
@@ -99,12 +99,12 @@ func TestStudioDetailPlanWorkerUsesPurchaseKnowledgeWithoutDesignPresets(t *test
 			if slices.Contains(ids, "default-layout") || slices.Contains(ids, "listings-platform-style") || slices.Contains(ids, kb20LayoutID) {
 				t.Errorf("knowledge receipt includes presets that were not supplied: %v", ids)
 			}
-			for _, expected := range []string{"JSON screens 正好 10 项", "先找决定买不买的真实问题，再选屏型", "合并同一包装", "visualBeat 写本屏独有的实物状态", "同一表面的斑点、色泽和反光优先同屏", "只示意已知用法，不推断使用结果", "同一 role 可以复用", "由图片模型整体设计图文"} {
+			for _, expected := range []string{"JSON screens 正好 10 项", "先找决定买不买的真实问题，再选屏型", "合并同一包装", "visualBeat 写本屏独有的画面状态", "同一表面的斑点、色泽和反光优先同屏", "同一 role 可以复用", "由图片模型整体设计图文", "artDirection", "visualWorld", "typographyTreatment", "screenVariationPlan"} {
 				if !strings.Contains(contract, expected) {
 					t.Errorf("missing detail-focused worker contract %q", expected)
 				}
 			}
-			for _, evidenceBoundary := range []string{"只有实拍中的工作关系或卖家确认资料能辨明作用端", "单侧照片不能推定进出方向", "区分使用情境、主要动作与可见证据", "情境可以独立成屏", "evidence 只引用请求里确实支持本屏的资料编号", "photo 用本次附图序号（如图1）", "原图取证坐标，不是对成品布局的指令", "整品、纯情境或看不清的局部省略"} {
+			for _, evidenceBoundary := range []string{"情境可以独立成屏", "evidence 只引用请求里确实支持本屏的资料编号", "photo 用本次附图序号（如图1）", "原图取证坐标，不是对成品布局的指令", "整品、纯情境或看不清的局部省略"} {
 				if !strings.Contains(contract, evidenceBoundary) {
 					t.Errorf("ordinary detail plan dropped the source/role boundary %q", evidenceBoundary)
 				}

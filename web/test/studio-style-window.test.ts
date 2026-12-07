@@ -13,7 +13,7 @@ function sample(maxImages: number, sameLayout = false, sourceHeight = 9000) {
     product.name = "毛巾";
     product.photos = [{ id: "photo", resourceId: "towel", view: "front", truth: true, url: "", addedAt: "" }];
     product.references = [{ id: "style", resourceId: "seller-long-photo", view: "other", truth: false, url: "", addedAt: "", width: 750, height: sourceHeight }];
-    product.brief = { ...product.brief, outputType: "detail-set", detailScreens: 3, sameLayout };
+    product.brief = { ...product.brief, outputType: "detail-set", detailScreens: 3, sameLayout, seamlessDetail: true };
     product.brief.detailPlan = parseDetailPlan(
         JSON.stringify({ screens: ["外形", "织纹", "收边"].map((value, index) => ({ role: index === 0 ? "detail-hero" : "detail-closeup", purchaseQuestion: `${value}什么样？`, displayContent: `可见的${value}` })) }),
         product,

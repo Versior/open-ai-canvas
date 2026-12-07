@@ -124,6 +124,7 @@ test("真实收纳两屏：换梳子和毛巾，没换商品摆位，保留前�
         evidence: ["fact:color", "fact:band"],
     };
     product.brief.detailScreens = 6;
+    product.brief.seamlessDetail = true;
     product.dossier!.facts.push({ id: "end", label: "尾端", value: "底盖外沿有一道圆弧收口", group: "structure", evidence: "visible" });
     const closeup = {
         role: "detail-closeup",

@@ -104,33 +104,43 @@ export function LibTVGalleryContent() {
 
     return (
         <>
-            <div className="space-y-6 pb-12">
-                {/* Search */}
-                <div className="flex gap-3">
-                    <Input value={searchValue} onChange={(e) => setSearchValue(e.target.value)} onPressEnter={handleSearch} placeholder="搜索作品关键词" prefix={<Search className="size-4 text-foreground/35" />} size="large" allowClear />
-                    <Button type="primary" className="libtv-gallery-search" size="large" onClick={handleSearch} loading={isLoading}>
-                        搜索
-                    </Button>
-                </div>
-
-                {/* Tags：首屏只铺常用的几个，剩下的按需展开，窄屏不靠标签墙占满一屏 */}
-                {knownTags.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-2">
-                        <Tag.CheckableTag checked={!selectedTagId} onChange={() => handleTagClick(undefined)}>
-                            全部
-                        </Tag.CheckableTag>
-                        {visibleTags.map((tag) => (
-                            <Tag.CheckableTag key={tag.id} checked={selectedTagId === tag.id} onChange={() => handleTagClick(selectedTagId === tag.id ? undefined : tag.id)}>
-                                {libTVGalleryTagLabel(tag, knownTags)}
-                            </Tag.CheckableTag>
-                        ))}
-                        {knownTags.length > tagRank.visible.length && (
-                            <button type="button" className="px-1 text-xs text-foreground/50 underline" aria-expanded={tagsExpanded} onClick={() => setTagsExpanded((value) => !value)}>
-                                {tagsExpanded ? "收起标签" : `展开全部 ${knownTags.length} 个标签`}
-                            </button>
-                        )}
+            <div className="libtv-gallery-shell">
+                <div className="libtv-gallery-toolbar">
+                    {/* Tags：首屏只铺常用的几个，剩下的按需展开，窄屏不靠标签墙占满一屏 */}
+                    <div className="libtv-gallery-tags">
+                        {knownTags.length > 0 ? (
+                            <>
+                                <Tag.CheckableTag className="libtv-tag-pill" checked={!selectedTagId} onChange={() => handleTagClick(undefined)}>
+                                    全部
+                                </Tag.CheckableTag>
+                                {visibleTags.map((tag) => (
+                                    <Tag.CheckableTag key={tag.id} className="libtv-tag-pill" checked={selectedTagId === tag.id} onChange={() => handleTagClick(selectedTagId === tag.id ? undefined : tag.id)}>
+                                        {libTVGalleryTagLabel(tag, knownTags)}
+                                    </Tag.CheckableTag>
+                                ))}
+                                {knownTags.length > tagRank.visible.length && (
+                                    <button type="button" className="libtv-tag-more" aria-expanded={tagsExpanded} onClick={() => setTagsExpanded((value) => !value)}>
+                                        {tagsExpanded ? "收起标签" : `展开全部 ${knownTags.length} 个标签`}
+                                    </button>
+                                )}
+                            </>
+                        ) : null}
                     </div>
-                )}
+                    <div className="libtv-gallery-search-box">
+                        <Input
+                            value={searchValue}
+                            onChange={(e) => setSearchValue(e.target.value)}
+                            onPressEnter={handleSearch}
+                            placeholder="搜索画布作品关键词…"
+                            prefix={<Search className="size-3.5 text-foreground/40" />}
+                            allowClear
+                            className="libtv-gallery-search-input"
+                        />
+                        <Button type="primary" className="libtv-gallery-search" onClick={handleSearch} loading={isLoading}>
+                            搜索
+                        </Button>
+                    </div>
+                </div>
 
                 {/* Error */}
                 {error && !isFetchNextPageError && (

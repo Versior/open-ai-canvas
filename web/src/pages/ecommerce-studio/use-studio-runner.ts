@@ -3,7 +3,7 @@ import { nanoid } from "nanoid";
 import { create } from "zustand";
 import { buildEcommerceAnalysisGeneration } from "@/lib/ecommerce/ecommerce-analysis-generation";
 import { ecommercePlatform } from "@/lib/ecommerce/ecommerce-platform-specs";
-import { studioBrandOf, studioCleanNotes, studioProductTypeOf, studioTitleOf } from "@/lib/ecommerce-studio/brief";
+import { applyStudioSuggestion, studioBrandOf, studioCleanNotes, studioProductTypeOf, studioTitleOf } from "@/lib/ecommerce-studio/brief";
 import {
     STUDIO_DETAIL_CONTRACT,
     STUDIO_DETAIL_PLAN_CAPABILITY,
@@ -44,14 +44,14 @@ import { assertCurrentUserSession, captureUserSession, getActiveUserScope } from
 import { parseBackendGenerationResult, runBackendGenerationTask, submitBackendGenerationTask, type BackendGenerationResult } from "@/services/api/generation-task";
 import { resourceStorageKey } from "@/services/api/resources";
 import { emptyEcommerceDraft } from "@/services/api/ecommerce";
-import { isGenerationTaskTerminalError, waitForGenerationTask, type GenerationTask } from "@/services/api/task-center";
+import { cancelGenerationTask, isGenerationTaskTerminalError, waitForGenerationTask, type GenerationTask } from "@/services/api/task-center";
 import { useEffectiveConfig } from "@/stores/use-config-store";
 import { useUserStore } from "@/stores/use-user-store";
 import type { ReferenceImage } from "@/types/image";
 import { workbenchTaskOutputs } from "@/pages/workbench/workbench-batches";
 import { prepareCommerceReferenceViews, prepareCommerceStyleWindow } from "@/pages/ecommerce/long-reference-media";
 import { commerceSubmissionKeyConflict, commerceSubmissionRejected, studioDetailContractRejected } from "./submission-errors";
-import { useStudioStore } from "./use-studio-store";
+import { registerStudioProductAbortHandler, useStudioStore } from "./use-studio-store";
 import { renderStudioLayoutGuide, studioLayoutGuideReference } from "./studio-layout-guide";
 import { studioContinuityReference } from "./studio-continuity-reference";
 import { prepareStudioProductRegion } from "./studio-product-region";
@@ -75,7 +75,97 @@ const watching = new Map<string, AbortController>();
 const submitting = new Set<string>();
 const uncertain = new Set<string>();
 const waiting = new Map<string, { productId: string; ref: StudioShotRef; shotId: string }>();
-const jobs: { attemptId: string; owner: symbol; resumeOnReturn: boolean; ready?: () => boolean; run: () => Promise<void> }[] = [];
+const jobs: { attemptId: string; productId: string; ref: StudioShotRef; owner: symbol; resumeOnReturn: boolean; ready?: () => boolean; run: () => Promise<void> }[] = [];
+const analysisControllers = new Map<string, { controller: AbortController; taskId?: string }>();
+
+function sameStudioShotRef(left: StudioShotRef, right: StudioShotRef) {
+    return "runId" in left ? "runId" in right && left.runId === right.runId : "planKind" in right && left.planKind === right.planKind;
+}
+
+function abortAnalysisForProduct(productId: string, cancelRemote: boolean) {
+    const entry = analysisControllers.get(productId);
+    if (entry) {
+        analysisControllers.delete(productId);
+        entry.controller.abort(new DOMException("操作已取消", "AbortError"));
+        if (cancelRemote && entry.taskId) void cancelGenerationTask(entry.taskId).catch(() => undefined);
+    }
+    useStudioAnalysis.setState((state) => (state.running[productId] ? { running: { ...state.running, [productId]: undefined } } : state));
+    useStudioPlanProgress.setState((state) => {
+        let changed = false;
+        const next = { ...state.items };
+        for (const key of Object.keys(next)) {
+            if (key.endsWith(`,${JSON.stringify(productId)}]`)) {
+                delete next[key];
+                changed = true;
+            }
+        }
+        return changed ? { items: next } : state;
+    });
+}
+
+export function abortStudioProductActivity(productId: string, cancelRemote = false) {
+    abortAnalysisForProduct(productId, cancelRemote);
+    const product = useStudioStore.getState().products.find((item) => item.id === productId);
+    const remoteTaskIds = new Set<string>();
+    if (cancelRemote && product) {
+        for (const run of product.runs) {
+            for (const shot of run.shots) {
+                for (const attempt of shot.attempts) {
+                    if (studioAttemptActive(attempt) && attempt.taskId) remoteTaskIds.add(attempt.taskId);
+                }
+            }
+        }
+        for (const plan of product.plans) {
+            for (const shot of plan.shots) {
+                for (const attempt of shot.attempts) {
+                    if (studioAttemptActive(attempt) && attempt.taskId) remoteTaskIds.add(attempt.taskId);
+                }
+            }
+        }
+    }
+    for (let index = jobs.length - 1; index >= 0; index--) {
+        if (jobs[index].productId !== productId) continue;
+        const [removed] = jobs.splice(index, 1);
+        waiting.delete(removed.attemptId);
+        uncertain.delete(removed.attemptId);
+    }
+    for (const [attemptId, entry] of [...waiting.entries()]) {
+        if (entry.productId !== productId) continue;
+        waiting.delete(attemptId);
+        watching.get(attemptId)?.abort(new DOMException("商品已删除", "AbortError"));
+        watching.delete(attemptId);
+        uncertain.delete(attemptId);
+    }
+    if (product) {
+        const groups = [...product.runs.map((run) => run.shots), ...product.plans.map((plan) => plan.shots)];
+        for (const shots of groups) {
+            for (const shot of shots) {
+                for (const attempt of shot.attempts) {
+                    if (watching.has(attempt.id)) {
+                        watching.get(attempt.id)?.abort(new DOMException("商品已删除", "AbortError"));
+                        watching.delete(attempt.id);
+                    }
+                    uncertain.delete(attempt.id);
+                }
+            }
+        }
+    }
+    for (const taskId of remoteTaskIds) void cancelGenerationTask(taskId).catch(() => undefined);
+    pump();
+}
+
+function abortAllStudioActivity() {
+    for (const productId of [...analysisControllers.keys()]) abortAnalysisForProduct(productId, false);
+    useStudioAnalysis.setState({ running: {} });
+    useStudioPlanProgress.setState({ items: {} });
+    jobs.length = 0;
+    waiting.clear();
+    for (const controller of watching.values()) controller.abort(new DOMException("账号已切换", "AbortError"));
+    watching.clear();
+    uncertain.clear();
+}
+
+registerStudioProductAbortHandler(abortStudioProductActivity);
 
 function concurrency() {
     const limit = useUserStore.getState().runtimeLimits.activeTaskLimit;
@@ -115,13 +205,19 @@ const ANALYSIS_BUSY: Record<StudioAnalysisKind, string> = {
 /** 正在进行的识别或策划，按商品记录；切换商品再回来也能看到进度。 */
 export const useStudioAnalysis = create<{ running: Record<string, StudioAnalysisKind | undefined> }>(() => ({ running: {} }));
 
-async function trackAnalysis<T>(productId: string, kind: StudioAnalysisKind, run: () => Promise<T>) {
+async function trackAnalysis<T>(productId: string, kind: StudioAnalysisKind, run: (signal: AbortSignal, bindTaskId: (taskId: string) => void) => Promise<T>) {
     const running = useStudioAnalysis.getState().running[productId];
     if (running) throw new Error(ANALYSIS_BUSY[running]);
+    const controller = new AbortController();
+    const entry: { controller: AbortController; taskId?: string } = { controller };
+    analysisControllers.set(productId, entry);
     useStudioAnalysis.setState((state) => ({ running: { ...state.running, [productId]: kind } }));
     try {
-        return await run();
+        return await run(controller.signal, (taskId) => {
+            entry.taskId = taskId;
+        });
     } finally {
+        if (analysisControllers.get(productId) === entry) analysisControllers.delete(productId);
         useStudioAnalysis.setState((state) => ({ running: { ...state.running, [productId]: undefined } }));
     }
 }
@@ -280,6 +376,7 @@ export function useStudioRunner() {
             }
             for (const id of ownedAttempts.current) uncertain.delete(id);
             ownedAttempts.current.clear();
+            if (getActiveUserScope() !== scope) abortAllStudioActivity();
         };
     }, [scope, update]);
 
@@ -303,7 +400,7 @@ export function useStudioRunner() {
     /** 看图建档，品牌和品类只补空项；模型给出的文案不写进卖家资料。 */
     const fill = useCallback(
         (productId: string, textModel: string) =>
-            trackAnalysis(productId, "fill", async (): Promise<StudioFillResult & { openQuestions: number; unsureFacts: number }> => {
+            trackAnalysis(productId, "fill", async (signal, bindTaskId): Promise<StudioFillResult & { openQuestions: number; unsureFacts: number }> => {
                 const product = read(productId);
                 if (!product.photos.length) throw new Error("请先上传至少一张商品图");
                 const current = configRef.current;
@@ -322,12 +419,16 @@ export function useStudioRunner() {
                 const result = await runBackendGenerationTask({
                     mode: "text",
                     expectedUserScope: scope,
+                    signal,
                     prompt,
                     config: generation,
                     referenceImages: photos.map(photoReference),
                     streamText: true,
                     metadata: studioAnalysisMetadata(productId, "recognize", { platform: product.platform, category: studioProductTypeOf(product) || product.dossier?.category, productName: studioTitleOf(product) || product.name }),
-                    onTaskUpdate: (task) => rememberAnalysisTask(productId, task),
+                    onTaskUpdate: (task) => {
+                        bindTaskId(task.id);
+                        rememberAnalysisTask(productId, task);
+                    },
                 });
                 const parsed = parseFill(result.text || "", () => nanoid(10), generation.model, studioCleanNotes(product.sellerNotes));
                 let openQuestions = parsed.dossier.questions.length;
@@ -339,13 +440,15 @@ export function useStudioRunner() {
                         const dossier = mergeStudioDossier(value.dossier, parsed.dossier);
                         openQuestions = dossier.questions.length;
                         unsureFacts = dossier.facts.filter((fact) => !studioFactUsable(fact)).length;
-                        return {
+                        const next: StudioProduct = {
                             ...value,
                             name: value.name || parsed.dossier.name,
                             dossier,
                             sellingPoints: parsed.sellingPoints,
                             brief: { ...value.brief, brand: value.brief.brand || parsed.brand, productType: value.brief.productType || parsed.dossier.category },
                         };
+                        // 卖家没手写卖点时，直接把基于实拍提炼的可见卖点填入表单，让策划立即可用（用户随时可删改）。
+                        return !value.sellerNotes.trim() ? applyStudioSuggestion(next) : next;
                     },
                     { immediate: true },
                 );
@@ -361,10 +464,16 @@ export function useStudioRunner() {
      */
     const plan = useCallback(
         (productId: string, textModel: string, options: { revise?: boolean; recheck?: boolean } = {}) =>
-            trackAnalysis(productId, "plan", async (): Promise<StudioDetailPlanResult> => {
+            trackAnalysis(productId, "plan", async (analysisSignal, bindTaskId): Promise<StudioDetailPlanResult> => {
                 const product = read(productId);
                 const inputFingerprint = studioPlanInputSignature(product);
                 const session = captureUserSession();
+                const mergedController = new AbortController();
+                const forwardAbort = (reason?: unknown) => mergedController.abort(reason);
+                if (session.signal.aborted) forwardAbort(session.signal.reason);
+                else session.signal.addEventListener("abort", () => forwardAbort(session.signal.reason), { once: true });
+                if (analysisSignal.aborted) forwardAbort(analysisSignal.reason);
+                else analysisSignal.addEventListener("abort", () => forwardAbort(analysisSignal.reason), { once: true });
                 const { scope: planScope, targets, roles, metadata } = planSpecification(product);
                 const previousReceipt = options.recheck ? product.planReceipt : undefined;
                 if (options.recheck && (!previousReceipt?.taskId || previousReceipt.scope !== planScope || previousReceipt.inputSignature !== inputFingerprint || previousReceipt.state === "accepted"))
@@ -436,10 +545,11 @@ export function useStudioRunner() {
                 try {
                     let result: BackendGenerationResult;
                     if (previousReceipt?.taskId) {
+                        bindTaskId(previousReceipt.taskId);
                         let checkedTask = false;
                         showProgress({ phase: "queued" });
                         const task = await waitForGenerationTask(previousReceipt.taskId, {
-                            signal: session.signal,
+                            signal: mergedController.signal,
                             onTaskUpdate: (value) => {
                                 if (!checkedTask) {
                                     checkPlanTask(value, productId, previousReceipt);
@@ -467,7 +577,7 @@ export function useStudioRunner() {
                         result = await runBackendGenerationTask({
                             mode: "text",
                             expectedUserScope: scope,
-                            signal: session.signal,
+                            signal: mergedController.signal,
                             prompt: buildDetailPlanPrompt(product, roles, request, modelCapabilityConfigFor(current, generation.model).text?.references.promptMaxChars),
                             config: generation,
                             referenceImages: images.map(photoReference),
@@ -519,7 +629,7 @@ export function useStudioRunner() {
      */
     const ask = useCallback(
         (productId: string, textModel: string) =>
-            trackAnalysis(productId, "ask", async (): Promise<StudioAsk[]> => {
+            trackAnalysis(productId, "ask", async (signal, bindTaskId): Promise<StudioAsk[]> => {
                 const product = read(productId);
                 const current = configRef.current;
                 const { images } = await planImages(product, current, textModel, false);
@@ -527,12 +637,16 @@ export function useStudioRunner() {
                 const result = await runBackendGenerationTask({
                     mode: "text",
                     expectedUserScope: scope,
+                    signal,
                     prompt: buildAskPrompt(product),
                     config: generation,
                     referenceImages: images.map(photoReference),
                     streamText: true,
                     metadata: studioAnalysisMetadata(productId, "ask", knowledgeContext(product)),
-                    onTaskUpdate: (task) => rememberAnalysisTask(productId, task),
+                    onTaskUpdate: (task) => {
+                        bindTaskId(task.id);
+                        rememberAnalysisTask(productId, task);
+                    },
                 });
                 const asks = parseAsks(result.text || "", () => nanoid(10));
                 update(
@@ -555,7 +669,7 @@ export function useStudioRunner() {
     /** 给 3 个视角方案：带上卖家补充、电商知识库和同类爆款套图；新的一批替换原来的，原来挑的方向清掉。 */
     const directions = useCallback(
         (productId: string, textModel: string) =>
-            trackAnalysis(productId, "directions", async (): Promise<StudioDirection[]> => {
+            trackAnalysis(productId, "directions", async (signal, bindTaskId): Promise<StudioDirection[]> => {
                 const product = read(productId);
                 const current = configRef.current;
                 const { photos, references, images, readingViews } = await planImages(product, current, textModel);
@@ -563,11 +677,16 @@ export function useStudioRunner() {
                 const result = await runBackendGenerationTask({
                     mode: "text",
                     expectedUserScope: scope,
+                    signal,
                     prompt: buildDirectionsPrompt(product, studioPlanScopeOf(product), images.length ? { photos: photos.length, references: references.length, readingViews } : undefined),
                     config: generation,
                     referenceImages: images.map(photoReference),
                     streamText: true,
                     metadata: { ...studioAnalysisMetadata(productId, "directions", knowledgeContext(product), STUDIO_DETAIL_PLAN_CAPABILITY), ...planKnowledgeMetadata(product) },
+                    onTaskUpdate: (task) => {
+                        bindTaskId(task.id);
+                        rememberAnalysisTask(productId, task);
+                    },
                 });
                 const items = parseDirections(result.text || "", () => nanoid(10), product);
                 update(
@@ -752,6 +871,8 @@ export function useStudioRunner() {
             };
             jobs.push({
                 attemptId,
+                productId,
+                ref,
                 owner: owner.current,
                 resumeOnReturn: recovering || Boolean(located()?.detailContinuity),
                 ...(continuity && !continuity.reference && !continuity.repair
@@ -906,7 +1027,66 @@ export function useStudioRunner() {
         [plan, queue, update, watch],
     );
 
-    return { fill, ask, directions, plan, generate, rerun, resume };
+    /** 停止整组正在排队或生成中的任务：清本地队列、中止监听并对已提交的后端任务发起取消止损。 */
+    const cancelGroup = useCallback(
+        async (productId: string, ref: StudioShotRef) => {
+            const product = useStudioStore.getState().products.find((item) => item.id === productId);
+            if (!product) return 0;
+            const shots = "runId" in ref ? product.runs.find((run) => run.id === ref.runId)?.shots || [] : product.plans.find((plan) => plan.kind === ref.planKind)?.shots || [];
+            const activeAttemptIds = new Set<string>();
+            const taskIds = new Set<string>();
+            for (const shot of shots) {
+                for (const attempt of shot.attempts) {
+                    if (!studioAttemptActive(attempt)) continue;
+                    activeAttemptIds.add(attempt.id);
+                    if (attempt.taskId) taskIds.add(attempt.taskId);
+                }
+            }
+            for (let index = jobs.length - 1; index >= 0; index--) {
+                const job = jobs[index];
+                if (job.productId === productId && sameStudioShotRef(job.ref, ref)) {
+                    jobs.splice(index, 1);
+                    waiting.delete(job.attemptId);
+                    uncertain.delete(job.attemptId);
+                    activeAttemptIds.add(job.attemptId);
+                }
+            }
+            for (const attemptId of activeAttemptIds) {
+                waiting.delete(attemptId);
+                uncertain.delete(attemptId);
+                controllers.current.get(attemptId)?.abort(new DOMException("用户已取消生成", "AbortError"));
+                controllers.current.delete(attemptId);
+                watching.get(attemptId)?.abort(new DOMException("用户已取消生成", "AbortError"));
+                watching.delete(attemptId);
+            }
+            const now = new Date().toISOString();
+            if (activeAttemptIds.size) {
+                update(
+                    productId,
+                    (value) =>
+                        shots.reduce(
+                            (current, shot) =>
+                                patchStudioShotAt(current, ref, shot.id, (item) => ({
+                                    ...item,
+                                    attempts: item.attempts.map((attempt) => (activeAttemptIds.has(attempt.id) ? { ...attempt, status: "cancelled" as const, error: "已手动停止", completedAt: now } : attempt)),
+                                })),
+                            value,
+                        ),
+                    { immediate: true },
+                );
+            }
+            await Promise.all([...taskIds].map((taskId) => cancelGenerationTask(taskId).catch(() => undefined)));
+            pump();
+            return activeAttemptIds.size;
+        },
+        [update],
+    );
+
+    const cancelAnalysis = useCallback((productId: string) => {
+        abortAnalysisForProduct(productId, true);
+    }, []);
+
+    return { fill, ask, directions, plan, generate, rerun, resume, cancelGroup, cancelAnalysis };
 }
 
 export type StudioRunner = ReturnType<typeof useStudioRunner>;

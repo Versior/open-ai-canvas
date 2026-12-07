@@ -1,0 +1,852 @@
+/* 创作主页「创意制作」过程美学卡片矩阵 */
+.creation-creative-hub {
+    width: 100%;
+    margin: 44px auto 0;
+}
+
+.cch-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 16px;
+}
+
+.cch-heading {
+    margin: 0;
+    color: var(--user-ink);
+    font-size: 18px;
+    font-weight: 650;
+    letter-spacing: -0.02em;
+    line-height: 1.25;
+}
+
+/* 4 列规整工作室卡片网格（1380px 宽舒黄金比例） */
+.cch-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 18px;
+}
+
+.cch-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    padding: 0;
+    overflow: hidden;
+    border: 1px solid color-mix(in srgb, var(--user-ink) 9%, var(--user-border));
+    border-radius: 20px;
+    background: color-mix(in srgb, var(--user-surface) 94%, var(--user-page-bg));
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+    box-shadow:
+        0 4px 16px color-mix(in srgb, #000 10%, transparent),
+        inset 0 1px 0 color-mix(in srgb, #ffffff 5%, transparent);
+    transition:
+        transform 280ms cubic-bezier(0.16, 1, 0.3, 1),
+        border-color 220ms cubic-bezier(0.16, 1, 0.3, 1),
+        box-shadow 280ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.cch-card:hover {
+    transform: translateY(-4px);
+    border-color: color-mix(in srgb, var(--user-ink) 22%, var(--user-border));
+    box-shadow:
+        0 20px 44px color-mix(in srgb, #000 24%, transparent),
+        inset 0 1px 0 color-mix(in srgb, #ffffff 10%, transparent);
+}
+
+.cch-card:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+}
+
+/* 上半部：宽舒 1.7:1 工作室微点阵与柔光舞台 */
+.cch-stage {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: 196px;
+    padding: 16px 20px;
+    overflow: hidden;
+    border-bottom: 1px solid color-mix(in srgb, var(--user-border) 68%, transparent);
+    background-color: color-mix(in srgb, var(--user-surface-muted) 52%, var(--user-surface));
+    background-image: radial-gradient(75% 65% at 50% 0%, color-mix(in srgb, var(--user-ink) 6%, transparent), transparent 72%), radial-gradient(circle, color-mix(in srgb, var(--user-ink) 10%, transparent) 1px, transparent 1px);
+    background-size:
+        100% 100%,
+        16px 16px;
+    background-position:
+        center top,
+        center;
+}
+
+html:not(.dark) .cch-stage {
+    background-color: color-mix(in srgb, var(--user-surface-muted) 32%, #ffffff);
+    background-image: radial-gradient(80% 70% at 50% 0%, rgba(15, 23, 42, 0.03), transparent 72%), radial-gradient(circle, rgba(15, 23, 42, 0.09) 1px, transparent 1px);
+}
+
+.cch-badge {
+    position: absolute;
+    top: 11px;
+    left: 11px;
+    z-index: 6;
+    display: inline-flex;
+    align-items: center;
+    height: 20px;
+    padding: 0 7px;
+    border-radius: 6px;
+    background: var(--user-ink);
+    color: var(--user-surface);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    line-height: 1;
+}
+
+.cch-v {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+}
+
+.cch-v figure {
+    margin: 0;
+    overflow: hidden;
+    background: #12141a;
+}
+
+.cch-v img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+/* 通用过程转换箭头与微徽标 */
+.cch-step-arrow {
+    display: inline-grid;
+    flex: 0 0 auto;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 999px;
+    background: var(--user-ink);
+    color: var(--user-surface);
+    box-shadow: 0 4px 12px color-mix(in srgb, #000 24%, transparent);
+    transition: transform 260ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.cch-card:hover .cch-step-arrow {
+    transform: translateX(2px) scale(1.06);
+}
+
+.cch-chip-mini {
+    position: absolute;
+    left: 5px;
+    bottom: 5px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 6px;
+    border-radius: 5px;
+    background: rgba(10, 12, 17, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    backdrop-filter: blur(8px);
+    color: rgba(255, 255, 255, 0.92);
+    font-size: 9px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.cch-chip-mini i.is-green {
+    width: 5px;
+    height: 5px;
+    border-radius: 999px;
+    background: #22c55e;
+}
+
+/* 1) 电商生图台：1 张实拍建档 → 3 屏详情页长卷展开 */
+.cch-v-detail {
+    gap: 9px;
+}
+
+.cch-raw-card {
+    position: relative;
+    flex: 0 0 auto;
+    width: 72px;
+    height: 98px;
+    overflow: hidden;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    box-shadow: 0 8px 20px color-mix(in srgb, #000 26%, transparent);
+    transition: transform 300ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.cch-detail-stack {
+    position: relative;
+    flex: 0 0 auto;
+    width: 132px;
+    height: 148px;
+}
+
+.cch-detail-screen {
+    position: absolute;
+    width: 78px;
+    height: 122px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    box-shadow: 0 12px 24px color-mix(in srgb, #000 32%, transparent);
+    transition: transform 340ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.cch-detail-screen.is-s1 {
+    left: 0;
+    top: 10px;
+    z-index: 3;
+    transform: rotate(-5deg);
+}
+
+.cch-detail-screen.is-s2 {
+    left: 26px;
+    top: 2px;
+    z-index: 2;
+    transform: rotate(1deg);
+}
+
+.cch-detail-screen.is-s3 {
+    right: 0;
+    top: 16px;
+    z-index: 1;
+    transform: rotate(7deg);
+}
+
+.cch-screen-lines {
+    position: absolute;
+    left: 7px;
+    right: 7px;
+    bottom: 7px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.cch-screen-lines i {
+    display: block;
+    height: 3px;
+    width: 72%;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.78);
+}
+
+.cch-screen-lines i.is-short {
+    width: 44%;
+    background: rgba(255, 255, 255, 0.46);
+}
+
+.cch-card:hover .cch-raw-card {
+    transform: translateX(-2px);
+}
+
+.cch-card:hover .cch-detail-screen.is-s1 {
+    transform: translate(-5px, -3px) rotate(-7deg);
+}
+
+.cch-card:hover .cch-detail-screen.is-s2 {
+    transform: translateY(-6px) scale(1.03);
+}
+
+.cch-card:hover .cch-detail-screen.is-s3 {
+    transform: translate(6px, -2px) rotate(11deg);
+}
+
+/* 2 & 3 & 6) 通用转换舞台（视频复刻 / 服装换装 / 包装材质） */
+.cch-v-transform {
+    gap: 10px;
+}
+
+.cch-tx-source-wrap {
+    position: relative;
+    flex: 0 0 auto;
+}
+
+.cch-tx-source {
+    position: relative;
+    width: 82px;
+    height: 116px;
+    border-radius: 11px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    box-shadow: 0 8px 20px color-mix(in srgb, #000 24%, transparent);
+    transition: transform 300ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.cch-tx-source.is-garment {
+    background: #eceae5;
+}
+
+.cch-tx-inset {
+    position: absolute;
+    right: -9px;
+    bottom: -9px;
+    z-index: 3;
+    width: 42px;
+    height: 42px;
+    border-radius: 9px;
+    border: 2px solid var(--user-surface);
+    box-shadow: 0 6px 16px color-mix(in srgb, #000 30%, transparent);
+}
+
+.cch-timeline-bar {
+    position: absolute;
+    left: 6px;
+    right: 6px;
+    bottom: 6px;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 5px;
+    border-radius: 5px;
+    background: rgba(10, 12, 17, 0.72);
+    backdrop-filter: blur(6px);
+}
+
+.cch-timeline-bar i {
+    flex: 1 1 auto;
+    height: 2.5px;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #ffffff 55%, rgba(255, 255, 255, 0.25) 55%);
+}
+
+.cch-timeline-bar em {
+    color: rgba(255, 255, 255, 0.9);
+    font-style: normal;
+    font-size: 8.5px;
+    font-variant-numeric: tabular-nums;
+}
+
+.cch-tx-result {
+    position: relative;
+    flex: 0 0 auto;
+    width: 110px;
+    height: 150px;
+    border-radius: 12px;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    box-shadow: 0 14px 30px color-mix(in srgb, #000 32%, transparent);
+    transition: transform 300ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.cch-play-pill {
+    position: absolute;
+    top: 7px;
+    right: 7px;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 2px 6px;
+    border-radius: 999px;
+    background: rgba(10, 12, 17, 0.7);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    backdrop-filter: blur(8px);
+    color: #ffffff;
+    font-size: 9px;
+    font-weight: 600;
+}
+
+.cch-card:hover .cch-tx-source {
+    transform: translateX(-2px);
+}
+
+.cch-card:hover .cch-tx-result {
+    transform: translateY(-3px) scale(1.03);
+}
+
+/* 4) 短剧工作台：剧本卡片 → 三联电影分镜胶片 */
+.cch-v-drama {
+    flex-direction: column;
+    gap: 9px;
+    max-width: 238px;
+}
+
+.cch-script-card {
+    width: 100%;
+    padding: 8px 10px;
+    border-radius: 10px;
+    border: 1px solid var(--user-border-strong);
+    background: color-mix(in srgb, var(--user-surface) 92%, transparent);
+    box-shadow: 0 6px 16px color-mix(in srgb, #000 14%, transparent);
+}
+
+.cch-script-head {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--user-ink);
+    font-size: 10px;
+    font-weight: 650;
+}
+
+.cch-script-card p {
+    margin: 3px 0 0;
+    overflow: hidden;
+    color: var(--user-ink-muted);
+    font-size: 10px;
+    line-height: 1.35;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.cch-storyboard-row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    width: 100%;
+}
+
+.cch-frame {
+    position: relative;
+    height: 88px;
+    border-radius: 9px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    box-shadow: 0 10px 20px color-mix(in srgb, #000 28%, transparent);
+    transition: transform 300ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.cch-frame em {
+    position: absolute;
+    left: 5px;
+    top: 5px;
+    padding: 1px 4px;
+    border-radius: 4px;
+    background: rgba(10, 12, 17, 0.68);
+    color: rgba(255, 255, 255, 0.9);
+    font-style: normal;
+    font-size: 8.5px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.cch-card:hover .cch-frame.is-f1 {
+    transform: translateY(-2px);
+}
+
+.cch-card:hover .cch-frame.is-f2 {
+    transform: translateY(-5px);
+}
+
+.cch-card:hover .cch-frame.is-f3 {
+    transform: translateY(-2px);
+}
+
+/* 5) 无限画布：双输入节点 + 贝塞尔光流 → 成片节点 */
+.cch-v-nodes {
+    gap: 0;
+}
+
+.cch-node-col {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.cch-node-box {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border-radius: 10px;
+    border: 1px solid var(--user-border-strong);
+    background: var(--user-surface);
+    box-shadow: 0 8px 20px color-mix(in srgb, #000 20%, transparent);
+    transition: transform 300ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.cch-node-box.is-mini {
+    width: 78px;
+}
+
+.cch-node-box.is-mini img {
+    height: 48px;
+}
+
+.cch-node-box.is-param {
+    width: 78px;
+    padding-bottom: 6px;
+}
+
+.cch-node-box.is-output {
+    width: 112px;
+    box-shadow: 0 14px 28px color-mix(in srgb, #000 30%, transparent);
+}
+
+.cch-node-box.is-output img {
+    height: 114px;
+}
+
+.cch-node-bar {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    height: 20px;
+    padding: 0 7px;
+    border-bottom: 1px solid var(--user-border);
+    color: var(--user-ink-muted);
+    font-size: 9px;
+    font-weight: 600;
+}
+
+.cch-node-bar i {
+    width: 5px;
+    height: 5px;
+    border-radius: 999px;
+    background: var(--user-ink-soft);
+}
+
+.cch-node-bar i.is-amber {
+    background: #f59e0b;
+}
+
+.cch-node-bar.is-ready {
+    color: var(--user-ink);
+}
+
+.cch-node-bar.is-ready i {
+    background: #22c55e;
+}
+
+.cch-param-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 3px;
+    padding: 5px 6px 0;
+}
+
+.cch-param-tags em {
+    padding: 1px 4px;
+    border-radius: 4px;
+    background: var(--user-surface-muted);
+    color: var(--user-ink-muted);
+    font-style: normal;
+    font-size: 8px;
+    font-weight: 600;
+}
+
+.cch-node-wires {
+    width: 34px;
+    height: 110px;
+    flex: 0 0 auto;
+    color: color-mix(in srgb, var(--user-ink) 46%, transparent);
+}
+
+.cch-card:hover .cch-node-box.is-output {
+    transform: translateY(-3px) scale(1.03);
+}
+
+/* 6) 包装设计：精密礼盒刀版蓝图 → 完整 3:4 礼盒成品 */
+.cch-dieline-card {
+    display: flex;
+    flex: 0 0 auto;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 5px;
+    width: 92px;
+    height: 124px;
+    padding: 8px 8px 7px;
+    border-radius: 11px;
+    border: 1px solid var(--user-border-strong);
+    background: color-mix(in srgb, var(--user-surface) 92%, transparent);
+    box-shadow: 0 8px 20px color-mix(in srgb, #000 18%, transparent);
+    transition: transform 300ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.cch-dieline-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+}
+
+.cch-dieline-title {
+    color: var(--user-ink);
+    font-size: 8.5px;
+    font-weight: 650;
+    letter-spacing: 0.02em;
+}
+
+.cch-swatches {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+}
+
+.cch-swatch-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 999px;
+    border: 1px solid color-mix(in srgb, var(--user-ink) 20%, transparent);
+}
+
+.cch-dieline-svg {
+    width: 100%;
+    height: 70px;
+    color: color-mix(in srgb, var(--user-ink) 72%, transparent);
+}
+
+.cch-swatch-mat {
+    color: var(--user-ink-muted);
+    font-size: 8px;
+    line-height: 1.2;
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.cch-card:hover .cch-dieline-card {
+    transform: translateX(-2px);
+}
+
+/* 7) 室内空间：悬停自动魔法滑动 Before/After 对比窗 */
+.cch-v-split {
+    width: 100%;
+    max-width: 236px;
+}
+
+.cch-split-frame {
+    position: relative;
+    width: 100%;
+    height: 152px;
+    overflow: hidden;
+    border-radius: 13px;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    box-shadow: 0 14px 30px color-mix(in srgb, #000 30%, transparent);
+    --split-pos: 46%;
+}
+
+.cch-card:hover .cch-split-frame {
+    --split-pos: 24%;
+}
+
+.cch-split-after,
+.cch-split-before {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.cch-split-before-clip {
+    position: absolute;
+    inset: 0;
+    clip-path: inset(0 calc(100% - var(--split-pos)) 0 0);
+    transition: clip-path 520ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.cch-split-divider {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: var(--split-pos);
+    z-index: 3;
+    width: 1.5px;
+    background: rgba(255, 255, 255, 0.92);
+    box-shadow: 0 0 10px rgba(0, 0, 0, 0.5);
+    transition: left 520ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.cch-split-knob {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    display: inline-grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 999px;
+    background: #ffffff;
+    color: #0d0f14;
+    transform: translate(-50%, -50%);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.38);
+}
+
+.cch-split-tag {
+    position: absolute;
+    bottom: 7px;
+    z-index: 4;
+    padding: 2px 7px;
+    border-radius: 6px;
+    background: rgba(10, 12, 17, 0.68);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    backdrop-filter: blur(8px);
+    color: rgba(255, 255, 255, 0.92);
+    font-size: 9px;
+    font-weight: 600;
+}
+
+.cch-split-tag.is-left {
+    left: 7px;
+}
+
+.cch-split-tag.is-right {
+    right: 7px;
+}
+
+/* 8) 一句话直出：双高定成片 + 悬浮玻璃输入胶囊 */
+.cch-v-prompt {
+    flex-direction: column;
+    justify-content: flex-end;
+    max-width: 236px;
+    height: 168px;
+}
+
+.cch-prompt-stack {
+    position: relative;
+    width: 196px;
+    height: 118px;
+    margin-bottom: -14px;
+}
+
+.cch-prompt-pic {
+    position: absolute;
+    width: 108px;
+    height: 110px;
+    border-radius: 12px;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    box-shadow: 0 12px 24px color-mix(in srgb, #000 30%, transparent);
+    transition: transform 320ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.cch-prompt-pic.is-left {
+    left: 0;
+    top: 4px;
+    transform: rotate(-6deg);
+}
+
+.cch-prompt-pic.is-right {
+    right: 0;
+    top: 0;
+    z-index: 1;
+    transform: rotate(5deg);
+}
+
+.cch-prompt-pill {
+    position: relative;
+    z-index: 4;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    height: 36px;
+    padding: 0 6px 0 10px;
+    border: 1px solid var(--user-border-strong);
+    border-radius: 11px;
+    background: var(--user-surface);
+    box-shadow: 0 10px 24px color-mix(in srgb, #000 22%, transparent);
+}
+
+.cch-prompt-icon {
+    flex: 0 0 auto;
+    color: var(--user-ink-muted);
+}
+
+.cch-prompt-sample {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--user-ink);
+    font-size: 11px;
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.cch-prompt-go {
+    display: inline-grid;
+    flex: 0 0 auto;
+    place-items: center;
+    width: 23px;
+    height: 23px;
+    border-radius: 999px;
+    background: var(--user-ink);
+    color: var(--user-surface);
+}
+
+.cch-card:hover .cch-prompt-pic.is-left {
+    transform: translate(-3px, -4px) rotate(-9deg);
+}
+
+.cch-card:hover .cch-prompt-pic.is-right {
+    transform: translate(3px, -4px) rotate(8deg);
+}
+
+/* 下半部：清爽独立的三层文字区 */
+.cch-body {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 4px;
+    padding: 16px 19px 18px;
+}
+
+.cch-kicker {
+    color: var(--user-ink-soft);
+    font-size: 11.5px;
+    font-weight: 500;
+    letter-spacing: 0.01em;
+    line-height: 1.3;
+}
+
+.cch-title {
+    margin: 0;
+    color: var(--user-ink);
+    font-size: 15.5px;
+    font-weight: 650;
+    line-height: 1.35;
+    letter-spacing: -0.015em;
+}
+
+.cch-desc {
+    margin: 2px 0 0;
+    color: var(--user-ink-muted);
+    font-size: 12.5px;
+    line-height: 1.5;
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+}
+
+@media (max-width: 1279px) {
+    .cch-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 640px) {
+    .cch-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .cch-stage {
+        height: 196px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .cch-card,
+    .cch-step-arrow,
+    .cch-raw-card,
+    .cch-detail-screen,
+    .cch-tx-source,
+    .cch-tx-result,
+    .cch-frame,
+    .cch-node-box,
+    .cch-dieline-card,
+    .cch-split-before-clip,
+    .cch-split-divider,
+    .cch-prompt-pic {
+        transition: none !important;
+    }
+}

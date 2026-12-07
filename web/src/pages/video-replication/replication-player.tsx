@@ -1,5 +1,5 @@
 import { orientationLabel } from "@/lib/canvas/video-teardown";
-import { resourceFileUrl } from "@/services/api/resources";
+import { playbackVariantUrl } from "@/services/api/resources";
 import type { VideoTeardownBundle } from "@/services/api/video-replication";
 
 type Props = {
@@ -15,7 +15,7 @@ export function ReplicationPlayer({ bundle, videoRef }: Props) {
         <aside className="vr-player" aria-label="原视频">
             <div className="vr-video-frame">
                 <div className="vr-video">
-                    <video ref={videoRef} src={resourceFileUrl(source.resourceId)} controls playsInline preload="metadata" aria-label="原视频" />
+                    <video ref={videoRef} src={playbackVariantUrl(source.resourceId)} controls playsInline preload="metadata" aria-label="原视频" />
                 </div>
             </div>
             <dl className="vr-stats">

@@ -114,7 +114,7 @@ func TestEcommerceArtworkTaskReachesOpenAIImageEdit(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if stored.Prompt != prompt || strings.Contains(stored.InputJSON, "设计参考方法") || strings.Contains(stored.InputJSON, layoutGuidance) {
+			if stored.Prompt != prompt || strings.Contains(stored.InputJSON, "设计参考，不是商品事实") || strings.Contains(stored.InputJSON, layoutGuidance) {
 				t.Fatal("worker design knowledge must not be saved as task input")
 			}
 			result, _, err := svc.processTask(context.Background(), *stored)
@@ -127,7 +127,7 @@ func TestEcommerceArtworkTaskReachesOpenAIImageEdit(t *testing.T) {
 			select {
 			case sent := <-requests:
 				if test.kind != "" {
-					const heading = "【设计参考方法，不是商品事实】"
+					const heading = "【设计参考，不是商品事实】"
 					if !strings.HasPrefix(sent.prompt, prompt+"\n\n"+heading) || strings.Count(sent.prompt, heading) != 1 || strings.Count(sent.prompt, layoutGuidance) != 1 {
 						t.Errorf("edit must receive the seller's brief followed by design guidance once: %q", sent.prompt)
 					}

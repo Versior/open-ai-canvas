@@ -12,6 +12,7 @@ import {
     studioDetailPlanCapacity,
     studioDetailScreenCount,
     studioDetailSelectionFacts,
+    studioArtDirectionOf,
     studioPlannedScreenOf,
     studioKnowledgeReceiptOf,
     studioRoleLayout,
@@ -265,14 +266,21 @@ export function buildDetailPlanPrompt(product: StudioProduct, roles: StudioShotR
     const exampleScreen = {
         role: exampleRole,
         purchaseQuestion: request.scope === "detail" ? "本屏负责的阅读任务" : "买家要确认什么",
-        displayContent: "需要展示的实物或使用关系",
+        displayContent: "需要展示的实物、质感、对比或使用氛围（人物/穿戴屏按商品真实用法自然呈现，避免镜中倒影穿帮）",
         evidence: [],
-        visualFocus: "先看到哪项证据",
-        visualBeat: "与其他屏不同的实物状态或动作",
+        visualFocus: "先看到哪项核心视觉焦点",
+        visualBeat: "与其他屏拉开反差的景别、机位或使用状态（严禁与相邻屏重复同一侧面/正面平放）",
+    };
+    const exampleArtDirection = {
+        visualWorld: "围绕商品本色的 Tone-on-Tone 高级品牌视觉基座（全套色彩和谐有呼吸感，不生硬割裂）",
+        typographyTreatment: "一线大牌杂志级全中文克制商业排字（端正利落无衬线或现代衬线，主副字阶反差清晰，严禁廉价粗斜体描边促销字与背景孤立英文字母）",
+        materialEffects: ["贴合品类的克制光影与材质层次"],
+        screenVariationPlan: "整套在大景别穿搭/场景、立体斜角、超近微距、俯拍/对比与留白收官间拉开清晰节奏",
     };
     const outputShape = {
         summary: "购买路径",
-        screens: [{ ...exampleScreen, ...(request.scope === "detail" ? { transitionOut: brief.sameLayout ? "与下一屏的阅读关系" : "跨两屏可见的线索怎样从本屏引出下一屏的新内容（可省略）" } : {}) }],
+        ...(request.scope === "detail" ? { artDirection: exampleArtDirection } : {}),
+        screens: [{ ...exampleScreen, ...(request.scope === "detail" && brief.seamlessDetail ? { transitionOut: brief.sameLayout ? "与下一屏的阅读关系" : "跨两屏可见的线索怎样从本屏引出下一屏的新内容（可省略）" } : {}) }],
         ...(withAlternatives ? { alternatives: [{ ...exampleScreen, role: "detail-scene", purchaseQuestion: "尚未解答的购买问题", displayContent: "独立的实物证据或使用关系" }] } : {}),
     };
     const lines: (string | undefined)[] = [
@@ -341,16 +349,18 @@ export function buildDetailPlanPrompt(product: StudioProduct, roles: StudioShotR
                   `可用 role（仅作内部分类，可重复，不是逐项清单或画法）：${roles.join("、")}。`,
                   "按主线和证据编排整页。同一个基本使用动作不能按人体部位、操作角度或场景拆开占屏。主线跨屏时，前屏不要预先列出后屏将证明的细节；后一屏写清新增的信息。不能用之前的部件列表或下单核对凑尾屏。不输出检查过程。",
                   withAlternatives
-                      ? `先找能替换重复屏的候补，再定正式屏。候补可以是同一主线还没上场的实物证据，不要求另一个卖点。其余最多 ${Math.min(DETAIL_MAX_ALTERNATIVES, Math.ceil(requestedCount / 2))} 项放进顶层 alternatives，字段与正式屏相同，不写 transitionOut。它是必填数组，不增加交付屏数；没有可证实的备选则返回空数组。不要把同一部件、颜色或动作换种说法放进去。`
+                      ? `先找能替换重复屏的候补，再定正式屏；其余最多 ${Math.min(DETAIL_MAX_ALTERNATIVES, Math.ceil(requestedCount / 2))} 项放进顶层 alternatives（必填键，没有可证实的备选则返回空数组 []，不必为凑满它多耗思考）。字段与正式屏相同，不写 transitionOut，不增加交付屏数；不要把同一部件、颜色或动作换种说法放进去。`
                       : undefined,
               ]
             : request.scope === "single"
               ? []
               : [`可用 role（只标记用途，不规定画法）：${roles.join("、")}。`]),
-        `【逐张内容】purchaseQuestion 写${request.scope === "detail" ? "本屏负责的阅读任务，可以是简短陈述；有具体选购疑问时才写本屏补上的子问题。不用每屏都问部件在哪、怎么拿" : "本图要回答的购买问题"}，displayContent 写买家在这里才能看到的实物、动作或关系。visualFocus 写哪项证据要成为主角；visualBeat 仅在还能补充不同的动作或状态时填写，不用三种说法再说一遍。`,
-        "图片模型直接看商品原图，一次完成成品文案、摄影、排版、艺术字和特效。策划字段只写买家该看到的实物和关系，不夹写短文案、品牌题字、图位、字体、配色、相机、图内语言或无字指令；也不输出核对备注。",
-        `evidence 只列直接回答本屏问题的资料编号，主证据排首位。${citations ? "照抄方括号内的 E 编号（如 E1），不加前缀，也不补造编号。" : "保留资料原有前缀。"}用法演示也引用能指认作用部位的实物证据；没有对应编号才填空数组。没拍到某部件不代表本品没有该部件或功能。缺资料就换一个可诚实展示的用途，不删除整屏。`,
-        `只输出 JSON。先写 summary，再按顺序给出 ${requestedCount} 项 screens${withAlternatives ? "，最后写 alternatives（即使为空也保留此键）" : ""}。不输出美术方案或成品文案。`,
+        `【逐张内容】purchaseQuestion 写${request.scope === "detail" ? "本屏负责的阅读任务，可以是简短陈述；有具体选购疑问时才写本屏补上的子问题。每屏必须是有购买吸引力的商业广告切面，严禁排「品牌字样清晰可见」「手柄底端拼接」「底部出线」「洗完头先擦干」「放台面」这类零件验收或常识废话屏；整品正面直立只在首屏出现一次，同一局部绝不连排两屏" : "本图要回答的购买问题"}，displayContent 写买家在这里才能看到的实物、材质质感或品类使用氛围（人物屏只写单人自然侧颜与单手轻持，不写镜中倒影或复杂双手交互）。visualFocus 写哪项证据或体验要成为主角；visualBeat 写与相邻屏拉开景别、视角与姿态的画面状态，不用三种说法再说一遍。`,
+        request.scope === "detail"
+            ? "图片模型直接看商品原图，由出图环节的大牌视觉导演统一掌舵舞台明暗、视觉特效与排版技法，一次完成成品文案、摄影、排版、艺术字和特效。策划字段只专注写清高含金量的画面内容与整套简短 artDirection，不写死单屏布光、构图坐标、装饰字母或成品文案，避免与视觉导演冲突。"
+            : "图片模型直接看商品原图，一次完成成品文案、摄影、排版、艺术字和特效。策划字段只写买家该看到的实物和关系，不夹写短文案、品牌题字、图位、字体、配色、相机、图内语言或无字指令；也不输出核对备注。",
+        `evidence 只列直接回答本屏问题的资料编号，主证据排首位。${citations ? "照抄方括号内的 E 编号（如 E1），不加前缀，也不补造编号。" : "保留资料原有前缀。"}用法演示也引用能指认作用部位的实物证据；没有对应编号才填空数组。没拍到某部件不代表本品没有该部件或功能。缺资料就换一个可诚实展示的用途，不删除整屏，也绝不拿「洗完头先擦干」「底部放稳」「底部出线」「夜晚归置」这类无聊内容凑屏。`,
+        `直接输出紧凑 JSON，不做冗长思考。先写 summary${request.scope === "detail" ? " 和 artDirection" : ""}，再按顺序给出 ${requestedCount} 项 screens${withAlternatives ? "，最后写 alternatives（即使为空也保留此键）" : ""}。不输出成品文案。`,
         JSON.stringify(outputShape),
     ];
     const prompt = lines.filter((line): line is string => line !== undefined).join("\n");
@@ -551,6 +561,7 @@ export function parseDetailPlan(
                 visual: display,
                 visualFocus: unsupportedPackage ? "" : clean("visualFocus"),
                 visualBeat: unsupportedPackage ? "" : clean("visualBeat"),
+                visualDirection: unsupportedPackage || typeof rawScreen.visualDirection !== "string" ? "" : rawScreen.visualDirection.replace(/\s+/g, " ").trim().slice(0, STUDIO_DETAIL_PLAN_LIMITS.visualDirection),
                 detailSource: !unsupportedPackage && crop && cropPhoto?.id.startsWith("photo:") ? { ...crop, photo: cropPhoto.id } : undefined,
                 styleReferenceResourceId: unsupportedPackage ? undefined : styleReferenceResourceId,
                 transitionOut: request.scope === "detail" && !alternative && !unsupportedPackage && index < count - 1 && typeof rawScreen.transitionOut === "string" ? commerceImageBriefContent(rawScreen.transitionOut, true) : undefined,
@@ -766,6 +777,7 @@ export function parseDetailPlan(
         finalWarnings.push({ index: replaceIndex ?? index, field, message: `与第 ${(replaceIndex === undefined ? previousIndex : index) + 1} ${unit}${reason}。${suggestion}` });
     }
     const text = (value: unknown, max: number) => (typeof value === "string" ? value.trim().slice(0, max) : "");
+    const artDirection = studioArtDirectionOf(data.artDirection);
     return {
         plan: {
             id: meta.id,
@@ -775,6 +787,7 @@ export function parseDetailPlan(
             summary: replaced.size ? "" : text(data.summary, STUDIO_DETAIL_PLAN_LIMITS.summary),
             style: typeof data.style === "string" && request.scope !== "detail" ? text(data.style, STUDIO_DETAIL_PLAN_LIMITS.style) : "",
             ...(typeof data.tone === "string" && request.scope !== "detail" && STUDIO_DESIGN_TONE_IDS.includes(data.tone as StudioDesignToneId) ? { tone: data.tone as StudioDesignToneId } : {}),
+            ...(artDirection ? { artDirection } : {}),
             ...(receipt ? { knowledgeReceipt: receipt } : {}),
             ...(request.scope === "single" ? { targets: request.targets } : {}),
             ...(suite ? { suiteId: suite.id } : {}),

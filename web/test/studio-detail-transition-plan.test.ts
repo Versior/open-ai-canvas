@@ -8,6 +8,7 @@ function cup() {
     product.name = "水杯";
     product.brief.outputType = "detail-set";
     product.brief.detailScreens = 2;
+    product.brief.seamlessDetail = true;
     product.photos = [{ id: "front", resourceId: "cup-front", view: "front", truth: true, url: "", addedAt: "" }];
     return product;
 }

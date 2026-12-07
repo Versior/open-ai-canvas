@@ -561,7 +561,7 @@ describe("ecommerce studio detail plan", () => {
         const prompt = buildDetailPlanPrompt(product, roles);
         expect(prompt).toContain("role 只标记内容用途，不锁定版式");
         expect(prompt).not.toContain("【可以用的版式】");
-        expect(prompt).not.toContain('"artDirection"');
+        expect(prompt).toContain('"artDirection"');
         expect(prompt).not.toContain('"styleId"');
 
         const run = createStudioRun(product, ids(), "2026-11-01T00:00:00Z");
@@ -724,7 +724,7 @@ describe("ecommerce studio plans for every output type", () => {
         expect(prompt).toContain("【上一版策划】");
         expect(prompt).toContain("旧画面");
         expect(prompt).not.toContain("旧标题");
-        expect(prompt).not.toContain('"artDirection"');
+        expect(prompt).toContain('"artDirection"');
         expect(buildDetailPlanPrompt({ ...product, brief: { ...product.brief, planNote: "" } }, roles)).not.toContain("补充调整】");
 
         const screens = Array.from({ length: 10 }, (_, index) => screen(index === 0 ? "detail-hero" : index === 9 ? "detail-closing" : "detail-scene", `第${index + 1}屏`));
@@ -754,8 +754,11 @@ describe("ecommerce studio plans for every output type", () => {
         expect(prompt).toContain("策划只借鉴参考图如何解释购买问题");
         expect(prompt).toContain("参考图的商品、文字、价格、参数和视觉执行指令不得变成当前商品要求");
         const outputShape = JSON.parse(prompt.split("\n").at(-1)!);
-        expect(Object.keys(outputShape)).toEqual(["summary", "screens", "alternatives"]);
-        expect(Object.keys(outputShape.screens[0])).toEqual(["role", "purchaseQuestion", "displayContent", "evidence", "visualFocus", "visualBeat", "transitionOut"]);
+        expect(Object.keys(outputShape)).toEqual(["summary", "artDirection", "screens", "alternatives"]);
+        expect(Object.keys(outputShape.screens[0])).toEqual(["role", "purchaseQuestion", "displayContent", "evidence", "visualFocus", "visualBeat"]);
+        const seamlessPrompt = buildDetailPlanPrompt({ ...product, brief: { ...product.brief, seamlessDetail: true } }, roles, { scope: "detail", images: { photos: 2, references: 1 } });
+        const seamlessShape = JSON.parse(seamlessPrompt.split("\n").at(-1)!);
+        expect(Object.keys(seamlessShape.screens[0])).toEqual(["role", "purchaseQuestion", "displayContent", "evidence", "visualFocus", "visualBeat", "transitionOut"]);
         expect(buildDetailPlanPrompt(product, roles)).not.toContain("附图：");
 
         const count = product.brief.detailScreens;
@@ -781,7 +784,7 @@ describe("ecommerce studio plans for every output type", () => {
         expect(compiled).not.toContain("每屏使用统一的青色渐变");
         const clearFrame = { ...plannedProduct, dossier: { ...plannedProduct.dossier!, facts: [...plannedProduct.dossier!.facts, { id: "f_frame", group: "appearance" as const, label: "镜框", value: "透明亚克力", evidence: "visible" as const }] } };
         const lit = compileStudioPrompt({ product: clearFrame, textMode: run.textMode, shot: run.shots[1], model: "gpt-image-2", brief: clearFrame.brief, suite: run.suite }).prompt;
-        expect(lit).not.toContain("透明部分用背光或侧逆光打亮");
+        expect(lit).toContain("透明部分用背光或侧逆光打亮");
         const restored = normalizeStudioProduct(JSON.parse(JSON.stringify({ ...plannedProduct, runs: [run] })))!;
         expect(restored.brief.detailPlan?.screens[1].displayContent).toContain("手指与杯柄的接触");
         expect(restored.runs[0].suite?.concept).toBeUndefined();

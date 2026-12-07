@@ -426,16 +426,30 @@ export function InspirationHall({ onUse, creationMode, embedded = false }: { onU
                 <header className="inspiration-hall-header inspiration-hall-toolbar">
                     <div className="inspiration-hall-lead">
                         <SegmentedControl options={modeOptions} value={modeFilter} onChange={(value) => setModeFilter(value as ModeFilter)} ariaLabel="按创作类型筛选灵感" className="inspiration-hall-modes" />
+                        {catalog && hydrated ? (
+                            <span className="inspiration-hall-count" role="status">
+                                共 {visible.length.toLocaleString("zh-CN")} 条{freshCount ? ` · 本周上新 ${freshCount.toLocaleString("zh-CN")} 条` : ""}
+                            </span>
+                        ) : null}
                     </div>
                     <div className="inspiration-hall-actions">
                         <ListSearchInput placeholder="搜索标题或提示词…" aria-label="搜索灵感" value={search} onValueChange={setSearch} className="inspiration-hall-search" />
-                        <Button type="text" icon={<SlidersHorizontal className="size-4" />} aria-expanded={filtersOpen} aria-controls="inspiration-hall-filters" onClick={() => setFiltersOpen((open) => !open)} className="inspiration-hall-filter-toggle">
+                        <Button
+                            type="text"
+                            icon={<SlidersHorizontal className="size-3.5" />}
+                            aria-expanded={filtersOpen}
+                            aria-controls="inspiration-hall-filters"
+                            onClick={() => setFiltersOpen((open) => !open)}
+                            className={filtersOpen || advancedFilterCount ? "inspiration-hall-filter-toggle is-active" : "inspiration-hall-filter-toggle"}
+                        >
                             更多筛选{advancedFilterCount ? ` · ${advancedFilterCount}` : ""}
                             <ChevronDown className={filtersOpen ? "is-open" : undefined} aria-hidden="true" />
                         </Button>
                         <Button
+                            type="primary"
+                            className="inspiration-hall-create-btn"
                             disabled={!hydrated}
-                            icon={<Plus className="size-4" />}
+                            icon={<Plus className="size-3.5" />}
                             onClick={() => {
                                 if (!requireLogin()) return;
                                 setEditing(null);
@@ -458,17 +472,10 @@ export function InspirationHall({ onUse, creationMode, embedded = false }: { onU
                                 },
                             }}
                         >
-                            <Button type="text" icon={<MoreHorizontal className="size-4" />} aria-label="更多灵感管理操作" title="更多操作" />
+                            <Button type="text" className="inspiration-hall-more-btn" icon={<MoreHorizontal className="size-4" />} aria-label="更多灵感管理操作" title="更多操作" />
                         </Dropdown>
                     </div>
                 </header>
-            ) : null}
-            {!embedded && catalog && hydrated ? (
-                <div className="inspiration-hall-subline">
-                    <span className="inspiration-hall-count" role="status">
-                        共 {visible.length.toLocaleString("zh-CN")} 条{freshCount ? ` · 本周上新 ${freshCount.toLocaleString("zh-CN")} 条` : ""}
-                    </span>
-                </div>
             ) : null}
 
             {!embedded && filtersOpen ? (
@@ -761,36 +768,39 @@ export default function InspirationsPage() {
     const canvasView = searchParams.has("work") || searchParams.get("view") !== "prompt";
     return (
         <WorkspacePage className="inspirations-page">
-            <nav className="inspirations-view-switch" aria-label="灵感内容">
-                {[
-                    { label: "单次创作", canvas: false },
-                    { label: "画布灵感", canvas: true },
-                ].map((view) => (
-                    <button
-                        key={view.label}
-                        type="button"
-                        aria-pressed={canvasView === view.canvas}
-                        onClick={() => {
-                            const next = new URLSearchParams(searchParams);
-                            if (view.canvas) next.set("view", "canvas");
-                            else next.set("view", "prompt");
-                            next.delete("work");
-                            setSearchParams(next);
-                        }}
-                    >
-                        {view.label}
-                    </button>
-                ))}
-            </nav>
-            {canvasView ? (
-                <>
+            <div className="inspirations-shell">
+                <div className="inspirations-top-bar">
+                    <nav className="inspirations-view-switch" aria-label="灵感内容">
+                        {[
+                            { label: "单次创作", canvas: false },
+                            { label: "画布灵感", canvas: true },
+                        ].map((view) => (
+                            <button
+                                key={view.label}
+                                type="button"
+                                aria-pressed={canvasView === view.canvas}
+                                onClick={() => {
+                                    const next = new URLSearchParams(searchParams);
+                                    if (view.canvas) next.set("view", "canvas");
+                                    else next.set("view", "prompt");
+                                    next.delete("work");
+                                    setSearchParams(next);
+                                }}
+                            >
+                                {view.label}
+                            </button>
+                        ))}
+                    </nav>
+                    <p className="inspirations-top-subtitle">{canvasView ? "精选完整画布工作流，拆解节点链路一键复用" : "精选视觉创意与高质提示词，悬停预览视频、点击一键同款"}</p>
+                </div>
+                {canvasView ? (
                     <Suspense fallback={<WorkspaceLoadingState label="正在准备画布灵感" rows={3} />}>
                         <LibTVGalleryContent />
                     </Suspense>
-                </>
-            ) : (
-                <InspirationHall onUse={(item) => navigate("/create", { state: { inspirationMode: item.mode, inspirationPrompt: fillablePrompt(item) } })} />
-            )}
+                ) : (
+                    <InspirationHall onUse={(item) => navigate("/create", { state: { inspirationMode: item.mode, inspirationPrompt: fillablePrompt(item) } })} />
+                )}
+            </div>
         </WorkspacePage>
     );
 }

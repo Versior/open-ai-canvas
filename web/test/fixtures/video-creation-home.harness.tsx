@@ -43,7 +43,11 @@ mock.module("@/components/fashion/fashion-video-workbench", () => ({
 }));
 mock.module("@/pages/video-replication/replication-composer", () => ({ ReplicationComposer: () => <span>既有参考视频输入</span> }));
 mock.module("@/pages/video-replication/replication-recent", () => ({ ReplicationRecent: () => null }));
-mock.module("@/pages/video-replication/use-replication-runner", () => ({ REPLICATION_STAGE_LABELS: {}, videoReplicationKeys: { detail: (scope: string, id: string) => ["reference", scope, id] } }));
+mock.module("@/pages/video-replication/use-replication-runner", () => ({
+    cancelReplication: async () => {},
+    REPLICATION_STAGE_LABELS: {},
+    videoReplicationKeys: { detail: (scope: string, id: string) => ["reference", scope, id] },
+}));
 mock.module("@/components/model-picker", () => ({
     ModelPicker: ({ value, onChange }: { value: string; onChange: (value: string) => void }) => (
         <select aria-label="测试导演模型" value={value} onChange={(event) => onChange(event.target.value)}>

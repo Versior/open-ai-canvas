@@ -6,7 +6,7 @@ import { formatProductVideoSeconds } from "@/lib/product-video/media";
 import { isRemakeJob, REMAKE_ACTIVE, REMAKE_STATUS_LABEL, remakeKeptDurationMs, remakeLanguage, type RemakeJob } from "@/lib/remake/job";
 import { CREATIVE_SCENES } from "@/lib/remake/creative";
 import { downloadBrowserMedia } from "@/services/browser-download";
-import { resourceFileUrl, resourceStorageKey } from "@/services/api/resources";
+import { playbackVariantUrl, resourceStorageKey } from "@/services/api/resources";
 import type { StoredWork } from "@/services/api/product-video";
 import type { AiConfig } from "@/stores/use-config-store";
 import { productVideoThumbUrl } from "../replace/product-video-assets";
@@ -65,7 +65,7 @@ function RemakeCard({ job, onOpen }: { job: RemakeJob; onOpen: (id: string) => v
         <article className="rw-work" data-status={job.status}>
             <button type="button" className="rw-work-media" onClick={() => onOpen(job.id)} aria-label={`打开 ${job.title}`}>
                 {job.render?.resourceId ? (
-                    <video src={`${resourceFileUrl(job.render.resourceId)}#t=0.5`} muted playsInline preload="metadata" aria-hidden />
+                    <video src={`${playbackVariantUrl(job.render.resourceId)}#t=0.5`} muted playsInline preload="metadata" aria-hidden />
                 ) : cover ? (
                     <img src={productVideoThumbUrl(cover)} alt="" loading="lazy" />
                 ) : (
@@ -137,7 +137,7 @@ function LegacyCard({ job, config }: { job: ProductVideoJob; config: AiConfig })
         <article className="rw-work" data-status={job.status}>
             <div className="rw-work-media">
                 {job.render?.resourceId ? (
-                    <video src={resourceFileUrl(job.render.resourceId)} controls playsInline preload="metadata" aria-label={job.title} />
+                    <video src={playbackVariantUrl(job.render.resourceId)} controls playsInline preload="metadata" aria-label={job.title} />
                 ) : frame ? (
                     <img src={productVideoThumbUrl(frame)} alt="" loading="lazy" />
                 ) : (

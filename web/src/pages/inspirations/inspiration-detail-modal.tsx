@@ -1,27 +1,15 @@
 import { Button } from "antd";
-import { Copy, ExternalLink, Heart, Pencil, Trash2, ArrowUpRight } from "lucide-react";
+import { Copy, Heart, Pencil, Trash2, ArrowUpRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { Tooltip } from "@/components/ui/base/tooltip";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { MediaPlaceholder } from "@/components/ui/product/media-placeholder";
-import { catalogIdOf, inspirationSourceOf, type CreationInspiration } from "@/lib/inspirations/catalog";
+import { catalogIdOf, type CreationInspiration } from "@/lib/inspirations/catalog";
 import { isCustomInspiration } from "@/lib/inspirations/resolve";
-import { modeLabels } from "@/pages/create/creation-types";
-import { useUserStore } from "@/stores/use-user-store";
-
-function MetaRow({ label, children }: { label: string; children: React.ReactNode }) {
-    return (
-        <div className="flex min-w-0 items-baseline gap-3 text-xs leading-5">
-            <span className="w-12 shrink-0 text-foreground/45">{label}</span>
-            <span className="min-w-0 flex-1 text-foreground/78">{children}</span>
-        </div>
-    );
-}
 
 export function InspirationDetailModal({
     item,
-    categoryLabel,
     favorite = false,
     onClose,
     onUse,
@@ -40,11 +28,8 @@ export function InspirationDetailModal({
     onToggleFavorite?: (item: CreationInspiration) => void;
     onCopy: (text: string, label: string) => void;
 }) {
-    const showSources = useUserStore((state) => state.features.inspirationSourcesVisible);
     const [usingPrompt, setUsingPrompt] = useState(false);
-    const source = item ? inspirationSourceOf(item) : null;
     const custom = item ? isCustomInspiration(catalogIdOf(item)) : false;
-    const managed = Boolean(categoryLabel || onEdit || onDelete || onToggleFavorite);
 
     return (
         <AppModal
@@ -101,40 +86,6 @@ export function InspirationDetailModal({
                                     ) : null}
                                 </div>
                             </div>
-
-                            {managed ? (
-                                <div className="flex flex-col gap-2">
-                                    {showSources ? (
-                                        <MetaRow label="来源">
-                                            {source?.name ?? (item.sourceId && item.sourceId !== "original" ? (source?.label ?? "未标注来源") : "原创")}
-                                            {item.credit ? ` · ${item.credit}` : ""}
-                                        </MetaRow>
-                                    ) : null}
-                                    <MetaRow label="分类">{categoryLabel?.(item) || item.category?.trim() || "未分类"}</MetaRow>
-                                    <MetaRow label="类型">
-                                        {modeLabels[item.mode]}
-                                        {item.ratio ? ` · ${item.ratio}` : ""}
-                                    </MetaRow>
-                                    {item.tags?.length ? (
-                                        <MetaRow label="标签">
-                                            <span className="flex flex-wrap gap-2">
-                                                {item.tags.map((tag) => (
-                                                    <span key={tag} className="inspiration-chip">
-                                                        {tag}
-                                                    </span>
-                                                ))}
-                                            </span>
-                                        </MetaRow>
-                                    ) : null}
-                                    {showSources && item.sourceUrl ? (
-                                        <MetaRow label="原页">
-                                            <a className="inline-flex items-center gap-1 text-primary hover:underline" href={item.sourceUrl} target="_blank" rel="noreferrer">
-                                                查看上游内容 <ExternalLink className="size-3" />
-                                            </a>
-                                        </MetaRow>
-                                    ) : null}
-                                </div>
-                            ) : null}
 
                             <PromptSection label={item.promptZh ? "提示词 · 中文" : "提示词"} text={item.promptZh || item.prompt} onCopy={onCopy} />
                             {item.promptZh && item.prompt !== item.promptZh ? <PromptSection label="提示词 · 原文" text={item.prompt} onCopy={onCopy} /> : null}
@@ -198,36 +149,39 @@ function InspirationDetailMedia({ item }: { item: CreationInspiration }) {
     }, []);
     return (
         <div className="inspiration-detail-cover">
-            {item.mode === "video" && item.videoUrl && !failed ? (
-                <video
-                    ref={videoRef}
-                    poster={item.image}
-                    autoPlay
-                    muted
-                    controls={hovered || focused || touchControls || blocked || fullscreen}
-                    playsInline
-                    preload="auto"
-                    tabIndex={0}
-                    aria-label={item.title}
-                    onPointerEnter={(event) => {
-                        if (event.pointerType === "mouse") setHovered(true);
-                    }}
-                    onPointerLeave={() => setHovered(false)}
-                    onPointerDown={(event) => {
-                        if (event.pointerType !== "mouse") setTouchControls(true);
-                    }}
-                    onFocus={(event) => setFocused(event.currentTarget.matches(":focus-visible"))}
-                    onKeyDown={() => setFocused(true)}
-                    onBlur={() => {
-                        setFocused(false);
-                        setTouchControls(false);
-                    }}
-                    onPlay={() => setBlocked(false)}
-                    onError={() => setFailed(true)}
-                />
-            ) : (
-                <InspirationCover key={item.image} image={item.image} />
-            )}
+            {item.image ? <img src={item.image} alt="" aria-hidden="true" className="inspiration-detail-backdrop" referrerPolicy="no-referrer" /> : null}
+            <div className="inspiration-detail-stage">
+                {item.mode === "video" && item.videoUrl && !failed ? (
+                    <video
+                        ref={videoRef}
+                        poster={item.image}
+                        autoPlay
+                        muted
+                        controls={hovered || focused || touchControls || blocked || fullscreen}
+                        playsInline
+                        preload="auto"
+                        tabIndex={0}
+                        aria-label={item.title}
+                        onPointerEnter={(event) => {
+                            if (event.pointerType === "mouse") setHovered(true);
+                        }}
+                        onPointerLeave={() => setHovered(false)}
+                        onPointerDown={(event) => {
+                            if (event.pointerType !== "mouse") setTouchControls(true);
+                        }}
+                        onFocus={(event) => setFocused(event.currentTarget.matches(":focus-visible"))}
+                        onKeyDown={() => setFocused(true)}
+                        onBlur={() => {
+                            setFocused(false);
+                            setTouchControls(false);
+                        }}
+                        onPlay={() => setBlocked(false)}
+                        onError={() => setFailed(true)}
+                    />
+                ) : (
+                    <InspirationCover key={item.image} image={item.image} />
+                )}
+            </div>
             {failed ? (
                 <p className="p-2 text-center text-xs text-foreground/58" role="status">
                     视频暂时无法加载
@@ -254,24 +208,36 @@ export function InspirationCover({ image, defer = false, onDimensions }: { image
         }
         const imageElement = imageRef.current;
         if (!imageElement) return;
-        const observer = new IntersectionObserver(([entry]) => {
-            if (!entry?.isIntersecting) return;
-            setLoaded(true);
-            observer.disconnect();
-        }, { rootMargin: "240px" });
+        const observer = new IntersectionObserver(
+            ([entry]) => {
+                if (!entry?.isIntersecting) return;
+                setLoaded(true);
+                observer.disconnect();
+            },
+            { rootMargin: "240px" },
+        );
         observer.observe(imageElement);
         return () => observer.disconnect();
     }, [defer, loaded]);
     return failed ? (
         <MediaPlaceholder failed />
     ) : (
-        <img ref={imageRef} src={defer && !loaded ? undefined : image} alt="" loading={defer ? "lazy" : "eager"} decoding="async" referrerPolicy="no-referrer" onLoad={(event) => onDimensions?.(event.currentTarget.naturalWidth, event.currentTarget.naturalHeight)} onError={() => setFailed(true)} />
+        <img
+            ref={imageRef}
+            src={defer && !loaded ? undefined : image}
+            alt=""
+            loading={defer ? "lazy" : "eager"}
+            decoding="async"
+            referrerPolicy="no-referrer"
+            onLoad={(event) => onDimensions?.(event.currentTarget.naturalWidth, event.currentTarget.naturalHeight)}
+            onError={() => setFailed(true)}
+        />
     );
 }
 
 function PromptSection({ label, text, onCopy }: { label: string; text: string; onCopy: (text: string, label: string) => void }) {
     return (
-        <section className="flex flex-col gap-2">
+        <section className="inspiration-prompt-section">
             <div className="flex items-center justify-between gap-2">
                 <h3 className="text-xs font-medium text-foreground/58">{label}</h3>
                 <Button size="small" icon={<Copy className="size-3.5" />} onClick={() => onCopy(text, label)}>

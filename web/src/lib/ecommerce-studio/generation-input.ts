@@ -27,6 +27,8 @@ export type StudioLocatedShot = {
     suite?: StudioRun["suite"];
     knowledgeReceipt?: StudioKnowledgeReceipt;
     candidate?: { index: number; count: number };
+    /** 详情页上一屏（供手动精修接边使用，不代表自动开启串行无缝接边）。 */
+    previousShot?: StudioShot;
     detailContinuity?: { previous?: StudioShot };
 };
 
@@ -92,7 +94,8 @@ export function studioLocateRunShot(run: StudioRun, index: number): StudioLocate
     return {
         shot: pageKind === "single" ? shot : { ...shot, screenIndex: index + 1, screenCount: run.shots.length },
         pageKind,
-        ...(run.type === "detail-set" ? { detailContinuity: { previous: run.shots[index - 1] } } : {}),
+        ...(run.type === "detail-set" && index > 0 ? { previousShot: run.shots[index - 1] } : {}),
+        ...(run.type === "detail-set" && run.source?.brief.seamlessDetail === true ? { detailContinuity: { previous: run.shots[index - 1] } } : {}),
         ...(candidates.length > 1 ? { candidate: { index: candidates.indexOf(shot) + 1, count: candidates.length } } : {}),
         textMode: run.textMode,
         quality: run.quality,
@@ -126,7 +129,8 @@ export function locateStudioShot(product: StudioProduct, ref: StudioShotRef, sho
 }
 
 function studioSeamSource(located: StudioLocatedShot, resourceId: string) {
-    const previous = located.detailContinuity?.previous && studioShotPreview(located.detailContinuity.previous);
+    const previousShot = located.detailContinuity?.previous || located.previousShot;
+    const previous = previousShot && studioShotPreview(previousShot);
     if (!previous) throw new Error("上一屏成品不可用，无法精修接边");
     const current = studioShotPreview(located.shot);
     if (current?.resourceId !== resourceId) throw new Error("当前采用的成品已变化，请重新打开整页预览");

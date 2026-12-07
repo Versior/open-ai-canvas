@@ -1,4 +1,5 @@
-import { REPLICATION_STAGE_LABELS, type ReplicationRun, type ReplicationStage } from "./use-replication-runner";
+import { Button } from "antd";
+import { cancelReplication, REPLICATION_STAGE_LABELS, type ReplicationRun, type ReplicationStage } from "./use-replication-runner";
 
 const STEPS = ["获取视频", "切镜头、截关键帧", "模型分析", "保存结果"] as const;
 const STEP_OF: Record<ReplicationStage, number> = { import: 0, upload: 0, teardown: 1, analyze: 2, save: 3 };
@@ -23,9 +24,16 @@ export function ReplicationProgress({ run, className }: { run: ReplicationRun; c
                     );
                 })}
             </ol>
-            <p className="vr-progress-detail" data-tone={failed ? "error" : undefined}>
-                {detail}
-            </p>
+            <div className="flex items-center justify-between gap-2">
+                <p className="vr-progress-detail" data-tone={failed ? "error" : undefined}>
+                    {detail}
+                </p>
+                {!failed ? (
+                    <Button size="small" type="text" danger onClick={() => void cancelReplication()}>
+                        取消拆解
+                    </Button>
+                ) : null}
+            </div>
             {!failed ? <p className="vr-footnote">可以离开这个页面，拆解会在后台继续；刷新或关掉页面后再回来，也会接着分析。</p> : null}
         </div>
     );

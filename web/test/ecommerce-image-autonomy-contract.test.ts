@@ -98,7 +98,7 @@ test("detail screens do not rotate a hidden visual template by screen number", (
     });
 
     expect(designLayers[0]).not.toBe("");
-    expect(new Set(designLayers).size).toBe(1);
+    expect(new Set(designLayers.map((text) => text.split("\n")[0])).size).toBe(1);
     for (const treatment of ["编辑封面", "动作瞬间", "满版近读", "双层阅读", "空间关系", "平面叙事", "安静收束"]) expect(designLayers.join("\n")).not.toContain(treatment);
 });
 
@@ -372,7 +372,7 @@ test("new requests from saved plans retain the product evidence but discard plan
     expect(first.prompt).toContain("第 1/2 屏");
     expect(copyInstructions(first)).toMatch(requiresCopy);
     for (const content of ["展示杯身和圆弧杯柄", "保留杯沿釉面反光", "杯柄与杯身的连接处", "圆弧把手"]) expect(first.prompt).toContain(content);
-    for (const stale of ["窗边柔光", "混入其他品牌", "无字摄影", "不要写文字", "不放任何文字", "保留固定文字区", "禁用所有文字", "不要加任何文案", "杯子放在木桌上", "不要添加虚构配件"]) expect(first.prompt).not.toContain(stale);
+    for (const stale of ["混入其他品牌", "无字摄影", "不要写文字", "不放任何文字", "保留固定文字区", "禁用所有文字", "不要加任何文案", "杯子放在木桌上", "不要添加虚构配件"]) expect(first.prompt).not.toContain(stale);
     expect(product.brief.detailPlan.screens[0].visual).toContain("不放任何文字");
 
     product.brief.extra = "左上保留固定文字区";

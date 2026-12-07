@@ -64,6 +64,7 @@ export const STUDIO_DETAIL_PLAN_LIMITS = {
     purpose: 80,
     visual: 1200,
     visualBeat: 120,
+    visualDirection: 260,
     transitionOut: 100,
     /** 图片模型可选的状态/场景补充，不承载成品文案或排版。 */
     imagePrompt: 600,
@@ -426,6 +427,7 @@ export function studioPlannedScreenOf(value: unknown, requireVisual = true): Stu
     const purchaseQuestion = text(record.purchaseQuestion, limits.purpose);
     const displayContent = text(record.displayContent, limits.visual);
     const visualBeat = text(record.visualBeat, limits.visualBeat);
+    const visualDirection = text(record.visualDirection, limits.visualDirection);
     const transitionOut = text(record.transitionOut, limits.transitionOut);
     const detailSource = studioDetailSourceOf(record.detailSource);
     const visualFocus = text(record.visualFocus, limits.elements);
@@ -440,6 +442,7 @@ export function studioPlannedScreenOf(value: unknown, requireVisual = true): Stu
         ...(purchaseQuestion ? { purchaseQuestion } : {}),
         ...(displayContent ? { displayContent } : {}),
         ...(visualBeat ? { visualBeat } : {}),
+        ...(visualDirection ? { visualDirection } : {}),
         ...(transitionOut ? { transitionOut } : {}),
         ...(detailSource ? { detailSource } : {}),
         ...(typeof record.styleReferenceResourceId === "string" && record.styleReferenceResourceId.trim() ? { styleReferenceResourceId: record.styleReferenceResourceId.trim() } : {}),

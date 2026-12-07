@@ -9,6 +9,7 @@ import (
 	"yingce/backend/internal/assets"
 	"yingce/backend/internal/canvas/capability"
 	"yingce/backend/internal/canvas/document"
+	"yingce/backend/internal/model"
 	"yingce/backend/internal/repository"
 )
 
@@ -212,6 +213,63 @@ func cloudAgentCanvasStateSelected(repo *repository.Repository, userID, canvasID
 	included := map[string]bool{}
 	next := 0
 	pageBytes := 1024
+	// 对当前页候选窗口提前批量加载 Task、草稿归属 Agent 与 Resource，消除节点循环内的 N+1 查库。
+	var prefetchedTasks map[string]model.Task
+	var prefetchedDraftOwners map[string]model.CloudAgentExecution
+	var prefetchedResources map[string]model.Resource
+	var cachedCanvasProjectID string
+	canvasProjectLoaded := false
+	if repo != nil && offset < len(candidateNodes) {
+		windowEnd := len(candidateNodes)
+		if len(ids) == 0 && len(focus) == 0 && offset+40 < windowEnd {
+			windowEnd = offset + 40
+		}
+		taskIDSet, draftIDSet, resourceIDSet := map[string]struct{}{}, map[string]struct{}{}, map[string]struct{}{}
+		taskIDs, draftIDs, resourceIDs := []string{}, []string{}, []string{}
+		for _, node := range candidateNodes[offset:windowEnd] {
+			meta, _ := node["metadata"].(map[string]any)
+			tid := stringValue(meta["taskId"])
+			if tid == "" {
+				tid = stringValue(meta["generationTaskId"])
+			}
+			if tid != "" {
+				if _, seen := taskIDSet[tid]; !seen {
+					taskIDSet[tid] = struct{}{}
+					taskIDs = append(taskIDs, tid)
+				}
+			} else if draftID := stringValue(meta["agentDraftRunId"]); draftID != "" {
+				if _, seen := draftIDSet[draftID]; !seen {
+					draftIDSet[draftID] = struct{}{}
+					draftIDs = append(draftIDs, draftID)
+				}
+			}
+			if key := stringValue(meta["storageKey"]); strings.HasPrefix(key, "resource:") {
+				rid := strings.TrimPrefix(key, "resource:")
+				if _, seen := resourceIDSet[rid]; !seen {
+					resourceIDSet[rid] = struct{}{}
+					resourceIDs = append(resourceIDs, rid)
+				}
+			}
+		}
+		if len(taskIDs) > 0 {
+			if loaded, err := repo.TasksForUserByIDs(userID, taskIDs); err == nil {
+				prefetchedTasks = loaded
+			}
+		}
+		if len(draftIDs) > 0 {
+			if loaded, err := repo.CloudAgentDraftOwnersByIDs(userID, draftIDs); err == nil {
+				prefetchedDraftOwners = loaded
+			}
+		}
+		if len(resourceIDs) > 0 {
+			if loaded, err := repo.ResourcesForUserIDs(userID, resourceIDs); err == nil {
+				prefetchedResources = make(map[string]model.Resource, len(loaded))
+				for _, res := range loaded {
+					prefetchedResources[res.ID] = res
+				}
+			}
+		}
+	}
 	for candidateIndex, node := range candidateNodes {
 		if candidateIndex < offset {
 			continue
@@ -282,11 +340,15 @@ func cloudAgentCanvasStateSelected(repo *repository.Repository, userID, canvasID
 			if repo == nil {
 				item["character"] = map[string]any{"available": false, "issue": "角色资产读取服务不可用"}
 			} else {
-				canvas, canvasErr := repo.CanvasProjectForUser(userID, canvasID)
-				if canvasErr != nil {
-					return nil, canvasErr
+				if !canvasProjectLoaded {
+					canvas, canvasErr := repo.CanvasProjectForUser(userID, canvasID)
+					if canvasErr != nil {
+						return nil, canvasErr
+					}
+					cachedCanvasProjectID = canvas.ProjectID
+					canvasProjectLoaded = true
 				}
-				character, characterErr := cloudAgentResolveCharacter(repo, userID, canvas.ProjectID, node)
+				character, characterErr := cloudAgentResolveCharacter(repo, userID, cachedCanvasProjectID, node)
 				if characterErr != nil {
 					item["character"] = map[string]any{"available": false, "issue": cloudAgentSafeToolError(characterErr)}
 				} else {
@@ -322,8 +384,16 @@ func cloudAgentCanvasStateSelected(repo *repository.Repository, userID, canvasID
 			if taskID != "" {
 				// Do not infer success/failure from stale canvas metadata.
 				generation["taskStatus"] = "unavailable"
-				task, err := repo.TaskForUser(userID, taskID)
-				if err == nil && task.ProjectID == canvasID {
+				var task *model.Task
+				var lookupErr error
+				if prefetchedTasks != nil {
+					if found, ok := prefetchedTasks[taskID]; ok {
+						task = &found
+					}
+				} else if repo != nil {
+					task, lookupErr = repo.TaskForUser(userID, taskID)
+				}
+				if lookupErr == nil && task != nil && task.ProjectID == canvasID {
 					for key, value := range cloudAgentTaskDiagnostic(repo, task) {
 						generation[key] = value
 					}
@@ -333,8 +403,16 @@ func cloudAgentCanvasStateSelected(repo *repository.Repository, userID, canvasID
 		}
 		if draftRunID := stringValue(meta["agentDraftRunId"]); draftRunID != "" && stringValue(meta["taskId"]) == "" && stringValue(meta["generationTaskId"]) == "" {
 			draft := map[string]any{"submitted": false, "requiresApproval": true, "ownerStatus": "unknown"}
-			owner, err := repo.CloudAgent(userID, draftRunID)
-			if err == nil && owner.CanvasID == canvasID {
+			var owner *model.CloudAgentExecution
+			var lookupErr error
+			if prefetchedDraftOwners != nil {
+				if found, ok := prefetchedDraftOwners[draftRunID]; ok {
+					owner = &found
+				}
+			} else if repo != nil {
+				owner, lookupErr = repo.CloudAgent(userID, draftRunID)
+			}
+			if lookupErr == nil && owner != nil && owner.CanvasID == canvasID {
 				draft["ownerStatus"] = owner.Status
 				draft["cleanupPending"] = owner.CleanupPending
 			}
@@ -342,7 +420,7 @@ func cloudAgentCanvasStateSelected(repo *repository.Repository, userID, canvasID
 		}
 		// 角色卡的引用可用性在 character.imageReference/audioReference 中给出。
 		if capability.Connection.CanReference && !cloudAgentCharacterNode(node) {
-			ref, _, err := cloudAgentReference(repo, userID, node)
+			ref, _, err := cloudAgentReferenceWithCache(repo, userID, node, prefetchedResources)
 			outputReference := map[string]any{"ready": err == nil}
 			item["outputReference"] = outputReference
 			if err != nil {

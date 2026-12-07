@@ -13,6 +13,7 @@ type FeedEntry struct {
 	Title       string     `json:"title"`
 	Description string     `json:"description"`
 	Image       string     `json:"image"`
+	VideoURL    string     `json:"videoUrl,omitempty"`
 	Mode        string     `json:"mode"`
 	Prompt      string     `json:"prompt"`
 	Category    string     `json:"category,omitempty"`
@@ -29,6 +30,7 @@ type Feed struct {
 	Enabled    bool                         `json:"enabled"`
 	Entries    []FeedEntry                  `json:"entries"`
 	Categories map[string]map[string]string `json:"categories"`
+	VideoURLs  map[string]string            `json:"videoUrls,omitempty"`
 	SyncedAt   *time.Time                   `json:"syncedAt,omitempty"`
 }
 
@@ -86,13 +88,16 @@ func (s *Service) loadFeed() (*Feed, error) {
 	feed.Entries = make([]FeedEntry, 0, len(rows))
 	for _, row := range rows {
 		feed.Entries = append(feed.Entries, FeedEntry{
-			ID: row.ID, Title: row.Title, Description: row.Description, Image: row.Image, Mode: row.Mode, Prompt: row.Prompt,
+			ID: row.ID, Title: row.Title, Description: row.Description, Image: row.Image, VideoURL: state.VideoURLs[row.ID], Mode: row.Mode, Prompt: row.Prompt,
 			Category: row.Category, Tags: row.Tags, SourceID: row.SourceID, Credit: row.Credit, SourceURL: row.SourceURL,
 			AddedAt: row.FirstSeenAt, PublishedAt: row.PublishedAt,
 		})
 	}
 	if state.Categories != nil {
 		feed.Categories = state.Categories
+	}
+	if len(state.VideoURLs) > 0 {
+		feed.VideoURLs = state.VideoURLs
 	}
 	feed.SyncedAt = state.LastSuccessAt
 	return feed, nil

@@ -159,6 +159,22 @@ func (r *Repository) CloudAgent(userID, id string) (*model.CloudAgentExecution, 
 	return &run, err
 }
 
+// CloudAgentDraftOwnersByIDs 批量读取草稿归属摘要，避免在节点循环内逐条开启只读事务并水合整段 journal。
+func (r *Repository) CloudAgentDraftOwnersByIDs(userID string, ids []string) (map[string]model.CloudAgentExecution, error) {
+	result := make(map[string]model.CloudAgentExecution, len(ids))
+	if len(ids) == 0 {
+		return result, nil
+	}
+	var rows []model.CloudAgentExecution
+	if err := r.db.Select("id, canvas_id, status, cleanup_pending").Where("user_id = ? AND id IN ?", userID, ids).Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		result[row.ID] = row
+	}
+	return result, nil
+}
+
 func (r *Repository) CloudAgentHasUnfinishedTasks(userID string, taskIDs []string) (bool, error) {
 	var active []string
 	err := r.db.Model(&model.Task{}).Where("user_id = ? AND id IN ? AND status IN ?", userID, taskIDs, []model.TaskStatus{model.TaskStatusQueued, model.TaskStatusRunning}).Limit(1).Pluck("id", &active).Error

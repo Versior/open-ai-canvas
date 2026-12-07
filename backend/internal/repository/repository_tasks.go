@@ -39,6 +39,21 @@ func (r *Repository) TaskForUser(userID string, id string) (*model.Task, error) 
 	return &task, nil
 }
 
+func (r *Repository) TasksForUserByIDs(userID string, ids []string) (map[string]model.Task, error) {
+	result := make(map[string]model.Task, len(ids))
+	if len(ids) == 0 {
+		return result, nil
+	}
+	var tasks []model.Task
+	if err := r.db.Where("user_id = ? AND id IN ?", userID, ids).Find(&tasks).Error; err != nil {
+		return nil, err
+	}
+	for _, task := range tasks {
+		result[task.ID] = task
+	}
+	return result, nil
+}
+
 func (r *Repository) TaskDraftsForUser(userID string, ids []string) ([]model.Task, error) {
 	var tasks []model.Task
 	err := r.db.Select("id, text_draft").Where("user_id = ? AND id IN ?", userID, ids).Find(&tasks).Error

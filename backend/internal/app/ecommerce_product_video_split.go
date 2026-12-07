@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -358,8 +359,16 @@ func (w *taskWorkerCoordinator) runProductVideoSplit(ctx context.Context, task *
 	if ratio := float64(width) / float64(height); ratio < 0.4 || ratio > 2.5 {
 		result.Warnings = append(result.Warnings, "参考视频的画面过窄或过宽，部分模型只接受 0.4–2.5 的宽高比")
 	}
+	type stagedSegment struct {
+		index     int
+		segment   videoTeardownSegment
+		clipPath  string
+		framePath string
+	}
+	staged := make([]stagedSegment, 0, len(segments))
+	// 先在临时目录完成全部分段转码与关键帧提取：任一段失败或被取消时，defer RemoveAll 自动清零，不留孤儿资源。
 	for index, segment := range segments {
-		percent := 30 + 60*index/len(segments)
+		percent := 30 + 50*index/len(segments)
 		if err := w.progress(task, fmt.Sprintf("切出第 %d/%d 段", index+1, len(segments)), percent); err != nil {
 			return productVideoSplitResult{}, err
 		}
@@ -372,16 +381,38 @@ func (w *taskWorkerCoordinator) runProductVideoSplit(ctx context.Context, task *
 		if err := extractVideoTeardownFrame(ctx, ffmpeg, clipPath, framePath, middle, 0); err != nil {
 			return productVideoSplitResult{}, fmt.Errorf("第 %d 段：%w", index+1, err)
 		}
-		clip, err := s.saveProductVideoClip(task, fmt.Sprintf("参考片段-%02d.mp4", index+1), clipPath, width, height, segment.durationMs())
-		if err != nil {
+		staged = append(staged, stagedSegment{index: index, segment: segment, clipPath: clipPath, framePath: framePath})
+	}
+	savedResources := make([]model.Resource, 0, len(staged)*2)
+	cleanupSaved := func() {
+		if len(savedResources) > 0 {
+			_ = s.cleanupDetachedUserResources(task.UserID, savedResources)
+		}
+	}
+	for index, item := range staged {
+		if err := ctx.Err(); err != nil {
+			cleanupSaved()
 			return productVideoSplitResult{}, err
 		}
-		frame, err := s.saveProductVideoImage(task, fmt.Sprintf("参考片段-%02d.jpg", index+1), framePath)
-		if err != nil {
+		percent := 80 + 15*index/len(staged)
+		if err := w.progress(task, fmt.Sprintf("保存第 %d/%d 段", index+1, len(staged)), percent); err != nil {
+			cleanupSaved()
 			return productVideoSplitResult{}, err
 		}
+		clip, err := s.saveProductVideoClip(task, fmt.Sprintf("参考片段-%02d.mp4", index+1), item.clipPath, width, height, item.segment.durationMs())
+		if err != nil {
+			cleanupSaved()
+			return productVideoSplitResult{}, err
+		}
+		savedResources = append(savedResources, *clip)
+		frame, err := s.saveProductVideoImage(task, fmt.Sprintf("参考片段-%02d.jpg", index+1), item.framePath)
+		if err != nil {
+			cleanupSaved()
+			return productVideoSplitResult{}, err
+		}
+		savedResources = append(savedResources, *frame)
 		result.Segments = append(result.Segments, productVideoSegment{
-			Index: index + 1, StartMs: segment.StartMs, EndMs: segment.EndMs, DurationMs: segment.durationMs(), Boundary: segment.Boundary,
+			Index: index + 1, StartMs: item.segment.StartMs, EndMs: item.segment.EndMs, DurationMs: item.segment.durationMs(), Boundary: item.segment.Boundary,
 			ResourceID: clip.ID, Width: width, Height: height, KeyframeResourceID: frame.ID,
 		})
 	}
@@ -487,10 +518,15 @@ func productVideoClipSize(width, height int) (int, int) {
 	return even(float64(width) * scale), even(float64(height) * scale)
 }
 
+func productVideoFFmpegThreads() int {
+	return max(1, min(runtime.NumCPU()/2, 4))
+}
+
 // extractProductVideoClip 重新编码出一段 H.264/AAC 的 mp4：统一 30fps，丢掉原视频的容器元数据；
 // 原视频没有音轨时只输出画面。
 func extractProductVideoClip(ctx context.Context, ffmpeg, source, output string, segment videoTeardownSegment, width, height int, hasAudio bool) error {
 	args := []string{"-hide_banner", "-nostdin", "-loglevel", "error", "-y",
+		"-threads", strconv.Itoa(productVideoFFmpegThreads()),
 		"-ss", strconv.FormatFloat(float64(segment.StartMs)/1000, 'f', 3, 64), "-i", source,
 		"-t", strconv.FormatFloat(float64(segment.durationMs())/1000, 'f', 3, 64),
 		"-map", "0:v:0",

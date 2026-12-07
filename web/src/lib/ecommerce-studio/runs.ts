@@ -73,6 +73,7 @@ export type StudioSetEntry = {
     purchaseQuestion?: string;
     displayContent?: string;
     visualBeat?: string;
+    visualDirection?: string;
     transitionOut?: string;
     visualFocus?: string;
     imagePrompt?: string;
@@ -163,6 +164,7 @@ function planEntries(product: StudioProduct, plan: StudioDetailPlan): Omit<Studi
         ...(screen.purchaseQuestion ? { purchaseQuestion: screen.purchaseQuestion } : {}),
         ...(screen.displayContent ? { displayContent: screen.displayContent } : {}),
         ...(screen.visualBeat ? { visualBeat: screen.visualBeat } : {}),
+        ...(screen.visualDirection ? { visualDirection: screen.visualDirection } : {}),
         ...(screen.transitionOut ? { transitionOut: screen.transitionOut } : {}),
         ...(screen.visualFocus ? { visualFocus: screen.visualFocus } : {}),
         ...(screen.imagePrompt ? { imagePrompt: screen.imagePrompt } : {}),
@@ -259,6 +261,7 @@ function entryShot(entry: StudioSetEntry, product: StudioProduct, plan: StudioDe
         ...(plannedScreen?.copySource ? { copySource: plannedScreen.copySource } : {}),
         ...(entry.duty ? { duty: entry.duty } : {}),
         ...(visualBeat ? { visualBeat } : {}),
+        ...(plannedScreen?.visualDirection ? { visualDirection: plannedScreen.visualDirection } : {}),
         ...(visual
             ? {
                   visual,
@@ -314,7 +317,7 @@ export function createStudioRun(product: StudioProduct, createId: StudioIdFactor
               // ordinary product planning has no hidden style lock.
               style: selectedTemplate?.style || "",
               ...(brief.outputType === "detail-set" ? {} : plan.tone ? { tone: plan.tone as StudioDesignToneId } : brief.outputType === "main-set" ? { tone: "global-minimal" as StudioDesignToneId } : {}),
-              ...(brief.outputType !== "detail-set" && plan.artDirection ? { artDirection: plan.artDirection } : {}),
+              ...(plan.artDirection ? { artDirection: plan.artDirection } : {}),
               ...(plan.knowledgeReceipt ? { knowledgeReceipt: plan.knowledgeReceipt } : {}),
           }
         : undefined;

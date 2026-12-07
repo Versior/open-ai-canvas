@@ -209,8 +209,8 @@ func (s *Service) applyEcommerceStudioImageDesign(input *canvasGenerationInput) 
 	if input.Mode != "image" || !ecommerceStudioImageDesignRequested(metadata) {
 		return nil
 	}
-	const referenceHeading = "\n\n【设计参考方法，不是商品事实】\n按本图的用途和实物证据选择方法。不要照搬例子、画法或文案；以上商品事实、图内语言与卖家要求优先。"
-	const maxReferenceRunes = 650
+	const referenceHeading = "\n\n【设计参考，不是商品事实】\n参考以下要点自由创作商业广告成品；以上商品事实、图内语言与卖家要求优先。"
+	const maxReferenceRunes = 440
 	budget := maxReferenceRunes
 	if profile := input.Config.CapabilityConfig; profile != nil && profile.Image != nil && profile.Image.References.PromptMaxChars > 0 {
 		budget = min(budget, profile.Image.References.PromptMaxChars-utf8.RuneCountInString(withSystemPrompt(input.Config, input.Prompt)))
@@ -254,7 +254,7 @@ func (s *Service) applyEcommerceStudioImageDesign(input *canvasGenerationInput) 
 	for _, group := range []struct {
 		ids   []string
 		limit int
-	}{{placementIDs, 140}, {[]string{kb20LayoutID}, 160}, {[]string{kb20CopyID}, 130}, {lightingIDs, 140}} {
+	}{{placementIDs, 110}, {[]string{kb20LayoutID}, 115}, {[]string{kb20CopyID}, 95}, {lightingIDs, 95}} {
 		for _, id := range group.ids {
 			entry, ok := entries[id]
 			if !ok {
