@@ -118,13 +118,7 @@ export async function uploadMediaFile(input: Blob, prefix = "file", onProgress?:
         let remoteUploadError = "";
         try {
             const kind = blob.type.startsWith("video/") ? "video" : blob.type.startsWith("audio/") ? "audio" : "file";
-            const resource = await uploadResourceFile(
-                blob,
-                kind,
-                { ...meta, fileName: input instanceof File ? input.name : undefined, idempotencyKey: storageKey, signal, expectedUserId: session.scope },
-                onProgress,
-                { expectedScope, signal },
-            );
+            const resource = await uploadResourceFile(blob, kind, { ...meta, fileName: input instanceof File ? input.name : undefined, idempotencyKey: storageKey, signal, expectedUserId: session.scope }, onProgress, { expectedScope, signal });
             assertUploadActive();
             try {
                 await primeResourceBlobCache(resourceStorageKey(resource.id), blob);

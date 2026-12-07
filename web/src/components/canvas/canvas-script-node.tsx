@@ -433,22 +433,8 @@ export function CanvasScriptNodeContent({
                 if (top < STORYBOARD_HEADER_HEIGHT + 4 || top > STORYBOARD_HEADER_HEIGHT + tableHeight - 4) return null;
                 return (
                     <div key={`ports-${row.id}`}>
-                        <RowHandle
-                            side="left"
-                            top={top}
-                            tone={batchItemTone(batchItemByRowId.get(row.id)) || row.status}
-                            theme={theme}
-                            title={`镜头 ${row.shotNumber} 输入连接点`}
-                            onPointerDown={(event) => onConnectStart(event, row.id, "target")}
-                        />
-                        <RowHandle
-                            side="right"
-                            top={top}
-                            tone={batchItemTone(batchItemByRowId.get(row.id)) || row.status}
-                            theme={theme}
-                            title={`镜头 ${row.shotNumber} 输出连接点`}
-                            onPointerDown={(event) => onConnectStart(event, row.id, "source")}
-                        />
+                        <RowHandle side="left" top={top} tone={batchItemTone(batchItemByRowId.get(row.id)) || row.status} theme={theme} title={`镜头 ${row.shotNumber} 输入连接点`} onPointerDown={(event) => onConnectStart(event, row.id, "target")} />
+                        <RowHandle side="right" top={top} tone={batchItemTone(batchItemByRowId.get(row.id)) || row.status} theme={theme} title={`镜头 ${row.shotNumber} 输出连接点`} onPointerDown={(event) => onConnectStart(event, row.id, "source")} />
                     </div>
                 );
             })}
