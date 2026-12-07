@@ -67,12 +67,21 @@ func (s *Service) hydrateGenerationMedia(userID string, input *canvasGenerationI
 	return nil
 }
 
+func groupNeedsResourceBytes(group []providerMedia) bool {
+	for _, item := range group {
+		if strings.HasPrefix(item.StorageKey, "resource:") {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Service) hydrateProviderMediaGroup(userID string, group []providerMedia, policy providerMediaHydrationPolicy) error {
 	if len(group) == 0 {
 		return nil
 	}
 	var uploadLimit int64
-	if !policy.requireURL {
+	if !policy.requireURL && groupNeedsResourceBytes(group) {
 		runtimePolicy, err := s.RuntimePolicy()
 		if err != nil {
 			return err
