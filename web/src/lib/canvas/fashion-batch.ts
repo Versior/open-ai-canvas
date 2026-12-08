@@ -64,22 +64,28 @@ export function fashionBatchInputsMatch(type: FashionBatchType, table: CanvasBat
         bindings.length < (type === CanvasNodeType.PoseVariation ? 2 : 3) ||
         bindings.length > MAX_FASHION_VARIANTS + 1 ||
         inputs.length !== bindings.length ||
-        table.rows.length < variantCount ||
-        table.rows.length % variantCount !== 0
+        table.rows.length < variantCount
     )
         return false;
     if (type === CanvasNodeType.ActionVariation && (table.actionStepIds?.length !== variantCount || !table.actionStepIds.every((id, i) => id === bindings[i + 1].id))) return false;
     const current = new Map(inputs.map((n) => [n.id, n]));
     const isSingleRound = table.rows.length === variantCount;
+    const variantIds = new Set(bindings.slice(1).map((b) => b.id));
+    const latestRoundStart = table.rows.length - variantCount;
     return (
         anchorId === bindings[0].id &&
         new Set(bindings.map((b) => b.id)).size === bindings.length &&
         new Set(bindings.map((b) => b.storageKey)).size === bindings.length &&
         bindings.every((b) => isFashionOriginal(current.get(b.id)) && current.get(b.id)?.metadata?.storageKey === b.storageKey) &&
         table.rows.every((r, i) => {
-            const slotIndex = i % variantCount;
-            const idOk = isSingleRound ? r.id === `${type}:${slotIndex + 1}` : r.id.startsWith(`${type}:`);
-            return idOk && r.inputNodeIds.length === 2 && r.inputNodeIds[fixedPerson ? 0 : 1] === anchorId && r.inputNodeIds[fixedPerson ? 1 : 0] === bindings[slotIndex + 1].id;
+            if (r.inputNodeIds.length !== 2 || r.inputNodeIds[fixedPerson ? 0 : 1] !== anchorId) return false;
+            const variantNodeId = r.inputNodeIds[fixedPerson ? 1 : 0];
+            if (i >= latestRoundStart) {
+                const slotIndex = i - latestRoundStart;
+                const idOk = isSingleRound ? r.id === `${type}:${slotIndex + 1}` : r.id.startsWith(`${type}:`);
+                return idOk && variantNodeId === bindings[slotIndex + 1].id;
+            }
+            return r.id.startsWith(`${type}:`) && variantIds.has(variantNodeId);
         })
     );
 }

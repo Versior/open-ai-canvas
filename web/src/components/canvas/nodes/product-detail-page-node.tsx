@@ -27,6 +27,7 @@ import { CanvasFileDownload } from "./canvas-file-download";
 import type { CanvasBatchRow, CanvasBatchTableData, CanvasNodeData } from "@/types/canvas";
 import { CanvasFunctionGenerationSettings } from "../canvas-function-generation-settings";
 import { CanvasFunctionTextAssist } from "../canvas-function-text-assist";
+import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
 import { useEffectiveConfig } from "@/stores/use-config-store";
 
 type Props = {
@@ -72,7 +73,9 @@ export function ProductDetailPageNodeContent({ node, inputs, nodeById, readOnly,
 
     const [selectedTextModel, setSelectedTextModel] = useState<string>(table?.studioOptions?.textModel || "");
     const activeTextModel = pickDefaultVisionTextModel(globalConfig, selectedTextModel || table?.studioOptions?.textModel);
-    const [screenCount, setScreenCount] = useState<DetailPageScreenCount>(5);
+    const savedScreenCount = table?.studioOptions?.detailScreenCount;
+    const initialScreenCount: DetailPageScreenCount = DETAIL_PAGE_SCREEN_PRESETS.some((p) => p.count === savedScreenCount) ? (savedScreenCount as DetailPageScreenCount) : 5;
+    const [screenCount, setScreenCount] = useState<DetailPageScreenCount>(initialScreenCount);
     const [platform, setPlatform] = useState<StudioHeroPlatform>((table?.studioOptions?.heroPlatform as StudioHeroPlatform) || "taobao");
     const [language, setLanguage] = useState<StudioHeroLanguage>((table?.studioOptions?.heroLanguage as StudioHeroLanguage) || "zh-CN");
     const [sellerNotes, setSellerNotes] = useState<string>(table?.productLock || "");
@@ -102,22 +105,30 @@ export function ProductDetailPageNodeContent({ node, inputs, nodeById, readOnly,
         }
         setPlanning(true);
         try {
-            const generation = buildEcommerceAnalysisGeneration(globalConfig, activeTextModel, { textCount: 1, imageCount: 1, videoCount: 0, audioCount: 0, characterCount: 0 });
+            const textCapabilities = modelCapabilityConfigFor(globalConfig, activeTextModel).text;
+            const supportsVision = (textCapabilities?.references.maxImages ?? 0) > 0;
+            if (!supportsVision && !sellerNotes.trim()) {
+                message.warning("当前所选文字模型不支持识图，请换用支持识图的文字模型或先填写商品信息");
+                return;
+            }
+            const generation = buildEcommerceAnalysisGeneration(globalConfig, activeTextModel, { textCount: 1, imageCount: supportsVision ? 1 : 0, videoCount: 0, audioCount: 0, characterCount: 0 });
             const prompt = buildCanvasDetailPagePlanPrompt({ platform, language, screenCount, sellerNotes });
             const result = await runBackendGenerationTask({
                 mode: "text",
                 expectedUserScope: getActiveUserScope(),
                 prompt,
                 config: generation,
-                referenceImages: [
-                    {
-                        id: input.id,
-                        name: input.title || "product.png",
-                        type: input.metadata?.mimeType || "image/png",
-                        storageKey: input.metadata?.storageKey,
-                        dataUrl: "",
-                    },
-                ],
+                referenceImages: supportsVision
+                    ? [
+                          {
+                              id: input.id,
+                              name: input.title || "product.png",
+                              type: input.metadata?.mimeType || "image/png",
+                              storageKey: input.metadata?.storageKey,
+                              dataUrl: "",
+                          },
+                      ]
+                    : [],
                 streamText: true,
                 metadata: {
                     ...studioAnalysisMetadata(node.id, "plan", { platform, productName: input.title }, STUDIO_DOSSIER_CAPABILITY),
@@ -125,7 +136,10 @@ export function ProductDetailPageNodeContent({ node, inputs, nodeById, readOnly,
                 },
             });
             const plan = parseCanvasDetailPagePlan(result.text || "", screenCount);
-            onPatch?.(createDetailPageDraft(input, { screenCount, plan, platform, language }));
+            onPatch?.({
+                ...createDetailPageDraft(input, { screenCount, plan, platform, language }),
+                studioOptions: { ...table?.studioOptions, heroPlatform: platform, heroLanguage: language, detailScreenCount: screenCount, textModel: activeTextModel },
+            });
             message.success(`AI 已完成商品分析并策划 ${plan.screens.length} 屏详情页`);
         } catch (error) {
             message.error(error instanceof Error ? error.message : "AI 分析策划失败，请重试或直接套用模板");
@@ -199,12 +213,16 @@ export function ProductDetailPageNodeContent({ node, inputs, nodeById, readOnly,
                                     type="primary"
                                     icon={<Sparkles className="size-3.5" />}
                                     disabled={!canRegenerateRound}
-                                    onClick={() =>
-                                        onGenerate?.(undefined, {
-                                            rows: enabledRows.map(({ row }) => ({ ...row, outputNodeId: undefined, generatedInputSignature: undefined, inputChanged: undefined })),
-                                            generationSettings,
-                                        })
-                                    }
+                                    onClick={() => {
+                                        const enabledIds = new Set(enabledRows.map(({ row }) => row.id));
+                                        onGenerate?.(
+                                            enabledRows.map(({ row }) => row.id),
+                                            {
+                                                rows: (table?.rows || []).map((row) => (enabledIds.has(row.id) ? { ...row, outputNodeId: undefined, generatedInputSignature: undefined, inputChanged: undefined } : row)),
+                                                generationSettings,
+                                            },
+                                        );
+                                    }}
                                 >
                                     再生成 {enabledRows.length} 屏
                                 </Button>
@@ -221,7 +239,15 @@ export function ProductDetailPageNodeContent({ node, inputs, nodeById, readOnly,
                         <div className="studio-controls-row">
                             <label>
                                 <span>投放平台</span>
-                                <select aria-label="详情页投放平台" value={platform} onChange={(e) => setPlatform(e.target.value as StudioHeroPlatform)}>
+                                <select
+                                    aria-label="详情页投放平台"
+                                    value={platform}
+                                    onChange={(e) => {
+                                        const next = e.target.value as StudioHeroPlatform;
+                                        setPlatform(next);
+                                        onPatch?.({ studioOptions: { ...table?.studioOptions, heroPlatform: next } });
+                                    }}
+                                >
                                     {(Object.entries(studioHeroPlatforms) as [StudioHeroPlatform, string][]).map(([value, label]) => (
                                         <option key={value} value={value}>
                                             {label}
@@ -231,7 +257,15 @@ export function ProductDetailPageNodeContent({ node, inputs, nodeById, readOnly,
                             </label>
                             <label>
                                 <span>文字语言</span>
-                                <select aria-label="详情页文字语言" value={language} onChange={(e) => setLanguage(e.target.value as StudioHeroLanguage)}>
+                                <select
+                                    aria-label="详情页文字语言"
+                                    value={language}
+                                    onChange={(e) => {
+                                        const next = e.target.value as StudioHeroLanguage;
+                                        setLanguage(next);
+                                        onPatch?.({ studioOptions: { ...table?.studioOptions, heroLanguage: next } });
+                                    }}
+                                >
                                     {(Object.entries(studioHeroLanguages) as [StudioHeroLanguage, string][]).map(([value, label]) => (
                                         <option key={value} value={value}>
                                             {label}
@@ -245,7 +279,15 @@ export function ProductDetailPageNodeContent({ node, inputs, nodeById, readOnly,
                             <span className="text-[11.5px] font-medium text-muted-foreground">策划屏数</span>
                             <div className="studio-choices" role="group" aria-label="详情页屏数">
                                 {DETAIL_PAGE_SCREEN_PRESETS.map((preset) => (
-                                    <button type="button" key={preset.count} aria-pressed={screenCount === preset.count} onClick={() => setScreenCount(preset.count)}>
+                                    <button
+                                        type="button"
+                                        key={preset.count}
+                                        aria-pressed={screenCount === preset.count}
+                                        onClick={() => {
+                                            setScreenCount(preset.count);
+                                            onPatch?.({ studioOptions: { ...table?.studioOptions, detailScreenCount: preset.count } });
+                                        }}
+                                    >
                                         {preset.label}
                                     </button>
                                 ))}
@@ -266,12 +308,23 @@ export function ProductDetailPageNodeContent({ node, inputs, nodeById, readOnly,
                             actionLabel="AI 提炼卖点"
                             title="AI 分析策划文本模型"
                             disabled={effectiveReadOnly || planning}
-                            onApplyText={(text) => setSellerNotes(text)}
+                            onApplyText={(text) => {
+                                setSellerNotes(text);
+                                onPatch?.({ productLock: text });
+                            }}
                         />
 
                         <label>
                             补充商品信息（可选）
-                            <input value={sellerNotes} maxLength={300} placeholder="例如：100% 美利奴羊毛、宽松落肩版型、秋冬通勤穿搭" onChange={(e) => setSellerNotes(e.target.value)} />
+                            <input
+                                value={sellerNotes}
+                                maxLength={300}
+                                placeholder="例如：100% 美利奴羊毛、宽松落肩版型、秋冬通勤穿搭"
+                                onChange={(e) => {
+                                    setSellerNotes(e.target.value);
+                                    onPatch?.({ productLock: e.target.value });
+                                }}
+                            />
                         </label>
                     </fieldset>
                     <ol className="canvas-function-sheet" aria-label="分屏顺序">
@@ -285,7 +338,7 @@ export function ProductDetailPageNodeContent({ node, inputs, nodeById, readOnly,
                 </>
             ) : (
                 <>
-                    {!current && !readOnly && (
+                    {!current && !effectiveReadOnly && (
                         <p role="status" className="text-xs text-muted-foreground">
                             商品原图已断开或换版。请恢复原图，或点击「返回重选」基于新图重新策划。
                         </p>
@@ -297,7 +350,7 @@ export function ProductDetailPageNodeContent({ node, inputs, nodeById, readOnly,
                             placeholder="如：实拍款号、可见结构与核心卖点。未核实的价格、认证不要填。"
                             rows={2}
                             maxLength={1200}
-                            disabled={readOnly}
+                            disabled={effectiveReadOnly}
                             value={table?.productLock || ""}
                             onChange={(e) => onPatch?.({ productLock: e.target.value })}
                         />
@@ -310,7 +363,7 @@ export function ProductDetailPageNodeContent({ node, inputs, nodeById, readOnly,
                                         <input
                                             type="checkbox"
                                             className="accent-primary"
-                                            disabled={readOnly || !current || (screen.state !== "draft" && screen.state !== "retry")}
+                                            disabled={effectiveReadOnly || !current || (screen.state !== "draft" && screen.state !== "retry")}
                                             checked={row.enabled}
                                             onChange={(e) => onRow?.(row.id, { enabled: e.target.checked })}
                                         />
@@ -330,20 +383,20 @@ export function ProductDetailPageNodeContent({ node, inputs, nodeById, readOnly,
                                     aria-label={`${title}本地标题`}
                                     placeholder="可选标题 · 导出时本地排字"
                                     maxLength={60}
-                                    readOnly={readOnly}
+                                    readOnly={effectiveReadOnly}
                                     value={row.cells?.headline || ""}
                                     onChange={(e) => onRow?.(row.id, { cells: { ...row.cells, headline: e.target.value } })}
                                 />
                                 <details className="text-xs text-muted-foreground">
                                     <summary className="cursor-pointer select-none">画面说明（点击可编辑）</summary>
-                                    <Input.TextArea className="mt-1.5" aria-label={`${title}画面说明`} rows={2} maxLength={600} readOnly={readOnly} value={row.prompt} onChange={(e) => onRow?.(row.id, { prompt: e.target.value })} />
+                                    <Input.TextArea className="mt-1.5" aria-label={`${title}画面说明`} rows={2} maxLength={600} readOnly={effectiveReadOnly} value={row.prompt} onChange={(e) => onRow?.(row.id, { prompt: e.target.value })} />
                                 </details>
-                                {screen.state === "retry" && !readOnly && (
+                                {screen.state === "retry" && !effectiveReadOnly && (
                                     <Button size="small" disabled={!row.enabled || !current} onClick={() => onRetry?.(screen.batchId, screen.itemId)}>
                                         重试此屏（原参数）
                                     </Button>
                                 )}
-                                {!readOnly && failedBatchRow(node, row, nodeById) && (
+                                {!effectiveReadOnly && failedBatchRow(node, row, nodeById) && (
                                     <Button size="small" disabled={!current} onClick={() => onGenerate?.([row.id])}>
                                         更换模型
                                     </Button>

@@ -238,8 +238,11 @@ export function moveBatchReferenceCell(table: CanvasBatchTableData, sourceRowId:
 }
 
 export function batchPromptForRow(table: CanvasBatchTableData, row: CanvasBatchRow) {
-    // 电商创作：锁定块 + 配方。锁定块是叠加约束，不是覆盖，所以不走 globalPrompt 的覆盖语义。
-    if (table.operation === "product") return composeProductPrompt(table.productLock, table.detailSourceKey ? `${row.prompt}\n严格保留原图商品外观与图案；生成纯视觉无字底图，严禁在画面中出现任何中文或英文文字、字母、数字、价格或水印。` : row.prompt);
+    // 电商创作：锁定块 + 配方（若填写了全局提示词，优先作为基础画面描述并叠加锁定块约束）。
+    if (table.operation === "product") {
+        const basePrompt = table.globalPrompt?.trim() || row.prompt;
+        return composeProductPrompt(table.productLock, table.detailSourceKey ? `${basePrompt}\n严格保留原图商品外观与图案；生成纯视觉无字底图，严禁在画面中出现任何中文或英文文字、字母、数字、价格或水印。` : basePrompt);
+    }
     return table.globalPrompt?.trim() || row.prompt;
 }
 

@@ -624,7 +624,13 @@ function ImageCapabilityEditor({
                         {qualityChoices}
                         <BooleanField label="透明背景" value={profile.transparentBackground} disabled={disabled} onChange={(transparentBackground) => update({ transparentBackground })} />
                         <ImageResponseFormatEditor value={profile.responseFormat} disabled={disabled} onChange={(responseFormat) => update({ responseFormat })} />
-                        <ParameterField label="output_format" description="发送 PNG 输出格式" supported={profile.outputFormat.supported} disabled={disabled} onChange={(supported) => update({ outputFormat: { supported } })} />
+                        <ParameterField
+                            label="output_format"
+                            description="发送 output_format 输出格式（默认 PNG，支持扩展参数覆盖）"
+                            supported={profile.outputFormat.supported}
+                            disabled={disabled}
+                            onChange={(supported) => update({ outputFormat: { supported } })}
+                        />
                     </ProtocolParameterCard>
                 </div>
             </div>,
@@ -687,7 +693,13 @@ function ImageCapabilityEditor({
                 <BooleanField label="透明背景" value={profile.transparentBackground} disabled={disabled} onChange={(transparentBackground) => update({ transparentBackground })} />
                 <div className="grid gap-3 sm:grid-cols-2">
                     <ImageResponseFormatEditor value={profile.responseFormat} disabled={disabled} onChange={(responseFormat) => update({ responseFormat })} />
-                    <ParameterField label="output_format" description="发送 PNG 输出格式" supported={profile.outputFormat.supported} disabled={disabled} onChange={(supported) => update({ outputFormat: { supported } })} />
+                    <ParameterField
+                        label="output_format"
+                        description="发送 output_format 输出格式（默认 PNG，支持扩展参数覆盖）"
+                        supported={profile.outputFormat.supported}
+                        disabled={disabled}
+                        onChange={(supported) => update({ outputFormat: { supported } })}
+                    />
                 </div>
             </CapabilityGroup>
 

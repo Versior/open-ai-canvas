@@ -4,13 +4,33 @@ import { buildImageReferencePromptText } from "@/lib/image-reference-prompt";
 import { imageToDataUrl } from "@/services/image-storage";
 import type { ReferenceImage } from "@/types/image";
 import { withOpenAIPromptCacheKey } from "@/lib/openai-prompt-cache";
-import { imageResponseFormatFor, modelCapabilityConfigFor, normalizeImageValue } from "@/lib/model-capabilities";
+import { imageResponseFormatFor, modelCapabilityConfigFor, normalizeImageValue, type ImageCapabilityConfig } from "@/lib/model-capabilities";
+import { parseImageParameters } from "@/lib/image-parameters";
 import { assertMediaSettings, resolvedMediaConfig } from "@/lib/media-settings";
 import { buildGeminiImageGenerationConfig, parseGeminiImageDataUrl, type GeminiImageGenerationConfig } from "@/lib/gemini-image";
 import { isVolcengineArkImageProtocol } from "@/lib/model-protocols";
 import { aiApiUrl, aiHeaders, imageChannelTransport, postChannelJSON, postGeminiJSON, postVolcengineArkImage } from "@/services/api/image-transport";
 
 const IMAGE_OUTPUT_FORMAT = "png";
+
+function resolvedImageOutputFormat(config: AiConfig, imageProfile: ImageCapabilityConfig): string | undefined {
+    const parsed = parseImageParameters(config.imageParameters);
+    const explicit = parsed.outputFormat ?? parsed.output_format;
+    if (typeof explicit === "string") {
+        const trimmed = explicit.trim().toLowerCase();
+        if (trimmed && trimmed !== "auto") return trimmed;
+    }
+    const declaredOutput = imageProfile.parameters?.find((field) => field.name === "outputFormat" || field.name === "output_format");
+    if (declaredOutput) {
+        if (declaredOutput.enabled === false) return undefined;
+        if (typeof declaredOutput.default === "string") {
+            const trimmed = declaredOutput.default.trim().toLowerCase();
+            return trimmed && trimmed !== "auto" ? trimmed : undefined;
+        }
+        return undefined;
+    }
+    return imageProfile.outputFormat.supported ? IMAGE_OUTPUT_FORMAT : undefined;
+}
 import type { AiTextMessage, GeminiPart, ImageApiResponse, RequestOptions, ResponseApiPayload, ResponseFunctionTool, ResponseInputMessage, ToolChoice, ToolResponseResult } from "@/services/api/image-contracts";
 import { normalizeGrokImageResolution, normalizeQuality, normalizeVolcengineArkImageSize, resolveImageRequestSize, validateImageCapability } from "@/services/api/image-validation";
 import { parseGeminiImagePayload, parseImagePayload, readAxiosError } from "@/services/api/image-response";
@@ -113,6 +133,7 @@ export async function requestGeneration(config: AiConfig, prompt: string, option
     }
     const quality = imageProfile.quality.supported && normalizedImage.quality !== "auto" ? normalizeQuality(normalizedImage.quality) || normalizedImage.quality : undefined;
     const responseFormat = imageResponseFormatFor(imageProfile);
+    const outputFormat = resolvedImageOutputFormat(config, imageProfile);
     const isVolcengineArk = isVolcengineArkImageProtocol(requestConfig.interfaceType);
     const normalizedRequestSize = requestSize?.parameter === "size" && isVolcengineArk ? { ...requestSize, value: normalizeVolcengineArkImageSize(requestSize.value)! } : requestSize;
     try {
@@ -132,7 +153,7 @@ export async function requestGeneration(config: AiConfig, prompt: string, option
                   ...(quality ? { quality } : {}),
                   ...(requestSize ? { [requestSize.parameter]: requestSize.value } : {}),
                   ...(responseFormat ? { response_format: responseFormat } : {}),
-                  ...(imageProfile.outputFormat.supported ? { output_format: IMAGE_OUTPUT_FORMAT } : {}),
+                  ...(outputFormat ? { output_format: outputFormat } : {}),
                   ...(imageProfile.transparentBackground.supported && normalizedImage.transparentBackground === "true" ? { background: "transparent" } : {}),
               };
         const responseData = isVolcengineArk ? await postVolcengineArkImage(requestConfig, payload, options) : await postChannelJSON<ImageApiResponse>(requestConfig, aiApiUrl(requestConfig, "/images/generations"), payload, options);
@@ -230,7 +251,8 @@ export async function requestEdit(config: AiConfig, prompt: string, references: 
     formData.set("n", String(n));
     const responseFormat = imageResponseFormatFor(imageProfile);
     if (responseFormat) formData.set("response_format", responseFormat);
-    if (imageProfile.outputFormat.supported) formData.set("output_format", IMAGE_OUTPUT_FORMAT);
+    const outputFormat = resolvedImageOutputFormat(config, imageProfile);
+    if (outputFormat) formData.set("output_format", outputFormat);
     if (imageProfile.transparentBackground.supported && normalizedImage.transparentBackground === "true") {
         formData.set("background", "transparent");
     }

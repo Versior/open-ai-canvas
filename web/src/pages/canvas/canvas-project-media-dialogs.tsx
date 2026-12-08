@@ -166,6 +166,8 @@ export function CanvasProjectMediaDialogs({
                                 imageModel: imageEditNode.metadata?.model || config.imageModel,
                                 size: imageEditNode.metadata?.size ?? config.size,
                                 quality: imageEditNode.metadata?.quality ?? config.quality,
+                                imageResolution: imageEditNode.metadata?.imageResolution ?? config.imageResolution,
+                                imageParameters: imageEditNode.metadata?.imageParameters ?? config.imageParameters,
                                 transparentBackground: imageEditNode.metadata?.transparentBackground ?? config.transparentBackground,
                             }}
                             open

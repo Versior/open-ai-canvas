@@ -21,8 +21,7 @@
 | 统一字段 | 类型 | 必填 | 上游映射 | 说明 |
 | --- | --- | --- | --- | --- |
 | `model` | string | 是 | `model` | 图片模型 ID。 |
-| `prompt` | string | 是 | `prompt` | 图片提示词；没有 `instructions` 时逐字保留，不附加分隔符。 |
-| `instructions` | string | 否 | `prompt` 前缀 | OpenAI Images 没有独立系统字段；只在出站映射时将系统指令与图片提示词用两个换行分隔，不回写任务输入。私有电商指令的请求、响应与错误继续由宿主日志脱敏。 |
+| `prompt` | string | 是 | `prompt` | 图片提示词。 |
 | `images` | media[] | 否 | `provider image/reference fields` | 参考图或编辑源图，role 由业务层确定。 |
 | `imageCount` | integer | 否 | `n/sample_count` | 输出数量。 |
 | `aspectRatio` | string | 否 | `size/aspect_ratio` | 比例或尺寸，语义按协议说明。 |
@@ -55,7 +54,7 @@
 | `create.body.size` | `{"$omitEmpty":{"$if":{"condition":{"$in":[{"$lower":{"$trim":{"$ref":"request.aspectRatio"}}},["","auto"]]},"then":null,"else":{"$ref":"request.aspectRatio"}}}}` |
 | `create.body.quality` | `{"$omitEmpty":{"$if":{"condition":{"$in":[{"$lower":{"$trim":{"$ref":"request.quality"}}},["","auto"]]},"then":null,"else":{"$ref":"request.quality"}}}}` |
 | `create.body.background` | `{"$omitEmpty":{"$coalesce":[{"$ref":"request.providerOptions.openai-image.background"},{"$if":{"condition":{"$eq":[{"$ref":"request.extra.transparentBackground"},"true"]},"then":"transparent","else":null}}]}}` |
-| `create.body.output_format` | `{"$omitEmpty":{"$coalesce":[{"$ref":"request.providerOptions.openai-image.output_format"},"png"]}}` |
+| `create.body.output_format` | `{"$omitEmpty":{"$ref":"request.providerOptions.openai-image.output_format"}}` |
 | `create.body.output_compression` | `{"$omitEmpty":{"$ref":"request.providerOptions.openai-image.output_compression"}}` |
 | `create.body.moderation` | `{"$omitEmpty":{"$ref":"request.providerOptions.openai-image.moderation"}}` |
 | `create.body.response_format` | `{"$omitEmpty":{"$ref":"request.providerOptions.openai-image.response_format"}}` |
@@ -102,7 +101,7 @@
   "apiVersion": "yingce.plugin/v2",
   "id": "openai-images",
   "name": "OpenAI Images",
-  "version": "2.2.3",
+  "version": "2.2.4",
   "author": "OpenAI / 影策",
   "description": "OpenAI Images 独立请求协议插件。",
   "documentation": "<当前插件的完整 documentation，由 README.md 与 docs/interface.md 拼接而成；为避免 JSON 递归，此处不重复展开正文。>",
@@ -547,12 +546,7 @@
             },
             "output_format": {
               "$omitEmpty": {
-                "$coalesce": [
-                  {
-                    "$ref": "request.providerOptions.openai-image.output_format"
-                  },
-                  "png"
-                ]
+                "$ref": "request.providerOptions.openai-image.output_format"
               }
             },
             "output_compression": {

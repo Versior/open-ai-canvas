@@ -33,6 +33,8 @@ import { renderStudioFile } from "@/services/canvas-commerce-studio";
 import type { CanvasBatchTableData, CanvasNodeData } from "@/types/canvas";
 import { CanvasFunctionGenerationSettings } from "../canvas-function-generation-settings";
 import { CanvasFunctionTextAssist } from "../canvas-function-text-assist";
+import { batchImageModelIssue, nodeBatchImageSelection } from "@/lib/canvas/canvas-batch-image-model";
+import { useGenerationBatchLimit } from "@/lib/generation-batch-limit";
 import { useEffectiveConfig } from "@/stores/use-config-store";
 
 type Props = {
@@ -100,6 +102,7 @@ function Range({ label, value, min, max, unit, onChange }: { label: string; valu
 
 export function CommerceStudioNode({ kind, node, inputs, nodeById, onPick, onPatch, onGenerate, onRetry, onPlace }: Props) {
     const globalConfig = useEffectiveConfig();
+    const accountBatchLimit = useGenerationBatchLimit();
     const tool = studioTools[kind],
         table = node.metadata?.batchTable,
         rawOptions = table?.studioOptions ?? {},
@@ -172,7 +175,7 @@ export function CommerceStudioNode({ kind, node, inputs, nodeById, onPick, onPat
         onPatch({ studioOptions: { ...o, ...patch } });
     };
     const rawCount = table?.generationSettings?.count ?? (o.count === undefined ? undefined : String(o.count));
-    const normalizedCount = allowsMultiCount ? (rawCount === undefined ? undefined : String(Math.max(1, Math.min(15, Math.floor(Number(rawCount)) || 1)))) : "1";
+    const normalizedCount = allowsMultiCount ? (rawCount === undefined ? undefined : String(Math.max(1, Math.min(accountBatchLimit, Math.floor(Number(rawCount)) || 1)))) : "1";
     const rawGenerationSettings = {
         model: table?.generationSettings?.model || o.model,
         imageModel: table?.generationSettings?.imageModel || o.imageModel,
@@ -191,6 +194,15 @@ export function CommerceStudioNode({ kind, node, inputs, nodeById, onPick, onPat
     const leads = tool.max === 2 || kind === "studio-on-model",
         otherLabel = kind === "studio-scene" ? "场景底图" : kind === "studio-try-on" ? "指定服装" : "新模特参考";
     const second = ordered.find((n) => n !== lead && n.id !== o.poseId);
+    const resolvedModelSelection = model ? nodeBatchImageSelection(globalConfig, generationSettings, requiresTransparentPng(kind)) : undefined;
+    const activeModel = resolvedModelSelection?.model || generationSettings.model || generationSettings.imageModel || globalConfig.imageModel || globalConfig.model || "";
+    const modelBlockIssue =
+        model && ordered.length > 0
+            ? batchImageModelIssue({ ...globalConfig, ...resolvedModelSelection, ...generationSettings, model: activeModel, imageModel: activeModel, taskWorkflowProvider: "model" }, activeModel, {
+                  references: Math.max(1, ordered.length),
+                  transparent: requiresTransparentPng(kind),
+              })
+            : "";
     const current = model && rows.length > 0 && studioBindingsCurrent(model, table, inputs);
     const receipts = rows.map((row) => ({ row, receipt: batchRowReceipt(node, row, nodeById.get(row.outputNodeId || "")) }));
     const activeCount = receipts.filter((i) => i.receipt.state === "running").length;
@@ -221,11 +233,11 @@ export function CommerceStudioNode({ kind, node, inputs, nodeById, onPick, onPat
             actions={
                 model ? (
                     <>
-                        <span role="status">{draftError || issue || (activeCount > 0 ? `生成中 ${activeCount} 张 · 可继续发起新一轮` : "选好模型即可直接生成")}</span>
+                        <span role="status">{draftError || issue || modelBlockIssue || (activeCount > 0 ? `生成中 ${activeCount} 张 · 可继续发起新一轮` : "选好模型即可直接生成")}</span>
                         <Button
                             type="primary"
                             icon={<Sparkles size={15} />}
-                            disabled={locked || !!issue}
+                            disabled={locked || !!issue || !!modelBlockIssue}
                             onClick={() => {
                                 try {
                                     setDraftError("");
@@ -264,18 +276,18 @@ export function CommerceStudioNode({ kind, node, inputs, nodeById, onPick, onPat
                 <p className={`canvas-function-source-title truncate ${lead ? "" : "is-empty"}`}>{lead?.title || "等待连入原图"}</p>
             </FunctionSource>
 
-            {leads && ordered.length === 2 && !locked && (
+            {leads && Boolean(lead) && Boolean(kind === "studio-try-on" ? ordered[1] : second) && !locked && (
                 <div className="canvas-function-flow-swap" data-canvas-no-zoom onMouseDown={(e) => e.stopPropagation()}>
                     <span className="canvas-function-flow-indicator">已自动分配图 1 与图 2</span>
                     <button
                         type="button"
                         className="canvas-function-swap-btn"
                         onClick={() => {
-                            const nextLead = ordered[1];
-                            if (!nextLead) return;
+                            const nextLead = kind === "studio-try-on" ? ordered[1] : second;
+                            if (!nextLead || !lead) return;
                             set({
                                 leadId: nextLead.id,
-                                modelId: kind === "studio-try-on" ? nextLead.id : o.modelId === nextLead.id ? undefined : o.modelId,
+                                modelId: kind === "studio-try-on" ? nextLead.id : kind === "studio-on-model" ? lead.id : o.modelId === nextLead.id ? undefined : o.modelId,
                                 poseId: o.poseId === nextLead.id ? undefined : o.poseId,
                             });
                         }}
@@ -499,14 +511,16 @@ export function CommerceStudioNode({ kind, node, inputs, nodeById, onPick, onPat
                     config={globalConfig}
                     values={generationSettings}
                     referenceCount={Math.max(1, ordered.length)}
+                    orderReferenceCounts={Array.from({ length: angles ? Math.max(1, views.length) : 1 }, () => Math.max(1, ordered.length))}
+                    oneImagePerRow={angles}
                     showCount={allowsMultiCount}
-                    countLimit={allowsMultiCount ? 15 : 1}
+                    countLimit={allowsMultiCount ? accountBatchLimit : 1}
                     requireTransparent={requiresTransparentPng(kind)}
                     onChange={(patch) => {
                         if (locked) return;
                         setDraftError("");
                         const next = { ...generationSettings, ...patch };
-                        const nextCount = allowsMultiCount ? (patch.count === undefined ? studioGenerationOptions.count : Math.max(1, Math.min(15, Math.floor(Number(patch.count)) || 1))) : 1;
+                        const nextCount = allowsMultiCount ? (patch.count === undefined ? studioGenerationOptions.count : Math.max(1, Math.min(accountBatchLimit, Math.floor(Number(patch.count)) || 1))) : 1;
                         const nextStudioOptions: Partial<StudioOptions> = { ...studioGenerationOptions, ...patch, count: nextCount };
                         onPatch({ generationSettings: next, studioOptions: { ...o, ...nextStudioOptions } });
                     }}

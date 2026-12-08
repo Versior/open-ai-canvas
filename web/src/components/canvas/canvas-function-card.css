@@ -1126,7 +1126,7 @@ html:not(.dark) .canvas-function-card {
 .local-edit-wiring {
     width: min(13rem, 88%);
     height: 58px;
-    color: var(--plate-ink);
+    color: rgba(241, 245, 249, 0.88);
 }
 .local-edit-guide figcaption {
     display: grid;

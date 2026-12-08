@@ -295,6 +295,9 @@ export function renderRegionAnnotatedImage(source: CanvasImageSource, size: Pixe
     Object.assign(surface, { width: size.width, height: size.height });
     const context = surface.getContext("2d");
     if (!context) throw new Error("无法创建标注画布");
+    // JPEG 不支持透明通道，先铺白底避免透明底原图导出标注参考图时变成纯黑底。
+    context.fillStyle = "#ffffff";
+    context.fillRect(0, 0, size.width, size.height);
     context.drawImage(source, 0, 0, size.width, size.height);
     const line = Math.max(2, Math.round(Math.min(size.width, size.height) * 0.004));
     const radius = badgeRadius(size);
@@ -353,6 +356,8 @@ export function renderRegionThumbnail(source: CanvasImageSource, region: ImageEd
     Object.assign(surface, { width: Math.max(1, Math.round(region.width * scale)), height: Math.max(1, Math.round(region.height * scale)) });
     const context = surface.getContext("2d");
     if (!context) return "";
+    context.fillStyle = "#ffffff";
+    context.fillRect(0, 0, surface.width, surface.height);
     context.drawImage(source, region.x, region.y, region.width, region.height, 0, 0, surface.width, surface.height);
     return surface.toDataURL("image/jpeg", 0.8);
 }

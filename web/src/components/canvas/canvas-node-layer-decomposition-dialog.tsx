@@ -5,9 +5,10 @@ import { Layers3, RotateCcw, X } from "lucide-react";
 import { ModelPicker } from "@/components/model-picker";
 import { SegmentedControl } from "@/components/ui/base/segmented-control";
 import { AppModal } from "@/components/ui/product/app-modal";
-import { selectableModelsByCapability, type AiConfig } from "@/stores/use-config-store";
+import { resolveModelRequestConfig, selectableModelsByCapability, type AiConfig } from "@/stores/use-config-store";
 import { defaultImageParamsForModel } from "@/lib/model-selection";
 import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
+import { preserveImageSettings } from "@/lib/media-settings";
 import { imageQualityLabel } from "@/lib/image-quality";
 import { imageLayerOutput, imageLayerPlannerError, imageLayerTierSelection } from "@/lib/canvas/canvas-image-layer-plan";
 import { assertImageLayerPixelBudget, initialLayerModel } from "@/lib/canvas/canvas-image-layer-run.mjs";
@@ -67,8 +68,24 @@ export function CanvasNodeLayerDecompositionDialog({
         const models = selectableModelsByCapability(current, "image");
         const preferred = [current.imageModel || "", current.model];
         const model = initialLayerModel(models, preferred, (value) => supportsLayerDecomposition(current, value)) || initialLayerModel(models, preferred, (value) => supportsExperimentalLayerExtraction(current, value));
-        setSelection({ model, ...defaultImageParamsForModel(current, model) });
-        setRequestedTier(undefined);
+        const modelProfile = modelCapabilityConfigFor(current, model).image;
+        const defaults = defaultImageParamsForModel(current, model);
+        const preserved = modelProfile
+            ? preserveImageSettings(
+                  modelProfile,
+                  {
+                      size: current.size || defaults.size,
+                      quality: current.quality || defaults.quality,
+                      imageResolution: current.imageResolution || defaults.imageResolution,
+                      imageParameters: current.imageParameters || defaults.imageParameters,
+                      transparentBackground: defaults.transparentBackground,
+                      count: "1",
+                  },
+                  resolveModelRequestConfig(current, model).interfaceType,
+              )
+            : defaults;
+        setSelection({ model, ...defaults, ...preserved });
+        setRequestedTier(preserved.imageResolution && preserved.imageResolution !== "auto" ? preserved.imageResolution : undefined);
         setPlannerModel(initialLayerModel(selectableModelsByCapability(current, "text"), [current.textModel || ""], (value) => !imageLayerPlannerError(current, value)));
         setAllowRemoval(false);
         setPrompt(DEFAULT_PROMPT);

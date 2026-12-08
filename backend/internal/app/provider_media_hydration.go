@@ -35,9 +35,10 @@ func (s *Service) hydrateGenerationMedia(userID string, input *canvasGenerationI
 	groups := [][]providerMedia{input.ReferenceImages, input.ReferenceVideos, input.ReferenceAudios}
 	for groupIndex, group := range groups {
 		mediaPolicy := policy
-		// 识图规划、Agent 看图与电商生图台识图/策划都发送归属校验后的实际像素（超限时自动压缩），
+		// 识图规划、Agent 看图、画布功能识图/详情页策划与电商生图台识图/策划都发送归属校验后的实际像素（超限时自动压缩），
 		// 避免高清实拍超模型单图限制直接失败或供应商无法读取签名 URL。
-		inlineVision := input.Mode == "text" && ((input.AgentRequests != nil && input.AgentRequests.Canonical != nil) || metadataString(input.Metadata, "edit") == "layer-planning" || metadataString(input.Metadata, "source") == ecommerceStudioSource)
+		sourceTag := metadataString(input.Metadata, "source")
+		inlineVision := input.Mode == "text" && ((input.AgentRequests != nil && input.AgentRequests.Canonical != nil) || metadataString(input.Metadata, "edit") == "layer-planning" || sourceTag == ecommerceStudioSource || sourceTag == "canvas-function-text-assist" || sourceTag == "canvas-detail-page")
 		if groupIndex == 0 && inlineVision {
 			mediaPolicy = providerMediaHydrationPolicy{imageOnly: true}
 			if input.Config.CapabilityConfig != nil && input.Config.CapabilityConfig.Text != nil {

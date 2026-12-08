@@ -69,8 +69,32 @@ function DurationCell({ milliseconds }: { milliseconds: number }) {
     );
 }
 
+function detectLogMediaExtension(url: string, kind: "image" | "video"): string {
+    const trimmed = url.trim();
+    const dataMatch = /^data:(image|video)\/([a-z0-9.+-]+)/i.exec(trimmed);
+    if (dataMatch) {
+        const sub = dataMatch[2].toLowerCase();
+        if (sub === "jpeg") return "jpg";
+        if (sub === "svg+xml") return "svg";
+        return sub;
+    }
+    try {
+        const pathname = new URL(trimmed, "https://example.invalid").pathname;
+        const extMatch = /\.([a-z0-9]{2,5})$/i.exec(pathname);
+        if (extMatch) {
+            const ext = extMatch[1].toLowerCase();
+            if (kind === "video" ? ["mp4", "webm", "mov"].includes(ext) : ["png", "jpg", "jpeg", "webp", "gif", "avif", "svg"].includes(ext)) {
+                return ext === "jpeg" ? "jpg" : ext;
+            }
+        }
+    } catch {
+        // fallback below
+    }
+    return kind === "video" ? "mp4" : "png";
+}
+
 export function downloadLogMedia(url: string, kind: "image" | "video") {
-    saveAs(url, `api-call-${kind}.${kind === "video" ? "mp4" : "png"}`);
+    saveAs(url, `api-call-${kind}.${detectLogMediaExtension(url, kind)}`);
 }
 
 function MediaResult({ log, onPreview, showDownload }: { log: ApiCallLog; onPreview: (log: ApiCallLog) => void; showDownload: boolean }) {

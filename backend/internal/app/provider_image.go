@@ -19,6 +19,22 @@ import (
 	"yingce/backend/internal/protocol"
 )
 
+func resolvedImageOutputFormat(input canvasGenerationInput) string {
+	for _, key := range []string{"outputFormat", "output_format"} {
+		raw, ok := input.Config.ImageParameters[key]
+		if !ok {
+			continue
+		}
+		if value := strings.ToLower(strings.TrimSpace(fmt.Sprint(raw))); value != "" && value != "auto" && value != "<nil>" {
+			return value
+		}
+	}
+	if imageParameterSupported(input.ImageCapability, "output_format") {
+		return "png"
+	}
+	return ""
+}
+
 func runImageTask(ctx context.Context, input canvasGenerationInput) (map[string]interface{}, error) {
 	if err := validateSeedream55Input(input); err != nil {
 		return nil, err
@@ -65,8 +81,8 @@ func runImageTask(ctx context.Context, input canvasGenerationInput) (map[string]
 		if responseFormat := configuredImageResponseFormat(input.ImageCapability); responseFormat != "" {
 			writeField(writer, "response_format", responseFormat)
 		}
-		if imageParameterSupported(input.ImageCapability, "output_format") {
-			writeField(writer, "output_format", "png")
+		if outputFormat := resolvedImageOutputFormat(input); outputFormat != "" {
+			writeField(writer, "output_format", outputFormat)
 		}
 		if imageTransparentBackgroundSupported(input.ImageCapability) && input.Config.TransparentBackground == "true" {
 			writeField(writer, "background", "transparent")
@@ -106,8 +122,8 @@ func runImageTask(ctx context.Context, input canvasGenerationInput) (map[string]
 		if responseFormat := configuredImageResponseFormat(input.ImageCapability); responseFormat != "" {
 			body["response_format"] = responseFormat
 		}
-		if imageParameterSupported(input.ImageCapability, "output_format") {
-			body["output_format"] = "png"
+		if outputFormat := resolvedImageOutputFormat(input); outputFormat != "" {
+			body["output_format"] = outputFormat
 		}
 		if imageTransparentBackgroundSupported(input.ImageCapability) && input.Config.TransparentBackground == "true" {
 			body["background"] = "transparent"

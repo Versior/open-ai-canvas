@@ -199,3 +199,54 @@ func TestOpenAIImageProtocolKeepsResolutionInSize(t *testing.T) {
 		}
 	}
 }
+
+func TestOpenAIImageProtocolOmitsUnsetOutputFormat(t *testing.T) {
+	allowLoopbackProviderTest(t)
+	adapter := imageParameterTestAdapter(t, "openai-images", "openai-image")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+			return
+		}
+		if _, exists := body["output_format"]; exists {
+			t.Errorf("unset outputFormat should be omitted, got %#v", body["output_format"])
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"data":[{"b64_json":"aGVsbG8="}]}`)
+	}))
+	defer server.Close()
+	input := canvasGenerationInput{
+		Mode:   "image",
+		Prompt: "a minimalist ceramic vase",
+		Config: providerConfig{
+			Model:         "gpt-image-2.6",
+			InterfaceType: "openai-image",
+			BaseURL:       server.URL,
+			APIKey:        "test-key",
+		},
+	}
+	if _, err := runProtocolAdapterTask(context.Background(), input, adapter); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestResolvedImageOutputFormatHonorsExplicitSelection(t *testing.T) {
+	got := resolvedImageOutputFormat(canvasGenerationInput{
+		Config: providerConfig{ImageParameters: map[string]any{"outputFormat": "gif"}},
+		ImageCapability: &ImageCapabilityConfig{
+			OutputFormat: ParameterSupport{Supported: true},
+		},
+	})
+	if got != "gif" {
+		t.Fatalf("resolvedImageOutputFormat = %q, want gif", got)
+	}
+	fallback := resolvedImageOutputFormat(canvasGenerationInput{
+		ImageCapability: &ImageCapabilityConfig{
+			OutputFormat: ParameterSupport{Supported: true},
+		},
+	})
+	if fallback != "png" {
+		t.Fatalf("fallback resolvedImageOutputFormat = %q, want png", fallback)
+	}
+}

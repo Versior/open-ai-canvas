@@ -135,7 +135,7 @@ async function composedImageBlob(item: EcommerceExportItem): Promise<Blob> {
 }
 
 const safeName = (value: string) => value.replace(/[\\/:*?"<>|\x00-\x1f]/g, "-").slice(0, 64) || "商品";
-const imageExtension = (blob: Blob) => (blob.type === "image/jpeg" ? "jpg" : blob.type === "image/webp" ? "webp" : "png");
+const imageExtension = (blob: Blob) => (blob.type === "image/jpeg" ? "jpg" : blob.type === "image/webp" ? "webp" : blob.type === "image/gif" ? "gif" : "png");
 
 export async function downloadEcommerceImage(item: EcommerceExportItem) {
     const blob = await composedImageBlob(item);

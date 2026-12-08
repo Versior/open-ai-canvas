@@ -969,11 +969,23 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
                   )
                 : null;
         const videoRequest = kind === "video" && videoProfile ? normalizeVideoValue(videoProfile, { seconds, ratio, resolution: videoQuality }, resolveModelRequestConfig(config, selectedModel).interfaceType) : null;
+        const parsedImageParameters = imageRequest?.imageParameters
+            ? (() => {
+                  try {
+                      const parsed = JSON.parse(imageRequest.imageParameters);
+                      return parsed && typeof parsed === "object" && !Array.isArray(parsed) && Object.keys(parsed).length > 0 ? parsed : undefined;
+                  } catch {
+                      return undefined;
+                  }
+              })()
+            : undefined;
         const parameters: Record<string, unknown> = imageRequest
             ? {
                   ...(imageProfile?.size.parameter !== "none" ? { size: imageRequest.size } : {}),
                   ...(imageRequest.quality && !["auto", "any"].includes(imageRequest.quality.toLowerCase()) ? { quality: imageRequest.quality } : {}),
                   ...(imageRequest.imageResolution && !["auto", "any"].includes(imageRequest.imageResolution.toLowerCase()) ? { imageResolution: imageRequest.imageResolution } : {}),
+                  ...(imageProfile?.transparentBackground.supported && imageRequest.transparentBackground === "true" ? { transparentBackground: "true" } : {}),
+                  ...(parsedImageParameters ? { imageParameters: parsedImageParameters } : {}),
               }
             : {
                   ...(videoProfile?.durationSupported !== false ? { seconds: Number(videoRequest?.seconds || seconds) } : {}),
@@ -985,7 +997,16 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
         const generationConfig = {
             ...composerConfig,
             model: selectedModel,
-            ...(imageRequest ? { imageModel: selectedModel, size: imageRequest.size, quality: imageRequest.quality, imageResolution: imageRequest.imageResolution } : {}),
+            ...(imageRequest
+                ? {
+                      imageModel: selectedModel,
+                      size: imageRequest.size,
+                      quality: imageRequest.quality,
+                      imageResolution: imageRequest.imageResolution,
+                      imageParameters: imageRequest.imageParameters,
+                      transparentBackground: imageRequest.transparentBackground,
+                  }
+                : {}),
             ...(videoRequest ? { videoModel: selectedModel, size: videoRequest.ratio, videoSeconds: videoRequest.seconds, vquality: videoRequest.resolution.replace(/p$/i, "") } : {}),
         };
         const readyReferences = references.filter((reference) => reference.resourceId);

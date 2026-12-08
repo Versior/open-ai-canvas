@@ -364,7 +364,7 @@ export function mergedImageCapabilityConfig(config: AiConfig, selected: string):
 // 切换模型后初始化图片参数为该模型能力默认值，避免旧参数在目标模型族不兼容导致无法切换。
 export function defaultImageParamsForModel(config: AiConfig, model: string): Pick<AiConfig, "size" | "imageResolution" | "quality" | "transparentBackground" | "imageParameters"> {
     const image = modelCapabilityConfigFor(config, model).image;
-    if (!image) return { size: "1:1", imageResolution: "auto", quality: "auto", transparentBackground: "false" };
+    if (!image) return { size: "1:1", imageResolution: "auto", quality: "auto", transparentBackground: "false", imageParameters: "{}" };
     const sizeValues = image.size.values.filter((value) => value !== "*");
     const sizeDefault = image.size.default !== "*" && image.size.default ? image.size.default : sizeValues[0] || "1:1";
     return {

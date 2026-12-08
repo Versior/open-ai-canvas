@@ -2714,6 +2714,7 @@ function CanvasViewportPage() {
                         onConnect={(sourceId) => connectNodes({ nodeId: sourceId, handleType: "source" }, contentNode.id)}
                         onTarget={(id) => updateNodeMetadataFromContent(contentNode.id, { [targetField]: id })}
                         onSubject={(subject) => updateNodeMetadataFromContent(contentNode.id, { transferSubject: subject })}
+                        onPatch={(patch) => updateNodeMetadataFromContent(contentNode.id, patch)}
                         onSettingsChange={(patch) => updateRegionSettings(contentNode.id, patch)}
                         onPick={(library) => pickCast(contentNode, library)}
                         onOpen={(session) => {

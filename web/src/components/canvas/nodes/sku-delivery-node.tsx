@@ -1,4 +1,5 @@
 import { DEFAULT_SKU_DELIVERY, SKU_FORMATS, type SkuDeliverySettings } from "@/lib/canvas/sku-delivery";
+import { isFashionOriginal } from "@/lib/canvas/fashion-batch";
 import { getActiveUserScope } from "@/lib/user-scope";
 import { exportSkuDelivery } from "@/services/canvas-sku-delivery";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
@@ -10,7 +11,7 @@ import { FunctionCard, FunctionSource } from "./function-card";
 export function SkuDeliveryNodeContent({ node, contentReadOnly }: { node: CanvasNodeData; contentReadOnly?: boolean }) {
     const { updateMetadata } = useCanvasNodeActions();
     const inputs = useNodeInputs(node.id);
-    const input = inputs.length === 1 && inputs[0].type === CanvasNodeType.Image ? inputs[0] : undefined;
+    const input = inputs.length === 1 && isFashionOriginal(inputs[0]) ? inputs[0] : undefined;
     const key = input?.metadata?.storageKey;
     const settings = node.metadata?.skuDelivery ?? DEFAULT_SKU_DELIVERY;
     const readOnly = Boolean(contentReadOnly || node.metadata?.locked || !updateMetadata);

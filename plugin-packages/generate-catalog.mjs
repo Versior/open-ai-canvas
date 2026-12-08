@@ -104,7 +104,7 @@ add(naonaoVideoSpec({ ref, omit, coalesce, map, filter, eq, gt, lte, len, condit
 
 add({
   id: "openai-images", providerId: "openai-image", name: "OpenAI Images", vendor: "OpenAI", capability: "image",
-  version: "2.2.3",
+  version: "2.2.4",
   baseUrl: "https://api.openai.com", auth: bearer,
   params: imageParams.map((parameter) => parameter[0] === "resolution"
     ? ["resolution", "string", false, "size", "仅用于宿主选择像素尺寸与计价，不发送独立 resolution 字段。"]
@@ -140,7 +140,7 @@ add({
         ref("request.providerOptions.openai-image.background"),
         conditional(eq(ref("request.extra.transparentBackground"), "true"), "transparent", null)
       )),
-      output_format: omit(coalesce(ref("request.providerOptions.openai-image.output_format"), "png")),
+      output_format: omit(ref("request.providerOptions.openai-image.output_format")),
       output_compression: omit(ref("request.providerOptions.openai-image.output_compression")),
       moderation: omit(ref("request.providerOptions.openai-image.moderation")),
       response_format: omit(ref("request.providerOptions.openai-image.response_format")),

@@ -34,6 +34,7 @@ export type StudioOptions = {
     brief?: string;
     heroLanguage?: StudioHeroLanguage;
     heroPlatform?: StudioHeroPlatform;
+    detailScreenCount?: number;
     meshStyle?: StudioMeshStyle;
     count?: number;
     views?: StudioView[];

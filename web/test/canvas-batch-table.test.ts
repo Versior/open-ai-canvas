@@ -57,8 +57,16 @@ describe("batch creation table", () => {
         expect(batchGenerationRows(source, nodes, [])).toEqual([]);
         expect(batchGenerationRows(source, [source, output], [row.id])).toEqual([]);
         expect(batchRowReady({ ...row, enabled: false }, table, new Map(nodes.map((node) => [node.id, node])))).toBe(false);
-        expect(batchGenerationRows(source, nodes.map((node) => node.id === input.id ? { ...node, type: CanvasNodeType.Video } : node), [row.id])).toEqual([]);
-        source.metadata!.generationBatches = [{ id: "batch", projectId: "project", sourceNodeId: source.id, mode: "batch_image", status: "running", createdAt: "", updatedAt: "", items: [{ id: "item", rowId: row.id, nodeId: output.id, retryCount: 0, status: "running" }] }];
+        expect(
+            batchGenerationRows(
+                source,
+                nodes.map((node) => (node.id === input.id ? { ...node, type: CanvasNodeType.Video } : node)),
+                [row.id],
+            ),
+        ).toEqual([]);
+        source.metadata!.generationBatches = [
+            { id: "batch", projectId: "project", sourceNodeId: source.id, mode: "batch_image", status: "running", createdAt: "", updatedAt: "", items: [{ id: "item", rowId: row.id, nodeId: output.id, retryCount: 0, status: "running" }] },
+        ];
         expect(batchGenerationRows(source, nodes, [row.id])).toEqual([]);
     });
 
@@ -151,7 +159,17 @@ describe("batch creation table", () => {
         expect(node.title).toBe("批量创作表");
         expect(node.width).toBe(1280);
         expect(node.height).toBe(560);
-        expect(node.metadata?.batchTable).toEqual({ operation: "try_on", concurrency: 10, referenceMode: "cells", referenceColumns: [{ id: "reference-1", label: "参考图 1" }, { id: "reference-2", label: "参考图 2" }, { id: "reference-3", label: "参考图 3" }], rows: [] });
+        expect(node.metadata?.batchTable).toEqual({
+            operation: "try_on",
+            concurrency: 10,
+            referenceMode: "cells",
+            referenceColumns: [
+                { id: "reference-1", label: "参考图 1" },
+                { id: "reference-2", label: "参考图 2" },
+                { id: "reference-3", label: "参考图 3" },
+            ],
+            rows: [],
+        });
     });
 
     test("promotes the previous 900-wide default without touching resized tables", () => {
@@ -242,5 +260,19 @@ describe("batch creation table", () => {
         const table = { operation: "creative" as const, concurrency: 10, globalPrompt: " 全局覆盖 ", rows: [{ id: "row-1", enabled: true, inputNodeIds: ["a"], prompt: "行提示词" }] };
         expect(batchPromptForRow(table, table.rows[0])).toBe("全局覆盖");
         expect(batchPromptForRow({ ...table, globalPrompt: "   " }, table.rows[0])).toBe("行提示词");
+    });
+
+    test("honors globalPrompt alongside productLock in product mode", () => {
+        const table = {
+            operation: "product" as const,
+            concurrency: 10,
+            productLock: "陶瓷杯本体保持原色",
+            globalPrompt: "极简自然光桌面主图",
+            rows: [{ id: "row-1", enabled: true, inputNodeIds: ["a"], prompt: "默认商品配方" }],
+        };
+        const result = batchPromptForRow(table, table.rows[0]);
+        expect(result).toContain("陶瓷杯本体保持原色");
+        expect(result).toContain("极简自然光桌面主图");
+        expect(result).not.toContain("默认商品配方");
     });
 });

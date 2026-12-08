@@ -323,15 +323,29 @@ export function useCanvasNodeEditor({ config, canvasId, canvasTitle, domainProje
                 return;
             }
             const now = new Date();
-            const items = targets.map((node) => ({ node, fileName: buildCanvasMediaDownloadFileName(canvasTitle, node, now) }));
+            const items = targets.map((node) => {
+                const fileName = buildCanvasMediaDownloadFileName(canvasTitle, node, now);
+                const targetFormat = preferredImageDownloadFormat(node);
+                const currentExtension = canvasMediaFileExtension(node);
+                const needsConversion = Boolean(targetFormat && currentExtension !== targetFormat && currentExtension !== (targetFormat === "jpeg" ? "jpg" : targetFormat));
+                return { node, fileName, targetFormat: needsConversion ? targetFormat : undefined };
+            });
             const resolved = await Promise.allSettled(
-                items.map(({ node, fileName }) =>
-                    resolveBrowserMediaDownloadHref({
-                        storageKey: node.metadata?.storageKey?.trim(),
-                        url: node.metadata?.content?.trim(),
-                        fileName,
-                    }),
-                ),
+                items.map(async ({ node, fileName, targetFormat }) => {
+                    const storageKey = node.metadata?.storageKey?.trim();
+                    const url = node.metadata?.content?.trim();
+                    if (targetFormat === "jpeg" && storageKey) {
+                        const resourceId = resourceIdFromStorageKey(storageKey);
+                        if (resourceId) {
+                            return { kind: "href" as const, href: `${resourceFileUrl(resourceId)}?format=jpeg`, fileName: withFileExtension(fileName, "jpg") };
+                        }
+                    }
+                    if (targetFormat) {
+                        return { kind: "convert" as const, storageKey, url, fileName, format: targetFormat };
+                    }
+                    const href = await resolveBrowserMediaDownloadHref({ storageKey, url, fileName });
+                    return { kind: "href" as const, href, fileName };
+                }),
             );
             let started = 0;
             const failures: string[] = [];
@@ -341,7 +355,24 @@ export function useCanvasNodeEditor({ config, canvasId, canvasTitle, domainProje
                     continue;
                 }
                 if (started > 0) await new Promise((resolve) => window.setTimeout(resolve, BATCH_DOWNLOAD_INTERVAL_MS));
-                startBrowserDownload(result.value, items[index].fileName);
+                if (result.value.kind === "convert") {
+                    try {
+                        await downloadImageConvertedToFormat({
+                            storageKey: result.value.storageKey,
+                            url: result.value.url,
+                            fileName: result.value.fileName,
+                            format: result.value.format,
+                        });
+                    } catch {
+                        await downloadBrowserMedia({
+                            storageKey: result.value.storageKey,
+                            url: result.value.url,
+                            fileName: result.value.fileName,
+                        });
+                    }
+                } else {
+                    startBrowserDownload(result.value.href, result.value.fileName);
+                }
                 started += 1;
             }
             const skipped = nodes.length - targets.length;

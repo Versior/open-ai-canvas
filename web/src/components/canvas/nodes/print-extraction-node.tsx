@@ -9,6 +9,7 @@ import { rasterBlobSource } from "@/lib/image-raster";
 import { downloadName } from "@/lib/media-package";
 import { getActiveUserScope } from "@/lib/user-scope";
 import { extractPrintPNG, FULL_PRINT_CROP, printExtractionSignature, printSourceKey, type PrintExtractionSettings } from "@/lib/canvas/print-extraction";
+import { isFashionOriginal } from "@/lib/canvas/fashion-batch";
 import { resourceFileUrl, resourceStorageKey, uploadResourceFile } from "@/services/api/resources";
 import { resolveProcessableImageSource } from "@/services/canvas-original-image";
 import { downloadBrowserMedia, startBrowserDownload } from "@/services/browser-download";
@@ -21,7 +22,7 @@ type Preview = ReturnType<typeof rasterBlobSource> & Awaited<ReturnType<typeof e
 
 export function PrintExtractionNodeContent({ node, contentReadOnly, executionControl }: Item) {
     const inputs = useNodeInputs(node.id);
-    const input = inputs.length === 1 && inputs[0].type === CanvasNodeType.Image ? inputs[0] : undefined;
+    const input = inputs.length === 1 && isFashionOriginal(inputs[0]) ? inputs[0] : undefined;
     const { updateMetadata } = useCanvasNodeActions();
     const { content, storageKey } = input?.metadata || {};
     const source = useMemo(() => printSourceKey(input?.id || "", storageKey, content), [input?.id, storageKey, content]);

@@ -76,6 +76,7 @@ import { extractVideoAudio, trimVideoSegment } from "@/lib/canvas/canvas-video-s
 import { generationErrorMessage } from "@/lib/generation-error";
 import { currentGenerationBatchLimit } from "@/lib/generation-batch-limit";
 import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
+import { preserveImageSettings } from "@/lib/media-settings";
 import { defaultImageParamsForModel } from "@/lib/model-selection";
 import { navigateToSettings } from "@/lib/settings-navigation";
 import { storeGeneratedVideo } from "@/services/api/video";
@@ -991,12 +992,39 @@ export function useCanvasMediaTools({
             let prompt = rawPrompt;
             if (!composed) {
                 const targetBg = await detectTransparentBackgroundNode(node);
-                const bgPlan = resolvePairedBackgroundPreservation({
+                const modelSupportsTransparent = Boolean(modelCapabilityConfigFor(generationConfig, generationConfig.model).image?.transparentBackground.supported);
+                let bgPlan = resolvePairedBackgroundPreservation({
                     targetHasTransparentBackground: targetBg.transparent,
-                    modelSupportsTransparent: Boolean(modelCapabilityConfigFor(generationConfig, generationConfig.model).image?.transparentBackground.supported),
+                    modelSupportsTransparent,
                     explicitTransparentSetting: generationConfig.transparentBackground,
                     basePrompt: rawPrompt,
                 });
+                // 若弹窗已冻结计价/规格合同且自动开启透明底会导致规格指纹变化，则回退为白底铺垫而非触发提交冲突。
+                if (functionEdit && payload.requestSpec && bgPlan.transparentBackground === "true" && generationConfig.transparentBackground !== "true") {
+                    const candidateConfig: AiConfig = {
+                        ...generationConfig,
+                        transparentBackground: "true",
+                        imageParameters: syncTransparentImageParameters(generationConfig.imageParameters, "true"),
+                    };
+                    const probe = reviewRegionImageEdit({ ...currentEffectiveConfig(), ...localEditSettings(candidateConfig), imageModel: candidateConfig.model, taskWorkflowProvider: "model" as const }, paired ? 2 : 1, currentGenerationBatchLimit());
+                    let contractCompatible = false;
+                    if (probe.spec) {
+                        try {
+                            assertConfirmedImageRequestSpec(payload.requestSpec, probe.spec);
+                            contractCompatible = true;
+                        } catch {
+                            contractCompatible = false;
+                        }
+                    }
+                    if (!contractCompatible) {
+                        bgPlan = resolvePairedBackgroundPreservation({
+                            targetHasTransparentBackground: targetBg.transparent,
+                            modelSupportsTransparent: false,
+                            explicitTransparentSetting: generationConfig.transparentBackground,
+                            basePrompt: rawPrompt,
+                        });
+                    }
+                }
                 prompt = bgPlan.prompt;
                 generationConfig = {
                     ...generationConfig,
@@ -1077,6 +1105,9 @@ export function useCanvasMediaTools({
             targetIds.forEach((targetId) => startGenerationRequest(targetId, node.id, rootId, controller));
             const taskIds = new Map<string, string>();
             let representativeError: string | undefined;
+            let failureCount = 0;
+            let durableAckFailureCount = 0;
+            let successCount = 0;
             try {
                 await Promise.all(
                     targetIds.map(async (targetId) => {
@@ -1111,7 +1142,10 @@ export function useCanvasMediaTools({
                                         taskIds.set(targetId, task.id);
                                         bindGenerationTask(targetId, task);
                                     },
-                                    consumeTask: (task) => applyGenerationTaskResult(targetId, task),
+                                    consumeTask: async (task) => {
+                                        await applyGenerationTaskResult(targetId, task);
+                                        successCount += 1;
+                                    },
                                 },
                             );
                         } catch (error) {
@@ -1119,7 +1153,10 @@ export function useCanvasMediaTools({
                             const details = generationErrorMessage(error);
                             representativeError = details;
                             if (!isCanvasGenerationDurableAckError(error)) {
+                                failureCount += 1;
                                 setNodes((current) => current.map((item) => (item.id === targetId && item.metadata?.taskId === taskIds.get(targetId) ? { ...item, metadata: { ...item.metadata, status: NODE_STATUS_ERROR, errorDetails: details } } : item)));
+                            } else {
+                                durableAckFailureCount += 1;
                             }
                         } finally {
                             finishGenerationRequest(targetId, controller);
@@ -1141,12 +1178,10 @@ export function useCanvasMediaTools({
                     });
                     return;
                 }
-                const targets = nodesRef.current.filter((item) => targetIds.includes(item.id) && item.metadata?.taskId === taskIds.get(item.id) && (requestedCount === 1 || item.metadata?.batchRootId === rootId));
-                const hasSuccess = targets.some((item) => item.metadata?.status === NODE_STATUS_SUCCESS && item.metadata.assetId);
-                const failureCount = targets.filter((item) => item.metadata?.status === NODE_STATUS_ERROR).length;
+                const hasSuccess = successCount > 0;
                 if (failureCount > 0) {
                     message.error(hasSuccess ? translate("canvasPage.mediaTools.regionEditPartialFailed") : representativeError || translate("canvasPage.mediaTools.regionEditFailed"));
-                } else if (representativeError && targets.length) {
+                } else if (representativeError && durableAckFailureCount > 0) {
                     message.warning(representativeError);
                 }
                 setNodes((current) =>
@@ -1204,7 +1239,7 @@ export function useCanvasMediaTools({
                 message.warning("当前所选图片模型不支持双图参考，请换用支持多图的图片模型");
                 return;
             }
-            const requestedCount = Math.max(1, Math.min(15, Number(owner.metadata?.count) || 1));
+            const requestedCount = Math.max(1, Math.min(currentGenerationBatchLimit(), Math.floor(Number(owner.metadata?.count)) || 1));
             const rawPrompt = transfer
                 ? `万物迁移：图1是目标底图，图2是来源图。请精准识别图2中的「${subject}」，将其自然无缝地迁移融合到图1中的合理位置（如人物穿戴、桌面摆放或场景主体位）。严格保留图1原有底图场景、人物身份、姿态与背景不变，完整还原图2该物件的款式、图案、材质、颜色和细节，自动匹配图1的透视比例、遮挡关系、光影色温与自然阴影。严禁复制图2的背景或其他无关物体，严禁添加任何文字或水印。`
                 : "模特换装：图1是目标人物原图，图2是指定服装图。只将图1人物身上的对应服装完整替换为图2中的服装款式，严格保留图1人物的面部身份、发型、姿态、手部动作与原始背景，精准还原图2服装的版型、领口袖口结构、面料质感、花纹图案与颜色，自然处理肢体遮挡与衣物垂坠褶皱。严禁引入图2的人物或背景，严禁添加文字或水印。";
@@ -1222,15 +1257,32 @@ export function useCanvasMediaTools({
                     resolvedTargetRef = { id: payload.target.id, name: "target-white.png", type: "image/png", dataUrl: whiteDataUrl };
                 }
             }
+            const preservedSettings = selectedProfile
+                ? preserveImageSettings(
+                      selectedProfile,
+                      {
+                          size: owner.metadata?.size || modelDefaults.size,
+                          quality: owner.metadata?.quality || modelDefaults.quality,
+                          imageResolution: owner.metadata?.imageResolution || modelDefaults.imageResolution,
+                          imageParameters: syncTransparentImageParameters(owner.metadata?.imageParameters || "{}", bgPlan.transparentBackground),
+                          transparentBackground: bgPlan.transparentBackground,
+                          count: String(requestedCount),
+                      },
+                      resolveModelRequestConfig(baseConfig, selectedModel).interfaceType,
+                  )
+                : {
+                      size: owner.metadata?.size || modelDefaults.size,
+                      quality: owner.metadata?.quality || modelDefaults.quality,
+                      imageResolution: owner.metadata?.imageResolution || modelDefaults.imageResolution,
+                      imageParameters: syncTransparentImageParameters(owner.metadata?.imageParameters || "{}", bgPlan.transparentBackground),
+                      transparentBackground: bgPlan.transparentBackground,
+                      count: String(requestedCount),
+                  };
             const generationConfig = {
                 ...baseConfig,
                 model: selectedModel,
                 imageModel: selectedModel,
-                quality: owner.metadata?.quality || modelDefaults.quality,
-                imageResolution: owner.metadata?.imageResolution || modelDefaults.imageResolution,
-                imageParameters: syncTransparentImageParameters(owner.metadata?.imageParameters || "{}", bgPlan.transparentBackground),
-                transparentBackground: bgPlan.transparentBackground,
-                size: owner.metadata?.size || modelDefaults.size,
+                ...preservedSettings,
                 count: String(requestedCount),
             };
             if (!isAiConfigReady(generationConfig, generationConfig.model)) {
@@ -1244,6 +1296,8 @@ export function useCanvasMediaTools({
             const generationMetadata = {
                 ...buildImageGenerationMetadata("edit", generationConfig, requestedCount, referenceImages),
                 ...(transfer ? { transferNodeId: owner.id } : { tryOnNodeId: owner.id }),
+                functionResultKind: transfer ? ("object-transfer" as const) : ("model-try-on" as const),
+                manualTitle: true,
                 hidePrompt: true,
             };
             const titleBase = transfer ? `万物迁移 · ${subject.slice(0, 18)}` : "模特换装";
@@ -1313,6 +1367,25 @@ export function useCanvasMediaTools({
                                     config: { ...generationConfig, count: "1" },
                                     referenceImages,
                                     signal: controller.signal,
+                                    beforeTaskCreate: () => {
+                                        const liveById = new Map(nodesRef.current.map((item) => [item.id, item]));
+                                        const liveOwner = liveById.get(owner.id);
+                                        const liveTarget = liveById.get(payload.target.id);
+                                        const liveSource = liveById.get(payload.source.id);
+                                        const liveEdges = connectionsRef.current;
+                                        const stillWired = (sourceId: string) => liveEdges.some((edge) => edge.fromNodeId === sourceId && edge.toNodeId === owner.id);
+                                        if (
+                                            !liveOwner ||
+                                            !liveTarget ||
+                                            !liveSource ||
+                                            !stillWired(payload.target.id) ||
+                                            !stillWired(payload.source.id) ||
+                                            (liveTarget.metadata?.storageKey || liveTarget.metadata?.content) !== (payload.target.metadata?.storageKey || payload.target.metadata?.content) ||
+                                            (liveSource.metadata?.storageKey || liveSource.metadata?.content) !== (payload.source.metadata?.storageKey || payload.source.metadata?.content)
+                                        ) {
+                                            throw new Error("原图连线已变化，请确认已连接的原图后重试");
+                                        }
+                                    },
                                     metadata: {
                                         ...styleMetadata,
                                         sourceNodeId: payload.target.id,
@@ -1332,16 +1405,33 @@ export function useCanvasMediaTools({
                             if (controller.signal.aborted || isGenerationCanceled(error)) return;
                             const details = generationErrorMessage(error);
                             representativeError ||= details;
-                            setNodes((current) =>
-                                current.map((item) =>
-                                    item.id === targetId && (!taskIds.get(targetId) || item.metadata?.taskId === taskIds.get(targetId)) ? { ...item, metadata: { ...item.metadata, status: NODE_STATUS_ERROR, errorDetails: details } } : item,
-                                ),
-                            );
+                            if (!isCanvasGenerationDurableAckError(error)) {
+                                setNodes((current) =>
+                                    current.map((item) =>
+                                        item.id === targetId && (!taskIds.get(targetId) || item.metadata?.taskId === taskIds.get(targetId)) ? { ...item, metadata: { ...item.metadata, status: NODE_STATUS_ERROR, errorDetails: details } } : item,
+                                    ),
+                                );
+                            }
                         } finally {
                             finishGenerationRequest(targetId, controller);
                         }
                     }),
                 );
+                if (controller.signal.aborted) {
+                    setNodes((current) => {
+                        const cancelled = cancelIncompleteImageBatch(rootId, childIds, current, []);
+                        if (cancelled.removedIds.length) {
+                            const removed = new Set(cancelled.removedIds);
+                            setConnections((connections) => connections.filter((connection) => !removed.has(connection.fromNodeId) && !removed.has(connection.toNodeId)));
+                        }
+                        return cancelled.nodes.map((item) => {
+                            if (item.id !== rootId) return item;
+                            if (item.metadata?.content) return item;
+                            return { ...item, metadata: { ...item.metadata, status: NODE_STATUS_IDLE, errorDetails: undefined } };
+                        });
+                    });
+                    return;
+                }
                 if (representativeError) message.error(representativeError);
                 setNodes((current) => current.map((item) => (item.id === rootId && requestedCount > 1 ? reconcileImageBatchRoot(item, current) : item)));
             } finally {
@@ -1391,12 +1481,39 @@ export function useCanvasMediaTools({
                 navigateToSettings({ continueCreation: true });
                 return;
             }
-            const styleExecution = resolveImageEditStyle(node, payload.prompt.trim(), generationConfig);
+            let effectiveSource = source;
+            let rawEditPrompt = payload.prompt.trim();
+            if (!order?.removeBackground) {
+                const targetBg = await detectTransparentBackgroundNode(node);
+                const modelSupportsTransparent = Boolean(modelCapabilityConfigFor(generationConfig, generationConfig.model).image?.transparentBackground.supported);
+                const canAutoToggleTransparent = !order && modelSupportsTransparent;
+                const bgPlan = resolvePairedBackgroundPreservation({
+                    targetHasTransparentBackground: targetBg.transparent,
+                    modelSupportsTransparent: generationConfig.transparentBackground === "true" ? modelSupportsTransparent : canAutoToggleTransparent,
+                    explicitTransparentSetting: generationConfig.transparentBackground,
+                    basePrompt: rawEditPrompt,
+                });
+                rawEditPrompt = bgPlan.prompt;
+                if (canAutoToggleTransparent && bgPlan.transparentBackground === "true") {
+                    generationConfig = {
+                        ...generationConfig,
+                        transparentBackground: "true",
+                        imageParameters: syncTransparentImageParameters(generationConfig.imageParameters, "true"),
+                    };
+                }
+                if (bgPlan.flattenTargetToWhite && targetBg.blob) {
+                    const whiteDataUrl = await flattenTransparentBlobToWhiteDataUrl(targetBg.blob);
+                    if (whiteDataUrl) {
+                        effectiveSource = { id: node.id, name: "target-white.png", type: "image/png", dataUrl: whiteDataUrl };
+                    }
+                }
+            }
+            const styleExecution = resolveImageEditStyle(node, rawEditPrompt, generationConfig);
             if (!styleExecution) return;
             const { prompt, metadata: styleMetadata } = styleExecution;
             const childId = nanoid();
             const imageSpec = { width: node.width, height: node.height };
-            const generationMetadata = buildImageGenerationMetadata("edit", generationConfig, 1, [source]);
+            const generationMetadata = buildImageGenerationMetadata("edit", generationConfig, 1, [effectiveSource]);
             setImageEditNodeId(null);
             setRunningNodeId(childId);
             setNodes((current) => [
@@ -1425,7 +1542,7 @@ export function useCanvasMediaTools({
                         mode: "image",
                         prompt,
                         config: generationConfig,
-                        referenceImages: [source],
+                        referenceImages: [effectiveSource],
                         signal: controller.signal,
                         beforeTaskCreate: checkOrder,
                         metadata: { ...styleMetadata, sourceNodeId: node.id, ...(order?.removeBackground ? { edit: "remove-background", studioTool: "studio-cutout" } : { edit: order ? "image-edit" : "text" }) },

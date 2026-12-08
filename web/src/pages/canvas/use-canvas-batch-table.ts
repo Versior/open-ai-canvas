@@ -3,10 +3,25 @@ import { useCallback, useRef, useState, type Dispatch, type SetStateAction } fro
 import { App } from "antd";
 import { nanoid } from "nanoid";
 
-import { MAX_BATCH_REFERENCE_COLUMNS, batchGenerationRows, batchInputColumns, batchOutputNeedsReplacement, batchReferenceColumns, batchReferenceHandleId, batchTextInputColumns, insertBatchRow, createBatchRowsFromColumns, moveBatchReferenceCell, removeLastBatchReferenceColumn, reorderBatchReferenceColumns } from "@/lib/canvas/canvas-batch-table";
+import {
+    MAX_BATCH_REFERENCE_COLUMNS,
+    batchGenerationRows,
+    batchInputColumns,
+    batchOutputNeedsReplacement,
+    batchReferenceColumns,
+    batchReferenceHandleId,
+    batchTextInputColumns,
+    insertBatchRow,
+    createBatchRowsFromColumns,
+    moveBatchReferenceCell,
+    removeLastBatchReferenceColumn,
+    reorderBatchReferenceColumns,
+} from "@/lib/canvas/canvas-batch-table";
 import { reconcileBatchCellConnections } from "@/lib/canvas/canvas-batch-references";
 import { patchCanvasBatchTableData, prepareCanvasBatchTableGeneration, type CanvasBatchGenerationTarget } from "@/lib/canvas/canvas-batch-table-state";
 import { currentEffectiveConfig, normalizeModelOptionValue, useEffectiveConfig, type AiConfig } from "@/stores/use-config-store";
+import { currentGenerationBatchLimit } from "@/lib/generation-batch-limit";
+import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
 import { batchImageNeeds, batchImageSettings } from "@/lib/canvas/commerce-image-edits.mjs";
 import { batchImageDefaults, batchImageModelIssue, reviewBatchImageSettings } from "@/lib/canvas/canvas-batch-image-model";
 import { CanvasNodeType, type CanvasBatchRow, type CanvasBatchTableData, type CanvasConnection, type CanvasGenerationBatchMode, type CanvasNodeData } from "@/types/canvas";
@@ -43,12 +58,14 @@ type PendingBatchGen = {
 };
 
 async function verifyFailedBatchTasks(replacement: FailedBatchRow, projectId: string) {
-    const tasks = await Promise.all(replacement.tasks.map(async (reference) => {
-        const task = await queryGenerationTask(reference.id);
-        if (!task || task.id !== reference.id || (task.projectId && task.projectId !== projectId) || (task.clientContext?.nodeId && task.clientContext.nodeId !== reference.nodeId)) throw new Error("原任务已变化，请在任务详情核对");
-        if (task.status !== "failed" || task.canRecoverMedia || task.mediaStage || task.stage === "submission_unknown" || task.errorCode === "provider_submission_unknown") throw new Error("请先在任务详情核对原结果或完成恢复");
-        return task;
-    }));
+    const tasks = await Promise.all(
+        replacement.tasks.map(async (reference) => {
+            const task = await queryGenerationTask(reference.id);
+            if (!task || task.id !== reference.id || (task.projectId && task.projectId !== projectId) || (task.clientContext?.nodeId && task.clientContext.nodeId !== reference.nodeId)) throw new Error("原任务已变化，请在任务详情核对");
+            if (task.status !== "failed" || task.canRecoverMedia || task.mediaStage || task.stage === "submission_unknown" || task.errorCode === "provider_submission_unknown") throw new Error("请先在任务详情核对原结果或完成恢复");
+            return task;
+        }),
+    );
     return tasks.some((task) => task.billing && ["uncertain", "reserved", "running"].includes(task.billing.status));
 }
 
@@ -293,11 +310,13 @@ export function useCanvasBatchTable({ projectId, nodesRef, connectionsRef, asset
             const pending = { nodeId, rows, needs, concurrency: table.concurrency, tableSnapshot: JSON.stringify(table), requestedRowIds, initialSettings: settings, initialCameraControl: table.generationSettings?.cameraControl, replacement };
             if (replacement) {
                 const userScope = getActiveUserScope();
-                return verifyFailedBatchTasks(replacement, projectId).then((previousBillingUncertain) => {
-                    if (dialogRequest.current === request && getActiveUserScope() === userScope) setBatchGenDialog({ open: true, pending: { ...pending, replacement, previousBillingUncertain } });
-                }).catch((error) => {
-                    if (dialogRequest.current === request && getActiveUserScope() === userScope) message.error(error instanceof Error ? error.message : "无法核对原任务");
-                });
+                return verifyFailedBatchTasks(replacement, projectId)
+                    .then((previousBillingUncertain) => {
+                        if (dialogRequest.current === request && getActiveUserScope() === userScope) setBatchGenDialog({ open: true, pending: { ...pending, replacement, previousBillingUncertain } });
+                    })
+                    .catch((error) => {
+                        if (dialogRequest.current === request && getActiveUserScope() === userScope) message.error(error instanceof Error ? error.message : "无法核对原任务");
+                    });
             }
             const countPerRow = batchRowsOwnImageCount(sourceNode.type) ? "1" : settings.count;
             const review = reviewBatchImageOrder({ ...config, ...settings, count: countPerRow, taskWorkflowProvider: "model" }, needs);
@@ -403,24 +422,31 @@ export function useCanvasBatchTable({ projectId, nodesRef, connectionsRef, asset
 
             const config = currentEffectiveConfig();
             const needs = batchImageNeeds(workingNode.type, rows);
-            const rawStored =
-                mergedTable.generationSettings ||
-                (mergedTable.studioOptions
-                    ? {
-                          model: mergedTable.studioOptions.model,
-                          imageModel: mergedTable.studioOptions.imageModel,
-                          imageResolution: mergedTable.studioOptions.imageResolution,
-                          imageParameters: mergedTable.studioOptions.imageParameters,
-                          quality: mergedTable.studioOptions.quality,
-                          size: mergedTable.studioOptions.size,
-                          transparentBackground: mergedTable.studioOptions.transparentBackground,
-                          count: mergedTable.studioOptions.count === undefined ? undefined : String(mergedTable.studioOptions.count),
-                      }
-                    : undefined);
-            const stored = stripUndefinedSettings(rawStored);
+            const studioStored = mergedTable.studioOptions
+                ? {
+                      model: mergedTable.studioOptions.model,
+                      imageModel: mergedTable.studioOptions.imageModel,
+                      imageResolution: mergedTable.studioOptions.imageResolution,
+                      imageParameters: mergedTable.studioOptions.imageParameters,
+                      quality: mergedTable.studioOptions.quality,
+                      size: mergedTable.studioOptions.size,
+                      transparentBackground: mergedTable.studioOptions.transparentBackground,
+                      count: mergedTable.studioOptions.count === undefined ? undefined : String(mergedTable.studioOptions.count),
+                  }
+                : undefined;
+            const stored = {
+                ...stripUndefinedSettings(studioStored),
+                ...stripUndefinedSettings(mergedTable.generationSettings),
+            };
 
             const model = normalizeModelOptionValue(stored.imageModel || stored.model || config.imageModel || config.model, config.channels);
-            const normalizedDefaults = batchImageDefaults(config, model, needs.transparent, { ...stored, count: "1" });
+            const selectedProfile = modelCapabilityConfigFor(config, model).image;
+            if (!selectedProfile) {
+                message.warning(batchImageModelIssue(config, model, needs) || "请在节点面板选择有效的图片模型");
+                return false;
+            }
+            const countPerRow = batchRowsOwnImageCount(workingNode.type) ? "1" : String(Math.max(1, Math.min(currentGenerationBatchLimit(), Math.floor(Number(stored.count ?? "1")) || 1)));
+            const normalizedDefaults = batchImageDefaults(config, model, needs.transparent, { ...stored, count: countPerRow });
             const normalizedSettings = batchImageSettings(
                 {
                     ...normalizedDefaults,
@@ -429,7 +455,7 @@ export function useCanvasBatchTable({ projectId, nodesRef, connectionsRef, asset
                     imageResolution: normalizedDefaults.imageResolution ?? "",
                     imageParameters: normalizedDefaults.imageParameters || "{}",
                     transparentBackground: needs.transparent ? "true" : normalizedDefaults.transparentBackground === "true" ? "true" : "false",
-                    count: "1",
+                    count: countPerRow,
                 },
                 model,
                 needs.transparent,
@@ -472,7 +498,7 @@ export function useCanvasBatchTable({ projectId, nodesRef, connectionsRef, asset
                     sourceNodeId: nodeId,
                     rows,
                     config,
-                    settings: { ...normalizedSettings, spec },
+                    settings: { ...normalizedSettings, spec, cameraControl: mergedTable.generationSettings?.cameraControl },
                     assets,
                 });
             } catch (error) {

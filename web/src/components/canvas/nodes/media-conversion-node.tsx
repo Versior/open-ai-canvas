@@ -131,10 +131,11 @@ function EditableConversion({ node }: { node: CanvasNodeData }) {
     }, [state.resultStorageKey]);
 
     useEffect(() => {
-        if ((!updateNode && !updateMetadata) || !currentFingerprint || state.status !== "completed" || state.sourceFingerprint === currentFingerprint) return;
+        if ((!updateNode && !updateMetadata) || state.status !== "completed") return;
+        if (currentFingerprint && state.sourceFingerprint === currentFingerprint) return;
         const markStale = (current: MediaConversionNodeState | undefined) => {
             if (!current || current.status !== "completed") return current;
-            if (current.sourceFingerprint === currentFingerprint) return current;
+            if (currentFingerprint && current.sourceFingerprint === currentFingerprint) return current;
             return { ...current, status: "stale" as const, updatedAt: new Date().toISOString() };
         };
         // 用最新 metadata 判状态，避免异步 stale 写入覆盖正在 processing 的结果。
@@ -402,7 +403,13 @@ function EditableConversion({ node }: { node: CanvasNodeData }) {
                         结果
                     </button>
                     {state.resultStorageKey && (
-                        <CanvasFileDownload key={state.resultStorageKey} filename={`${node.title || "转换结果"}-${state.operation}.png`} label="下载转换结果" disabled={running} makeFile={() => readCanvasOriginalBlob(state.resultStorageKey!)} />
+                        <CanvasFileDownload
+                            key={state.resultStorageKey}
+                            filename={`${node.title || "转换结果"}-${state.operation}.${resultUrl.startsWith("data:image/jpeg") ? "jpg" : resultUrl.startsWith("data:image/webp") ? "webp" : resultUrl.startsWith("data:image/gif") ? "gif" : "png"}`}
+                            label="下载转换结果"
+                            disabled={running}
+                            makeFile={() => readCanvasOriginalBlob(state.resultStorageKey!)}
+                        />
                     )}
                 </div>
             )}
