@@ -1,7 +1,6 @@
 import { Button, Tooltip } from "antd";
-import { Box, Download, Images, LoaderCircle, Maximize2, PencilLine, RefreshCw, RotateCcw, Trash2, TriangleAlert } from "lucide-react";
+import { ArrowLeftRight, ArrowRight, Box, Download, Layers, LoaderCircle, Maximize2, PencilLine, RefreshCw, RotateCcw, Sparkles, Trash2, TriangleAlert } from "lucide-react";
 import { useEffect, useState, type CSSProperties } from "react";
-import { EmptyState } from "@/components/ui/product/empty-state";
 import { SegmentedControl } from "@/components/ui/base/segmented-control";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { cn } from "@/lib/utils";
@@ -11,8 +10,17 @@ import { ImageGenerationPack } from "@/components/image-pack/image-generation-pa
 import { ImagePackNoticeArtwork } from "@/components/image-pack/image-pack-notice-artwork";
 import { ImagePackProgress } from "@/components/image-pack/image-pack-progress";
 import { interiorImageUrl } from "./interior-models";
+import type { InteriorWorkspace } from "./interior-navigator";
 
 export type InteriorOutputTarget = { round: InteriorRound; item: InteriorRoundItem; output: InteriorImageRef; index: number };
+
+export type InteriorQuickStartPreset = {
+    workspace?: InteriorWorkspace;
+    modeKey?: string;
+    roomKeyword?: string;
+    styleKeyword?: string;
+    tip?: string;
+};
 
 type BoardProps = {
     document: InteriorProjectDocument;
@@ -28,6 +36,7 @@ type BoardProps = {
     onTo3D: (target: InteriorOutputTarget) => void;
     onReuse: (round: InteriorRound, styleKey?: string) => void;
     onDeleteRound: (round: InteriorRound) => void;
+    onQuickStart?: (preset: InteriorQuickStartPreset) => void;
 };
 
 function roundTime(value: string) {
@@ -44,17 +53,6 @@ function aspectOf(image: InteriorImageRef) {
     return image.width && image.height ? `${image.width} / ${image.height}` : "4 / 3";
 }
 
-/** 已经等了多久（每秒刷新）；图一般要几十秒，给个数让人知道还在跑。 */
-function Elapsed({ since }: { since: string }) {
-    const [now, setNow] = useState(() => Date.now());
-    useEffect(() => {
-        const timer = window.setInterval(() => setNow(Date.now()), 1000);
-        return () => window.clearInterval(timer);
-    }, []);
-    const seconds = Math.max(0, Math.floor((now - Date.parse(since)) / 1000));
-    return <span className="itd-card-elapsed">{`${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`}</span>;
-}
-
 type ItemProps = {
     round: InteriorRound;
     item: InteriorRoundItem;
@@ -64,7 +62,7 @@ type ItemProps = {
     onReuse: (round: InteriorRound, styleKey?: string) => void;
 };
 
-/** 还没出图的风格：生成中是带计时的占位，失败和查询中断给出原因和下一步。 */
+/** 还没出图的风格：生成中由外层 ImageGenerationPack 显示进度，失败和查询中断给出原因和下一步。 */
 function PendingCard({ round, item, stalled, busy, onRetryWatch, onReuse, index }: ItemProps & { index: number }) {
     const label = item.styleName || round.modeName;
     if (item.status === "failed") {
@@ -97,19 +95,129 @@ function PendingCard({ round, item, stalled, busy, onRetryWatch, onReuse, index 
         <div className="itd-card is-pending" role="status" aria-label={`${label}：生成中`}>
             <span className="itd-card-shimmer" aria-hidden />
             <span className="itd-card-badge">{round.count > 1 ? `${label} · ${index + 1}` : label}</span>
-            <span className="itd-card-progress">
-                <LoaderCircle className="size-4 motion-safe:animate-spin" aria-hidden />
-                生成中
-                <Elapsed since={round.createdAt} />
-            </span>
         </div>
     );
 }
 
-export function InteriorBoard({ document, stalled, busy, downloadingRound, onRetryWatch, onOpen, onDownload, onDownloadRound, onContinue, onTo3D, onReuse, onDeleteRound }: BoardProps) {
+const SHOWCASE_CASES: Array<{
+    id: string;
+    badge: string;
+    title: string;
+    desc: string;
+    image: string;
+    actionLabel: string;
+    preset: InteriorQuickStartPreset;
+}> = [
+    {
+        id: "rough",
+        badge: "最热门 · 毛坯蜕变",
+        title: "毛坯房秒出精装效果图",
+        desc: "严格保留原有梁柱、窗洞与采光透视，一次性输出多风格硬软装方案。",
+        image: "/images/create-showcase/yc-interior.webp",
+        actionLabel: "套用毛坯精装",
+        preset: { modeKey: "rough-to-finished", roomKeyword: "客厅", styleKeyword: "奶油", tip: "已选好「毛坯出精装 · 客厅」，在左侧上传毛坯图即可出图" },
+    },
+    {
+        id: "redesign",
+        badge: "实景翻新 · 换风格",
+        title: "旧房实景焕新与多风格对比",
+        desc: "无需重拍，直传实景照片即可对比侘寂、意式极简、法式轻奢等真实落地方案。",
+        image: "/welcome/workbench-interior-v2.jpg",
+        actionLabel: "套用实景翻新",
+        preset: { modeKey: "style-redesign", roomKeyword: "客厅", styleKeyword: "现代", tip: "已选好「实景换风格」，在左侧上传房间照片即可多风格对比" },
+    },
+    {
+        id: "3d-materials",
+        badge: "全案深化 · 3D 与选材",
+        title: "户型图 3D 漫游与石材排板",
+        desc: "上传户型图自动核对结构并生成可漫游 3D 空间，或配置奢石对纹排板直出预算。",
+        image: "/images/create-showcase/yc-interior-raw.webp",
+        actionLabel: "进入 3D 模型",
+        preset: { workspace: "scene" },
+    },
+];
+
+function InteriorEmptyShowcase({ onQuickStart }: { onQuickStart?: (preset: InteriorQuickStartPreset) => void }) {
+    return (
+        <div className="itd-showcase" aria-label="室内设计案例展厅">
+            <div className="itd-showcase-hero">
+                <div className="itd-showcase-copy">
+                    <span className="itd-showcase-eyebrow">
+                        <Sparkles className="size-3.5" aria-hidden />
+                        AI 建筑与室内设计工坊
+                    </span>
+                    <h2>从毛坯实景到全案落地的沉浸式设计流</h2>
+                    <p>左侧三步完成设置，或点击下方案例一键带入配置。拖动右侧滑块体验毛坯房到暖调精装的真实结构还原。</p>
+                    <ol className="itd-flow-strip" aria-label="出图流程">
+                        <li>
+                            <span>01</span>
+                            <div>
+                                <strong>选方式传原图</strong>
+                                <small>支持毛坯、实景、线稿与 Ctrl+V 粘贴</small>
+                            </div>
+                        </li>
+                        <li>
+                            <span>02</span>
+                            <div>
+                                <strong>定空间比风格</strong>
+                                <small>一次勾选多风格并排对比决策</small>
+                            </div>
+                        </li>
+                        <li>
+                            <span>03</span>
+                            <div>
+                                <strong>精修或转 3D</strong>
+                                <small>大图滑动对比、局部微调或建 3D 漫游</small>
+                            </div>
+                        </li>
+                    </ol>
+                    <div className="itd-showcase-hero-actions">
+                        <Button type="primary" icon={<Sparkles className="size-4" />} onClick={() => onQuickStart?.({ modeKey: "rough-to-finished", roomKeyword: "客厅", styleKeyword: "奶油" })}>
+                            毛坯出图快速开始
+                        </Button>
+                        <Button icon={<Box className="size-4" />} onClick={() => onQuickStart?.({ workspace: "scene" })}>
+                            3D 空间建模
+                        </Button>
+                        <Button icon={<Layers className="size-4" />} onClick={() => onQuickStart?.({ workspace: "materials" })}>
+                            石材选材排板
+                        </Button>
+                    </div>
+                </div>
+                <div className="itd-showcase-compare-wrap">
+                    <CompareStage before="/images/create-showcase/yc-interior-raw.webp" after="/images/create-showcase/yc-interior.webp" beforeLabel="毛坯原图" afterLabel="AI 精装效果" initialSplit={44} />
+                    <span className="itd-showcase-compare-hint">左右拖动中央手柄，感受结构零偏移的毛坯精装蜕变</span>
+                </div>
+            </div>
+
+            <div className="itd-showcase-grid">
+                {SHOWCASE_CASES.map((item) => (
+                    <article key={item.id} className="itd-case-card">
+                        <div className="itd-case-media">
+                            <img src={item.image} alt={item.title} loading="lazy" />
+                            <span className="itd-case-badge">{item.badge}</span>
+                        </div>
+                        <div className="itd-case-body">
+                            <h3>{item.title}</h3>
+                            <p>{item.desc}</p>
+                            <button type="button" className="itd-case-cta" onClick={() => onQuickStart?.(item.preset)}>
+                                <span>{item.actionLabel}</span>
+                                <ArrowRight className="size-3.5" aria-hidden />
+                            </button>
+                        </div>
+                    </article>
+                ))}
+            </div>
+        </div>
+    );
+}
+
+export function InteriorBoard({ document, stalled, busy, downloadingRound, onRetryWatch, onOpen, onDownload, onDownloadRound, onContinue, onTo3D, onReuse, onDeleteRound, onQuickStart }: BoardProps) {
+    const [sourcePreview, setSourcePreview] = useState<string | null>(null);
+
     if (!document.rounds.length) {
-        return <EmptyState icon={Images} title="还没有效果图" description="上传一张房间照片，选好空间和风格，就能生成装修效果图。也可以直接按 Ctrl+V 粘贴图片。" className="itd-empty" />;
+        return <InteriorEmptyShowcase onQuickStart={onQuickStart} />;
     }
+
     return (
         <div className="itd-rounds">
             {document.rounds.map((round) => {
@@ -153,7 +261,9 @@ export function InteriorBoard({ document, stalled, busy, downloadingRound, onRet
                         <TaskSettlement ids={round.items.flatMap((item) => (item.taskId ? [item.taskId] : []))} />
                         <div className="itd-gallery">
                             <figure className="itd-card is-source">
-                                <img src={interiorImageUrl(round.source.resourceId, true)} alt="原图" loading="lazy" />
+                                <button type="button" className="itd-card-media" aria-label="放大查看原图" onClick={() => setSourcePreview(interiorImageUrl(round.source.resourceId))}>
+                                    <img src={interiorImageUrl(round.source.resourceId, true)} alt="原图" loading="lazy" />
+                                </button>
                                 <figcaption className="itd-card-badge">原图</figcaption>
                                 {round.references.length ? <span className="itd-card-badge is-corner">{`+${round.references.length} 张参考图`}</span> : null}
                             </figure>
@@ -206,27 +316,33 @@ export function InteriorBoard({ document, stalled, busy, downloadingRound, onRet
                     </article>
                 );
             })}
+            <AppModal open={Boolean(sourcePreview)} onCancel={() => setSourcePreview(null)} footer={null} width={900} centered title="原图预览">
+                {sourcePreview ? <img src={sourcePreview} alt="原图大图" className="itd-source-modal-img" /> : null}
+            </AppModal>
         </div>
     );
 }
 
 type ViewSide = "compare" | "after" | "before";
 
-/** 原图和效果图叠在一起，拖动分隔线对比；也可以单独看效果图或原图。 */
-function CompareStage({ before, after }: { before: string; after: string }) {
-    const [split, setSplit] = useState(50);
+/** 原图和效果图叠在一起，拖动分隔线手柄对比；也可以单独看效果图或原图。 */
+export function CompareStage({ before, after, beforeLabel = "原图", afterLabel = "效果图", initialSplit = 50 }: { before: string; after: string; beforeLabel?: string; afterLabel?: string; initialSplit?: number }) {
+    const [split, setSplit] = useState(initialSplit);
     return (
         <div className="itd-compare" style={{ ["--itd-split" as string]: `${split}%` } as CSSProperties}>
-            <img className="itd-compare-after" src={after} alt="效果图" />
-            <img className="itd-compare-before" src={before} alt="原图" />
-            {/* 滑块放在分隔线前面，键盘聚焦时用兄弟选择器加粗分隔线。 */}
+            <img className="itd-compare-after" src={after} alt={afterLabel} />
+            <img className="itd-compare-before" src={before} alt={beforeLabel} />
             <input className="itd-compare-range" type="range" min={0} max={100} step={1} value={split} onChange={(event) => setSplit(Number(event.target.value))} aria-label="左右拖动，对比原图和效果图" />
-            <span className="itd-compare-line" aria-hidden />
+            <span className="itd-compare-line" aria-hidden>
+                <span className="itd-compare-knob">
+                    <ArrowLeftRight className="size-4" />
+                </span>
+            </span>
             <span className="itd-compare-tag is-before" aria-hidden>
-                原图
+                {beforeLabel}
             </span>
             <span className="itd-compare-tag is-after" aria-hidden>
-                效果图
+                {afterLabel}
             </span>
         </div>
     );
@@ -246,7 +362,6 @@ export function InteriorViewer({
     onTo3D: (target: InteriorOutputTarget) => void;
 }) {
     const [side, setSide] = useState<ViewSide>("compare");
-    // 每次打开新图都回到拖动对比。
     useEffect(() => {
         if (target) setSide("compare");
     }, [target]);

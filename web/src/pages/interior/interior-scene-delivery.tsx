@@ -25,10 +25,11 @@ export function InteriorSceneDelivery({ spec, design, onError }: { spec: SceneSp
             setBusy(false);
         }
     };
+    const checkCount = issues.filter((issue) => issue.code !== "measurements_unverified").length;
     return (
         <details className="itd-scene-delivery">
             <summary>
-                方案交付与检查 · {rooms.length} 个空间 · {issues.length - 1} 项待核对
+                方案交付与检查 · {rooms.length} 个空间 · {checkCount} 项待核对
             </summary>
             <div className="itd-scene-delivery-body">
                 <p>导出平面、顶面、铺装及已标记的水电 / 拆改图层，包含 DXF、SVG、离线网页、工程量报价和完整场景数据。尺寸需现场核实。</p>

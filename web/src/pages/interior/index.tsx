@@ -103,16 +103,17 @@ export default function InteriorPage() {
         return modelOptions.find((item) => item.value === configured)?.value || modelOptions[0]?.value || "";
     }, [config.imageModel, config.model, modelOptions]);
 
-    const modes = useMemo(() => (catalog ? visibleInteriorModes(catalog, surface) : []), [catalog, surface]);
+    const modes = useMemo(() => (catalog ? availableInteriorTasks(catalog, surface) : []), [catalog, surface]);
     const mode = modes.find((item) => item.id === draft.modeId);
     const loadCatalog = useCallback(async () => {
         setCatalogError("");
         try {
             const next = await getInteriorCatalog();
             const nextSurface = initialSurface(next);
+            const initialModes = availableInteriorTasks(next, nextSurface);
             setCatalog(next);
             setSurface(nextSurface);
-            setDraft((value) => (value.modeId ? value : emptyDraft(visibleInteriorModes(next, nextSurface)[0], "")));
+            setDraft((value) => (value.modeId ? value : emptyDraft(initialModes[0], "")));
         } catch (error) {
             setCatalogError(errorText(error, "室内设计目录读取失败"));
         }
@@ -149,11 +150,11 @@ export default function InteriorPage() {
 
     // targetSurface 显式传入：切换交互模式时 setSurface 还没生效，不能读闭包里的旧值。
     const selectMode = useCallback(
-        (next: InteriorMode, targetSurface: InteriorSurface = surface) => {
+        (next: InteriorMode, targetSurface: InteriorSurface = surface, keepMaterials = false) => {
             if (!catalog) return;
             const limit = interiorCountLimit(catalog, next);
             const hasReference = next.slots.some((slot) => slot.key === "reference");
-            setUseMaterials(false);
+            if (!keepMaterials) setUseMaterials(false);
             const usesRoom = next.requiresRoom || next.requiresStyle;
             setSubmitError("");
             setDraft((value) => ({
@@ -174,13 +175,13 @@ export default function InteriorPage() {
         if (!catalog) return;
         setSurface(next);
         window.localStorage.setItem(SURFACE_KEY, next);
-        const available = visibleInteriorModes(catalog, next);
+        const available = visibleInteriorModes(catalog, next).filter((item) => item.enabled);
         const kept = available.find((item) => item.id === draft.modeId);
         // 出图方式不变也要按新模式重新预选模型（快速出图跟推荐走，专业模式保留用户的选择）。
-        if (kept || available[0]) selectMode(kept || available[0], next);
+        if (kept || available[0]) selectMode(kept || available[0], next, useMaterials);
     };
 
-    const openDesignTask = (next: InteriorMode) => {
+    const openDesignTask = (next: InteriorMode, keepMaterials = false) => {
         if (!catalog || !availableInteriorTasks(catalog, surface).some((mode) => mode.id === next.id)) {
             message.error("当前交互模式不支持该出图方式，请联系管理员调整模式设置");
             return false;
@@ -188,7 +189,7 @@ export default function InteriorPage() {
         const nextSurface = surfaceFor(next, surface);
         setSurface(nextSurface);
         window.localStorage.setItem(SURFACE_KEY, nextSurface);
-        selectMode(next, nextSurface);
+        selectMode(next, nextSurface, keepMaterials);
         return true;
     };
 
@@ -352,10 +353,33 @@ export default function InteriorPage() {
     /** 把效果图当作新原图；有「文字微调」模式时直接切过去，方便一句话改局部。 */
     const continueFrom = (target: InteriorOutputTarget) => {
         setViewing(null);
-        const editMode = modes.find((item) => item.key === TEXT_EDIT_MODE);
-        if (editMode) selectMode(editMode);
+        const editMode = catalog ? availableInteriorTasks(catalog, surface).find((item) => item.key === TEXT_EDIT_MODE) : undefined;
+        if (editMode) openDesignTask(editMode);
         setDraft((value) => ({ ...value, source: { ...target.output, name: "效果图" }, notes: editMode ? "" : value.notes }));
         message.info(editMode ? "已把这张图作为原图，写下要改的地方就能生成" : "已把这张图作为原图");
+    };
+
+    /** 展厅案例一键起步：自动切换工作台或预填模式、空间与推荐风格，引导用户直接上传房间原图。 */
+    const handleQuickStart = (preset: { workspace?: InteriorWorkspace; modeKey?: string; roomKeyword?: string; styleKeyword?: string; tip?: string }) => {
+        if (!catalog) return;
+        if (preset.workspace && preset.workspace !== "images") {
+            changeWorkspace(preset.workspace);
+            return;
+        }
+        const available = availableInteriorTasks(catalog, surface);
+        const targetMode = (preset.modeKey ? available.find((item) => item.key === preset.modeKey) : undefined) || available[0];
+        if (targetMode) openDesignTask(targetMode);
+        const matchedRoom = preset.roomKeyword ? catalog.rooms.find((r) => r.enabled && (r.name.includes(preset.roomKeyword!) || r.key.includes(preset.roomKeyword!))) : undefined;
+        const matchedStyle = preset.styleKeyword ? catalog.styles.find((s) => s.enabled && (s.name.includes(preset.styleKeyword!) || s.key.includes(preset.styleKeyword!))) : undefined;
+        setDraft((value) => ({
+            ...value,
+            ...(matchedRoom ? { roomKey: matchedRoom.key } : {}),
+            ...(matchedStyle && targetMode?.requiresStyle ? { styleKeys: [matchedStyle.key] } : {}),
+        }));
+        message.info(preset.tip || "已预设好场景与风格，上传或粘贴房间照片即可一键生成");
+        window.requestAnimationFrame(() => {
+            document.querySelector<HTMLElement>(".itd-composer .itd-upload-empty")?.focus();
+        });
     };
 
     /** 用这张效果图生成 3D 模型：切到 3D 模型页并预填参考图、空间和风格；不自动生成（要计费）。 */
@@ -519,7 +543,16 @@ export default function InteriorPage() {
                 aria-label="当前项目"
             />
             <Tooltip title="新建项目">
-                <button type="button" className="itd-icon-button" aria-label="新建项目" disabled={busy} onClick={() => setDialog({ mode: "create", name: "", kind: surface === "pro" ? "client" : "home" })}>
+                <button
+                    type="button"
+                    className="itd-icon-button"
+                    aria-label="新建项目"
+                    disabled={busy}
+                    onClick={() => {
+                        if (!requireLogin()) return;
+                        setDialog({ mode: "create", name: "", kind: surface === "pro" ? "client" : "home" });
+                    }}
+                >
                     <FolderPlus className="size-4" aria-hidden />
                 </button>
             </Tooltip>
@@ -621,7 +654,7 @@ export default function InteriorPage() {
                 message.error("对应的材料出图方式尚未启用，请联系管理员启用局部微调或风格改造");
                 return;
             }
-            if (!openDesignTask(next)) return;
+            if (!openDesignTask(next, true)) return;
             setUseMaterials(true);
             if (current) projects.update(current.id, (document) => ({ ...document, professional }));
             changeWorkspace("images");
@@ -712,6 +745,7 @@ export default function InteriorPage() {
                                 onTo3D={to3D}
                                 onReuse={reuseRound}
                                 onDeleteRound={deleteRound}
+                                onQuickStart={handleQuickStart}
                             />
                         )}
                     </div>

@@ -1,6 +1,6 @@
 import { Button, Input, Select } from "antd";
 import { useUserStore } from "@/stores/use-user-store";
-import { ImagePlus, LoaderCircle, Sparkles, X } from "lucide-react";
+import { Check, ChevronDown, ChevronUp, Hammer, ImagePlus, Layers, LoaderCircle, Palette, PencilLine, Search, Sofa, Sparkles, Wand2, X } from "lucide-react";
 import { useMemo, useRef, useState, type DragEvent } from "react";
 import { ModelPicker } from "@/components/model-picker";
 import { SegmentedControl } from "@/components/ui/base/segmented-control";
@@ -36,6 +36,18 @@ const QUALITY_OPTIONS = [
     { value: "medium", label: "标准" },
     { value: "high", label: "精细" },
 ];
+
+const FEATURED_ROOM_KEYS = ["living-room", "bedroom", "master-bedroom", "kitchen", "bathroom", "dining-room", "study", "balcony"];
+
+function modeIcon(key: string) {
+    if (key === "rough-to-finished") return Hammer;
+    if (key === "style-redesign") return Palette;
+    if (key === "reference-transfer") return Layers;
+    if (key === "sketch-render") return Wand2;
+    if (key === "virtual-staging") return Sofa;
+    if (key === "text-edit") return PencilLine;
+    return Sparkles;
+}
 
 async function imageSize(file: File): Promise<{ width?: number; height?: number }> {
     if (typeof createImageBitmap !== "function") return {};
@@ -168,6 +180,11 @@ type ComposerProps = {
 
 export function InteriorComposer({ catalog, config, surface, draft, busy, error, professional: availableProfessional, useProfessional, onUseProfessional, onChange, onModeChange, onPickSource, onPickReference, onSubmit }: ComposerProps) {
     const user = useUserStore((state) => state.user);
+    const [allRoomsOpen, setAllRoomsOpen] = useState(false);
+    const [roomQuery, setRoomQuery] = useState("");
+    const [styleGroup, setStyleGroup] = useState("all");
+    const [styleQuery, setStyleQuery] = useState("");
+
     const professional = useProfessional ? availableProfessional : undefined;
     const modes = useMemo(() => availableInteriorTasks(catalog, surface), [catalog, surface]);
     const mode = modes.find((item) => item.id === draft.modeId);
@@ -200,148 +217,272 @@ export function InteriorComposer({ catalog, config, surface, draft, busy, error,
     );
     const modelFilter = (value: string) => Boolean(mode) && interiorModelPermitted(mode!, interiorModelRef(config, value));
 
+    const enabledRooms = useMemo(() => catalog.rooms.filter((item) => item.enabled !== false), [catalog.rooms]);
+    const featuredRooms = useMemo(() => {
+        const picked: InteriorPreset[] = [];
+        const seen = new Set<string>();
+        const push = (item?: InteriorPreset) => {
+            if (item && !seen.has(item.key)) {
+                seen.add(item.key);
+                picked.push(item);
+            }
+        };
+        if (draft.roomKey) push(enabledRooms.find((r) => r.key === draft.roomKey));
+        for (const key of FEATURED_ROOM_KEYS) push(enabledRooms.find((r) => r.key === key));
+        for (const item of enabledRooms) {
+            if (picked.length >= 8) break;
+            push(item);
+        }
+        return picked;
+    }, [draft.roomKey, enabledRooms]);
+
+    const filteredRoomGroups = useMemo(() => {
+        const q = roomQuery.trim().toLowerCase();
+        const items = q ? enabledRooms.filter((r) => `${r.name} ${r.groupName}`.toLowerCase().includes(q)) : enabledRooms;
+        return groupPresets(items);
+    }, [enabledRooms, roomQuery]);
+
+    const enabledStyles = useMemo(() => catalog.styles.filter((item) => item.enabled !== false), [catalog.styles]);
+    const styleGroups = useMemo(() => groupPresets(enabledStyles), [enabledStyles]);
+    const visibleStyles = useMemo(() => {
+        const q = styleQuery.trim().toLowerCase();
+        return enabledStyles.filter((style) => {
+            if (styleGroup !== "all" && (style.groupName || "其他") !== styleGroup) return false;
+            if (q && !`${style.name} ${style.summary} ${style.groupName}`.toLowerCase().includes(q)) return false;
+            return true;
+        });
+    }, [enabledStyles, styleGroup, styleQuery]);
+
+    const selectedStyleObjects = useMemo(() => draft.styleKeys.map((key) => enabledStyles.find((s) => s.key === key)).filter((s): s is InteriorPreset => Boolean(s)), [draft.styleKeys, enabledStyles]);
+
     const toggleStyle = (key: string) => {
-        if (draft.styleKeys.includes(key)) onChange({ styleKeys: draft.styleKeys.filter((item) => item !== key) });
-        else if (draft.styleKeys.length < maxStyles) onChange({ styleKeys: [...draft.styleKeys, key] });
-        else if (maxStyles === 1) onChange({ styleKeys: [key] });
+        if (draft.styleKeys.includes(key)) {
+            onChange({ styleKeys: draft.styleKeys.filter((item) => item !== key) });
+        } else if (draft.styleKeys.length < maxStyles) {
+            onChange({ styleKeys: [...draft.styleKeys, key] });
+        } else if (maxStyles === 1) {
+            onChange({ styleKeys: [key] });
+        }
     };
+
+    const step1Done = Boolean(mode && draft.source?.resourceId && (!referenceSlot?.required || draft.references[0]?.resourceId));
+    const step2Done = (!mode?.requiresRoom || Boolean(draft.roomKey)) && (!mode?.requiresStyle || draft.styleKeys.length > 0);
 
     return (
         <aside className="itd-composer" aria-label="出图设置">
             <div className="itd-composer-scroll thin-scrollbar">
-                <section className="itd-section">
-                    {availableProfessional ? (
+                {availableProfessional ? (
+                    <section className="itd-section is-banner">
                         <label className="itd-material-toggle">
                             <input type="checkbox" checked={useProfessional} disabled={busy} onChange={(event) => onUseProfessional(event.target.checked)} />
                             <span>
-                                本轮使用装修 / 石材方案<small>{useProfessional ? "尺寸、材料、实板会随生成提交" : "本轮仅使用空间与风格设置"}</small>
+                                本轮携带装修 / 石材方案<small>{useProfessional ? "尺寸、材质、对纹实板会随生成提交" : "仅按空间与风格设置生成"}</small>
                             </span>
                         </label>
-                    ) : null}
-                    {professional ? (
-                        <details className="itd-muted-note">
-                            <summary>查看本轮材料与保留要求</summary>
-                            <p>{renovationRenderNote(professional)}</p>
-                        </details>
-                    ) : null}
-                    <h2 className="itd-section-title">出图方式</h2>
+                        {professional ? (
+                            <details className="itd-muted-note">
+                                <summary>查看本轮材料与保留要求</summary>
+                                <p>{renovationRenderNote(professional)}</p>
+                            </details>
+                        ) : null}
+                    </section>
+                ) : null}
+
+                {/* STEP 1: 出图方式 & 图片 */}
+                <section className="itd-step-card">
+                    <header className="itd-step-head">
+                        <span className={cn("itd-step-num", step1Done && "is-done")} aria-label={step1Done ? "第 1 步已完成" : "第 1 步"}>
+                            1
+                        </span>
+                        <div className="itd-step-titles">
+                            <h2 className="itd-section-title">选择改造方式并上传原图</h2>
+                            {mode?.subtitle ? <p className="itd-step-sub">{mode.subtitle}</p> : null}
+                        </div>
+                        {step1Done ? <Check className="size-4 shrink-0 text-[var(--status-success,#16a34a)]" aria-hidden /> : null}
+                    </header>
+
                     {modes.length ? (
-                        <Select
-                            aria-label="出图方式"
-                            value={mode?.id}
-                            disabled={busy}
-                            style={{ width: "100%" }}
-                            options={modes.map((item) => ({ value: item.id, label: item.name }))}
-                            onChange={(id) => {
-                                const next = modes.find((item) => item.id === id);
-                                if (next) onModeChange(next);
-                            }}
-                        />
+                        <div className="itd-mode-grid" role="radiogroup" aria-label="出图方式">
+                            {modes.map((item) => {
+                                const Icon = modeIcon(item.key);
+                                const active = item.id === mode?.id;
+                                return (
+                                    <button key={item.id} type="button" role="radio" aria-checked={active} className={cn("itd-mode-tile", active && "is-active")} disabled={busy} title={item.subtitle || item.name} onClick={() => onModeChange(item)}>
+                                        <span className="itd-mode-tile-icon" aria-hidden>
+                                            <Icon className="size-4" />
+                                        </span>
+                                        <span className="itd-mode-tile-name">{item.name}</span>
+                                    </button>
+                                );
+                            })}
+                        </div>
                     ) : (
                         <p className="itd-muted-note is-left">{surface === "pro" ? "专业模式下暂时没有开放的出图方式。" : "暂时没有开放的出图方式。"}</p>
                     )}
-                    {mode?.subtitle ? <p className="itd-muted-note is-left">{mode.subtitle}</p> : null}
-                </section>
 
-                {mode ? (
-                    <section className="itd-section">
-                        <h2 className="itd-section-title">图片</h2>
+                    {mode ? (
                         <div className={cn("itd-upload-row", referenceSlot && "has-reference")}>
-                            <UploadSlot label={sourceSlot?.name || "原图"} value={draft.source} onPick={onPickSource} onClear={() => onChange({ source: null })} disabled={busy} />
+                            <UploadSlot label={sourceSlot?.name || "房间原图"} value={draft.source} onPick={onPickSource} onClear={() => onChange({ source: null })} disabled={busy} />
                             {referenceSlot ? <UploadSlot label={referenceSlot.name} value={draft.references[0] || null} onPick={onPickReference} onClear={() => onChange({ references: [] })} disabled={busy} /> : null}
                         </div>
-                    </section>
-                ) : null}
+                    ) : null}
+                </section>
 
-                {showRoom ? (
-                    <section className="itd-section">
-                        <h2 className="itd-section-title">空间{mode?.requiresRoom ? null : <small>可选</small>}</h2>
-                        {groupPresets(catalog.rooms).map(([group, rooms]) => (
-                            <div key={group} className="itd-chip-group">
-                                <span className="itd-chip-group-label">{group}</span>
-                                <div className="itd-chips">
-                                    {rooms.map((room) => (
-                                        <button key={room.key} type="button" className="itd-chip" aria-pressed={draft.roomKey === room.key} onClick={() => onChange({ roomKey: draft.roomKey === room.key ? "" : room.key })} disabled={busy}>
-                                            {room.name}
-                                        </button>
-                                    ))}
-                                </div>
+                {/* STEP 2: 空间与风格 */}
+                {showRoom || mode?.requiresStyle ? (
+                    <section className="itd-step-card">
+                        <header className="itd-step-head">
+                            <span className={cn("itd-step-num", step2Done && "is-done")} aria-label={step2Done ? "第 2 步已完成" : "第 2 步"}>
+                                2
+                            </span>
+                            <div className="itd-step-titles">
+                                <h2 className="itd-section-title">定义空间与设计风格</h2>
+                                <p className="itd-step-sub">{mode?.requiresStyle && maxStyles > 1 ? `支持同时勾选最多 ${maxStyles} 种风格出图对比` : "选定目标空间和风格基调"}</p>
                             </div>
-                        ))}
-                    </section>
-                ) : null}
+                            {step2Done ? <Check className="size-4 shrink-0 text-[var(--status-success,#16a34a)]" aria-hidden /> : null}
+                        </header>
 
-                {mode?.requiresStyle ? (
-                    <section className="itd-section">
-                        <h2 className="itd-section-title">
-                            风格<small>{maxStyles > 1 ? `最多选 ${maxStyles} 个对比，已选 ${draft.styleKeys.length}` : "选 1 个"}</small>
-                        </h2>
-                        {groupPresets(catalog.styles).map(([group, styles]) => (
-                            <div key={group} className="itd-chip-group">
-                                <span className="itd-chip-group-label">{group}</span>
-                                <div className="itd-chips">
-                                    {styles.map((style) => {
+                        {showRoom ? (
+                            <div className="itd-subblock">
+                                <div className="itd-subblock-head">
+                                    <span className="itd-field-label">空间{mode?.requiresRoom ? null : <small>可选</small>}</span>
+                                    {enabledRooms.length > featuredRooms.length ? (
+                                        <button type="button" className="itd-link-btn" onClick={() => setAllRoomsOpen((v) => !v)}>
+                                            {allRoomsOpen ? "收起" : `全部 ${enabledRooms.length} 个`}
+                                            {allRoomsOpen ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}
+                                        </button>
+                                    ) : null}
+                                </div>
+                                {!allRoomsOpen ? (
+                                    <div className="itd-chips">
+                                        {featuredRooms.map((room) => (
+                                            <button key={room.key} type="button" className="itd-chip" aria-pressed={draft.roomKey === room.key} onClick={() => onChange({ roomKey: draft.roomKey === room.key ? "" : room.key })} disabled={busy}>
+                                                {room.name}
+                                            </button>
+                                        ))}
+                                    </div>
+                                ) : (
+                                    <div className="itd-picker-drawer">
+                                        <Input size="small" allowClear prefix={<Search className="size-3.5" />} placeholder="搜索空间类型…" value={roomQuery} onChange={(e) => setRoomQuery(e.target.value)} />
+                                        {filteredRoomGroups.map(([group, rooms]) => (
+                                            <div key={group} className="itd-chip-group">
+                                                <span className="itd-chip-group-label">{group}</span>
+                                                <div className="itd-chips">
+                                                    {rooms.map((room) => (
+                                                        <button key={room.key} type="button" className="itd-chip" aria-pressed={draft.roomKey === room.key} onClick={() => onChange({ roomKey: draft.roomKey === room.key ? "" : room.key })} disabled={busy}>
+                                                            {room.name}
+                                                        </button>
+                                                    ))}
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                        ) : null}
+
+                        {mode?.requiresStyle ? (
+                            <div className="itd-subblock">
+                                <div className="itd-subblock-head">
+                                    <span className="itd-field-label">
+                                        风格
+                                        <small>{maxStyles > 1 ? `已选 ${draft.styleKeys.length}/${maxStyles}` : "单选"}</small>
+                                    </span>
+                                    <Input size="small" allowClear className="itd-inline-search" prefix={<Search className="size-3" />} placeholder="搜风格" value={styleQuery} onChange={(e) => setStyleQuery(e.target.value)} />
+                                </div>
+
+                                {selectedStyleObjects.length ? (
+                                    <div className="itd-selected-pills" aria-label="已选风格">
+                                        {selectedStyleObjects.map((style) => (
+                                            <button key={style.key} type="button" className="itd-selected-pill" onClick={() => toggleStyle(style.key)} disabled={busy}>
+                                                <span>{style.name}</span>
+                                                <X className="size-3" aria-hidden />
+                                            </button>
+                                        ))}
+                                    </div>
+                                ) : null}
+
+                                {styleGroups.length > 1 ? (
+                                    <div className="itd-style-tabs" role="tablist" aria-label="风格分组">
+                                        <button type="button" role="tab" aria-selected={styleGroup === "all"} onClick={() => setStyleGroup("all")}>
+                                            全部
+                                        </button>
+                                        {styleGroups.map(([group]) => (
+                                            <button key={group} type="button" role="tab" aria-selected={styleGroup === group} onClick={() => setStyleGroup(group)}>
+                                                {group}
+                                            </button>
+                                        ))}
+                                    </div>
+                                ) : null}
+
+                                <div className="itd-style-grid thin-scrollbar">
+                                    {visibleStyles.map((style) => {
                                         const selected = draft.styleKeys.includes(style.key);
+                                        const atCap = !selected && draft.styleKeys.length >= maxStyles && maxStyles > 1;
                                         return (
                                             <button
                                                 key={style.key}
                                                 type="button"
-                                                className={cn("itd-chip", style.coverUrl && "has-cover")}
+                                                className={cn("itd-style-chip", style.coverUrl && "has-cover", selected && "is-selected")}
                                                 aria-pressed={selected}
-                                                title={style.summary}
+                                                title={atCap ? `最多同时对比 ${maxStyles} 个风格，先点击已选风格取消即可替换` : style.summary}
                                                 onClick={() => toggleStyle(style.key)}
-                                                disabled={busy || (!selected && draft.styleKeys.length >= maxStyles && maxStyles > 1)}
+                                                disabled={busy || atCap}
                                             >
                                                 {style.coverUrl ? <img src={style.coverUrl} alt="" aria-hidden /> : null}
-                                                {style.name}
+                                                <span>{style.name}</span>
                                             </button>
                                         );
                                     })}
                                 </div>
                             </div>
-                        ))}
+                        ) : null}
                     </section>
                 ) : null}
 
-                {params.length ? (
-                    <section className="itd-section">
-                        {params.map((param) => (
-                            <div key={param.key} className="itd-field">
-                                <span className="itd-field-label">{param.label}</span>
-                                <SegmentedControl<string>
-                                    size="sm"
-                                    ariaLabel={param.label}
-                                    value={draft.params[param.key] || param.default}
-                                    options={param.options.map((option) => ({ value: option.value, label: option.label }))}
-                                    onChange={(value) => onChange({ params: { ...draft.params, [param.key]: value } })}
-                                    disabled={busy}
-                                />
-                            </div>
-                        ))}
-                    </section>
-                ) : null}
-
+                {/* STEP 3: 定制要求与出图参数 */}
                 {mode ? (
-                    <section className="itd-section">
+                    <section className="itd-step-card">
+                        <header className="itd-step-head">
+                            <span className="itd-step-num">3</span>
+                            <div className="itd-step-titles">
+                                <h2 className="itd-section-title">细节控制与出图设置</h2>
+                            </div>
+                        </header>
+
+                        {params.length ? (
+                            <div className="itd-param-stack">
+                                {params.map((param) => (
+                                    <div key={param.key} className="itd-field">
+                                        <span className="itd-field-label">{param.label}</span>
+                                        <SegmentedControl<string>
+                                            size="sm"
+                                            ariaLabel={param.label}
+                                            value={draft.params[param.key] || param.default}
+                                            options={param.options.map((option) => ({ value: option.value, label: option.label }))}
+                                            onChange={(value) => onChange({ params: { ...draft.params, [param.key]: value } })}
+                                            disabled={busy}
+                                        />
+                                    </div>
+                                ))}
+                            </div>
+                        ) : null}
+
                         <label className="itd-field is-block">
-                            <span className="itd-field-label">{mode.notesRequired ? "要改什么" : "补充要求"}</span>
+                            <span className="itd-field-label">{mode.notesRequired ? "要改什么（必填）" : "补充要求（可选）"}</span>
                             <Input.TextArea
                                 value={draft.notes}
                                 maxLength={500}
                                 showCount
-                                autoSize={{ minRows: 2, maxRows: 5 }}
-                                placeholder={mode.notesRequired ? "例如：把沙发换成浅灰色布艺，茶几换成圆形大理石" : "例如：保留原来的木地板，多一些收纳"}
+                                autoSize={{ minRows: 2, maxRows: 4 }}
+                                placeholder={mode.notesRequired ? "例如：把沙发换成米白羊羔绒，茶几换成洞石圆桌" : "例如：保留原木地板，增强自然采光与收纳"}
                                 onChange={(event) => onChange({ notes: event.target.value })}
                                 disabled={busy}
                             />
                         </label>
-                    </section>
-                ) : null}
 
-                {mode ? (
-                    <section className="itd-section">
                         <div className="itd-field">
-                            <span className="itd-field-label">{mode.requiresStyle ? "每个风格出图" : "出图张数"}</span>
+                            <span className="itd-field-label">{mode.requiresStyle ? "每风格出图" : "出图张数"}</span>
                             <SegmentedControl<string>
                                 size="sm"
                                 ariaLabel="出图张数"
@@ -351,18 +492,20 @@ export function InteriorComposer({ catalog, config, surface, draft, busy, error,
                                 disabled={busy}
                             />
                         </div>
+
                         {surface === "pro" ? (
-                            <>
-                                <div className="itd-field">
+                            <div className="itd-pro-row">
+                                <div className="itd-field is-block">
                                     <span className="itd-field-label">画面比例</span>
                                     <Select size="small" className="itd-select" value={draft.size} options={SIZE_OPTIONS} onChange={(size) => onChange({ size })} disabled={busy} />
                                 </div>
-                                <div className="itd-field">
+                                <div className="itd-field is-block">
                                     <span className="itd-field-label">画质</span>
                                     <Select size="small" className="itd-select" value={draft.quality} options={QUALITY_OPTIONS} onChange={(quality) => onChange({ quality })} disabled={busy} />
                                 </div>
-                            </>
+                            </div>
                         ) : null}
+
                         <div className="itd-field is-block">
                             <span className="itd-field-label">出图模型{recommended ? <small>推荐 {recommended.label || recommended.model}</small> : null}</span>
                             <ModelPicker

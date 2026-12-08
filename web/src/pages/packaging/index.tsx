@@ -20,6 +20,7 @@ import { PackagingMockups } from "./packaging-mockups";
 import { PackagingDesignPanel, PackagingLayerInspector } from "./packaging-design";
 import { PackagingSurfacePanel } from "./packaging-surface";
 import { PackagingDelivery } from "./packaging-delivery";
+import { PackagingShowcaseModal } from "./packaging-showcase";
 import { packagingResourceIds } from "@/lib/packaging/layers";
 import type { PackagingDocument } from "@/lib/packaging/types";
 import { measurePackagingText } from "@/lib/packaging/typography";
@@ -36,6 +37,7 @@ export default function PackagingPage() {
     const [parameters, setParameters] = useState(false);
     const [stage, setStage] = useState<"structure" | "design" | "model" | "delivery">("model");
     const [production, setProduction] = useState(false);
+    const [showcaseOpen, setShowcaseOpen] = useState(false);
     const [mockups, setMockups] = useState<{ project: PackagingProject; reference?: Blob }>();
     const userId = useUserStore((s) => s.user?.id);
     const currentProject = useRef(state.project);
@@ -63,6 +65,11 @@ export default function PackagingPage() {
             return { layout: undefined, error: e instanceof Error ? e.message : "结构参数无效" };
         }
     }, [doc?.parameters, doc?.template]);
+    const templateNameById = useMemo(() => {
+        const map = new Map<string, string>();
+        for (const t of state.catalog?.templates || []) map.set(t.id, t.name);
+        return map;
+    }, [state.catalog?.templates]);
     const restored = useRef(false);
     useEffect(() => {
         if (!userId || !state.catalog || restored.current) return;
@@ -178,30 +185,60 @@ export default function PackagingPage() {
                 ) : null}
             </div>
         );
+    const selectStage = (nextStage: "structure" | "design" | "model" | "delivery") => {
+        setStage(nextStage);
+        if (nextStage !== "delivery" && doc && doc.view.layout !== "split") {
+            state.updateView({ layout: nextStage === "model" ? "model" : "dieline" });
+        }
+    };
+    const openHistoryModal = () => {
+        if (!requireLogin()) return;
+        setHistory(true);
+    };
     return (
         <main className={`pkg-workbench ${parameters ? "show-parameters" : ""}`}>
-            <div className="pkg-page-header">
+            <header className="pkg-page-header">
                 <div className="pkg-page-identity">
-                    <PackageOpen size={22} />
-                    <div>
-                        <h1>包装刀板</h1>
-                        <input aria-label="包装项目名称" maxLength={120} value={state.project.name} onChange={(e) => state.edit((p) => ({ ...p, name: e.target.value }), "project-name")} />
+                    <span className="pkg-brand-badge" aria-hidden>
+                        <PackageOpen size={17} />
+                    </span>
+                    <div className="pkg-identity-meta">
+                        <div className="pkg-identity-top">
+                            <h1>包装刀板</h1>
+                            <span className={`pkg-save-pill ${state.dirty ? "is-dirty" : state.project.id ? "is-saved" : ""}`}>
+                                {state.status === "saving" ? "保存中" : state.dirty ? "有未保存修改" : state.project.id ? `已保存到服务器 · v${state.project.revision}` : "新方案"}
+                            </span>
+                        </div>
+                        <input aria-label="包装项目名称" className="pkg-name-input" maxLength={120} placeholder="点击命名包装方案" value={state.project.name} onChange={(e) => state.edit((p) => ({ ...p, name: e.target.value }), "project-name")} />
                     </div>
                 </div>
-                <span className="pkg-save-state">{state.status === "saving" ? "保存中" : state.dirty ? "有未保存修改" : state.project.id ? `已保存到服务器 · v${state.project.revision}` : "新方案"}</span>
-                <div className="pkg-toolbar">
+
+                <nav className="pkg-stage-tabs" aria-label="包装工作区">
+                    {(["structure", "design", "model", "delivery"] as const).map((value, i) => (
+                        <button type="button" key={value} aria-pressed={stage === value} onClick={() => selectStage(value)}>
+                            <span>{i + 1}</span>
+                            {["结构", "设计", "3D 与工艺", "交付"][i]}
+                        </button>
+                    ))}
+                </nav>
+
+                <div className="pkg-toolbar pkg-header-actions">
                     <button type="button" aria-label="撤销包装编辑" title="撤销 · Ctrl/Cmd+Z" disabled={busy || !state.canUndo} onClick={state.undo}>
-                        <Undo2 size={16} />
+                        <Undo2 size={15} />
                     </button>
                     <button type="button" aria-label="重做包装编辑" title="重做 · Ctrl/Cmd+Shift+Z" disabled={busy || !state.canRedo} onClick={state.redo}>
-                        <Redo2 size={16} />
+                        <Redo2 size={15} />
                     </button>
                     {stage !== "delivery" ? (
                         <button type="button" className="pkg-mobile-settings" aria-pressed={parameters} onClick={() => setParameters((v) => !v)}>
-                            <Settings2 size={16} />
+                            <Settings2 size={15} />
                             {stage === "design" ? "图层" : stage === "model" ? "工艺" : "参数"}
                         </button>
                     ) : null}
+                    <button type="button" className="pkg-showcase-btn" onClick={() => setShowcaseOpen(true)}>
+                        <Sparkles size={14} />
+                        精选案例
+                    </button>
                     <button
                         type="button"
                         disabled={busy}
@@ -210,29 +247,31 @@ export default function PackagingPage() {
                                 state.newProject(state.catalog!.templates[0]);
                                 setSearch({}, { replace: true });
                                 setSelected("");
+                                setSelectedArtwork("");
                             })
                         }
                     >
-                        <Plus size={16} />
+                        <Plus size={15} />
                         新建
                     </button>
-                    <button type="button" onClick={() => setHistory(true)}>
-                        <FolderOpen size={16} />
+                    <button type="button" onClick={openHistoryModal}>
+                        <FolderOpen size={15} />
                         项目
                     </button>
-                    <button type="button" disabled={busy} onClick={() => importer.current?.click()}>
+                    <button type="button" data-requires-login disabled={busy || !state.catalog.enabled} onClick={() => importer.current?.click()}>
                         导入
                     </button>
                     <button type="button" disabled={busy || !geometry.layout || !state.catalog.enabled} className="pkg-primary" onClick={() => execute(() => state.save())}>
-                        <Save size={16} />
+                        <Save size={15} />
                         保存
                     </button>
                     <button type="button" disabled={busy || !geometry.layout || !state.catalog.enabled} onClick={() => execute(() => state.save(true))}>
                         另存
                     </button>
                 </div>
-            </div>
+            </header>
             {!state.catalog.enabled ? <div className="pkg-notice">包装刀板当前未开放写入。已有方案可查看和导出。</div> : null}
+            {!userId ? <div className="pkg-guest-strip">当前为完整互动示例 · 点击「精选案例」可一键切换多款行业 3D 样板，保存与导出文件需登录</div> : null}
             {state.error ? (
                 <div className="pkg-error" role="alert">
                     <span>{state.error}</span>
@@ -241,23 +280,6 @@ export default function PackagingPage() {
                     </button>
                 </div>
             ) : null}
-            <nav className="pkg-stage-tabs" aria-label="包装工作区">
-                {(["structure", "design", "model", "delivery"] as const).map((value, i) => (
-                    <button
-                        type="button"
-                        key={value}
-                        aria-pressed={stage === value}
-                        onClick={() => {
-                            setStage(value);
-                            if (value !== "delivery") state.updateDocument((d) => ({ ...d, view: { ...d.view, layout: value === "model" ? "model" : "dieline" } }));
-                        }}
-                    >
-                        <span>{i + 1}</span>
-                        {["结构", "设计", "3D 与工艺", "交付"][i]}
-                    </button>
-                ))}
-                {!userId ? <span className="pkg-guest-label">完整示例展示 · 编辑与交付需登录</span> : null}
-            </nav>
             <div className="pkg-body">
                 {stage === "structure" ? (
                     <PackagingParametersPanel
@@ -267,10 +289,8 @@ export default function PackagingPage() {
                         layout={geometry.layout}
                         onDocument={state.updateDocument}
                         onTemplate={changeTemplate}
-                        onDesign={() => {
-                            setStage("design");
-                            state.updateDocument((d) => ({ ...d, view: { ...d.view, layout: "dieline" } }));
-                        }}
+                        onDesign={() => selectStage("design")}
+                        onOpenShowcase={() => setShowcaseOpen(true)}
                         busy={busy}
                     />
                 ) : null}
@@ -290,11 +310,11 @@ export default function PackagingPage() {
                         onUpload={(file, panelId, role) => execute(() => state.upload(file, panelId, role))}
                     />
                 ) : null}
-                {stage === "model" ? <PackagingSurfacePanel document={doc} onChange={(surface) => state.updateDocument((d) => ({ ...d, surface }), "surface")} /> : null}
+                {stage === "model" ? <PackagingSurfacePanel document={doc} onChange={(surface) => state.updateDocument((d) => ({ ...d, surface }), "surface")} onViewChange={state.updateView} onNext={() => selectStage("delivery")} /> : null}
                 <div className="pkg-main">
                     {stage !== "delivery" ? (
                         <div className="pkg-workspace-toolbar">
-                            <div className="pkg-toolbar">
+                            <div className="pkg-toolbar pkg-view-pill">
                                 {(
                                     [
                                         ["split", "并排"],
@@ -309,19 +329,19 @@ export default function PackagingPage() {
                                         onClick={() => {
                                             if (layout === "model") setStage("model");
                                             if (layout === "dieline" && stage === "model") setStage("design");
-                                            state.updateDocument((d) => ({ ...d, view: { ...d.view, layout } }));
+                                            state.updateView({ layout });
                                         }}
                                     >
-                                        {layout === "split" ? <LayoutPanelLeft size={15} /> : null}
+                                        {layout === "split" ? <LayoutPanelLeft size={14} /> : null}
                                         {label}
                                     </button>
                                 ))}
                             </div>
-                            <span>
+                            <span className="pkg-spec-pill">
                                 {state.project.document.template.name} · {doc.parameters.length} × {doc.parameters.width} × {doc.parameters.height} mm
                             </span>
                             <button type="button" disabled={!geometry.layout || busy} onClick={() => setProduction(true)}>
-                                <Printer size={15} />
+                                <Printer size={14} />
                                 生产试算
                             </button>
                             <button type="button" disabled={!geometry.layout || busy} onClick={() => setPreflight(true)}>
@@ -340,11 +360,11 @@ export default function PackagingPage() {
                                     })
                                 }
                             >
-                                <Sparkles size={15} />
+                                <Sparkles size={14} />
                                 效果图库
                             </button>
                             <button type="button" disabled={!geometry.layout || busy} onClick={exportPackage}>
-                                <Download size={15} />
+                                <Download size={14} />
                                 方案包
                             </button>
                         </div>
@@ -364,7 +384,7 @@ export default function PackagingPage() {
                             onSelect={(id) => {
                                 setSelectedArtwork(id);
                                 setStage("design");
-                                state.updateDocument((d) => ({ ...d, view: { ...d.view, layout: "dieline" } }));
+                                if (doc.view.layout === "model") state.updateView({ layout: "dieline" });
                             }}
                             onPackage={exportPackage}
                             onProof={() => setProduction(true)}
@@ -387,6 +407,7 @@ export default function PackagingPage() {
                                     name={state.project.name}
                                     resources={state.resources}
                                     onError={state.setError}
+                                    onViewChange={state.updateView}
                                     readOnly={!userId}
                                 />
                             ) : null}
@@ -416,7 +437,7 @@ export default function PackagingPage() {
                                     layout={geometry.layout}
                                     images={state.images}
                                     imageRevision={state.imageRevision}
-                                    onChange={(view) => state.updateDocument((d) => ({ ...d, view: { ...d.view, ...view } }), `view-${Object.keys(view).sort().join("-")}`)}
+                                    onChange={state.updateView}
                                     onError={state.setError}
                                     name={state.project.name}
                                     mockupDisabled={Boolean(userId) && (busy || state.dirty || !state.project.id || !state.catalog.enabled || !state.catalog.mockupEnabled)}
@@ -471,6 +492,8 @@ export default function PackagingPage() {
                         name={state.project.name}
                         onSelect={(id) => {
                             setSelectedArtwork(id);
+                            setStage("design");
+                            if (doc.view.layout === "model") state.updateView({ layout: "dieline" });
                             setPreflight(false);
                         }}
                     />
@@ -494,7 +517,7 @@ export default function PackagingPage() {
                             >
                                 <strong>{p.name}</strong>
                                 <span>
-                                    {p.templateId} · v{p.revision}
+                                    {templateNameById.get(p.templateId) || p.templateId} · v{p.revision}
                                 </span>
                                 <small>{new Date(p.updatedAt).toLocaleString()}</small>
                             </button>
@@ -507,7 +530,7 @@ export default function PackagingPage() {
                             上一页
                         </button>
                         <span>
-                            {state.page} · 共 {state.total} 个
+                            {state.page} · 共 {state.total} / {state.catalog.maxProjects} 个
                         </span>
                         <button type="button" disabled={state.page * 30 >= state.total} onClick={() => execute(() => state.loadPage(state.page + 1))}>
                             下一页
@@ -523,9 +546,13 @@ export default function PackagingPage() {
                                         okText: "删除项目",
                                         okButtonProps: { danger: true },
                                         onOk: async () => {
-                                            await state.remove();
-                                            setHistory(false);
-                                            setSearch({});
+                                            try {
+                                                await state.remove();
+                                                setHistory(false);
+                                                setSearch({});
+                                            } catch (e) {
+                                                state.setError(e instanceof Error ? e.message : "删除项目失败");
+                                            }
                                         },
                                     })
                                 }
@@ -536,6 +563,25 @@ export default function PackagingPage() {
                     </div>
                 </div>
             </AppModal>
+            <PackagingShowcaseModal
+                open={showcaseOpen}
+                catalog={state.catalog}
+                onClose={() => setShowcaseOpen(false)}
+                onApply={(name, nextDoc) => {
+                    const apply = () => {
+                        state.applyPreset(name, nextDoc);
+                        setSearch({}, { replace: true });
+                        setSelected("");
+                        setSelectedArtwork("");
+                        setStage("model");
+                    };
+                    if (state.dirty) {
+                        modal.confirm({ title: "套用精选案例？", content: "当前未保存修改将被替换为所选案例方案。", okText: "套用案例", cancelText: "取消", onOk: apply });
+                        return;
+                    }
+                    apply();
+                }}
+            />
             <input
                 ref={importer}
                 type="file"

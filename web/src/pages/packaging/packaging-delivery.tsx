@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Download, FileCheck2 } from "lucide-react";
 import { zipSync } from "fflate";
 import { packagingRoleNames, packagingRoles, type PackagingDocument, type PackagingLayout } from "@/lib/packaging/types";
@@ -15,7 +15,7 @@ type Props = { document: PackagingDocument; layout: PackagingLayout; images: Map
 export function PackagingDelivery(props: Props) {
     const [exporting, setExporting] = useState(false);
     const [color, setColor] = useState<"rgb" | "cmyk">("rgb");
-    const report = packagingPreflight(props.document, props.layout, props.images, measurePackagingText);
+    const report = useMemo(() => packagingPreflight(props.document, props.layout, props.images, measurePackagingText), [props.document, props.layout, props.images]);
     const processes = packagingRoles.filter((role) => role !== "artwork" && packagingVisibleLayers(props.document, role).length);
     const exportPdf = async (plates: boolean) => {
         const session = captureUserSession();

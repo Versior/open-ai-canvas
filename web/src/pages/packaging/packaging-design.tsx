@@ -398,7 +398,7 @@ export function PackagingLayerInspector(props: Props) {
                             .filter((p) => p.id !== a.panelId)
                             .map((p) => (
                                 <option key={p.id} value={p.id}>
-                                    {p.name} · {p.id}
+                                    {p.name}
                                 </option>
                             ))}
                     </select>
@@ -439,7 +439,14 @@ export function PackagingLayerInspector(props: Props) {
                     <ArrowDown size={14} />
                     下移
                 </button>
-                <button type="button" disabled={a.locked || props.busy} onClick={() => props.onDocument((d) => ({ ...d, artworks: d.artworks.filter((v) => v.id !== a.id) }))}>
+                <button
+                    type="button"
+                    disabled={a.locked || props.busy}
+                    onClick={() => {
+                        props.onDocument((d) => ({ ...d, artworks: d.artworks.filter((v) => v.id !== a.id) }));
+                        props.onSelectArtwork("");
+                    }}
+                >
                     <Trash2 size={14} />
                     移除
                 </button>

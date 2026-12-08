@@ -75,7 +75,6 @@ function ModelScene({
     }, [gl, scene, invalidate]);
     const controls = useRef<ThreeOrbitControls>(null);
     const motionBounds = useMemo(() => packagingMotionBounds(built, doc.view.fold, doc.view.open), [built]);
-    const framingMotion = playing || doc.view.fold < 1 || doc.view.open > 0;
     useEffect(() => {
         cameraRef.current = camera;
         return () => {
@@ -87,7 +86,7 @@ function ModelScene({
         invalidate();
     }, [built, doc.view.fold, doc.view.open, invalidate]);
     useEffect(() => {
-        const framing = packagingCamera(built.root, size.width / size.height, axis.value, framingMotion ? motionBounds : undefined);
+        const framing = packagingCamera(built.root, size.width / size.height, axis.value, motionBounds);
         camera.position.copy(framing.position);
         camera.near = Math.max(0.1, framing.span / 20);
         camera.far = Math.max(1000, framing.span * 20);
@@ -102,7 +101,7 @@ function ModelScene({
             controls.current.update();
         }
         invalidate();
-    }, [built, axis, camera, size.width, size.height, invalidate, framingMotion, motionBounds]);
+    }, [built, axis, camera, size.width, size.height, invalidate, motionBounds]);
     useFrame(() => {
         if (!rotate || !controls.current) return;
         controls.current.update();
@@ -226,7 +225,7 @@ export function PackagingViewport(props: Props) {
                 downloadPackaging(blob, `${props.name}${kind === "animation" ? "-折叠开合" : ""}`, "glb");
                 return;
             }
-            const blob = await renderPackagingPng(built.root, props.document, resolution, axis.value);
+            const blob = await renderPackagingPng(built.root, props.document, resolution, axis.value, camera.current ?? undefined);
             assertCurrentUserSession(session);
             controller.signal.throwIfAborted();
             downloadPackaging(blob, props.name, "png");
@@ -284,127 +283,133 @@ export function PackagingViewport(props: Props) {
                 </div>
             </div>
             <div className="pkg-model-controls">
-                <div className="pkg-control-row">
-                    <label>
-                        折叠 <output>{Math.round(props.document.view.fold * 100)}%</output>
-                    </label>
-                    <input
-                        aria-label="折叠进度"
-                        type="range"
-                        min={0}
-                        max={1}
-                        step={0.01}
-                        value={props.document.view.fold}
-                        onChange={(e) => {
-                            setPlaying(false);
-                            props.onChange({ fold: Number(e.target.value) });
-                        }}
-                    />
-                    <button
-                        type="button"
-                        className="pkg-icon"
-                        aria-label={playing ? "暂停折叠" : "播放折叠"}
-                        title={playing ? "暂停折叠" : "播放折叠"}
-                        onClick={() => {
-                            if (!playing) props.onChange({ fold: 0, open: 0 });
-                            setPlaying((v) => !v);
-                        }}
-                    >
-                        {playing ? <Pause size={16} /> : <Play size={16} />}
-                    </button>
-                </div>
-                <div className="pkg-control-row">
-                    <label>
-                        开合 <output>{Math.round(props.document.view.open * 100)}%</output>
-                    </label>
-                    <input aria-label="开合进度" type="range" min={0} max={1} step={0.01} value={props.document.view.open} onChange={(e) => props.onChange({ open: Number(e.target.value) })} />
-                </div>
-                <div className="pkg-toolbar">
-                    <button type="button" aria-pressed={move} onClick={() => setMove((v) => !v)}>
-                        <Move size={15} />
-                        平移
-                    </button>
-                    <button type="button" aria-pressed={rotate} onClick={() => setRotate((v) => !v)}>
-                        <Rotate3D size={15} />
-                        自动转动
-                    </button>
-                    <button type="button" onClick={() => setAxis((v) => ({ value: "iso", seq: v.seq + 1 }))}>
-                        <RotateCcw size={15} />
-                        复位
-                    </button>
-                    <select aria-label="投影方式" value={props.document.view.projection} onChange={(e) => props.onChange({ projection: e.target.value as PackagingDocument["view"]["projection"] })}>
-                        <option value="perspective">透视</option>
-                        <option value="orthographic">正交</option>
-                    </select>
-                </div>
-                <div className="pkg-toolbar">
-                    {props.onMockup ? (
+                <div className="pkg-model-sliders">
+                    <div className="pkg-control-row">
+                        <label>
+                            折叠 <output>{Math.round(props.document.view.fold * 100)}%</output>
+                        </label>
+                        <input
+                            aria-label="折叠进度"
+                            type="range"
+                            min={0}
+                            max={1}
+                            step={0.01}
+                            value={props.document.view.fold}
+                            onChange={(e) => {
+                                setPlaying(false);
+                                props.onChange({ fold: Number(e.target.value) });
+                            }}
+                        />
                         <button
                             type="button"
-                            data-requires-login
-                            disabled={exporting || !ready || props.mockupDisabled}
-                            title="保存当前方案后，以此视角生成包装效果图"
+                            className="pkg-icon"
+                            aria-label={playing ? "暂停折叠" : "播放折叠"}
+                            title={playing ? "暂停折叠" : "播放折叠动画"}
                             onClick={() => {
-                                setExporting(true);
-                                setPlaying(false);
-                                setRotate(false);
-                                void renderPackagingPng(built.root, props.document, 1024, axis.value, camera.current ?? undefined)
-                                    .then(props.onMockup)
-                                    .catch((error: unknown) => props.onError(error instanceof Error ? error.message : "包装参考图生成失败"))
-                                    .finally(() => setExporting(false));
+                                if (!playing) props.onChange({ fold: 0, open: 0 });
+                                setPlaying((v) => !v);
                             }}
                         >
-                            <Sparkles size={15} />
-                            用此视角生成效果图
+                            {playing ? <Pause size={15} /> : <Play size={15} />}
                         </button>
-                    ) : null}
-                    <select aria-label="导出图片尺寸" value={resolution} onChange={(e) => setResolution(Number(e.target.value))}>
-                        <option value={1024}>1K</option>
-                        <option value={2048}>2K</option>
-                        <option value={4096}>4K</option>
-                    </select>
-                    <button
-                        type="button"
-                        disabled={exporting || !ready}
-                        data-requires-login
-                        onClick={() => {
-                            void exportFile("png").catch((e: Error) => props.onError(e.message));
-                        }}
-                    >
-                        <Download size={15} />
-                        PNG
-                    </button>
-                    <button
-                        type="button"
-                        disabled={exporting || !ready}
-                        data-requires-login
-                        onClick={() => {
-                            void exportFile("glb").catch((e: Error) => props.onError(e.message));
-                        }}
-                    >
-                        GLB
-                    </button>
-                    <button
-                        type="button"
-                        disabled={exporting || !ready || props.layout.panels.some((p) => p.surface)}
-                        data-requires-login
-                        onClick={() => {
-                            void exportFile("animation").catch((e: Error) => props.onError(e.message));
-                        }}
-                    >
-                        动画 GLB
-                    </button>
-                    <button type="button" data-requires-login disabled={exporting || !ready} onClick={() => void exportFile("video")}>
-                        {videoProgress === undefined ? "动画视频" : `录制 ${videoProgress}%`}
-                    </button>
-                    {videoProgress !== undefined ? (
-                        <button type="button" onClick={() => videoOperation.current?.abort()}>
-                            取消录制
-                        </button>
-                    ) : null}
+                    </div>
+                    <div className="pkg-control-row">
+                        <label>
+                            开合 <output>{Math.round(props.document.view.open * 100)}%</output>
+                        </label>
+                        <input aria-label="开合进度" type="range" min={0} max={1} step={0.01} value={props.document.view.open} onChange={(e) => props.onChange({ open: Number(e.target.value) })} />
+                    </div>
                 </div>
-                <p className="pkg-help">动画视频：8 秒折叠与开合，最高 2K，下载 MP4 / WebM；录制期间保持此页打开。动画 GLB 需在三维软件中播放，袋体曲面请导出视频。</p>
-                {props.onMockup && props.mockupDisabled ? <p className="pkg-help">保存当前方案后可生成效果图；后台需开放包装写入与模型效果图。</p> : null}
+                <div className="pkg-model-actions-bar">
+                    <div className="pkg-toolbar">
+                        <button type="button" aria-pressed={move} onClick={() => setMove((v) => !v)} title="平移视图">
+                            <Move size={14} />
+                            平移
+                        </button>
+                        <button type="button" aria-pressed={rotate} onClick={() => setRotate((v) => !v)} title="开启或暂停自动旋转">
+                            <Rotate3D size={14} />
+                            转动
+                        </button>
+                        <button type="button" onClick={() => setAxis((v) => ({ value: "iso", seq: v.seq + 1 }))} title="回到默认等轴视角">
+                            <RotateCcw size={14} />
+                            复位
+                        </button>
+                        <select aria-label="投影方式" value={props.document.view.projection} onChange={(e) => props.onChange({ projection: e.target.value as PackagingDocument["view"]["projection"] })}>
+                            <option value="perspective">透视</option>
+                            <option value="orthographic">正交</option>
+                        </select>
+                    </div>
+                    <div className="pkg-toolbar">
+                        {props.onMockup ? (
+                            <button
+                                type="button"
+                                className="pkg-primary"
+                                data-requires-login
+                                disabled={exporting || !ready || props.mockupDisabled}
+                                title={props.mockupDisabled ? "保存当前方案后可按当前视角生成商业效果图" : "以此 3D 视角生成商业棚拍效果图"}
+                                onClick={() => {
+                                    setExporting(true);
+                                    setPlaying(false);
+                                    setRotate(false);
+                                    void renderPackagingPng(built.root, props.document, 1024, axis.value, camera.current ?? undefined)
+                                        .then(props.onMockup)
+                                        .catch((error: unknown) => props.onError(error instanceof Error ? error.message : "包装参考图生成失败"))
+                                        .finally(() => setExporting(false));
+                                }}
+                            >
+                                <Sparkles size={14} />
+                                用此视角生成效果图
+                            </button>
+                        ) : null}
+                        <select aria-label="导出图片尺寸" value={resolution} onChange={(e) => setResolution(Number(e.target.value))}>
+                            <option value={1024}>1K</option>
+                            <option value={2048}>2K</option>
+                            <option value={4096}>4K</option>
+                        </select>
+                        <button
+                            type="button"
+                            disabled={exporting || !ready}
+                            data-requires-login
+                            title="按当前 3D 视角导出高清 PNG"
+                            onClick={() => {
+                                void exportFile("png").catch((e: Error) => props.onError(e.message));
+                            }}
+                        >
+                            <Download size={14} />
+                            PNG
+                        </button>
+                        <button
+                            type="button"
+                            disabled={exporting || !ready}
+                            data-requires-login
+                            title="导出当前姿态 GLB（可在 Blender / SketchUp 打开）"
+                            onClick={() => {
+                                void exportFile("glb").catch((e: Error) => props.onError(e.message));
+                            }}
+                        >
+                            GLB
+                        </button>
+                        <button
+                            type="button"
+                            disabled={exporting || !ready || props.layout.panels.some((p) => p.surface)}
+                            data-requires-login
+                            title="导出带折叠与开合动画轨道的 GLB（袋体曲面请导出视频）"
+                            onClick={() => {
+                                void exportFile("animation").catch((e: Error) => props.onError(e.message));
+                            }}
+                        >
+                            动画 GLB
+                        </button>
+                        <button type="button" data-requires-login disabled={exporting || !ready} title="录制 8 秒折叠与开合展示视频（最高 2K MP4 / WebM）" onClick={() => void exportFile("video")}>
+                            {videoProgress === undefined ? "动画视频" : `录制 ${videoProgress}%`}
+                        </button>
+                        {videoProgress !== undefined ? (
+                            <button type="button" onClick={() => videoOperation.current?.abort()}>
+                                取消录制
+                            </button>
+                        ) : null}
+                    </div>
+                </div>
             </div>
         </section>
     );

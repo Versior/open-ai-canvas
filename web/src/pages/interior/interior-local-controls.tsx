@@ -5,6 +5,9 @@ import type { SceneEditTarget } from "@/lib/interior/scene-local-edit";
 import { SCENE_MATERIALS } from "@/lib/interior/scene-3d";
 import { FLOOR_FINISHES, FURNITURE_TYPES, type InteriorSceneData } from "@/lib/interior/scene-spec";
 
+const ARCH_SWATCHES = ["#f4efe6", "#d8c9b8", "#b99c7b", "#6b4f3a", "#8d938c", "#344e41", "#2f3237"];
+const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
+
 export function InteriorLocalControls({ scene, target, disabled, onApply }: { scene: InteriorSceneData; target: SceneEditTarget; disabled: boolean; onApply: (patch: Record<string, unknown>) => Promise<void> }) {
     const [values, setValues] = useState<Record<string, string | number | null>>({});
     const [error, setError] = useState("");
@@ -128,10 +131,24 @@ export function InteriorLocalControls({ scene, target, disabled, onApply }: { sc
                                 />
                             </label>
                         ) : null}
-                        <label className="itd-field">
+                        <div className="itd-field is-block">
                             <span className="itd-field-label">颜色</span>
-                            <Input aria-label="目标颜色" value={values.color ?? item?.color ?? ""} placeholder="#RRGGBB" maxLength={7} disabled={disabled} onChange={(event) => patchValue("color", event.target.value)} />
-                        </label>
+                            <div className="itd-color-row">
+                                <input
+                                    type="color"
+                                    aria-label="选择目标颜色"
+                                    disabled={disabled}
+                                    value={HEX_COLOR.test(String(values.color ?? item?.color ?? "")) ? String(values.color ?? item?.color) : "#d8c9b8"}
+                                    onChange={(event) => patchValue("color", event.target.value)}
+                                />
+                                <Input aria-label="目标颜色" value={values.color ?? item?.color ?? ""} placeholder="#RRGGBB" maxLength={7} disabled={disabled} onChange={(event) => patchValue("color", event.target.value)} />
+                            </div>
+                            <div className="itd-swatch-strip" role="group" aria-label="常用家居色板">
+                                {ARCH_SWATCHES.map((hex) => (
+                                    <button key={hex} type="button" className="itd-swatch-dot" style={{ backgroundColor: hex }} title={hex} aria-label={`设为 ${hex}`} disabled={disabled} onClick={() => patchValue("color", hex)} />
+                                ))}
+                            </div>
+                        </div>
                         {!legacy || position ? (
                             <>
                                 {field("x", "X 位置（米）", position?.[0])}

@@ -33,7 +33,13 @@ export function usePackagingProject() {
     const [imageRevision, setImageRevision] = useState(0);
     const history = useRef(new PackagingHistory());
     const savedSnapshot = useRef<PackagingSnapshot>(undefined);
-    const matchesSaved = (value: PackagingSnapshot) => savedSnapshot.current?.name === value.name && (savedSnapshot.current.document === value.document || JSON.stringify(savedSnapshot.current.document) === JSON.stringify(value.document));
+    const comparableDocument = (document: PackagingDocument) => ({
+        ...document,
+        // 视口临时状态（折叠进度、开合、并排/刀版/3D 视图、辅助线）不构成需要重新保存的设计修改。
+        view: { projection: document.view.projection, finish: document.view.finish, light: document.view.light },
+    });
+    const matchesSaved = (value: PackagingSnapshot) =>
+        savedSnapshot.current?.name === value.name && (savedSnapshot.current.document === value.document || JSON.stringify(comparableDocument(savedSnapshot.current.document)) === JSON.stringify(comparableDocument(value.document)));
     const replaceProject = (value?: PackagingProject, changed = false) => {
         history.current.clear();
         savedSnapshot.current = value && !changed ? { name: value.name, document: value.document } : undefined;
@@ -119,6 +125,32 @@ export function usePackagingProject() {
         currentProject.current = next;
         setProject(next);
         setDirty(!matchesSaved(next));
+    };
+    const updateView = (patch: Partial<PackagingDocument["view"]>) => {
+        const previous = currentProject.current;
+        if (!previous) return;
+        const next: PackagingProject = { ...previous, document: { ...previous.document, view: { ...previous.document.view, ...patch } } };
+        currentProject.current = next;
+        setProject(next);
+    };
+    const applyPreset = (name: string, document: PackagingDocument) => {
+        const session = captureUserSession();
+        sequence.current++;
+        projectEpoch.current++;
+        replaceProject(
+            {
+                id: "",
+                userId: session.scope,
+                name,
+                templateId: document.template.id,
+                revision: 0,
+                createdAt: "",
+                updatedAt: "",
+                document,
+            },
+            false,
+        );
+        setError("");
     };
     const updateDocument = (update: (d: PackagingDocument) => PackagingDocument, group?: string) => {
         try {
@@ -323,6 +355,8 @@ export function usePackagingProject() {
         imageRevision,
         edit,
         updateDocument,
+        updateView,
+        applyPreset,
         newProject,
         loadPage,
         load,

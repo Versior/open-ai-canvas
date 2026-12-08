@@ -1,6 +1,7 @@
+import { Dropdown } from "antd";
 import { Html, OrbitControls } from "@react-three/drei";
 import { Canvas, useFrame, useThree, type RootState } from "@react-three/fiber";
-import { Box as BoxIcon, Building, Download, Eye, EyeOff, Image as ImageIcon, ImagePlay, Layers, Maximize2, RotateCcw, Ruler, Sparkles, Square, Footprints } from "lucide-react";
+import { Box as BoxIcon, Building, ChevronDown, Download, Eye, EyeOff, Image as ImageIcon, ImagePlay, Layers, LoaderCircle, Maximize2, RotateCcw, Ruler, Sparkles, Square, Footprints } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Box3, DoubleSide, HalfFloatType, Matrix4, NeutralToneMapping, PMREMGenerator, Raycaster, SRGBColorSpace, TextureLoader, Vector3, WebGLRenderTarget, type Material, type Mesh, type Object3D, type Texture } from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
@@ -485,73 +486,119 @@ export function InteriorSceneViewer({
                 )}
             </Canvas>
             <div className="itd-scene-toolbar" role="toolbar" aria-label="3D 模型查看">
-                <button type="button" className="itd-scene-tool" aria-pressed={view === "orbit"} onClick={() => setView("orbit")} title="自由视角">
-                    <BoxIcon className="size-4" aria-hidden />
-                </button>
-                <button type="button" className="itd-scene-tool" aria-pressed={view === "top"} onClick={() => setView("top")} title="俯视">
-                    <Square className="size-4" aria-hidden />
-                </button>
-                {scene.version === 2 ? (
-                    <button type="button" className="itd-scene-tool" aria-pressed={view === "walk"} onClick={enterWalk} title="第一人称漫游" aria-label="第一人称漫游">
-                        <Footprints className="size-4" aria-hidden />
+                <div className="itd-scene-tool-cluster">
+                    <button type="button" className="itd-scene-tool" aria-pressed={view === "orbit"} onClick={() => setView("orbit")} title="自由视角" aria-label="自由视角">
+                        <BoxIcon className="size-4" aria-hidden />
                     </button>
-                ) : null}
-                <button type="button" className="itd-scene-tool" onClick={() => setResetKey((value) => value + 1)} title="重置视角" aria-label="重置视角">
-                    <RotateCcw className="size-4" aria-hidden />
-                </button>
-                {interior && built.facades.length && view !== "walk" ? (
-                    <button type="button" className="itd-scene-tool" aria-pressed={cutaway} onClick={() => setCutaway((value) => !value)} title={cutaway ? "朝向镜头的外墙已剖开，点一下显示全部外墙" : "剖开朝向镜头的外墙，看室内"}>
-                        <Building className="size-4" aria-hidden />
+                    <button type="button" className="itd-scene-tool" aria-pressed={view === "top"} onClick={() => setView("top")} title="俯视" aria-label="俯视">
+                        <Square className="size-4" aria-hidden />
                     </button>
-                ) : null}
-                {canCut && view !== "walk" ? (
-                    <button
-                        type="button"
-                        className="itd-scene-tool"
-                        aria-pressed={cutFloor !== undefined}
-                        onClick={toggleCut}
-                        title={cutFloor !== undefined ? "退出剖切" : floors.length > 1 || (scene.version === 2 && scene.spec.scope === "building") ? "剖切：去掉屋顶和上面的楼层，看一层的室内" : "剖切：墙只砌到 1.2 米，看清每个房间的布置"}
+                    {scene.version === 2 ? (
+                        <button type="button" className="itd-scene-tool" aria-pressed={view === "walk"} onClick={enterWalk} title="第一人称漫游" aria-label="第一人称漫游">
+                            <Footprints className="size-4" aria-hidden />
+                        </button>
+                    ) : null}
+                    <button type="button" className="itd-scene-tool" onClick={() => setResetKey((value) => value + 1)} title="重置视角" aria-label="重置视角">
+                        <RotateCcw className="size-4" aria-hidden />
+                    </button>
+                </div>
+                <div className="itd-scene-tool-cluster">
+                    {interior && built.facades.length && view !== "walk" ? (
+                        <button
+                            type="button"
+                            className="itd-scene-tool"
+                            aria-pressed={cutaway}
+                            onClick={() => setCutaway((value) => !value)}
+                            title={cutaway ? "朝向镜头的外墙已剖开，点一下显示全部外墙" : "剖开朝向镜头的外墙，看室内"}
+                            aria-label={cutaway ? "显示全部外墙" : "剖开朝向镜头的外墙"}
+                        >
+                            <Building className="size-4" aria-hidden />
+                        </button>
+                    ) : null}
+                    {canCut && view !== "walk" ? (
+                        <button
+                            type="button"
+                            className="itd-scene-tool"
+                            aria-pressed={cutFloor !== undefined}
+                            onClick={toggleCut}
+                            title={cutFloor !== undefined ? "退出剖切" : floors.length > 1 || (scene.version === 2 && scene.spec.scope === "building") ? "剖切：去掉屋顶和上面的楼层，看一层的室内" : "剖切：墙只砌到 1.2 米，看清每个房间的布置"}
+                            aria-label={cutFloor !== undefined ? "退出楼层剖切" : "楼层剖切"}
+                        >
+                            <Layers className="size-4" aria-hidden />
+                        </button>
+                    ) : null}
+                    {model.dimensions.length && view !== "walk" ? (
+                        <button
+                            type="button"
+                            className="itd-scene-tool"
+                            aria-pressed={dimensions}
+                            onClick={() => setDimensions((value) => !value)}
+                            title={dimensions ? "隐藏尺寸" : "显示尺寸线和房间面积"}
+                            aria-label={dimensions ? "隐藏尺寸线" : "显示尺寸线"}
+                        >
+                            <Ruler className="size-4" aria-hidden />
+                        </button>
+                    ) : null}
+                    {model.labels.length && view !== "walk" ? (
+                        <button type="button" className="itd-scene-tool" aria-pressed={labels} onClick={() => setLabels((value) => !value)} title={labels ? "隐藏标注" : "显示标注"} aria-label={labels ? "隐藏空间标注" : "显示空间标注"}>
+                            {labels ? <Eye className="size-4" aria-hidden /> : <EyeOff className="size-4" aria-hidden />}
+                        </button>
+                    ) : null}
+                    {referenceUrl ? (
+                        <button
+                            type="button"
+                            className="itd-scene-tool"
+                            aria-pressed={drawing !== "off"}
+                            onClick={toggleDrawing}
+                            title={drawing === "off" ? "对照附图" : drawing === "panel" && overlayBox ? "把附图叠在俯视图上" : "关闭对照"}
+                            aria-label="对照附图"
+                        >
+                            <ImageIcon className="size-4" aria-hidden />
+                        </button>
+                    ) : null}
+                    {!model.legacy ? (
+                        <button
+                            type="button"
+                            className="itd-scene-tool"
+                            aria-pressed={quality}
+                            onClick={() => setQuality((value) => !value)}
+                            title={quality ? "关闭环境光遮蔽（显卡吃力时关掉）" : "打开环境光遮蔽，墙角和家具底下更真实"}
+                            aria-label={quality ? "关闭环境光遮蔽" : "打开环境光遮蔽"}
+                        >
+                            <Sparkles className="size-4" aria-hidden />
+                        </button>
+                    ) : null}
+                    <button type="button" className="itd-scene-tool" onClick={fullscreen} title="全屏" aria-label="全屏">
+                        <Maximize2 className="size-4" aria-hidden />
+                    </button>
+                </div>
+                <div className="itd-scene-tool-cluster">
+                    {onSnapshot ? (
+                        <button type="button" className="itd-scene-tool is-text is-primary" disabled={snapshotBusy} onClick={snapshot} title="按现在的视角截图，用白模渲染出装修效果图">
+                            {snapshotBusy ? <LoaderCircle className="size-4 motion-safe:animate-spin" aria-hidden /> : <ImagePlay className="size-4" aria-hidden />}
+                            {snapshotBusy ? "截图中…" : "出效果图"}
+                        </button>
+                    ) : null}
+                    <Dropdown
+                        trigger={["click"]}
+                        menu={{
+                            items: [
+                                { key: "glb", label: exporting ? "正在导出 GLB…" : "导出 3D 模型（GLB）", disabled: exporting },
+                                { key: "json", label: "导出场景数据（JSON）" },
+                            ],
+                            onClick: ({ key }) => {
+                                if (key === "glb") void exportGlb();
+                                else if (key === "json") exportJson();
+                            },
+                        }}
                     >
-                        <Layers className="size-4" aria-hidden />
-                    </button>
-                ) : null}
-                {model.dimensions.length && view !== "walk" ? (
-                    <button type="button" className="itd-scene-tool" aria-pressed={dimensions} onClick={() => setDimensions((value) => !value)} title={dimensions ? "隐藏尺寸" : "显示尺寸线和房间面积"}>
-                        <Ruler className="size-4" aria-hidden />
-                    </button>
-                ) : null}
-                {model.labels.length && view !== "walk" ? (
-                    <button type="button" className="itd-scene-tool" aria-pressed={labels} onClick={() => setLabels((value) => !value)} title={labels ? "隐藏标注" : "显示标注"}>
-                        {labels ? <Eye className="size-4" aria-hidden /> : <EyeOff className="size-4" aria-hidden />}
-                    </button>
-                ) : null}
-                {referenceUrl ? (
-                    <button type="button" className="itd-scene-tool" aria-pressed={drawing !== "off"} onClick={toggleDrawing} title={drawing === "off" ? "对照附图" : drawing === "panel" && overlayBox ? "把附图叠在俯视图上" : "关闭对照"}>
-                        <ImageIcon className="size-4" aria-hidden />
-                    </button>
-                ) : null}
-                {!model.legacy ? (
-                    <button type="button" className="itd-scene-tool" aria-pressed={quality} onClick={() => setQuality((value) => !value)} title={quality ? "关闭环境光遮蔽（显卡吃力时关掉）" : "打开环境光遮蔽，墙角和家具底下更真实"}>
-                        <Sparkles className="size-4" aria-hidden />
-                    </button>
-                ) : null}
-                <button type="button" className="itd-scene-tool" onClick={fullscreen} title="全屏" aria-label="全屏">
-                    <Maximize2 className="size-4" aria-hidden />
-                </button>
-                <span className="itd-scene-tool-gap" aria-hidden />
-                {onSnapshot ? (
-                    <button type="button" className="itd-scene-tool is-text" disabled={snapshotBusy} onClick={snapshot} title="按现在的视角截图，用白模渲染出装修效果图">
-                        <ImagePlay className="size-4" aria-hidden />
-                        出效果图
-                    </button>
-                ) : null}
-                <button type="button" className="itd-scene-tool is-text" disabled={exporting} onClick={() => void exportGlb()} title="下载 GLB，可以在 Blender、SketchUp 等软件里打开">
-                    <Download className="size-4" aria-hidden />
-                    GLB
-                </button>
-                <button type="button" className="itd-scene-tool is-text" onClick={exportJson} title="下载场景数据">
-                    JSON
-                </button>
+                        <button type="button" className="itd-scene-tool is-text" aria-label="导出 3D 模型或场景数据" disabled={exporting}>
+                            <Download className="size-3.5" aria-hidden />
+                            导出
+                            <ChevronDown className="size-3.5" aria-hidden />
+                        </button>
+                    </Dropdown>
+                </div>
             </div>
             {referenceUrl && drawing === "panel" ? (
                 <figure className="itd-scene-drawing">

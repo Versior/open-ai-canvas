@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type PointerEvent, type WheelEvent } from "react";
 import { Download, ImagePlus, Minus, Plus, Scan } from "lucide-react";
 import { packagingPath, packagingDxf, packagingSvg, downloadPackaging, embeddedPackagingResources } from "@/lib/packaging/delivery";
 import type { PackagingArtwork, PackagingDocument, PackagingLayout } from "@/lib/packaging/types";
@@ -26,11 +26,13 @@ type Props = {
     name: string;
     resources: Map<string, Blob>;
     onError: (message: string) => void;
+    onViewChange?: (view: Partial<PackagingDocument["view"]>) => void;
     readOnly?: boolean;
     resourceUrl?: (id: string) => string;
 };
 
 export function PackagingDieline(props: Props) {
+    const clipPrefix = useId().replace(/[^a-zA-Z0-9_-]/g, "");
     const [zoom, setZoom] = useState(1);
     const [layers, setLayers] = useState({ cut: true, crease: true, bleed: true, names: true, process: false, safe: false });
     const [focused, setFocused] = useState(false);
@@ -120,15 +122,25 @@ export function PackagingDieline(props: Props) {
                     >
                         <Scan size={15} />
                     </button>
-                    <button type="button" className="pkg-icon" title="缩小刀版" onClick={() => setZoom((v) => Math.max(0.5, v / 1.2))}>
+                    <button type="button" className="pkg-icon" title="缩小刀版" aria-label="缩小刀版" onClick={() => setZoom((v) => Math.max(0.5, v / 1.2))}>
                         <Minus size={15} />
                     </button>
-                    <button type="button" className="pkg-icon" title="放大刀版" onClick={() => setZoom((v) => Math.min(4, v * 1.2))}>
+                    <span className="pkg-zoom-readout" aria-label="当前缩放比例">
+                        {Math.round(zoom * 100)}%
+                    </span>
+                    <button type="button" className="pkg-icon" title="放大刀版" aria-label="放大刀版" onClick={() => setZoom((v) => Math.min(4, v * 1.2))}>
                         <Plus size={15} />
                     </button>
                 </div>
             </header>
-            <div className="pkg-paper-scroll">
+            <div
+                className="pkg-paper-scroll"
+                onWheel={(event: WheelEvent<HTMLDivElement>) => {
+                    if (!event.ctrlKey && !event.metaKey) return;
+                    event.preventDefault();
+                    setZoom((v) => Math.min(4, Math.max(0.5, event.deltaY < 0 ? v * 1.12 : v / 1.12)));
+                }}
+            >
                 <svg
                     ref={svg}
                     className="pkg-paper"
@@ -188,19 +200,19 @@ export function PackagingDieline(props: Props) {
                     }}
                 >
                     <defs>
-                        <clipPath id="preview-focus">
+                        <clipPath id={`${clipPrefix}-focus`}>
                             <rect x={b.x - pad} y={b.y - pad} width={b.width + pad * 2} height={b.height + pad * 2} />
                         </clipPath>
-                        <clipPath id="preview-structure">
+                        <clipPath id={`${clipPrefix}-structure`}>
                             <path d={props.layout.cuts.map((p) => packagingPath(p)).join(" ")} clipRule="evenodd" />
                         </clipPath>
                         {props.layout.panels.map((panel) => (
-                            <clipPath key={panel.id} id={`preview-${panel.id}`}>
+                            <clipPath key={panel.id} id={`${clipPrefix}-${panel.id}`}>
                                 <path d={[panel.points, ...panel.holes].map((p) => packagingPath(p)).join(" ")} clipRule="evenodd" />
                             </clipPath>
                         ))}
                     </defs>
-                    <g clipPath={focused ? "url(#preview-focus)" : undefined}>
+                    <g clipPath={focused ? `url(#${clipPrefix}-focus)` : undefined}>
                         {props.layout.panels.map((panel) => (
                             <path
                                 key={panel.id}
@@ -221,7 +233,7 @@ export function PackagingDieline(props: Props) {
                         {artworks
                             .filter((a) => a.visible !== false && (a.role === "artwork" || layers.process || a.id === props.selectedArtwork))
                             .map((art) => (
-                                <g key={art.id} clipPath={`url(#preview-${art.panelId || "structure"})`}>
+                                <g key={art.id} clipPath={`url(#${clipPrefix}-${art.panelId || "structure"})`}>
                                     <g
                                         opacity={art.opacity}
                                         transform={`rotate(${art.rotation} ${art.x + art.width / 2} ${art.y + art.height / 2})`}
@@ -338,6 +350,12 @@ export function PackagingDieline(props: Props) {
                             {label}
                         </label>
                     ))}
+                    {props.onViewChange ? (
+                        <label>
+                            <input type="checkbox" checked={Boolean(props.document.view.dimensions)} onChange={(e) => props.onViewChange!({ dimensions: e.target.checked })} />
+                            尺寸线
+                        </label>
+                    ) : null}
                 </div>
                 {!props.readOnly ? (
                     <div className="pkg-art-help">
@@ -345,10 +363,9 @@ export function PackagingDieline(props: Props) {
                             <input type="checkbox" checked={snap} onChange={(e) => setSnap(e.target.checked)} />
                             毫米／面板吸附
                         </label>
-                        <span>{selectedArt ? `${selectedArt.name} · ${artworkBounds(selectedArt).width.toFixed(1)} × ${artworkBounds(selectedArt).height.toFixed(1)} mm` : "点击图稿选择"}</span>
+                        <span>{selectedArt ? `${selectedArt.name} · ${artworkBounds(selectedArt).width.toFixed(1)} × ${artworkBounds(selectedArt).height.toFixed(1)} mm` : "点击图稿拖拽排版 · Ctrl+滚轮缩放"}</span>
                     </div>
                 ) : null}
-                {!props.readOnly ? <p className="pkg-help">角点等比，边点自由缩放；Alt 连续移动／自由缩放，Shift 旋转按 15°吸附。方向键 1 mm，Shift 10 mm，Alt 0.1 mm；Esc 取消当前拖动。</p> : null}
                 <div className="pkg-toolbar">
                     {!props.readOnly ? (
                         <button type="button" onClick={() => file.current?.click()}>

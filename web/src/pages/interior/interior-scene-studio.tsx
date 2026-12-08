@@ -183,9 +183,13 @@ export function InteriorSceneStudio({ catalog, config, project, header, ensurePr
             setComposerOpen(false);
         }
     };
+    const autoClosedSceneIdRef = useRef<string | undefined>(undefined);
     useEffect(() => {
-        if (selectedScene) setComposerOpen(false);
-    }, [selectedScene]);
+        if (selectedScene && selected?.id && autoClosedSceneIdRef.current !== selected.id) {
+            autoClosedSceneIdRef.current = selected.id;
+            setComposerOpen(false);
+        }
+    }, [selected?.id, selectedScene]);
     const editOptions = useMemo(() => (selectedScene ? sceneEditOptions(selectedScene) : []), [selectedScene]);
     const editOption = targetKey === "whole" ? undefined : editOptions.find((item) => item.value === targetKey) || editOptions.find((item) => item.target.kind !== "object" && item.target.floor === viewFloor) || editOptions[0];
     const changeFloor = (floor: number) => {
@@ -625,7 +629,7 @@ export function InteriorSceneStudio({ catalog, config, project, header, ensurePr
                         </section>
                     </div>
                     <footer className="itd-composer-foot">
-                        <GenerationCostNotice config={config} model={model} capability="text" requirements={requirements} count={2} label="读图与建模" />
+                        {user ? <GenerationCostNotice config={config} model={model} capability="text" requirements={requirements} count={2} label="读图与建模" /> : null}
                         {error ? (
                             <p className="itd-inline-error" role="alert">
                                 {error}
@@ -868,7 +872,7 @@ export function InteriorSceneStudio({ catalog, config, project, header, ensurePr
                                             disabled={busy}
                                             aria-label="修改要求"
                                         />
-                                        <GenerationCostNotice config={config} model={model} capability="text" label={editOption ? "局部对话" : "整套方案调整"} />
+                                        {user ? <GenerationCostNotice config={config} model={model} capability="text" label={editOption ? "局部对话" : "整套方案调整"} /> : null}
                                         <Button icon={<Wand2 className="size-4" aria-hidden />} disabled={!instruction.trim() || busy || Boolean(sceneModelProblem(config, model, 0))} loading={busy} onClick={() => void edit()}>
                                             {editOption ? "对话调整局部" : "调整整套方案"}
                                         </Button>
