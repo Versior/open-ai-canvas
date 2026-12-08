@@ -55,6 +55,10 @@ export function studioDetailScreenCount(brief: Pick<StudioBrief, "detailScreens"
     return STUDIO_DETAIL_SCREEN_OPTIONS.includes(brief.detailScreens) ? brief.detailScreens : STUDIO_DETAIL_SCREEN_DEFAULT;
 }
 
+export function studioFollowReferenceScreens(product: Pick<StudioProduct, "brief" | "references">) {
+    return product.brief.outputType === "detail-set" && Boolean(product.brief.detailScreensFollowReference) && product.references.length > 0;
+}
+
 export const STUDIO_DETAIL_PLAN_LIMITS = {
     /** 未选择屏数时的初始值。 */
     screens: STUDIO_DETAIL_SCREEN_DEFAULT,
@@ -413,6 +417,16 @@ export function studioArtDirectionOf(value: unknown): StudioArtDirection | undef
  * 读一屏：屏型要认识，模型蓝图超长时明确拒绝，避免截掉末尾的关键要求。
  * 读回用户改过的策划时画面可以清空，保留这一屏的其余内容。
  */
+export function studioStyleRegionOf(value: unknown): [number, number] | undefined {
+    if (!Array.isArray(value) || value.length !== 2) return undefined;
+    const [rawTop, rawBottom] = value;
+    if (typeof rawTop !== "number" || typeof rawBottom !== "number" || !Number.isFinite(rawTop) || !Number.isFinite(rawBottom)) return undefined;
+    const top = Math.max(0, Math.min(100, rawTop));
+    const bottom = Math.max(0, Math.min(100, rawBottom));
+    if (bottom - top < 2) return undefined;
+    return [Math.round(top * 10) / 10, Math.round(bottom * 10) / 10];
+}
+
 export function studioPlannedScreenOf(value: unknown, requireVisual = true): StudioPlannedScreen | undefined {
     if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
     const record = value as Record<string, unknown>;
@@ -430,6 +444,7 @@ export function studioPlannedScreenOf(value: unknown, requireVisual = true): Stu
     const visualDirection = text(record.visualDirection, limits.visualDirection);
     const transitionOut = text(record.transitionOut, limits.transitionOut);
     const detailSource = studioDetailSourceOf(record.detailSource);
+    const styleRegion = studioStyleRegionOf(record.styleRegion);
     const visualFocus = text(record.visualFocus, limits.elements);
     const imagePrompt = text(record.imagePrompt, limits.imagePrompt);
     const negativePrompt = text(record.negativePrompt, limits.negativePrompt);
@@ -445,6 +460,7 @@ export function studioPlannedScreenOf(value: unknown, requireVisual = true): Stu
         ...(visualDirection ? { visualDirection } : {}),
         ...(transitionOut ? { transitionOut } : {}),
         ...(detailSource ? { detailSource } : {}),
+        ...(styleRegion ? { styleRegion } : {}),
         ...(typeof record.styleReferenceResourceId === "string" && record.styleReferenceResourceId.trim() ? { styleReferenceResourceId: record.styleReferenceResourceId.trim() } : {}),
         ...(visualFocus ? { visualFocus } : {}),
         ...(imagePrompt ? { imagePrompt } : {}),
@@ -576,6 +592,7 @@ export function patchStudioDetailPlanScreen(
         ...current,
         ...(changesSubject && current.detailSource ? { detailSource: undefined } : {}),
         ...(changesSubject && current.styleReferenceResourceId ? { styleReferenceResourceId: undefined } : {}),
+        ...(changesSubject && current.styleRegion ? { styleRegion: undefined } : {}),
         ...(patch.title !== undefined ? { title: patch.title.slice(0, limits.title) } : {}),
         ...(purchaseQuestion !== undefined ? { purchaseQuestion, purpose: purchaseQuestion } : {}),
         ...(patch.visual !== undefined ? { visual: patch.visual, displayContent: patch.visual } : {}),

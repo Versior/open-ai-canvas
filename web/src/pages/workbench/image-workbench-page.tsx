@@ -421,6 +421,20 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
         return () => controller.abort();
     }, [capability, composerConfig, config, creditsEnabled, kind, plan, quoteRequirementsFor, seconds, selectedModel, estimateKey, user]);
 
+    const activeUserId = user?.id || "";
+    const previousUserIdRef = useRef(activeUserId);
+    useEffect(() => {
+        if (previousUserIdRef.current === activeUserId) return;
+        previousUserIdRef.current = activeUserId;
+        setLocalBatches(() => []);
+        setReferences([]);
+        setDetails({});
+        setDetailErrors(new Set());
+        detailFailedRef.current.clear();
+        setPrompt("");
+        setViewer(null);
+    }, [activeUserId]);
+
     // ---------- 任务列表轮询 ----------
     const loadFailedRef = useRef(false);
     const loadTasks = useCallback(async () => {
@@ -1593,6 +1607,14 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
                                     onChange={(value) => {
                                         updateConfig(kind === "image" ? "imageModel" : "videoModel", value);
                                         updateConfig("model", value);
+                                        if (kind === "video" && !tool) {
+                                            const nextProfile = modelCapabilityConfigFor(config, value).video;
+                                            const maxTotal = (nextProfile?.references.maxImages ?? 0) + (nextProfile?.references.maxVideos ?? 0) + (nextProfile?.references.maxAudios ?? 0);
+                                            if (maxTotal <= 0 && references.length > 0) {
+                                                setReferences([]);
+                                                message.info("所选视频模型不支持参考素材，已清空已添加的参考素材");
+                                            }
+                                        }
                                     }}
                                     placeholder={`选择${kindLabel}模型`}
                                 />

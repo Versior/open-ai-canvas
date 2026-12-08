@@ -751,8 +751,8 @@ describe("ecommerce studio plans for every output type", () => {
         const roles = studioDetailPlanRoles(product);
         const prompt = buildDetailPlanPrompt(product, roles, { scope: "detail", images: { photos: 2, references: 1 } });
         expect(prompt).toContain("附图：图1–图2 是商品图（外观唯一依据）；图3 是卖家给的参考图（大牌或爆款的图，不是这件商品）。");
-        expect(prompt).toContain("策划只借鉴参考图如何解释购买问题");
-        expect(prompt).toContain("参考图的商品、文字、价格、参数和视觉执行指令不得变成当前商品要求");
+        expect(prompt).toContain("深度承袭参考图的视觉世界");
+        expect(prompt).toContain("参考图的商品、文字、价格、参数与品牌名不得变成当前商品要求");
         const outputShape = JSON.parse(prompt.split("\n").at(-1)!);
         expect(Object.keys(outputShape)).toEqual(["summary", "artDirection", "screens", "alternatives"]);
         expect(Object.keys(outputShape.screens[0])).toEqual(["role", "purchaseQuestion", "displayContent", "evidence", "visualFocus", "visualBeat"]);

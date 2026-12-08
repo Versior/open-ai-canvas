@@ -148,7 +148,7 @@
 :root:not([data-skin="longying-ink"]) .app-workspace-shell.is-creation-workspace .app-workspace-sidebar-nav.is-collapsed .app-workspace-sidebar-navigation {
     gap: 4px !important;
 }
-:root:not([data-skin="longying-ink"]) .app-workspace-shell.is-creation-workspace .app-workspace-sidebar-navigation > .app-workspace-nav-group + .app-workspace-nav-group {
+:root:not([data-skin="longying-ink"]) .app-workspace-shell.is-creation-workspace .app-workspace-sidebar-nav.is-collapsed .app-workspace-sidebar-navigation > .app-workspace-nav-group + .app-workspace-nav-group {
     padding-top: 2px !important;
     border-top: 0 !important;
 }
@@ -175,10 +175,8 @@
 :root:not([data-skin="longying-ink"]) .app-workspace-shell.is-creation-workspace .app-workspace-sidebar-nav.is-collapsed .app-workspace-nav-link .app-workspace-nav-title {
     font-size: 10.5px !important;
 }
-:root:not([data-skin="longying-ink"]) .app-workspace-shell.is-creation-workspace .app-workspace-sidebar-footer {
-    border-top: 0 !important;
-}
 :root:not([data-skin="longying-ink"]) .app-workspace-shell.is-creation-workspace .app-workspace-sidebar-nav.is-collapsed .app-workspace-sidebar-footer {
+    border-top: 0 !important;
     padding: 6px 6px 12px !important;
 }
 

@@ -43,6 +43,7 @@ export type WorkspaceNavItem = {
 
 type WorkspaceNavGroup = {
     heading?: string;
+    defaultOpen?: boolean;
     items: WorkspaceNavItem[];
 };
 
@@ -69,31 +70,32 @@ function toolItem(slug: NavigationToolSlug, to: string, t: TFunction): Workspace
 }
 
 function buildNav(features: FeatureAvailability, t: TFunction, guest: boolean, canUseSkills: boolean): { groups: WorkspaceNavGroup[]; footer: WorkspaceNavItem[] } {
+    const studioItems: WorkspaceNavItem[] = [
+        ...(guest || features.shortDramaEnabled ? [{ ...toolItem("projects", "/projects", t), title: t("nav.sidebar.projects") }] : []),
+        ...(guest || features.videoReplicationEnabled ? [{ id: "video-replication", title: t("nav.sidebar.videoReplication"), icon: ScanSearch, to: "/video-replication" }] : []),
+        ...(guest || features.ecommerceStudioEnabled ? [{ id: "ecommerce-studio", title: t("nav.sidebar.ecommerceStudio"), icon: Images, to: "/studio" }] : []),
+        ...(guest || features.ecommerceEnabled ? [{ id: "ecommerce", title: t("nav.sidebar.ecommerce"), icon: Store, to: "/ecommerce" }] : []),
+        ...(guest || features.interiorEnabled ? [{ id: "interior", title: t("nav.sidebar.interior"), icon: Sofa, to: "/interior" }] : []),
+        { id: "packaging", title: t("nav.sidebar.packaging"), icon: Package, to: "/packaging" },
+    ];
+    const toolItems: WorkspaceNavItem[] = [
+        ...(guest || features.imageWorkbenchEnabled ? [{ id: "toolbox-image", title: t("nav.sidebar.toolboxImage"), icon: ImagePlay, to: "/toolbox/image" }] : []),
+        ...(guest || features.videoWorkbenchEnabled ? [{ id: "toolbox-video", title: t("nav.sidebar.toolboxVideo"), icon: Video, to: "/toolbox/video" }] : []),
+        ...(guest || canUseSkills ? [{ ...toolItem("skills", "/skills", t), title: t("nav.sidebar.skills") }] : []),
+        ...(guest || features.pluginCenterEnabled ? [{ ...toolItem("plugins", "/plugins", t), title: t("nav.sidebar.plugins") }] : []),
+        toolItem("inspiration", "/inspiration", t),
+        ...(guest || features.taskCenterEnabled ? [{ id: "tasks", title: t("nav.sidebar.history"), icon: Clock3, to: "/tasks" }] : []),
+    ];
     const groups: WorkspaceNavGroup[] = [
         {
             items: [
                 { ...toolItem("create", "/", t), id: "home", title: t("nav.sidebar.home") },
                 { ...toolItem("canvas", "/canvas", t), title: t("nav.sidebar.canvas") },
                 ...(!guest && features.teamsEnabled ? [{ id: "teams", title: "公司与团队", collapsedTitle: "团队", icon: UsersRound, to: "/teams" }] : []),
-                ...(guest || features.shortDramaEnabled ? [{ ...toolItem("projects", "/projects", t), title: t("nav.sidebar.projects") }] : []),
-                ...(guest || features.videoReplicationEnabled ? [{ id: "video-replication", title: t("nav.sidebar.videoReplication"), icon: ScanSearch, to: "/video-replication" }] : []),
-                ...(guest || features.ecommerceStudioEnabled ? [{ id: "ecommerce-studio", title: t("nav.sidebar.ecommerceStudio"), icon: Images, to: "/studio" }] : []),
-                ...(guest || features.ecommerceEnabled ? [{ id: "ecommerce", title: t("nav.sidebar.ecommerce"), icon: Store, to: "/ecommerce" }] : []),
-                ...(guest || features.interiorEnabled ? [{ id: "interior", title: t("nav.sidebar.interior"), icon: Sofa, to: "/interior" }] : []),
-                { id: "packaging", title: t("nav.sidebar.packaging"), icon: Package, to: "/packaging" },
             ],
         },
-        {
-            heading: t("nav.sidebar.headingTools"),
-            items: [
-                ...(guest || features.imageWorkbenchEnabled ? [{ id: "toolbox-image", title: t("nav.sidebar.toolboxImage"), icon: ImagePlay, to: "/toolbox/image" }] : []),
-                ...(guest || features.videoWorkbenchEnabled ? [{ id: "toolbox-video", title: t("nav.sidebar.toolboxVideo"), icon: Video, to: "/toolbox/video" }] : []),
-                ...(guest || canUseSkills ? [{ ...toolItem("skills", "/skills", t), title: t("nav.sidebar.skills") }] : []),
-                ...(guest || features.pluginCenterEnabled ? [{ ...toolItem("plugins", "/plugins", t), title: t("nav.sidebar.plugins") }] : []),
-                toolItem("inspiration", "/inspiration", t),
-                ...(guest || features.taskCenterEnabled ? [{ id: "tasks", title: t("nav.sidebar.history"), icon: Clock3, to: "/tasks" }] : []),
-            ],
-        },
+        ...(studioItems.length ? [{ heading: t("nav.sections.studio", { defaultValue: "垂直工坊" }), defaultOpen: true, items: studioItems }] : []),
+        ...(toolItems.length ? [{ heading: t("nav.sidebar.headingTools"), defaultOpen: false, items: toolItems }] : []),
     ];
 
     return { groups, footer: [{ ...toolItem("assets", "/assets", t), title: t("nav.sidebar.assets"), icon: LibraryBig }] };
@@ -318,7 +320,7 @@ function NavItem({
 
 function NavGroup({ group, activeId, onNavigate, onOpenSearch, onLogout, collapsed }: { group: WorkspaceNavGroup; activeId: string; onNavigate: () => void; onOpenSearch: () => void; onLogout: () => void; collapsed: boolean }) {
     const hasActive = group.items.some((item) => item.id === activeId || (item.id === "settings" && activeId.startsWith("settings:")));
-    const [isOpen, setIsOpen] = useState(true);
+    const [isOpen, setIsOpen] = useState(() => (group.defaultOpen !== undefined ? group.defaultOpen || hasActive : true));
 
     // 激活项所在分组自动展开，保证当前位置可见。
     useEffect(() => {
@@ -343,12 +345,15 @@ function NavGroup({ group, activeId, onNavigate, onOpenSearch, onLogout, collaps
     }
 
     return (
-        <div className="app-workspace-nav-group flex shrink-0 flex-col" data-nav-group-heading={group.heading}>
+        <div className="app-workspace-nav-group flex shrink-0 flex-col" data-nav-group-heading={group.heading} data-open={isOpen ? "true" : "false"}>
             <button type="button" onClick={() => setIsOpen((open) => !open)} aria-expanded={isOpen} className="app-workspace-nav-group-toggle select-none">
                 <span className="app-workspace-nav-group-label">{group.heading}</span>
-                <ChevronRight className={cn("size-3.5 shrink-0 text-foreground/35 transition-transform duration-200", isOpen && "rotate-90")} strokeWidth={2} />
+                <span className="app-workspace-nav-group-meta">
+                    {!isOpen ? <span className="app-workspace-nav-group-count">{group.items.length}</span> : null}
+                    <ChevronRight className={cn("size-3.5 shrink-0 transition-transform duration-200", isOpen && "rotate-90")} strokeWidth={2} />
+                </span>
             </button>
-            {isOpen ? <div className="min-h-0 pt-1">{content}</div> : null}
+            {isOpen ? <div className="min-h-0 pt-0.5">{content}</div> : null}
         </div>
     );
 }
@@ -433,24 +438,40 @@ export function WorkspaceSidebarNav({ collapsed, onNavigate, onOpenSearch, onExp
                 >
                     <div ref={sectionsRef} className="app-workspace-sidebar-sections">
                         <nav className="app-workspace-sidebar-navigation" aria-label={t("nav.sections.create")}>
-                            {groups.map((group, index) => (
-                                <NavGroup key={index} group={group} activeId={activeId} onNavigate={onNavigate} onOpenSearch={onOpenSearch} onLogout={() => void handleLogout()} collapsed={collapsed} />
+                            {groups.map((group) => (
+                                <NavGroup key={("heading" in group && group.heading) || "core"} group={group} activeId={activeId} onNavigate={onNavigate} onOpenSearch={onOpenSearch} onLogout={() => void handleLogout()} collapsed={collapsed} />
                             ))}
                         </nav>
                         {!collapsed && user && !teamId ? <WorkspaceSidebarHistory key={user.id} userId={user.id} onNavigate={onNavigate} /> : null}
                     </div>
                 </div>
-                <div className="app-workspace-sidebar-footer shrink-0 px-3 py-3">
-                    <nav className="app-workspace-sidebar-library" aria-label={t("nav.sidebar.assets")}>
-                        {footer.map((item) => (
-                            <NavItem key={item.id} item={item} activeId={activeId} onSelect={onNavigate} onOpenSearch={onOpenSearch} onLogout={() => void handleLogout()} collapsed={collapsed} />
-                        ))}
-                    </nav>
-                    {features.welcomeEnabled ? (
-                        <a href="/welcome" aria-label={t("auth.backHome")} title={t("auth.backHome")} className="flex h-9 items-center gap-3 rounded-md px-3 text-xs text-foreground/55 hover:bg-surface-hover hover:text-foreground" onClick={onNavigate}>
-                            <Home className="size-4 shrink-0" />
-                            {!collapsed ? <span>{t("auth.backHome")}</span> : null}
-                        </a>
+                <div className={cn("app-workspace-sidebar-footer shrink-0 px-2.5 pb-2.5 pt-2", collapsed && "is-collapsed")}>
+                    {footer.length || features.welcomeEnabled ? (
+                        <div className={cn("app-workspace-sidebar-dock-row flex items-center gap-1", collapsed && "is-collapsed flex-col")}>
+                            {footer.length ? (
+                                <nav className="app-workspace-sidebar-library min-w-0 flex-1" aria-label={t("nav.sidebar.assets")}>
+                                    {footer.map((item) => (
+                                        <NavItem key={item.id} item={item} activeId={activeId} onSelect={onNavigate} onOpenSearch={onOpenSearch} onLogout={() => void handleLogout()} collapsed={collapsed} />
+                                    ))}
+                                </nav>
+                            ) : null}
+                            {features.welcomeEnabled ? (
+                                <a
+                                    href="/welcome"
+                                    aria-label={t("auth.backHome")}
+                                    title={t("auth.backHome")}
+                                    className={cn(
+                                        "app-workspace-sidebar-home-btn inline-flex h-8.5 items-center justify-center gap-2 rounded-md px-2 text-xs text-foreground/55 hover:bg-surface-hover hover:text-foreground",
+                                        !footer.length && !collapsed && "w-full justify-start px-3",
+                                        collapsed && "is-collapsed w-12",
+                                    )}
+                                    onClick={onNavigate}
+                                >
+                                    <Home className="size-4 shrink-0" strokeWidth={1.7} />
+                                    {!collapsed && !footer.length ? <span>{t("auth.backHome")}</span> : null}
+                                </a>
+                            ) : null}
+                        </div>
                     ) : null}
                     <WorkspaceSidebarProfile collapsed={collapsed} user={user} />
                 </div>

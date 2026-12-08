@@ -105,6 +105,15 @@ func TestCompressImageForTextModelLeavesUnlimitedModelAlone(t *testing.T) {
 	}
 }
 
+// 即使未声明单图上限，极端超长详情图（如 790x6000）也必须缩边保护，避免上游视觉模型直接 400 拒绝。
+func TestCompressImageForTextModelScalesExtremeLongImageEvenWhenUnlimited(t *testing.T) {
+	original := textModelTestNoisyPNG(t, 400, 4800, false)
+	compressed := compressImageForTextModel(original, "image/png", 0)
+	if !compressed.Compressed || max(compressed.Width, compressed.Height) > textModelImageMaxEdge {
+		t.Fatalf("extreme long image should be downscaled within %d px, got %+v", textModelImageMaxEdge, compressed)
+	}
+}
+
 func TestCompressImageForTextModelKeepsTransparentAreaVisible(t *testing.T) {
 	original := textModelTestNoisyPNG(t, 900, 700, true)
 	const modelLimit = 400 * 1024

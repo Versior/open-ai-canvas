@@ -269,6 +269,7 @@ function visibleGenerationBatch(node: CanvasNodeData) {
 
 export default function CanvasPage() {
     const { id } = useParams<{ id: string }>();
+    const userId = useUserStore((state) => state.user?.id || "guest");
     const [mounted, setMounted] = useState(false);
 
     useEffect(() => {
@@ -277,7 +278,7 @@ export default function CanvasPage() {
 
     if (!mounted) return <CanvasRefreshShell />;
 
-    return <CanvasViewportPage key={id} />;
+    return <CanvasViewportPage key={`${userId}:${id || ""}`} />;
 }
 
 function CanvasViewportPage() {

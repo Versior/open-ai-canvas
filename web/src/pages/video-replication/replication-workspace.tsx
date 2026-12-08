@@ -91,7 +91,7 @@ export function ReplicationWorkspace(props: Props) {
     if (!detail) return null;
     const { task } = detail;
     if (task.status === "queued" || task.status === "running") {
-        const progress = ownRun || { stage: "teardown" as const, detail: task.stage || "排队中", percent: typeof task.progress === "number" ? Math.round(Math.min(Math.max(task.progress, 0), 100)) : undefined };
+        const progress = ownRun || { id: task.id, stage: "teardown" as const, detail: task.stage || "排队中", percent: typeof task.progress === "number" ? Math.round(Math.min(Math.max(task.progress, 0), 100)) : undefined };
         return (
             <WorkspaceShell title="正在拆解" meta={<MetaTime label="开始于" value={task.createdAt} />} onBack={onBack}>
                 <ReplicationProgress run={progress} />

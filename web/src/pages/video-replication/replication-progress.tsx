@@ -29,7 +29,7 @@ export function ReplicationProgress({ run, className }: { run: ReplicationRun; c
                     {detail}
                 </p>
                 {!failed ? (
-                    <Button size="small" type="text" danger onClick={() => void cancelReplication()}>
+                    <Button size="small" type="text" danger onClick={() => void cancelReplication(run.id)}>
                         取消拆解
                     </Button>
                 ) : null}

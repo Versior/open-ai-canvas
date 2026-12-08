@@ -1,5 +1,5 @@
 import { STUDIO_SINGLE_TYPES, studioDisplayName, studioInfoPoints, studioInfoText, studioOutputSpec, studioPlatformForbidsText, studioRunRatio, studioSingleTypes, studioTitleOf } from "./brief";
-import { STUDIO_DETAIL_CONTRACT, STUDIO_DETAIL_PLAN_NAME, STUDIO_PLAN_FIELD, studioDetailPlanKey, studioDetailScreenCount, studioPlannedShotVisual, studioSameTargets } from "./detail-plan";
+import { STUDIO_DETAIL_CONTRACT, STUDIO_DETAIL_PLAN_NAME, STUDIO_PLAN_FIELD, studioDetailPlanKey, studioDetailScreenCount, studioFollowReferenceScreens, studioPlannedShotVisual, studioSameTargets } from "./detail-plan";
 import { studioAttemptActive, studioGenerationSource, studioShotCopy, studioUsablePoints } from "./product";
 import { studioPlanRoles, studioProductStyle, studioShotSpec } from "./shot-specs";
 import { studioSuiteLayoutLines, studioSuiteShotRole } from "./suites";
@@ -141,6 +141,9 @@ export function studioActivePlan(product: StudioProduct): StudioDetailPlan | und
         return suite && plan.suiteId === suite.id && plan.screens.length === suite.shots.length ? plan : undefined;
     }
     if (scope === "detail") {
+        if (studioFollowReferenceScreens(product)) {
+            return plan.screens.length >= 2 && plan.screens.length <= 20 ? plan : undefined;
+        }
         const requested = studioDetailScreenCount(product.brief);
         const plannedForRequest = (plan.requestedScreens ?? plan.screens.length) === requested;
         // 资料容量只产生诊断，不改变用户选择的策划契约。旧版曾保存短页，屏数改变后必须重新策划。
@@ -272,6 +275,7 @@ function entryShot(entry: StudioSetEntry, product: StudioProduct, plan: StudioDe
                   evidenceRefs: [...(plannedScreen?.evidenceRefs || [])],
                   ...(ordinaryDetail && plannedScreen?.detailSource ? { detailSource: plannedScreen.detailSource } : {}),
                   ...(ordinaryDetail && plannedScreen?.styleReferenceResourceId ? { styleReferenceResourceId: plannedScreen.styleReferenceResourceId } : {}),
+                  ...(ordinaryDetail && plannedScreen?.styleRegion ? { styleRegion: plannedScreen.styleRegion } : {}),
                   ...(entry.layout ? { layout: entry.layout } : {}),
                   ...(entry.composition ? { composition: entry.composition } : {}),
                   ...(entry.eyebrow && !entry.noText && !textless ? { eyebrow: entry.eyebrow } : {}),

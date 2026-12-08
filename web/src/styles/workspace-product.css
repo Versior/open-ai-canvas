@@ -2092,19 +2092,23 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Inter", "Segoe UI", sans-serif;
+    background: linear-gradient(180deg, rgba(250, 250, 252, 0.96) 0%, rgba(246, 247, 250, 0.98) 100%);
+}
+html.dark:not([data-skin="longying-ink"]) .app-user-workspace .app-workspace-sidebar-nav {
+    background: linear-gradient(180deg, rgba(16, 17, 20, 0.96) 0%, rgba(12, 13, 16, 0.98) 100%);
 }
 :root:not([data-skin="longying-ink"]) .app-user-workspace .app-workspace-sidebar-brand-row:not(.is-collapsed) {
-    min-height: 48px !important;
-    padding: 10px 10px 4px !important;
-    gap: 4px !important;
+    min-height: 52px !important;
+    padding: 12px 12px 6px !important;
+    gap: 6px !important;
 }
 :root:not([data-skin="longying-ink"]) .app-user-workspace .app-workspace-sidebar-brand-row:not(.is-collapsed) .app-workspace-sidebar-brand-button {
     min-height: 34px !important;
-    padding: 0 8px 0 6px !important;
+    padding: 0 8px 0 4px !important;
     border-radius: 10px !important;
     gap: 8px !important;
     font-size: 13.5px !important;
-    font-weight: 550 !important;
+    font-weight: 560 !important;
     letter-spacing: -0.01em;
     color: var(--user-ink) !important;
 }
@@ -2112,9 +2116,9 @@
     width: 24px !important;
     height: 24px !important;
     border-radius: 7px !important;
-    background: linear-gradient(135deg, color-mix(in srgb, var(--user-accent, #2563eb) 16%, transparent), color-mix(in srgb, #8b5cf6 14%, transparent)) !important;
-    color: var(--user-accent, #2563eb) !important;
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--user-accent, #2563eb) 14%, transparent);
+    background: color-mix(in srgb, var(--user-ink) 8%, transparent) !important;
+    color: var(--user-ink) !important;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--user-ink) 10%, transparent);
 }
 :root:not([data-skin="longying-ink"]) .app-user-workspace .app-workspace-sidebar-brand-row .space-directory-icon svg {
     width: 13.5px !important;
@@ -2124,100 +2128,245 @@
     width: 28px !important;
     height: 28px !important;
     border-radius: 8px !important;
-    color: color-mix(in srgb, var(--user-ink) 45%, transparent) !important;
+    color: color-mix(in srgb, var(--user-ink) 42%, transparent) !important;
 }
 :root:not([data-skin="longying-ink"]) .app-user-workspace .app-workspace-brand-toggle:hover {
     background: color-mix(in srgb, var(--user-ink) 6%, transparent) !important;
     color: var(--user-ink) !important;
 }
 :root:not([data-skin="longying-ink"]) .app-user-workspace .app-workspace-sidebar-scroll-area:not(.is-collapsed) {
-    padding: 6px 10px 12px !important;
-    gap: 14px !important;
+    padding: 4px 10px 10px !important;
+    gap: 12px !important;
 }
 :root:not([data-skin="longying-ink"]) .app-user-workspace .app-workspace-sidebar-sections,
 :root:not([data-skin="longying-ink"]) .app-user-workspace .app-workspace-sidebar-navigation {
-    gap: 10px !important;
+    gap: 8px !important;
 }
 :root:not([data-skin="longying-ink"]) .app-user-workspace .app-workspace-sidebar-navigation > .app-workspace-nav-group + .app-workspace-nav-group {
-    padding-top: 4px !important;
-    border-top: 0 !important;
+    padding-top: 8px !important;
+    border-top: 1px solid color-mix(in srgb, var(--user-ink) 6%, transparent) !important;
 }
 :root:not([data-skin="longying-ink"]) .app-user-workspace .app-workspace-nav-group-toggle {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    justify-content: space-between;
     min-height: 24px !important;
     padding: 2px 10px !important;
-    color: color-mix(in srgb, var(--user-ink) 40%, transparent) !important;
+    border-radius: 7px;
+    color: color-mix(in srgb, var(--user-ink) 42%, transparent) !important;
     font-size: 11px !important;
-    font-weight: 500 !important;
-    letter-spacing: 0.03em !important;
+    font-weight: 560 !important;
+    letter-spacing: 0.04em !important;
+    transition:
+        background-color var(--product-state) var(--product-ease),
+        color var(--product-state) var(--product-ease);
+}
+:root:not([data-skin="longying-ink"]) .app-user-workspace .app-workspace-nav-group-toggle:hover {
+    background: color-mix(in srgb, var(--user-ink) 4%, transparent);
+    color: color-mix(in srgb, var(--user-ink) 72%, transparent) !important;
+}
+:root:not([data-skin="longying-ink"]) .app-user-workspace .app-workspace-nav-group-meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+:root:not([data-skin="longying-ink"]) .app-user-workspace .app-workspace-nav-group-count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+    height: 16px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--user-ink) 7%, transparent);
+    color: color-mix(in srgb, var(--user-ink) 56%, transparent);
+    font-size: 10px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0;
 }
 :root:not([data-skin="longying-ink"]) .app-user-workspace .app-workspace-nav-group-toggle svg {
     width: 12px;
     height: 12px;
-    opacity: 0.3;
+    opacity: 0.45;
     transition:
         opacity var(--product-state) var(--product-ease),
         transform var(--product-state) var(--product-ease);
 }
 :root:not([data-skin="longying-ink"]) .app-user-workspace .app-workspace-nav-group-toggle:hover svg {
-    opacity: 0.72;
+    opacity: 0.82;
 }
 :root:not([data-skin="longying-ink"]) .app-user-workspace .app-workspace-nav-link:not(.is-collapsed) {
-    min-height: 34px !important;
+    min-height: 33px !important;
     padding: 0 10px !important;
-    border-radius: 10px !important;
-    font-size: 13.5px !important;
-    font-weight: 450 !important;
-    letter-spacing: -0.01em !important;
-    color: color-mix(in srgb, var(--user-ink) 74%, transparent) !important;
+    border-radius: 9px !important;
+    font-size: 13px !important;
+    font-weight: 460 !important;
+    letter-spacing: -0.008em !important;
+    color: color-mix(in srgb, var(--user-ink) 66%, transparent) !important;
 }
 :root:not([data-skin="longying-ink"]) .app-user-workspace .app-workspace-nav-link:not(.is-collapsed) .app-workspace-nav-main {
     gap: 9px !important;
 }
 :root:not([data-skin="longying-ink"]) .app-user-workspace .app-workspace-nav-link:not(.is-collapsed) .app-workspace-nav-icon svg,
 :root:not([data-skin="longying-ink"]) .app-user-workspace .app-workspace-nav-link:not(.is-collapsed) .app-workspace-nav-main > svg {
-    width: 16px !important;
-    height: 16px !important;
+    width: 15.5px !important;
+    height: 15.5px !important;
 }
 :root:not([data-skin="longying-ink"]) .app-user-workspace .app-workspace-nav-link .app-workspace-nav-icon {
-    color: color-mix(in srgb, var(--user-ink) 50%, transparent);
+    color: color-mix(in srgb, var(--user-ink) 44%, transparent);
 }
 :root:not([data-skin="longying-ink"]) .app-user-workspace .app-workspace-nav-link:hover:not(.is-active) {
-    background: color-mix(in srgb, var(--user-ink) 4.5%, transparent) !important;
+    background: color-mix(in srgb, var(--user-ink) 5%, transparent) !important;
     color: var(--user-ink) !important;
 }
 :root:not([data-skin="longying-ink"]) .app-user-workspace .app-workspace-nav-link:hover:not(.is-active) .app-workspace-nav-icon {
-    color: var(--user-ink);
+    color: color-mix(in srgb, var(--user-ink) 82%, transparent);
 }
 :root:not([data-skin="longying-ink"]) .app-user-workspace .app-workspace-nav-link.is-active,
 :root:not([data-skin="longying-ink"]) .app-user-workspace .app-workspace-sidebar-nav.is-collapsed .app-workspace-nav-link.is-active .app-workspace-nav-title {
-    color: #1d4ed8 !important;
-    font-weight: 560 !important;
+    color: #111318 !important;
+    font-weight: 590 !important;
 }
 :root:not([data-skin="longying-ink"]) .app-user-workspace .app-workspace-nav-link.is-active .app-workspace-nav-icon {
-    color: #1d4ed8 !important;
+    color: #111318 !important;
 }
 :root:not([data-skin="longying-ink"]) .app-user-workspace .app-workspace-nav-active-pill {
-    background: linear-gradient(135deg, rgba(59, 130, 246, 0.12) 0%, rgba(124, 58, 237, 0.085) 100%) !important;
-    box-shadow: none !important;
+    background: #ffffff !important;
+    box-shadow:
+        0 1px 2px rgba(15, 23, 42, 0.06),
+        0 0 0 1px rgba(15, 23, 42, 0.06) !important;
+}
+:root:not([data-skin="longying-ink"]) .app-user-workspace .app-workspace-nav-link:not(.is-collapsed).is-active .app-workspace-nav-active-pill::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 8px;
+    bottom: 8px;
+    width: 2.5px;
+    border-radius: 0 3px 3px 0;
+    background: #111318;
 }
 html.dark:not([data-skin="longying-ink"]) .app-user-workspace .app-workspace-nav-link.is-active,
 html.dark:not([data-skin="longying-ink"]) .app-user-workspace .app-workspace-sidebar-nav.is-collapsed .app-workspace-nav-link.is-active .app-workspace-nav-title,
 html.dark:not([data-skin="longying-ink"]) .app-user-workspace .app-workspace-nav-link.is-active .app-workspace-nav-icon {
-    color: #eef2ff !important;
+    color: #f8fafc !important;
 }
 html.dark:not([data-skin="longying-ink"]) .app-user-workspace .app-workspace-nav-active-pill {
-    background: linear-gradient(135deg, rgba(96, 165, 250, 0.2) 0%, rgba(167, 139, 250, 0.15) 100%) !important;
-    box-shadow: none !important;
+    background: rgba(255, 255, 255, 0.09) !important;
+    box-shadow:
+        0 1px 3px rgba(0, 0, 0, 0.26),
+        inset 0 0 0 1px rgba(255, 255, 255, 0.08) !important;
+}
+html.dark:not([data-skin="longying-ink"]) .app-user-workspace .app-workspace-nav-link:not(.is-collapsed).is-active .app-workspace-nav-active-pill::before {
+    background: #f8fafc;
+}
+:root:not([data-skin="longying-ink"]) .app-user-workspace .app-workspace-sidebar-footer {
+    border-top: 1px solid color-mix(in srgb, var(--user-ink) 6%, transparent) !important;
+    background: color-mix(in srgb, var(--user-page-bg) 55%, transparent);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+:root:not([data-skin="longying-ink"]) .app-user-workspace .app-workspace-sidebar-dock-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+:root:not([data-skin="longying-ink"]) .app-user-workspace .app-workspace-sidebar-dock-row.is-collapsed {
+    flex-direction: column;
+    gap: 4px;
+}
+:root:not([data-skin="longying-ink"]) .app-user-workspace .app-workspace-sidebar-dock-row .app-workspace-sidebar-library {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding-bottom: 0 !important;
+    margin-bottom: 0 !important;
+    border-bottom: 0 !important;
+}
+:root:not([data-skin="longying-ink"]) .app-user-workspace .app-workspace-sidebar-home-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-width: 33px;
+    height: 33px;
+    padding: 0 8px;
+    border-radius: 9px;
+    color: color-mix(in srgb, var(--user-ink) 50%, transparent);
+    font-size: 12.5px;
+    text-decoration: none;
+    transition:
+        background-color var(--product-state) var(--product-ease),
+        color var(--product-state) var(--product-ease);
+}
+:root:not([data-skin="longying-ink"]) .app-user-workspace .app-workspace-sidebar-home-btn:hover {
+    background: color-mix(in srgb, var(--user-ink) 5%, transparent);
+    color: var(--user-ink);
+}
+:root:not([data-skin="longying-ink"]) .app-user-workspace .app-workspace-sidebar-home-btn.is-collapsed {
+    width: 48px;
+    height: 36px;
+    padding: 0;
+}
+:root:not([data-skin="longying-ink"]) .app-user-workspace .app-workspace-sidebar-account:not(.is-collapsed) {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+:root:not([data-skin="longying-ink"]) .app-user-workspace .app-workspace-sidebar-storage:not(.is-collapsed) {
+    padding: 7px 9px;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--user-ink) 3.5%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--user-ink) 5%, transparent);
+    gap: 8px;
+}
+:root:not([data-skin="longying-ink"]) .app-user-workspace .app-workspace-sidebar-storage:not(.is-collapsed):hover {
+    background: color-mix(in srgb, var(--user-ink) 6%, transparent);
+}
+:root:not([data-skin="longying-ink"]) .app-user-workspace .app-workspace-sidebar-storage:not(.is-collapsed) .app-workspace-sidebar-storage-icon {
+    width: 26px;
+    height: 26px;
+    border-radius: 7px;
+    background: color-mix(in srgb, var(--user-ink) 6%, transparent);
+}
+:root:not([data-skin="longying-ink"]) .app-user-workspace .app-workspace-sidebar-storage:not(.is-collapsed) .app-workspace-sidebar-storage-icon svg {
+    width: 14px;
+    height: 14px;
+}
+:root:not([data-skin="longying-ink"]) .app-user-workspace .app-workspace-sidebar-storage:not(.is-collapsed) .app-workspace-sidebar-storage-body {
+    gap: 5px;
+}
+:root:not([data-skin="longying-ink"]) .app-user-workspace .app-workspace-sidebar-storage:not(.is-collapsed) .app-workspace-sidebar-storage-track {
+    height: 3px;
+}
+:root:not([data-skin="longying-ink"]) .app-user-workspace .app-workspace-sidebar-storage:not(.is-collapsed) .app-workspace-sidebar-storage-track > span {
+    background: color-mix(in srgb, var(--user-ink) 72%, transparent);
+}
+:root:not([data-skin="longying-ink"]) .app-user-workspace .app-workspace-sidebar-profile:not(.is-collapsed) {
+    height: 44px;
+    padding: 0 8px;
+    border-radius: 10px;
+    color: var(--user-ink);
+}
+:root:not([data-skin="longying-ink"]) .app-user-workspace .app-workspace-sidebar-profile:not(.is-collapsed):hover {
+    background: color-mix(in srgb, var(--user-ink) 5%, transparent);
 }
 :root:not([data-skin="longying-ink"]) .app-user-workspace .workspace-history-item {
-    min-height: 30px;
+    min-height: 29px;
     font-size: 12.5px;
     font-weight: 430;
     border-radius: 8px;
 }
+:root:not([data-skin="longying-ink"]) .app-user-workspace .workspace-history-heading {
+    min-height: 26px;
+}
 :root:not([data-skin="longying-ink"]) .app-user-workspace .workspace-history-heading h2 {
     font-size: 11px;
-    font-weight: 500;
+    font-weight: 560;
+    letter-spacing: 0.04em;
+    color: color-mix(in srgb, var(--user-ink) 42%, transparent);
 }
 .app-user-workspace .app-workspace-nav-group > div > div .app-workspace-nav-link {
     animation: workspace-nav-item-enter var(--product-enter) var(--product-ease) both;

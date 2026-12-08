@@ -15,6 +15,7 @@ import { studioOrderKind } from "@/lib/canvas/commerce-image-edits.mjs";
 import { mediaVersionFieldsBeforeReplace } from "@/lib/canvas/canvas-media-versions";
 import { commitProducedModel } from "@/lib/canvas/produced-model";
 import { CONTENT_MODERATION_ERROR_CODE, generationFailureMetadata, type GenerationFailureMetadata } from "@/lib/generation-error";
+import { isCanvasGenerationDurableAckError } from "@/services/canvas-generation-consumer";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
 import { useCanvasStore } from "@/stores/canvas/use-canvas-store";
 
@@ -301,6 +302,10 @@ export async function executeImageGeneration(
                 return true;
             } catch (error) {
                 if (isGenerationCanceled(error)) return false;
+                if (isCanvasGenerationDurableAckError(error)) {
+                    showError(error.message);
+                    return false;
+                }
                 const failure = generationFailureMetadata(error, prompt);
                 if (!representativeFailure || failure.generationErrorCode === CONTENT_MODERATION_ERROR_CODE) representativeFailure = failure;
                 hasFailure = true;

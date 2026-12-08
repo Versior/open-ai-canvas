@@ -11,9 +11,11 @@ import {
     studioDetailPlanFacts,
     studioDetailPlanCapacity,
     studioDetailScreenCount,
+    studioFollowReferenceScreens,
     studioDetailSelectionFacts,
     studioArtDirectionOf,
     studioPlannedScreenOf,
+    studioStyleRegionOf,
     studioKnowledgeReceiptOf,
     studioRoleLayout,
     studioTemplateShotRoles,
@@ -93,7 +95,9 @@ export function studioPlanImageLines(images: StudioPlanImages | undefined, citat
             ? "附加局部图仅用于看清长参考图的字体、层级与版式，不是新的商品图，也不代表实际屏数：" +
               images.readingViews.map((view) => `图${view.imageIndex}对应参考图${view.sourceIndex}的${Math.round(view.top * 100)}%–${Math.round(view.bottom * 100)}%区域`).join("；")
             : "",
-        images.references ? "策划只借鉴参考图如何解释购买问题。图片模型负责审美转译；参考图的商品、文字、价格、参数和视觉执行指令不得变成当前商品要求。" : "",
+        images.references
+            ? "卖家已提供参考图：请深度承袭参考图的视觉世界（色彩谱系、背景洁净度、光影氛围、大留白排版节奏与屏间叙事），按参考图从上到下逐屏对应其真实视觉形态来策划每一屏。严禁把参考图第 1 屏的局部背景（如蓝天渐变/单一材质台面）照抄成全套所有屏统一背景；当参考图整体为明亮浅色/低饱和色系时，严禁擅自编造暗黑背景、暗夜场景或无关办公桌场景，也不得把同一部位微距连续撞车重复多屏。每一屏必须是完整一体的全画幅高级商业摄影，严禁策划画中画小圆窗、角落放大贴片、证书白框、大段密集小字或中英混排英文点缀；若参考长图末尾含质检证书/温馨提示/常见问题/价格说明等纯文字板块，按参考图屏数模式可直接略过，固定屏数时改为干净留白的实拍佩戴或细节收官，绝不把白框文字卡片套到商品摄影上。参考图的商品、文字、价格、参数与品牌名不得变成当前商品要求，只替换成当前商品与真实卖点。"
+            : "",
     ].filter(Boolean);
 }
 
@@ -151,6 +155,9 @@ function introLine(product: StudioProduct, request: StudioPlanRequest, platform:
         return `为这件商品按卖家选的套图模板「${suite?.name || "模板"}」策划一套${platform}${suite?.kind === "main" ? "主图套图" : "详情页"}，共 ${count} 张。模板只确定用途和顺序，内容以当前商品为准。`;
     }
     if (request.scope === "detail") {
+        if (studioFollowReferenceScreens(product)) {
+            return `为这件商品策划一套${platform}手机端详情页，屏数严格按参考图实际包含的屏数决定（从上到下按真实标题、背景切换与版式边界识别，一般 3–15 屏），长图按屏从上到下排列。`;
+        }
         return `为这件商品策划一套${platform}手机端详情页，共 ${count} 屏，长图按屏从上到下排列。`;
     }
     if (request.scope === "main") return `为这件商品策划${platform}主图套图，共 ${count} 张，用在搜索列表和商品页顶部的轮播，画幅按平台主图规格。`;
@@ -162,7 +169,12 @@ function introLine(product: StudioProduct, request: StudioPlanRequest, platform:
 function scopeRequirement(product: StudioProduct, request: StudioPlanRequest): string {
     const count = screenCount(product, request);
     if (request.scope === "template") return `按模板顺序正好给出 ${count} 张。借用每张的用途，不照搬商品、文字或排版；没有对应依据时，用本品的真实内容完成同一用途。`;
-    if (request.scope === "detail") return `正好交付 ${count} 屏：首屏用 detail-hero 建立商品识别；末屏可交付最后一个问题的实物证据，不另设外观核对或总结，不强制 detail-closing。role 只标记内容用途，不锁定版式。`;
+    if (request.scope === "detail") {
+        if (studioFollowReferenceScreens(product)) {
+            return "按卖家参考图实际包含的真实屏数逐屏交付（不要硬凑固定屏数，识别出有几屏就输出几屏，范围 3–15 屏）：首屏用 detail-hero 建立商品识别，后续逐屏对齐参考图从上到下的真实模块与版式结构；每屏必须给出连续不重叠的 styleRegion:[上沿%,下沿%]（首屏从 0 起，末屏到 100 止）。role 只标记内容用途，不锁定版式。";
+        }
+        return `正好交付 ${count} 屏：首屏用 detail-hero 建立商品识别；末屏可交付最后一个问题的实物证据，不另设外观核对或总结，不强制 detail-closing。role 只标记内容用途，不锁定版式。`;
+    }
     if (request.scope === "main") {
         const main = ecommerceRoleSpec(product.platform, "main");
         const first = [main?.whiteBackground ? "纯白背景" : "", main?.noText ? "不放任何文字" : "最多一行很短的标题"].filter(Boolean).join("、");
@@ -250,9 +262,10 @@ export function buildDetailPlanPrompt(product: StudioProduct, roles: StudioShotR
           ].filter(Boolean)
         : [];
     const language = brief.language === "none" ? "用户选择不加文字，图片模型交付无字成品。" : `图内语言为${studioLanguage(brief.language).name}；图片模型写图内文字，策划只提供商品答案。策划说明用简体中文。`;
+    const followRef = request.scope === "detail" && studioFollowReferenceScreens(product);
     const requestedCount = screenCount(product, request);
     const styleChoices = screenStyleChoices(product, request);
-    const capacity = request.scope === "detail" ? studioDetailPlanCapacity(product, requestedCount) : undefined;
+    const capacity = request.scope === "detail" && !followRef ? studioDetailPlanCapacity(product, requestedCount) : undefined;
     const capacityNote =
         capacity && capacity.suggestedScreens < requestedCount
             ? `当前资料有限，仍交付 ${requestedCount} 个阅读画面，不编 ${requestedCount} 个卖点。先分整页职责，不逐句扩写商品档案。后一屏必须带来前面没有的可见信息；可以是新的使用情境、具体动作或未交代的选择条件，不一定是又一个产品参数。`
@@ -271,12 +284,25 @@ export function buildDetailPlanPrompt(product: StudioProduct, roles: StudioShotR
         visualFocus: "先看到哪项核心视觉焦点",
         visualBeat: "与其他屏拉开反差的景别、机位或使用状态（严禁与相邻屏重复同一侧面/正面平放）",
     };
-    const exampleArtDirection = {
-        visualWorld: "围绕商品本色的 Tone-on-Tone 高级品牌视觉基座（全套色彩和谐有呼吸感，不生硬割裂）",
-        typographyTreatment: "一线大牌杂志级全中文克制商业排字（端正利落无衬线或现代衬线，主副字阶反差清晰，严禁廉价粗斜体描边促销字与背景孤立英文字母）",
-        materialEffects: ["贴合品类的克制光影与材质层次"],
-        screenVariationPlan: "整套在大景别穿搭/场景、立体斜角、超近微距、俯拍/对比与留白收官间拉开清晰节奏",
-    };
+    const hasVisualReferences = Boolean(request.images?.references);
+    const hasReadingViews = Boolean(request.images?.readingViews?.length);
+    const copyLangLabel = brief.language === "none" ? "无字纯视觉" : studioLanguage(brief.language).name;
+    const exampleArtDirection = hasVisualReferences
+        ? {
+              visualWorld: "总结卖家参考图跨屏的整体色彩谱系与克制调性（区分首屏氛围底、内页浅色/干净棚拍底与清爽收尾，严禁把首屏局部背景硬套给全套所有屏）",
+              typographyTreatment:
+                  brief.language === "none"
+                      ? "严格承袭卖家参考图的留白节奏，全画面无字纯商业摄影"
+                      : `严格承袭卖家参考图的克制字阶与大留白呼吸感，纯${copyLangLabel}现代排字（仅主标题加最多一行清晰副标，绝不写额外外语装饰、细碎小字或密集参数段），严禁廉价粗斜体描边促销字`,
+              materialEffects: ["承袭卖家参考图的高级光影质感与背景洁净度，自然突出当前商品的材质细节"],
+              screenVariationPlan: "严格跟随卖家参考图从上到下的核心商品展示节奏（主视觉 → 工艺微距 → 真人实戴 → 搭配/结构 → 清爽收官），保持明亮低饱和统一调性，不偏离参考图明暗体系",
+          }
+        : {
+              visualWorld: "围绕商品本色的 Tone-on-Tone 高级品牌视觉基座（全套色彩和谐有呼吸感，不生硬割裂）",
+              typographyTreatment: brief.language === "none" ? "全画面无字纯商业摄影，保留大牌杂志留白呼吸感" : `一线大牌杂志级纯${copyLangLabel}克制商业排字（端正利落无衬线或现代衬线，主副字阶反差清晰，严禁廉价粗斜体描边促销字与背景孤立英文字母）`,
+              materialEffects: ["贴合品类的克制光影与材质层次"],
+              screenVariationPlan: "整套在大景别穿搭/场景、立体斜角、超近微距、俯拍/对比与留白收官间拉开清晰节奏",
+          };
     const outputShape = {
         summary: "购买路径",
         ...(request.scope === "detail" ? { artDirection: exampleArtDirection } : {}),
@@ -306,6 +332,11 @@ export function buildDetailPlanPrompt(product: StudioProduct, roles: StudioShotR
         styleChoices.length
             ? `每屏可选一张最能借鉴其内容表达的卖家设计参考原图（${styleChoices.map(({ index }) => `图${index}`).join("、")}），如有合适的，在该屏 JSON 填 styleReference:"图N"，没有则省略。只选原图编号，不选实拍或长图阅读裁片，不提供任何固定版式、成品文字或商品事实。`
             : undefined,
+        request.scope === "detail" && hasReadingViews
+            ? "参考图为连续长详情页：请从上到下逐屏对应参考长图的核心视觉展示区段（跳过末尾纯文字售后/证书/价格说明区），在每屏 JSON 中另填 styleRegion:[上沿%,下沿%]（0–100 的两个数，表示该屏对应参考长图纵向起止位置，相邻屏顺序向下推进且不要拦腰截断）以及 visualDirection（简述该屏承袭自参考长图对应区段的背景色系、洁净度与全画幅摄影构图，例如「浅灰白极简棚拍底+商品居中大留白」或「低饱和雾蓝大留白主视觉」，严禁写圆角信息卡、画中画圆窗、英文点缀或细线小字）。同时确保每屏中商品本体结构完整连贯、部件数量准确，不写会诱发凭空悬浮或截断半颗主饰的构图。"
+            : request.scope === "detail" && hasVisualReferences
+              ? "请在每屏 JSON 中另填 visualDirection（简述该屏承袭自卖家参考图的背景色系、洁净度与全画幅摄影构图，严禁写圆角信息卡、画中画圆窗、英文点缀或细线小字，确保整套忠实还原参考图气质而不是退回默认模板）。"
+              : undefined,
         request.scope === "detail" && request.images?.photoEvidence?.length
             ? '当本屏要读一个局部（如控件、包边或接口），从已附的商品实拍中定位它，另填 detailSource:{"photo":"图序号，如图1","box":[左,上,右,下]}。四个数为原照宽高的百分比（0–100，左上为原点），包括目标和紧邻结构。整品、环境、看不到或不能定位的部位省略；绝不是成片构图。'
             : undefined,
@@ -360,7 +391,7 @@ export function buildDetailPlanPrompt(product: StudioProduct, roles: StudioShotR
             ? "图片模型直接看商品原图，由出图环节的大牌视觉导演统一掌舵舞台明暗、视觉特效与排版技法，一次完成成品文案、摄影、排版、艺术字和特效。策划字段只专注写清高含金量的画面内容与整套简短 artDirection，不写死单屏布光、构图坐标、装饰字母或成品文案，避免与视觉导演冲突。"
             : "图片模型直接看商品原图，一次完成成品文案、摄影、排版、艺术字和特效。策划字段只写买家该看到的实物和关系，不夹写短文案、品牌题字、图位、字体、配色、相机、图内语言或无字指令；也不输出核对备注。",
         `evidence 只列直接回答本屏问题的资料编号，主证据排首位。${citations ? "照抄方括号内的 E 编号（如 E1），不加前缀，也不补造编号。" : "保留资料原有前缀。"}用法演示也引用能指认作用部位的实物证据；没有对应编号才填空数组。没拍到某部件不代表本品没有该部件或功能。缺资料就换一个可诚实展示的用途，不删除整屏，也绝不拿「洗完头先擦干」「底部放稳」「底部出线」「夜晚归置」这类无聊内容凑屏。`,
-        `直接输出紧凑 JSON，不做冗长思考。先写 summary${request.scope === "detail" ? " 和 artDirection" : ""}，再按顺序给出 ${requestedCount} 项 screens${withAlternatives ? "，最后写 alternatives（即使为空也保留此键）" : ""}。不输出成品文案。`,
+        `直接输出紧凑 JSON，不做冗长思考。先写 summary${request.scope === "detail" ? " 和 artDirection" : ""}，再按顺序给出 ${followRef ? "与参考图实际核心展示屏数一致的" : `${requestedCount} 项`} screens${withAlternatives ? "，最后写 alternatives（即使为空也保留此键）" : ""}。不输出成品文案。`,
         JSON.stringify(outputShape),
     ];
     const prompt = lines.filter((line): line is string => line !== undefined).join("\n");
@@ -492,9 +523,10 @@ export function parseDetailPlan(
     const review: StudioPlanReviewedScreen[] = [];
     const lostEvidence = new Set<number>();
     const suite = request.scope === "template" ? product.brief.suite : undefined;
-    const requestedCount = screenCount(product, request);
-    const capacity = requested?.scope === "detail" ? studioDetailPlanCapacity(product, requestedCount) : undefined;
-    // 资料容量不足时仍保留用户请求的屏数；重复与虚构由逐屏 warning/事实门处理，不能静默丢屏。
+    const followRef = request.scope === "detail" && studioFollowReferenceScreens(product);
+    const requestedCount = followRef ? Math.max(2, Math.min(15, offered.length)) : screenCount(product, request);
+    const capacity = requested?.scope === "detail" && !followRef ? studioDetailPlanCapacity(product, requestedCount) : undefined;
+    // 资料容量不足时仍保留用户请求的屏数；按参考图屏数时以识别出的实际屏数（2–15 屏）为准。
     const count = requestedCount;
     const singleRoles = request.scope === "single" ? studioPlanTargetRoles(request.targets || []) : undefined;
     const expectedRoles = suite ? studioTemplateShotRoles(suite) : singleRoles;
@@ -520,6 +552,7 @@ export function parseDetailPlan(
         const cropPhoto = crop && studioPlanEvidenceMatch(sources, attachedId ? `photo:${attachedId}` : crop.photo, { allowTextMatch: false, numbered });
         const styleNumber = studioPlanImageNumber(rawScreen.styleReference);
         const styleReferenceResourceId = styleChoices.find(({ index }) => index === styleNumber)?.resourceId;
+        const styleRegion = studioStyleRegionOf(rawScreen.styleRegion);
         const rawRole = String(record.role).trim();
         const knownRole = Object.hasOwn(STUDIO_DETAIL_SCREEN_GUIDE, rawRole);
         let role = rawRole as StudioShotRole;
@@ -564,6 +597,7 @@ export function parseDetailPlan(
                 visualDirection: unsupportedPackage || typeof rawScreen.visualDirection !== "string" ? "" : rawScreen.visualDirection.replace(/\s+/g, " ").trim().slice(0, STUDIO_DETAIL_PLAN_LIMITS.visualDirection),
                 detailSource: !unsupportedPackage && crop && cropPhoto?.id.startsWith("photo:") ? { ...crop, photo: cropPhoto.id } : undefined,
                 styleReferenceResourceId: unsupportedPackage ? undefined : styleReferenceResourceId,
+                styleRegion: unsupportedPackage ? undefined : styleRegion,
                 transitionOut: request.scope === "detail" && !alternative && !unsupportedPackage && index < count - 1 && typeof rawScreen.transitionOut === "string" ? commerceImageBriefContent(rawScreen.transitionOut, true) : undefined,
                 facts: unsupportedPackage ? [] : record.facts,
                 evidenceRefs: unsupportedPackage ? [] : record.evidenceRefs,
@@ -758,6 +792,7 @@ export function parseDetailPlan(
                 if (original) unresolvedClusters.push(original.repeat);
                 continue;
             }
+            if (screens[index].styleRegion && !candidate.styleRegion) candidate = { ...candidate, styleRegion: screens[index].styleRegion };
             screens[index] = candidate;
             delete screens[index - 1].transitionOut;
             replaced.add(index);

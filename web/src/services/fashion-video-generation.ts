@@ -61,21 +61,28 @@ async function runFashionVideoSegment(initial: FashionVideoWork, config: AiConfi
         for (const unit of work.units) if (!unit.taskId && !unit.resourceId) fashionVideoGenerationConfig(config, work, unit.references.length + Number(work.draft.tool !== "motion"));
         const source = work.draft.source!;
         const durationMs = Math.round(work.draft.seconds * 1000);
-        const clip = work.clip || { key: `clip_${work.id}` };
-        if (!work.clip) await persist({ ...work, clip });
-        const task = clip.taskId
-            ? await queryGenerationTask(clip.taskId, { signal })
-            : await createProductVideoSplit(
-                  {
-                      resourceId: source.resourceId,
-                      startMs: work.draft.startMs,
-                      endMs: work.draft.startMs + durationMs,
-                      maxSegmentSeconds: Math.max(8, work.draft.seconds),
-                      ranges: [{ startMs: work.draft.startMs, endMs: work.draft.startMs + durationMs }],
-                  },
-                  clip.key,
-                  signal,
-              );
+        let clip = work.clip || { key: `clip_${work.id}` };
+        let existingTask = clip.taskId ? await queryGenerationTask(clip.taskId, { signal }).catch(() => undefined) : undefined;
+        if (existingTask && (existingTask.status === "failed" || existingTask.status === "cancelled")) {
+            clip = { key: `clip_${work.id}_${Date.now()}` };
+            existingTask = undefined;
+            await persist({ ...work, clip });
+        } else if (!work.clip) {
+            await persist({ ...work, clip });
+        }
+        const task =
+            existingTask ||
+            (await createProductVideoSplit(
+                {
+                    resourceId: source.resourceId,
+                    startMs: work.draft.startMs,
+                    endMs: work.draft.startMs + durationMs,
+                    maxSegmentSeconds: Math.max(8, Math.ceil(work.draft.seconds)),
+                    ranges: [{ startMs: work.draft.startMs, endMs: work.draft.startMs + durationMs }],
+                },
+                clip.key,
+                signal,
+            ));
         await persist({ ...work, clip: { ...clip, taskId: task.id } });
         const done = await waitForGenerationTask(task.id, { initialTask: task, signal, timeoutMs: 11 * 60_000 });
         const result = parseProductVideoSplitResult(done);

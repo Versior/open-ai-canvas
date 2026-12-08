@@ -4,7 +4,7 @@ import { imageSizePresets } from "@/lib/image-size-presets";
 import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
 import type { AiConfig } from "@/stores/use-config-store";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
-import { studioRunRatio } from "./brief";
+import { studioLanguage, studioRunRatio } from "./brief";
 import { studioArtworkMaterials } from "./claim-evidence";
 import { studioImageRequest } from "./image-options";
 import { compileStudioPrompt, compileStudioSeamRepair, renderStudioPrompt, type StudioCompiledPrompt, type StudioCompileInput } from "./prompt-compiler";
@@ -139,10 +139,38 @@ function studioSeamSource(located: StudioLocatedShot, resourceId: string) {
     return { current, previous, original };
 }
 
-function addStyleWindow(compiled: StudioCompiledPrompt, index: number, count: number, attached: number, limits: { maxImages: number; promptMaxChars: number }): StudioStyleWindow | undefined {
+function addStyleWindow(
+    compiled: StudioCompiledPrompt,
+    index: number,
+    count: number,
+    attached: number,
+    limits: { maxImages: number; promptMaxChars: number },
+    options?: { sameLayout?: boolean; styleRegion?: [number, number]; noText?: boolean; language?: string },
+): StudioStyleWindow | undefined {
     if (attached >= limits.maxImages || !Number.isInteger(index) || index < 1 || index > count) return;
     const sources = compiled.styleReferences.flatMap((photo, sourceIndex) => (photo.width && photo.height && photo.width > 0 && photo.height / photo.width > 2.5 ? [{ photo, sourceIndex, height: photo.height / photo.width }] : []));
     if (!sources.length) return;
+    const region = options?.styleRegion;
+    const sameLayout = Boolean(options?.sameLayout);
+    const noText = Boolean(options?.noText);
+    const langLabel = options?.language && options.language !== "none" ? studioLanguage(options.language as Parameters<typeof studioLanguage>[0]).name : "目标语言";
+    const copySnippet = noText ? "全画面无字纯视觉，不添加任何文字" : `并改写 1–2 行清晰${langLabel}短文案，不出现乱码、糊字或画中画圆窗`;
+    const maxChars = limits.promptMaxChars > 0 ? limits.promptMaxChars : 4000;
+    if (region && sources.length === 1) {
+        const source = sources[0];
+        const top = Math.max(0, Math.min(0.98, region[0] / 100));
+        const bottom = Math.max(top + 0.02, Math.min(1, region[1] / 100));
+        const imageIndex = compiled.references.length + compiled.modelReferences.length + source.sourceIndex + 1;
+        const text = sameLayout
+            ? `图${attached + 1}是图${imageIndex}的设计局部（本屏对应区段）：以图${attached + 1}为最高视觉基准，严格复刻它的构图、背景色调与洁净度、${noText ? "" : "文字位置与"}留白比例（切勿受图${imageIndex}顶部首屏渐变干扰），只把商品换成当前实拍${noText ? "，" + copySnippet : copySnippet}，不复制其中的商品、品牌、文字或数字。`
+            : `图${attached + 1}是图${imageIndex}的设计局部（本屏对应区段）：以图${attached + 1}为本屏的背景色系、洁净度与留白基准（切勿照搬图${imageIndex}顶部首屏渐变背景），保持全画幅一体商业摄影，不贴画中画圆窗、白框卡片或密集小字，不复制其中的商品、品牌、文字或数字。`;
+        const layers = [...compiled.layers, { id: "style-region" as const, title: sameLayout ? "本屏同款版式参考" : "设计局部", source: "卖家上传的长图", text }];
+        const prompt = renderStudioPrompt(layers);
+        if (prompt.length > maxChars) return;
+        compiled.layers = layers;
+        compiled.prompt = prompt;
+        return { sourceResourceId: source.photo.resourceId, top, bottom };
+    }
     const position = count > 1 ? (index - 1) / (count - 1) : 0;
     let offset = position * sources.reduce((sum, source) => sum + source.height, 0);
     for (const [ordinal, source] of sources.entries()) {
@@ -153,9 +181,12 @@ function addStyleWindow(compiled: StudioCompiledPrompt, index: number, count: nu
         const span = Math.min(1, 1.5 / source.height);
         const top = Math.min(1 - span, Math.max(0, offset / source.height - span / 2));
         const imageIndex = compiled.references.length + compiled.modelReferences.length + source.sourceIndex + 1;
-        const layers = [...compiled.layers, { id: "style-region" as const, title: "设计局部", source: "卖家上传的长图", text: `图${attached + 1}是图${imageIndex}的设计局部，只帮助看清图文关系，不复制其中的商品、品牌、文字或数字。` }];
+        const text = sameLayout
+            ? `图${attached + 1}是图${imageIndex}的设计局部（本屏对应区段）：以图${attached + 1}为最高视觉基准，严格复刻它的构图、背景色调与洁净度、${noText ? "" : "文字位置与"}留白比例（切勿受图${imageIndex}顶部首屏渐变干扰），只把商品换成当前实拍${noText ? "，" + copySnippet : copySnippet}，不复制其中的商品、品牌、文字或数字。`
+            : `图${attached + 1}是图${imageIndex}的设计局部：以图${attached + 1}为本屏的背景色系、洁净度与图文留白基准（切勿照搬图${imageIndex}顶部首屏渐变背景），保持全画幅一体构图，不贴画中画圆窗或模糊小字，不复制其中的商品、品牌、文字或数字。`;
+        const layers = [...compiled.layers, { id: "style-region" as const, title: sameLayout ? "本屏同款版式参考" : "设计局部", source: "卖家上传的长图", text }];
         const prompt = renderStudioPrompt(layers);
-        if (limits.promptMaxChars <= 0 || prompt.length > limits.promptMaxChars) return;
+        if (prompt.length > maxChars) return;
         compiled.layers = layers;
         compiled.prompt = prompt;
         return { sourceResourceId: source.photo.resourceId, top, bottom: Math.min(1, top + span) };
@@ -198,27 +229,37 @@ export function compileStudioShot(product: StudioProduct, located: StudioLocated
     const compiled = repair ? compileStudioSeamRepair(input, repair.current, repair.previous, repair.original?.input?.compiled.copySnapshot) : compileStudioPrompt(input);
     let detailSource: StudioDetailSourceInput | undefined;
     let styleWindow: StudioStyleWindow | undefined;
-    if (located.fromForm && located.pageKind === "detail" && brief.outputType === "detail-set" && !brief.sameLayout && !edit && !compiled.layoutGuide && profile) {
+    if (located.fromForm && located.pageKind === "detail" && brief.outputType === "detail-set" && !edit && !compiled.layoutGuide && profile) {
         let attached = compiled.references.length + compiled.modelReferences.length + compiled.styleReferences.length + Number(Boolean(compiled.continuity));
-        const region = located.shot.detailSource;
-        const index = region ? compiled.references.findIndex((photo) => studioPhotoEvidenceId(photo) === region.photo) : -1;
-        if (region && index >= 0 && attached < profile.references.maxImages) {
-            const layer = {
-                id: "product-region" as const,
-                title: "实拍局部",
-                source: "本屏引用的商品原图",
-                text: `图${attached + 1}是图${index + 1}的实拍局部。${region.framing === "locate" ? `把这块真实轮廓对应回图${index + 1}的整件商品。本屏展示它在整件上的位置，若作指示，指向相同的实物部位；不把裁片另贴成小窗。` : "以其中真实形状、标记位置和数量为准，辨不清的印字维持原有可辨程度。用它认准本屏主角，不照抄裁片的构图，不把它另贴成小窗。"}`,
-            };
-            const layers = [...compiled.layers, layer];
-            const prompt = renderStudioPrompt(layers);
-            if (prompt.length <= profile.references.promptMaxChars) {
-                compiled.layers = layers;
-                compiled.prompt = prompt;
-                detailSource = { ...region, sourceResourceId: compiled.references[index].resourceId };
-                attached++;
+        if (!brief.sameLayout) {
+            const region = located.shot.detailSource;
+            const index = region ? compiled.references.findIndex((photo) => studioPhotoEvidenceId(photo) === region.photo) : -1;
+            if (region && index >= 0 && attached < profile.references.maxImages) {
+                const layer = {
+                    id: "product-region" as const,
+                    title: "实拍局部",
+                    source: "本屏引用的商品原图",
+                    text: `图${attached + 1}是图${index + 1}的实拍局部。${region.framing === "locate" ? `把这块真实轮廓对应回图${index + 1}的整件商品。本屏展示它在整件上的位置，若作指示，指向相同的实物部位；不把裁片另贴成小窗。` : "以其中真实形状、标记位置和数量为准，辨不清的印字维持原有可辨程度。用它认准本屏主角，不照抄裁片的构图，不把它另贴成小窗。"}`,
+                };
+                const layers = [...compiled.layers, layer];
+                const prompt = renderStudioPrompt(layers);
+                const maxChars = profile.references.promptMaxChars > 0 ? profile.references.promptMaxChars : 4000;
+                if (prompt.length <= maxChars) {
+                    compiled.layers = layers;
+                    compiled.prompt = prompt;
+                    detailSource = { ...region, sourceResourceId: compiled.references[index].resourceId };
+                    attached++;
+                }
             }
         }
-        if (!located.shot.styleReferenceResourceId) styleWindow = addStyleWindow(compiled, located.shot.screenIndex ?? 0, located.shot.screenCount ?? 0, attached, profile.references);
+        if (!located.shot.styleReferenceResourceId) {
+            styleWindow = addStyleWindow(compiled, located.shot.screenIndex ?? 0, located.shot.screenCount ?? 0, attached, profile.references, {
+                sameLayout: brief.sameLayout,
+                styleRegion: located.shot.styleRegion,
+                noText: brief.language === "none" || Boolean(located.shot.noText),
+                language: brief.language,
+            });
+        }
     }
     return { profile, compiled, request, styleWindow, detailSource };
 }

@@ -156,7 +156,7 @@ export function RemakeProduce({ job, config, onEditRecipe, onAddLut }: { job: Re
                                 ref={leftRef}
                                 controls={styleReference}
                                 src={playbackVariantUrl(job.source.resourceId)}
-                                muted={!hearOriginal && !(selection.kind === "unit" && job.audio === "original")}
+                                muted={!hearOriginal}
                                 playsInline
                                 preload="metadata"
                                 aria-label="原片"
@@ -211,9 +211,18 @@ export function RemakeProduce({ job, config, onEditRecipe, onAddLut }: { job: Re
                                 onError={() => setPlaybackError("新片加载失败，请检查资源是否可用")}
                                 onSeeked={sync}
                                 onTimeUpdate={(event) => {
-                                    // 逐段对比只播这一段在成片里用到的部分，播完回到开头。
-                                    if (unit && selection.kind === "unit" && (event.currentTarget.currentTime < startOffset || event.currentTarget.currentTime >= startOffset + (unit.endMs - unit.startMs) / 1000))
-                                        event.currentTarget.currentTime = startOffset;
+                                    // 逐段对比只播这一段在成片里用到的部分，播完自然停止在开头。
+                                    if (unit && selection.kind === "unit") {
+                                        const endOffset = startOffset + (unit.endMs - unit.startMs) / 1000;
+                                        if (event.currentTarget.currentTime < startOffset) {
+                                            event.currentTarget.currentTime = startOffset;
+                                        } else if (event.currentTarget.currentTime >= endOffset) {
+                                            event.currentTarget.pause();
+                                            if (!styleReference) leftRef.current?.pause();
+                                            voiceRefs.current.forEach((audio) => audio.pause());
+                                            event.currentTarget.currentTime = startOffset;
+                                        }
+                                    }
                                     sync();
                                 }}
                             />

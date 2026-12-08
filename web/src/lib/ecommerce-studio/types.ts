@@ -233,6 +233,8 @@ export type StudioShot = {
     evidenceRefs?: StudioPlannedScreen["evidenceRefs"];
     detailSource?: StudioDetailSource;
     styleReferenceResourceId?: string;
+    /** 长参考图对应本屏的纵向百分比区段 [top, bottom]（0–100），供出图精准裁切该屏参考局部。 */
+    styleRegion?: [number, number];
     /** 详情页策划给这一屏选的版式，作为内容组织建议；默认不锁定图片模型的具体排版。 */
     layout?: StudioDetailLayoutId;
     composition?: StudioCompositionId;
@@ -263,6 +265,8 @@ export type StudioPlannedScreen = {
     role: StudioShotRole;
     detailSource?: StudioDetailSource;
     styleReferenceResourceId?: string;
+    /** 长参考图对应本屏的纵向百分比区段 [top, bottom]（0–100），供出图精准裁切该屏参考局部。 */
+    styleRegion?: [number, number];
     title: string;
     /** 这一屏要让买家明白什么。 */
     purpose: string;
@@ -458,6 +462,8 @@ export type StudioBrief = {
     count: number;
     /** 详情页的总屏数，与单张类型的每种数量分别保存。 */
     detailScreens: number;
+    /** 有参考图时，按参考图实际识别出的屏数策划与出图。 */
+    detailScreensFollowReference?: boolean;
     /** 质量或分辨率档位，取值随模型变化；空字符串表示用模型默认值。 */
     quality: string;
     /** 清晰度档位（1k、2k、4k）：模型的质量和尺寸档位分开时才用；空字符串表示生图台默认（有 1K 用 1K）。 */

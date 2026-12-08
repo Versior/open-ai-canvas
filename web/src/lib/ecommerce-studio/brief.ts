@@ -239,6 +239,7 @@ export function normalizeStudioBrief(value: unknown): StudioBrief {
                 : detailPlan?.screens.length && detailPlan.screens.length >= 2 && detailPlan.screens.length <= 20
                   ? detailPlan.screens.length
                   : base.detailScreens,
+        ...(record.detailScreensFollowReference === true ? { detailScreensFollowReference: true as const } : {}),
         quality: text(record.quality, 20),
         resolution: typeof record.resolution === "string" && RESOLUTION_PATTERN.test(record.resolution) ? record.resolution : base.resolution,
         ratio: typeof record.ratio === "string" && (record.ratio === "auto" || studioRatioValid(record.ratio)) ? record.ratio : base.ratio,
@@ -411,7 +412,9 @@ export function studioRunRatio(role: StudioShotRole, product: StudioProduct) {
     const brief = product.brief;
     if (brief.ratio !== "auto") return brief.ratio;
     const reference = brief.sameLayout ? product.references[0] : undefined;
-    const fromReference = reference?.width && reference.height ? studioNearestRatio(reference.width, reference.height) : undefined;
+    // 连续长详情参考图（高宽比 > 2.5）是多屏拼接长卷，不能拿整条长图比例去算单屏画幅（否则会强压成 9:16）。
+    const isLongReference = Boolean(reference?.width && reference?.height && reference.width > 0 && reference.height / reference.width > 2.5);
+    const fromReference = !isLongReference && reference?.width && reference.height ? studioNearestRatio(reference.width, reference.height) : undefined;
     return fromReference || studioDefaultRatio(role, product);
 }
 

@@ -293,6 +293,13 @@ func (c *taskTerminalCoordinator) handleSuccessWithSettlement(task *model.Task, 
 			completionErr = errors.Join(completionErr, fmt.Errorf("记录计费待核对状态失败：%w", uncertainErr))
 		}
 	}
+	if leases, ok := c.repo.(interface {
+		ReleaseCloudAgentResourceLeases(string, string) error
+	}); ok && task.ID != "" {
+		if err := leases.ReleaseCloudAgentResourceLeases(task.UserID, "task:"+task.ID); err != nil {
+			_ = c.logger.log(task.UserID, task.ID, "warn", "任务成功后释放资源租约失败", err.Error())
+		}
+	}
 	_ = c.logger.log(task.UserID, task.ID, "info", "任务完成，结果已持久化", "")
 	return completionErr
 }

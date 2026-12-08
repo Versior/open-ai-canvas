@@ -36,6 +36,7 @@ import { CanvasNodeType, type CanvasBatchInputSnapshot, type CanvasConnection, t
 import { workspaceTeamId } from "@/lib/workspace-routes";
 
 import { executeImageGeneration } from "./canvas-image-generation-executor";
+import { isCanvasGenerationDurableAckError } from "@/services/canvas-generation-consumer";
 import { executeAudioGeneration, executeVideoDraftUpgrade, executeVideoGeneration } from "./canvas-media-generation-executors";
 import { executeTextGeneration } from "./canvas-text-generation-executor";
 
@@ -70,6 +71,7 @@ export type CanvasNodeGenerationOptions = {
     retryContext?: { retryOf: string; attemptGroupId: string; clientOperationId: string };
     onTaskUpdate?: (task: GenerationTask) => void;
     onPreflightFailure?: (message: string) => void;
+    onCapacityDeferred?: () => void;
     skipDuplicateConfirmation?: boolean;
     videoDraftFinalResolution?: string;
     inputSnapshot?: CanvasBatchInputSnapshot;
@@ -519,8 +521,13 @@ export function useCanvasGenerationExecutor({
                             else await executeTextGeneration(execution);
                         } catch (error) {
                             if (isGenerationCanceled(error)) return;
+                            if (isCanvasGenerationDurableAckError(error)) {
+                                message.warning(error.message);
+                                return;
+                            }
                             const failure = generationFailureMetadata(error, prompt);
                             if (options?.waitForTaskCapacity && isGenerationTaskCapacityError(error)) {
+                                options.onCapacityDeferred?.();
                                 setNodes((current) =>
                                     current.map((node) => {
                                         if (node.id !== nodeId && !pendingNodeIds.includes(node.id)) return node;

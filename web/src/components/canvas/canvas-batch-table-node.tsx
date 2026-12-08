@@ -154,6 +154,7 @@ export function CanvasBatchTableNodeContent({
     useLayoutEffect(() => {
         onScrollChangeRef.current = onScrollChange;
     });
+    const headerRef = useRef<HTMLDivElement>(null);
     const reportScroll = useCallback(() => {
         if (scrollFrameRef.current !== null) return;
         scrollFrameRef.current = requestAnimationFrame(() => {
@@ -161,16 +162,19 @@ export function CanvasBatchTableNodeContent({
             const scroll = scrollRef.current;
             if (scroll) {
                 updateVisibleRange();
-                onScrollChangeRef.current?.({ top: scroll.scrollTop, left: scroll.scrollLeft });
+                const headerHeight = headerRef.current ? headerRef.current.offsetHeight : undefined;
+                onScrollChangeRef.current?.({ top: scroll.scrollTop, left: scroll.scrollLeft, ...(headerHeight ? { headerHeight } : {}) });
             }
         });
     }, [updateVisibleRange]);
     useLayoutEffect(() => {
         const scroll = scrollRef.current;
-        if (scroll) onScrollChangeRef.current?.({ top: scroll.scrollTop, left: scroll.scrollLeft });
+        const headerHeight = headerRef.current ? headerRef.current.offsetHeight : undefined;
+        if (scroll) onScrollChangeRef.current?.({ top: scroll.scrollTop, left: scroll.scrollLeft, ...(headerHeight ? { headerHeight } : {}) });
         updateVisibleRange();
         const resize = new ResizeObserver(reportScroll);
         if (scroll) resize.observe(scroll);
+        if (headerRef.current) resize.observe(headerRef.current);
         return () => {
             resize.disconnect();
             if (scrollFrameRef.current !== null) cancelAnimationFrame(scrollFrameRef.current);
@@ -289,16 +293,10 @@ export function CanvasBatchTableNodeContent({
     });
 
     return (
-        <div
-            data-canvas-batch-table
-            data-canvas-no-zoom
-            data-canvas-wheel-scroll
-            className="canvas-batch-workbench relative flex h-full w-full flex-col overflow-visible text-xs"
-            style={{ color: theme.node.text }}
-        >
+        <div data-canvas-batch-table data-canvas-no-zoom data-canvas-wheel-scroll className="canvas-batch-workbench relative flex h-full w-full flex-col overflow-visible text-xs" style={{ color: theme.node.text }}>
             {!readOnly ? <BatchReferenceHandles columns={referenceColumns} theme={theme} onConnectStart={onConnectStart} onConnectDrop={onConnectDrop} /> : null}
 
-            <div className="canvas-batch-workbench-header shrink-0 overflow-hidden rounded-t-[inherit]">
+            <div ref={headerRef} className="canvas-batch-workbench-header shrink-0 overflow-hidden rounded-t-[inherit]">
                 {/* 第一层：工作台身份 + 任务模式切换 + 主操作按钮 */}
                 <div data-canvas-batch-drag className="canvas-batch-topbar flex cursor-grab items-center gap-2.5 px-3.5 py-2.5 active:cursor-grabbing">
                     <div className="flex min-w-0 flex-1 items-center gap-2.5 overflow-hidden" onPointerDown={(event) => event.stopPropagation()}>
@@ -327,14 +325,7 @@ export function CanvasBatchTableNodeContent({
                                     按列填充
                                 </Button>
                             </Tooltip>
-                            <Button
-                                size="small"
-                                type={storyboardTable ? "default" : "primary"}
-                                className="canvas-batch-run-btn"
-                                icon={<Play className="size-3.5" />}
-                                disabled={!unfinishedReadyCount}
-                                onClick={() => onGenerate()}
-                            >
+                            <Button size="small" type={storyboardTable ? "default" : "primary"} className="canvas-batch-run-btn" icon={<Play className="size-3.5" />} disabled={!unfinishedReadyCount} onClick={() => onGenerate()}>
                                 {storyboardTable ? "只生成分镜图" : "生成未完成项"}
                                 {unfinishedReadyCount ? ` · ${unfinishedReadyCount}` : ""}
                             </Button>
@@ -384,24 +375,12 @@ export function CanvasBatchTableNodeContent({
                             {!readOnly ? (
                                 <span className="flex items-center gap-0.5 pl-0.5">
                                     <Tooltip title={referenceColumns.length <= MIN_BATCH_REFERENCE_COLUMNS ? "至少保留 1 组参考图" : "减少一组参考图"}>
-                                        <button
-                                            type="button"
-                                            aria-label="减少一组参考图"
-                                            className="canvas-batch-stepper-btn"
-                                            disabled={referenceColumns.length <= MIN_BATCH_REFERENCE_COLUMNS}
-                                            onClick={onRemoveReferenceColumn}
-                                        >
+                                        <button type="button" aria-label="减少一组参考图" className="canvas-batch-stepper-btn" disabled={referenceColumns.length <= MIN_BATCH_REFERENCE_COLUMNS} onClick={onRemoveReferenceColumn}>
                                             <Minus className="size-3" />
                                         </button>
                                     </Tooltip>
                                     <Tooltip title={referenceColumns.length >= MAX_BATCH_REFERENCE_COLUMNS ? `最多支持 ${MAX_BATCH_REFERENCE_COLUMNS} 组参考图` : `新增参考图 ${referenceColumns.length + 1}`}>
-                                        <button
-                                            type="button"
-                                            aria-label={`新增参考图 ${referenceColumns.length + 1}`}
-                                            className="canvas-batch-stepper-btn"
-                                            disabled={referenceColumns.length >= MAX_BATCH_REFERENCE_COLUMNS}
-                                            onClick={onAddReferenceColumn}
-                                        >
+                                        <button type="button" aria-label={`新增参考图 ${referenceColumns.length + 1}`} className="canvas-batch-stepper-btn" disabled={referenceColumns.length >= MAX_BATCH_REFERENCE_COLUMNS} onClick={onAddReferenceColumn}>
                                             <Plus className="size-3" />
                                         </button>
                                     </Tooltip>
@@ -417,9 +396,7 @@ export function CanvasBatchTableNodeContent({
                         <label data-canvas-no-drag htmlFor={`batch-global-prompt-${node.id}`} className="shrink-0 text-xs font-semibold tracking-tight">
                             全局提示词
                         </label>
-                        <span className={`canvas-batch-status-tag ${hasGlobalPrompt ? "is-active" : ""}`}>
-                            {hasGlobalPrompt ? "所有行统一使用" : "各行分别填写"}
-                        </span>
+                        <span className={`canvas-batch-status-tag ${hasGlobalPrompt ? "is-active" : ""}`}>{hasGlobalPrompt ? "所有行统一使用" : "各行分别填写"}</span>
                         <span className="ml-auto truncate text-[11px]" style={{ color: theme.node.muted }}>
                             {["try_on", "model_swap", "pose_variation", "action_variation"].includes(table.operation)
                                 ? "人物批处理 · 每行至少 2 张参考图"
@@ -467,10 +444,7 @@ export function CanvasBatchTableNodeContent({
                 onPointerDown={(event) => event.stopPropagation()}
             >
                 <div style={{ minWidth: 68 + referenceColumns.length * 90 + textColumns.length * 168 + 280 + 92 + 84 + 28 }}>
-                    <div
-                        className="canvas-batch-thead sticky top-0 z-10 grid items-center px-3.5 text-center text-[11px] font-semibold tracking-wide"
-                        style={{ height: BATCH_COLUMN_HEADER_HEIGHT, gridTemplateColumns }}
-                    >
+                    <div className="canvas-batch-thead sticky top-0 z-10 grid items-center px-3.5 text-center text-[11px] font-semibold tracking-wide" style={{ height: BATCH_COLUMN_HEADER_HEIGHT, gridTemplateColumns }}>
                         <span className="min-w-0 truncate px-1">任务</span>
                         {referenceColumns.map((column) => (
                             <span
@@ -540,9 +514,7 @@ export function CanvasBatchTableNodeContent({
                                     </div>
                                     <div className="canvas-batch-empty-copy">
                                         <div className="canvas-batch-empty-title">开始创建你的批量生图任务</div>
-                                        <p className="canvas-batch-empty-desc">
-                                            支持按列连线自动配图，也支持逐行添加素材与提示词，一键并发批量出图。
-                                        </p>
+                                        <p className="canvas-batch-empty-desc">支持按列连线自动配图，也支持逐行添加素材与提示词，一键并发批量出图。</p>
                                     </div>
                                 </div>
                                 <div className="canvas-batch-empty-steps">
@@ -671,12 +643,7 @@ const BatchTableRow = memo(
                     ? "请补齐有效参考图"
                     : "";
         return (
-            <div
-                key={row.id}
-                data-batch-row-id={row.id}
-                className="canvas-batch-row group grid items-center px-3.5 py-2 transition-colors"
-                style={{ height: BATCH_ROW_HEIGHT, gridTemplateColumns, opacity: row.enabled ? 1 : 0.56 }}
-            >
+            <div key={row.id} data-batch-row-id={row.id} className="canvas-batch-row group grid items-center px-3.5 py-2 transition-colors" style={{ height: BATCH_ROW_HEIGHT, gridTemplateColumns, opacity: row.enabled ? 1 : 0.56 }}>
                 <div className="flex flex-col items-center justify-center gap-2">
                     <div className="flex items-center gap-2">
                         {!readOnly ? <Switch size="small" checked={row.enabled} aria-label={`启用任务 ${index + 1}`} onChange={(enabled) => actions.current.onUpdateRow(row.id, { enabled })} /> : null}
@@ -833,14 +800,7 @@ function BatchChoiceGroup({
             {options.map((option) => {
                 const selected = option.value === value;
                 return (
-                    <button
-                        key={option.value}
-                        type="button"
-                        aria-pressed={selected}
-                        disabled={disabled}
-                        className={`canvas-batch-segmented-item ${selected ? "is-selected" : ""}`}
-                        onClick={() => onChange(option.value)}
-                    >
+                    <button key={option.value} type="button" aria-pressed={selected} disabled={disabled} className={`canvas-batch-segmented-item ${selected ? "is-selected" : ""}`} onClick={() => onChange(option.value)}>
                         {option.label}
                     </button>
                 );
@@ -849,7 +809,17 @@ function BatchChoiceGroup({
     );
 }
 
-function BatchReferenceHandles({ columns, theme, onConnectStart, onConnectDrop }: { columns: ReturnType<typeof batchReferenceColumns>; theme: CanvasTheme; onConnectStart: (event: ReactPointerEvent, handleId: string) => void; onConnectDrop?: (event: ReactPointerEvent, handleId: string) => void }) {
+function BatchReferenceHandles({
+    columns,
+    theme,
+    onConnectStart,
+    onConnectDrop,
+}: {
+    columns: ReturnType<typeof batchReferenceColumns>;
+    theme: CanvasTheme;
+    onConnectStart: (event: ReactPointerEvent, handleId: string) => void;
+    onConnectDrop?: (event: ReactPointerEvent, handleId: string) => void;
+}) {
     return (
         <>
             {columns.map((column, index) => (
@@ -859,7 +829,19 @@ function BatchReferenceHandles({ columns, theme, onConnectStart, onConnectDrop }
     );
 }
 
-function BatchReferenceHandle({ column, index, theme, onConnectStart, onConnectDrop }: { column: { id: string; label: string }; index: number; theme: CanvasTheme; onConnectStart: (event: ReactPointerEvent, handleId: string) => void; onConnectDrop?: (event: ReactPointerEvent, handleId: string) => void }) {
+function BatchReferenceHandle({
+    column,
+    index,
+    theme,
+    onConnectStart,
+    onConnectDrop,
+}: {
+    column: { id: string; label: string };
+    index: number;
+    theme: CanvasTheme;
+    onConnectStart: (event: ReactPointerEvent, handleId: string) => void;
+    onConnectDrop?: (event: ReactPointerEvent, handleId: string) => void;
+}) {
     const buttonRef = useRef<HTMLButtonElement>(null);
     const [hovered, setHovered] = useState(false);
     const [offset, setOffset] = useState({ x: 0, y: 0 });

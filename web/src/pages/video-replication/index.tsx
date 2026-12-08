@@ -121,14 +121,14 @@ export default function VideoReplicationPage() {
         if (!user) return;
         void loadProductVideos(true);
     }, [user]);
-    const resumedWorks = useRef(false);
+    const resumedScope = useRef<string | null>(null);
     useEffect(() => {
-        if (!user || worksStatus !== "ready" || resumedWorks.current) return;
-        resumedWorks.current = true;
+        if (!user || worksStatus !== "ready" || resumedScope.current === scope) return;
+        resumedScope.current = scope;
         const jobs = useProductVideoStore.getState().jobs;
         resumeRemakes(jobs.filter(isRemakeJob), configRef.current);
         resumeProductVideos(jobs.filter((job) => !isRemakeJob(job)) as Parameters<typeof resumeProductVideos>[0], configRef.current);
-    }, [worksStatus, user]);
+    }, [scope, worksStatus, user]);
     // 记录列表一到就看看有没有上次刷新、关页面打断的拆解，有就接着跑。
     useEffect(() => {
         if (user && records) resumePendingReplication(records, configRef.current);

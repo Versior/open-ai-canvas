@@ -259,7 +259,8 @@ export function runProductVideo(id: string, config: AiConfig) {
 
 /** 停止：取消还在跑的后端任务，作品标成未完成，已生成好的段保留。 */
 export async function stopProductVideo(id: string) {
-    controllers.get(id)?.abort();
+    const existingController = controllers.get(id);
+    existingController?.abort();
     const scope = getActiveUserScope();
     const job = readProductVideo(id);
     if (!job) return;
@@ -276,7 +277,8 @@ export async function stopProductVideo(id: string) {
             }
         }),
     );
-    if (scope !== getActiveUserScope()) return;
+    const currentController = controllers.get(id);
+    if (scope !== getActiveUserScope() || (currentController && currentController !== existingController)) return;
     const uncertain = running.some((taskId) => !confirmed.has(taskId)) || job.shots.some((shot) => shot.status === "running" && !shot.taskId);
     const unconfirmed = "取消未确认，接着生成会先核对原任务";
     await updateProductVideo(id, (value) => ({

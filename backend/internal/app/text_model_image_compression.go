@@ -35,6 +35,11 @@ const (
 	// textModelImageMaxEdge 是发送前的最长边上限。主流视觉模型本来就会把更长的边缩到
 	// 一千多像素再编码，保留更多像素只会多付视觉 token 与带宽，换不到可用细节。
 	textModelImageMaxEdge = 1568
+	// 未声明单图字节上限（limit <= 0）时，单边超过 4096px 或长宽比 >= 4 的极端长图仍会
+	// 被主流视觉接口直接 400 拒绝，需要自动缩边保护。
+	textModelImageUnlimitedMaxEdge        = 4096
+	textModelImageUnlimitedMaxAspectRatio = 4
+	textModelImageUnlimitedTargetBytes    = 1 << 20
 	// textModelImageMinEdge 是缩放的最长边下限：再小就看不清画面了。到这里仍超上限时
 	// 交出已得到的最小结果，由模型自己声明的上限决定这次请求是否成立。
 	textModelImageMinEdge = 256
@@ -71,19 +76,12 @@ func textModelImageRejectable(limit int64) bool {
 // compressTextModelImageDataURL 按模型上限处理一份内联图片：没超过原样返回，超过才压缩。
 // 非 image/ 或非 base64 的内联数据原样返回，交给调用方原有的校验。
 func compressTextModelImageDataURL(value string, limit int64) string {
-	if limit <= 0 {
-		return value
-	}
 	mime, payload, ok := splitCreationDataURL(value)
 	if !ok {
 		return value
 	}
-	// base64 长度是字节数的 4/3，先按长度排除明显没超限的图，省掉一次解码。
-	if int64(len(payload)/4*3) <= limit {
-		return value
-	}
 	data, err := base64.StdEncoding.DecodeString(payload)
-	if err != nil || int64(len(data)) <= limit {
+	if err != nil {
 		return value
 	}
 	compressed := compressImageForTextModel(data, mime, limit)
@@ -108,8 +106,21 @@ type textModelImage struct {
 // 后者交给调用方原有的上限判断决定这次请求是否成立。
 func compressImageForTextModel(data []byte, mimeType string, limit int64) textModelImage {
 	unchanged := textModelImage{Data: data, MIME: mimeType}
-	if limit <= 0 || int64(len(data)) <= limit {
-		return unchanged
+	overBytes := limit > 0 && int64(len(data)) > limit
+	if !overBytes {
+		cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+		if err != nil || cfg.Width <= 0 || cfg.Height <= 0 {
+			return unchanged
+		}
+		longSide := max(cfg.Width, cfg.Height)
+		shortSide := min(cfg.Width, cfg.Height)
+		extremeDimensions := longSide > textModelImageUnlimitedMaxEdge || longSide >= shortSide*textModelImageUnlimitedMaxAspectRatio
+		if !extremeDimensions {
+			return unchanged
+		}
+		if limit <= 0 {
+			limit = textModelImageUnlimitedTargetBytes
+		}
 	}
 	source, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {

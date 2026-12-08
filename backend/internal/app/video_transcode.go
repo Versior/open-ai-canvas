@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"fmt"
 	"io"
@@ -10,12 +11,15 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"time"
 
 	"errors"
 	"strings"
 
 	"yingce/backend/internal/model"
 )
+
+var playbackTranscodeSem = make(chan struct{}, 2)
 
 // 播放副本转码：HEVC/H.265 原片在 Chrome/Firefox 等无法解码（<video> 黑屏），
 // 上传就绪后若探测到 hvc1/hev1 且本机可用 ffmpeg，则异步转 H.264/AAC 到本地
@@ -176,7 +180,7 @@ func (s *Service) maybeStartPlaybackTranscode(resource *model.Resource) {
 	}
 	// 不可转码场景（无 ffmpeg）落 none：状态为空会被前端当成 processing 无限轮询，
 	// 也会让启动回填每次重试探测。none 表示"无需转码"，按原生播放处理。
-	if _, err := exec.LookPath("ffmpeg"); err != nil {
+	if _, err := renderFfmpegBinary(); err != nil {
 		markPlaybackNone(s, resource)
 		return
 	}
@@ -216,6 +220,8 @@ func markPlaybackNone(s *Service, resource *model.Resource) {
 
 // runPlaybackTranscode 转码本地原件到 playback/<id>.mp4 并回写状态（幂等按 id 重载）。
 func (s *Service) runPlaybackTranscode(userID string, resourceID string, src string) {
+	playbackTranscodeSem <- struct{}{}
+	defer func() { <-playbackTranscodeSem }()
 	// 转码 goroutine 意外 panic 时把状态落 failed，避免 processing 卡死到下次重启。
 	defer func() {
 		if r := recover(); r != nil {
@@ -267,41 +273,56 @@ func persistPlaybackResource(saver resourcePersister, resource *model.Resource, 
 	return err
 }
 
-// runH264Transcode 用 ffmpeg 将任意输入转为 H.264/AAC mp4（faststart、yuv420p、偶数尺寸）。
+// runH264Transcode 用 ffmpeg 将任意输入转为 H.264/AAC mp4（faststart、yuv420p、偶数尺寸），写临时文件后原子重命名。
 func runH264Transcode(src string, dst string) error {
 	if err := os.MkdirAll(filepath.Dir(dst), 0o750); err != nil {
 		return err
 	}
-	cmd := exec.Command("ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+	tmp := dst + ".tmp.mp4"
+	_ = os.Remove(tmp)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	defer cancel()
+	ffmpegBin, err := renderFfmpegBinary()
+	if err != nil {
+		return err
+	}
+	cmd := exec.CommandContext(ctx, ffmpegBin, "-hide_banner", "-loglevel", "error", "-y",
+		"-threads", "2",
 		"-i", src,
 		"-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
 		"-pix_fmt", "yuv420p", "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
 		"-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart",
-		dst)
+		tmp)
 	hideCommandWindow(cmd)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
+		_ = os.Remove(tmp)
 		msg := strings.TrimSpace(stderr.String())
 		if msg == "" {
 			msg = err.Error()
 		}
 		return fmt.Errorf("ffmpeg 转码失败：%s", clipText(msg, 800))
 	}
+	if err := os.Rename(tmp, dst); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
 	return nil
 }
 
 func clipText(s string, max int) string {
-	if len(s) <= max {
+	runes := []rune(s)
+	if len(runes) <= max {
 		return s
 	}
-	return s[:max]
+	return string(runes[:max])
 }
 
 // OpenResourcePlaybackRange 打开浏览器兼容播放副本（本地 ffmpeg 转码的 H.264）。
 // 仅当资源为本地存储且副本 ready 时可用；否则返回 ErrPlaybackNotReady，调用方回退原件。
 func (s *Service) OpenResourcePlaybackRange(userID string, resourceID string) (*ResourceStream, error) {
-	resource, err := s.repo.ResourceForUser(userID, resourceID)
+	resource, err := s.resourceForUserOrOfficial(userID, resourceID)
 	if err != nil {
 		return nil, err
 	}

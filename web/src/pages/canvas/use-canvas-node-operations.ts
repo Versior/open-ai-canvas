@@ -26,6 +26,7 @@ import { isDrawingEngineAvailable, type CanvasDrawingEngine } from "@/lib/canvas
 import { useUserStore } from "@/stores/use-user-store";
 import { useEffectiveConfig } from "@/stores/use-config-store";
 import { workflowProviderPluginEnabled } from "@/lib/plugins/builtin/workflows";
+import { getActiveUserScope } from "@/lib/user-scope";
 import { usePluginStore } from "@/stores/use-plugin-store";
 
 type CanvasClipboard = {
@@ -36,6 +37,7 @@ type CanvasClipboard = {
 const CANVAS_NODES_CLIPBOARD_PREFIX = "open-ai-canvas-nodes:";
 const CANVAS_NODES_JSON_CLIPBOARD_PREFIX = "open-ai-canvas-nodes-json:";
 const CANVAS_NODES_CLIPBOARD_STORAGE_KEY = "open-ai-canvas:nodes-clipboard";
+const canvasClipboardStorageKey = () => `${CANVAS_NODES_CLIPBOARD_STORAGE_KEY}:${getActiveUserScope()}`;
 
 type UseCanvasNodeOperationsOptions = {
     projectId: string;
@@ -685,7 +687,7 @@ export function useCanvasNodeOperations({
             const copiedConnections = connectionsRef.current.filter((connection) => copyIds.has(connection.fromNodeId) && copyIds.has(connection.toNodeId)).map((connection) => ({ ...connection }));
             clipboardRef.current = { nodes: copiedNodes, connections: copiedConnections };
             try {
-                sessionStorage.setItem(CANVAS_NODES_CLIPBOARD_STORAGE_KEY, JSON.stringify(clipboardRef.current));
+                sessionStorage.setItem(canvasClipboardStorageKey(), JSON.stringify(clipboardRef.current));
             } catch {
                 // 大型媒体节点可能超过浏览器存储配额，当前页面内仍可正常粘贴。
             }
@@ -794,7 +796,7 @@ export function useCanvasNodeOperations({
         const isLegacyJSON = value.startsWith(CANVAS_NODES_JSON_CLIPBOARD_PREFIX);
         if (!isMarker && !isLegacyJSON) return false;
         try {
-            const serialized = isLegacyJSON ? value.slice(CANVAS_NODES_JSON_CLIPBOARD_PREFIX.length) : sessionStorage.getItem(CANVAS_NODES_CLIPBOARD_STORAGE_KEY);
+            const serialized = isLegacyJSON ? value.slice(CANVAS_NODES_JSON_CLIPBOARD_PREFIX.length) : sessionStorage.getItem(canvasClipboardStorageKey());
             if (!serialized) return false;
             const parsed = JSON.parse(serialized) as Partial<CanvasClipboard>;
             if (!parsed.nodes?.length) return false;

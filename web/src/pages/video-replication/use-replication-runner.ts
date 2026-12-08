@@ -187,10 +187,24 @@ async function execute(initial: ReplicationRun, body: (context: RunContext) => P
 }
 
 /** 主动取消当前视频拆解或模型分析：中止前端等待、取消未终态后端任务止损，并清理本地待办记录避免刷新重跑。 */
-export async function cancelReplication() {
+export async function cancelReplication(targetTaskId?: string) {
     const current = controller;
     const { run } = useReplicationRunStore.getState();
     const scope = activeRunScope || getActiveUserScope();
+    // 指定了非当前活跃 run 的任务（如跨标签页打开的拆解记录）时，只取消该任务，不误杀当前会话中的其他拆解。
+    if (targetTaskId && run?.id !== targetTaskId) {
+        const taskIds = new Set<string>([targetTaskId]);
+        const pending = readPending().find((item) => item.id === targetTaskId);
+        if (pending) {
+            for (const textTaskId of Object.values(pending.textTasks)) {
+                if (textTaskId) taskIds.add(textTaskId);
+            }
+            updatePending(targetTaskId, () => undefined);
+        }
+        await Promise.all([...taskIds].map((taskId) => cancelGenerationTask(taskId).catch(() => undefined)));
+        refresh(scope, targetTaskId);
+        return;
+    }
     const taskIds = new Set<string>(activeTaskIds);
     if (run?.id) {
         taskIds.add(run.id);

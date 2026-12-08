@@ -1,7 +1,8 @@
-import { App, Dropdown, Spin, Tooltip } from "antd";
-import { Images, Plus, Star, X } from "lucide-react";
+import { App, Button, Dropdown, Spin, Tooltip } from "antd";
+import { ChevronLeft, ChevronRight, Images, Plus, Star, X, ZoomIn } from "lucide-react";
 import { nanoid } from "nanoid";
-import { lazy, Suspense, useCallback, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { AppModal } from "@/components/ui/product/app-modal";
 import { STUDIO_VIEW_LABEL, type StudioPhoto, type StudioPhotoView, type StudioProduct } from "@/lib/ecommerce-studio/types";
 import type { PickedWorkbenchAsset } from "@/pages/workbench/workbench-asset-picker";
 import { studioImageUrl } from "./studio-parts";
@@ -51,13 +52,17 @@ export function useStudioUploads(ensure: () => string) {
     const update = useStudioStore((state) => state.update);
     const [pending, setPending] = useState<Record<StudioUploadKind, number>>({ photos: 0, references: 0 });
 
+    const pendingRef = useRef(pending);
+    pendingRef.current = pending;
+
     const room = useCallback(
         (kind: StudioUploadKind, productId: string, wanted: number) => {
             const current = useStudioStore.getState().products.find((item) => item.id === productId);
-            const left = LIMITS[kind] - (current?.[kind].length || 0);
+            const inFlight = pendingRef.current[kind] || 0;
+            const left = LIMITS[kind] - (current?.[kind].length || 0) - inFlight;
             if (left <= 0) message.warning(`${LABELS[kind]}最多 ${LIMITS[kind]} 张`);
             else if (wanted > left) message.info(`${LABELS[kind]}最多 ${LIMITS[kind]} 张，只加了前 ${left} 张`);
-            return { left: Math.max(0, left), offset: current?.[kind].length || 0 };
+            return { left: Math.max(0, left), offset: (current?.[kind].length || 0) + inFlight };
         },
         [message],
     );
@@ -137,11 +142,39 @@ export function StudioUploadBox({
     onPatch?: (photo: StudioPhoto, patch: StudioPhotoPatch) => void;
 }) {
     const input = useRef<HTMLInputElement>(null);
+    const previewStageRef = useRef<HTMLDivElement>(null);
     const [dragging, setDragging] = useState(false);
     const [picking, setPicking] = useState(false);
+    const [previewPhotoId, setPreviewPhotoId] = useState<string | null>(null);
     const items = product[kind];
     const full = items.length + pending >= LIMITS[kind];
     const label = LABELS[kind];
+    const previewIndex = previewPhotoId ? items.findIndex((item) => item.id === previewPhotoId) : -1;
+    const previewPhoto = previewIndex >= 0 ? items[previewIndex] : null;
+    const isLongPreview = Boolean(previewPhoto?.width && previewPhoto?.height && previewPhoto.height / previewPhoto.width > 2.2);
+
+    useEffect(() => {
+        if (previewPhotoId && !previewPhoto) setPreviewPhotoId(null);
+    }, [previewPhoto, previewPhotoId]);
+
+    useEffect(() => {
+        if (previewStageRef.current) previewStageRef.current.scrollTop = 0;
+    }, [previewPhotoId]);
+
+    useEffect(() => {
+        if (!previewPhoto || items.length <= 1) return;
+        const onKeyDown = (event: KeyboardEvent) => {
+            if (event.key === "ArrowLeft" && previewIndex > 0) {
+                event.preventDefault();
+                setPreviewPhotoId(items[previewIndex - 1].id);
+            } else if (event.key === "ArrowRight" && previewIndex < items.length - 1) {
+                event.preventDefault();
+                setPreviewPhotoId(items[previewIndex + 1].id);
+            }
+        };
+        window.addEventListener("keydown", onKeyDown);
+        return () => window.removeEventListener("keydown", onKeyDown);
+    }, [items, previewIndex, previewPhoto]);
     return (
         <section
             className="es-upload"
@@ -169,8 +202,13 @@ export function StudioUploadBox({
                 {items.map((photo) => {
                     const truth = photo.truth && photo.view !== "tag";
                     return (
-                        <div key={photo.id} className="es-thumb" data-truth={truth || undefined} title={kind === "references" ? photo.name || "参考图" : undefined}>
-                            <img src={studioImageUrl(photo.resourceId, true)} alt={photo.name || label} loading="lazy" />
+                        <div key={photo.id} className="es-thumb" data-truth={truth || undefined} title={photo.name ? `${photo.name}（点击放大查看）` : `点击放大查看${label}`}>
+                            <button type="button" className="es-thumb-preview" aria-label={`放大查看${label}${photo.name ? `：${photo.name}` : ""}`} onClick={() => setPreviewPhotoId(photo.id)}>
+                                <img src={studioImageUrl(photo.resourceId, true)} alt={photo.name || label} loading="lazy" />
+                                <span className="es-thumb-zoom" aria-hidden>
+                                    <ZoomIn size={13} strokeWidth={2} />
+                                </span>
+                            </button>
                             {kind === "photos" && onPatch ? (
                                 <>
                                     {photo.view === "tag" ? null : (
@@ -221,6 +259,42 @@ export function StudioUploadBox({
                     event.target.value = "";
                 }}
             />
+            <AppModal
+                open={Boolean(previewPhoto)}
+                onCancel={() => setPreviewPhotoId(null)}
+                footer={null}
+                width={isLongPreview ? 680 : 840}
+                centered
+                title={
+                    previewPhoto
+                        ? `${label}预览${items.length > 1 && previewIndex >= 0 ? ` (${previewIndex + 1}/${items.length})` : ""}${previewPhoto.width && previewPhoto.height ? ` · ${previewPhoto.width} × ${previewPhoto.height}` : ""}`
+                        : `${label}预览`
+                }
+            >
+                {previewPhoto ? (
+                    <div className="es-upload-preview">
+                        <div ref={previewStageRef} className={`es-upload-preview-stage ${isLongPreview ? "is-long" : ""}`}>
+                            <img src={studioImageUrl(previewPhoto.resourceId, false)} alt={previewPhoto.name || label} />
+                        </div>
+                        <div className="es-upload-preview-bar">
+                            <span className="es-upload-preview-name" title={previewPhoto.name || label}>
+                                {previewPhoto.name || label}
+                                {isLongPreview ? " · 可上下滚动查看完整长图" : ""}
+                            </span>
+                            {items.length > 1 && previewIndex >= 0 ? (
+                                <div className="es-upload-preview-nav">
+                                    <Button size="small" icon={<ChevronLeft size={14} />} disabled={previewIndex <= 0} onClick={() => previewIndex > 0 && setPreviewPhotoId(items[previewIndex - 1].id)}>
+                                        上一张
+                                    </Button>
+                                    <Button size="small" icon={<ChevronRight size={14} />} disabled={previewIndex >= items.length - 1} onClick={() => previewIndex < items.length - 1 && setPreviewPhotoId(items[previewIndex + 1].id)}>
+                                        下一张
+                                    </Button>
+                                </div>
+                            ) : null}
+                        </div>
+                    </div>
+                ) : null}
+            </AppModal>
             {picking ? (
                 <Suspense fallback={null}>
                     <WorkbenchAssetPicker open accept={["image"]} maxCount={Math.max(1, LIMITS[kind] - items.length - pending)} slotName={label} onClose={() => setPicking(false)} onPick={onAssets} />

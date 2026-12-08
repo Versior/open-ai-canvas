@@ -701,7 +701,8 @@ func cloudAgentBatchTableState(table map[string]any, offset int, precise bool) m
 		concurrency = value
 	}
 	columns := []any{}
-	for index, column := range creationMaps(table["referenceColumns"])[:min(len(creationMaps(table["referenceColumns"])), 6)] {
+	refColumns := creationMaps(table["referenceColumns"])
+	for index, column := range refColumns[:min(len(refColumns), maxCloudAgentBatchReferences)] {
 		id, label := truncateRunes(stringValue(column["id"]), 120), truncateRunes(stringValue(column["label"]), 120)
 		if id != "" && label != "" {
 			columns = append(columns, map[string]any{"id": id, "label": label, "mentionToken": fmt.Sprintf("@参考图%d", index+1)})
@@ -789,8 +790,8 @@ func cloudAgentBatchTableState(table map[string]any, offset int, precise bool) m
 }
 
 func cloudAgentBatchInputIDs(value any, limit int) []any {
-	if limit <= 0 || limit > 6 {
-		limit = 6
+	if limit <= 0 || limit > maxCloudAgentBatchReferences {
+		limit = maxCloudAgentBatchReferences
 	}
 	items, _ := value.([]any)
 	out := make([]any, 0, min(len(items), limit))

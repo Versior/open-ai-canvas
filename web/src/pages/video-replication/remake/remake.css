@@ -224,8 +224,8 @@
     outline-offset: 2px;
 }
 .rw-steps [data-state="current"] .rw-step-no {
-    background: var(--control-selected-border);
-    color: var(--rw-on-media);
+    background: var(--rw-ink);
+    color: var(--rw-panel);
 }
 .rw-summary {
     display: flex;
@@ -689,11 +689,12 @@
     object-fit: contain;
 }
 .rw-take[aria-checked="true"] video {
-    outline: 2px solid var(--control-selected-border);
+    outline: 2px solid var(--rw-ink);
     outline-offset: 1px;
 }
 .rw-take[aria-checked="true"] {
-    color: var(--control-selected-border);
+    color: var(--rw-ink);
+    font-weight: 600;
 }
 .rw-fix {
     display: flex;

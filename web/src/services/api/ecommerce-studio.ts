@@ -10,7 +10,15 @@ export const STUDIO_PRODUCT_CONFLICT = "studio_product_conflict";
 
 export async function getStudioWorkspace(): Promise<StudioWorkspace> {
     const data = await http.get<{ revision: number; products: unknown[] }>("/ecommerce/studio");
-    const products = (Array.isArray(data.products) ? data.products : []).map(normalizeStudioProduct).filter((product): product is StudioProduct => Boolean(product));
+    const products = (Array.isArray(data.products) ? data.products : [])
+        .map((raw) => {
+            try {
+                return normalizeStudioProduct(raw);
+            } catch {
+                return undefined;
+            }
+        })
+        .filter((product): product is StudioProduct => Boolean(product));
     return { revision: Number(data.revision) || 0, products };
 }
 

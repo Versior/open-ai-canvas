@@ -401,6 +401,9 @@ export function useCanvasGenerationBatches({ projectId, projectLoaded, nodes, no
                     skipDuplicateConfirmation: true,
                     inputSnapshot: item.inputSnapshot,
                     onPreflightFailure: markNotSubmitted,
+                    onCapacityDeferred: () => {
+                        updateBatch(batch.sourceNodeId, batch.id, (current) => withUpdatedItem(current, item.id, { status: "waiting", errorDetails: undefined, notSubmitted: undefined }));
+                    },
                     retryContext:
                         node.metadata?.retryOf && node.metadata.attemptGroupId && node.metadata.taskClientOperationId
                             ? { retryOf: node.metadata.retryOf, attemptGroupId: node.metadata.attemptGroupId, clientOperationId: node.metadata.taskClientOperationId }

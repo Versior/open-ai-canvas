@@ -29,7 +29,7 @@ export function studioPlanInputSignature(product: StudioGenerationSource): strin
             outputType: brief.outputType,
             mix: brief.outputType === "mix" ? brief.mix : undefined,
             count: brief.outputType.endsWith("-set") ? undefined : brief.count,
-            detailScreens: brief.outputType === "detail-set" ? brief.detailScreens : undefined,
+            detailScreens: brief.outputType === "detail-set" ? (brief.detailScreensFollowReference && product.references.length > 0 ? "follow-reference" : brief.detailScreens) : undefined,
             suite: brief.outputType === "template-set" ? brief.suite : undefined,
             market: brief.market,
             language: brief.language,

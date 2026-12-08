@@ -605,12 +605,16 @@ export function useCanvasGenerationRetry({
                 });
             } catch (error) {
                 if (isGenerationCanceled(error)) return;
+                if (isCanvasGenerationDurableAckError(error)) {
+                    message.warning(error.message);
+                    return;
+                }
                 const failure = generationFailureMetadata(error, retryPromptSource);
                 message.error(failure.errorDetails);
                 setNodes((current) => current.map((item) => (item.id === node.id ? { ...item, metadata: { ...item.metadata, status: NODE_STATUS_ERROR, ...failure } } : item)));
             } finally {
                 finishGenerationRequest(node.id, controller);
-                setRunningNodeId(null);
+                setRunningNodeId((current) => (current === node.id ? null : current));
             }
         },
         [

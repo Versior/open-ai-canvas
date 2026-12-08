@@ -180,7 +180,7 @@ export async function exportStudioNativeDetail(product: StudioProduct, selected:
 }
 
 export async function exportStudioZip(product: StudioProduct, plan: StudioPlan, shots: StudioComposedShot[], kind: StudioArchiveKind, review: StudioDeliveryReview, signal?: AbortSignal, inspectAll = false) {
-    const code = product.name.trim() || "商品";
+    const code = (product.name.trim() || "商品").replace(/[\\/:*?"<>|]+/g, "_");
     const files: { name: string; data: BlobPart }[] = [];
     const rows = deliveryRows(plan, shots, kind);
     const assembly =

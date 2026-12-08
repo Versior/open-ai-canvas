@@ -20,7 +20,9 @@ export function StudioPlanProgressPanel({ productId, inputSignature, claimSource
     if (!progress || progress.phase === "completed") return null;
     if (progress.phase === "failed" && !progress.screens.length && !progress.summary.trim() && !progress.concept.trim()) return null;
     const detail = progress.scope === "detail";
-    const screens = detail ? progress.screens.filter(({ index }) => index < progress.totalScreens) : progress.screens;
+    const flexibleTotal = progress.totalScreens <= 0;
+    const screens = detail && !flexibleTotal ? progress.screens.filter(({ index }) => index < progress.totalScreens) : progress.screens;
+    const displayTotal = flexibleTotal ? Math.max(screens.length + (active ? 1 : 0), 1) : progress.totalScreens;
     const elapsed = Math.max(0, Math.floor((now - progress.startedAt) / 1000));
     const title =
         progress.phase === "preparing"
@@ -33,12 +35,12 @@ export function StudioPlanProgressPanel({ productId, inputSignature, claimSource
                     : "整理页面设计草稿"
                 : progress.phase === "failed"
                   ? "页面设计未完成"
-                  : screens.length >= progress.totalScreens
+                  : !flexibleTotal && screens.length >= progress.totalScreens
                     ? detail
                         ? "正在完成整套策划"
                         : "正在完善整组设计"
                     : progress.characters
-                      ? `正在策划第 ${Math.min(progress.totalScreens, screens.length + 1)} ${progress.unit}`
+                      ? `正在策划第 ${flexibleTotal ? screens.length + 1 : Math.min(progress.totalScreens, screens.length + 1)} ${progress.unit}`
                       : detail
                         ? "正在分析商品"
                         : "模型正在分析商品与构思";
@@ -50,7 +52,7 @@ export function StudioPlanProgressPanel({ productId, inputSignature, claimSource
             <header className="es-plan-progress-head">
                 <strong aria-live="polite">{title}</strong>
                 <span className="inline-flex items-center gap-2">
-                    {screens.length} / {progress.totalScreens} {progress.unit} · {elapsed < 60 ? `${elapsed} 秒` : `${Math.floor(elapsed / 60)} 分 ${elapsed % 60} 秒`}
+                    {flexibleTotal ? `已识别 ${screens.length} ${progress.unit}` : `${screens.length} / ${progress.totalScreens} ${progress.unit}`} · {elapsed < 60 ? `${elapsed} 秒` : `${Math.floor(elapsed / 60)} 分 ${elapsed % 60} 秒`}
                     {active && onCancel ? (
                         <Button size="small" type="text" danger onClick={onCancel}>
                             停止
@@ -58,8 +60,8 @@ export function StudioPlanProgressPanel({ productId, inputSignature, claimSource
                     ) : null}
                 </span>
             </header>
-            <div className="es-plan-progress-track" role="progressbar" aria-label={detail ? "逐屏策划进度" : "逐张草稿进度"} aria-valuemin={0} aria-valuemax={progress.totalScreens} aria-valuenow={Math.min(progress.totalScreens, screens.length)}>
-                {Array.from({ length: progress.totalScreens }, (_, index) => (
+            <div className="es-plan-progress-track" role="progressbar" aria-label={detail ? "逐屏策划进度" : "逐张草稿进度"} aria-valuemin={0} aria-valuemax={displayTotal} aria-valuenow={Math.min(displayTotal, screens.length)}>
+                {Array.from({ length: displayTotal }, (_, index) => (
                     <span
                         key={index}
                         data-state={screens.some((screen) => screen.index === index) ? "ready" : progress.characters > 0 && index === screens.length && progress.phase === "writing" ? "writing" : "pending"}

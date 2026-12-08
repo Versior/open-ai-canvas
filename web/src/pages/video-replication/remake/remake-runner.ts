@@ -112,7 +112,16 @@ async function clipStep(id: string, signal: AbortSignal) {
     if (!missing.length) return;
     if (!job.source?.resourceId) throw new Error("换元素必须有原视频");
     const signature = remakeClipSignature(missing);
-    const clips = job.clips?.signature === signature && job.clips.key ? job.clips : { key: createClientId(), signature };
+    let reuseExisting = Boolean(job.clips?.signature === signature && job.clips.key);
+    if (reuseExisting && job.clips?.taskId) {
+        try {
+            const existing = await queryGenerationTask(job.clips.taskId, { signal });
+            if (existing.status === "failed" || existing.status === "cancelled") reuseExisting = false;
+        } catch {
+            /* 查询失败时保持原幂等键交由服务端判定，避免重复扣费。 */
+        }
+    }
+    const clips = reuseExisting ? job.clips! : { key: createClientId(), signature };
     setProgress(id, { stage: "切参考片段" });
     if (job.clips !== clips) await updateRemake(id, (value) => ({ ...value, status: "clipping", clips }));
     const longest = Math.max(...missing.map((unit) => unit.clipEndMs - unit.clipStartMs));
@@ -452,7 +461,8 @@ export async function startRemake(id: string, config: AiConfig, credits?: number
 }
 
 export async function stopRemake(id: string) {
-    controllers.get(id)?.abort();
+    const existingController = controllers.get(id);
+    existingController?.abort();
     const scope = getActiveUserScope();
     const job = readRemake(id);
     if (!job) return;
@@ -473,15 +483,26 @@ export async function stopRemake(id: string) {
             }
         }),
     );
-    if (getActiveUserScope() !== scope) return;
+    // 若在等待取消期间用户已启动了新一轮 runRemake，不再覆写新运行状态。
+    const currentController = controllers.get(id);
+    if (getActiveUserScope() !== scope || (currentController && currentController !== existingController)) return;
     const stopped = (taskId?: string) => !taskId || confirmed.has(taskId);
     const stopError = (taskId?: string) => (stopped(taskId) ? "已停止" : "取消未确认，接着生成会先查询原任务");
     await updateRemake(id, (value) => ({
         ...value,
         status: "failed",
         error: running.some((taskId) => !confirmed.has(taskId)) ? "已暂停等待；部分任务取消未确认，接着生成会先查询原任务" : "已停止",
+        clips: value.clips && value.status === "clipping" && stopped(value.clips.taskId) ? undefined : value.clips,
         units: value.units.map((unit) =>
-            unit.status === "running" ? { ...unit, status: "failed", error: stopError(unit.taskId), taskId: stopped(unit.taskId) ? undefined : unit.taskId, input: unit.taskId && confirmed.has(unit.taskId) ? undefined : unit.input } : unit,
+            unit.status === "running"
+                ? {
+                      ...unit,
+                      status: "failed",
+                      error: stopError(unit.taskId),
+                      taskId: stopped(unit.taskId) ? undefined : unit.taskId,
+                      input: stopped(unit.taskId) ? undefined : unit.input,
+                  }
+                : unit,
         ),
         voiceLines: value.voiceLines.map((line) => (line.status === "running" ? { ...line, status: "failed", error: stopError(line.taskId), taskId: stopped(line.taskId) ? undefined : line.taskId } : line)),
         render: value.render?.resourceId || !stopped(value.render?.taskId) ? value.render : undefined,

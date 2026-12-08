@@ -468,7 +468,7 @@ export function useCanvasGeneration({ projectId, domainProjectId, projectLoaded,
                     // 发现接口失败不影响已有 taskId 的精确恢复，也不是“查无任务”的证据。
                     message.warning({ key: `canvas-task-recovery:${startedProjectId}`, content: translate("canvasPage.taskRecovery.listUnavailable"), duration: 6 });
                 }
-                if (isCurrentProject() && recoveryNodes.some((node) => needsDiscovery(node) && !projectTasks.some((task) => generationTaskNodeId(task) === node.id))) {
+                if (discoverySucceeded && isCurrentProject() && recoveryNodes.some((node) => needsDiscovery(node) && !projectTasks.some((task) => generationTaskNodeId(task) === node.id))) {
                     message.warning({ key: `canvas-task-recovery:${startedProjectId}`, content: translate("canvasPage.taskRecovery.someNotFound"), duration: 6 });
                 }
             }
@@ -480,7 +480,7 @@ export function useCanvasGeneration({ projectId, domainProjectId, projectLoaded,
                     const discoveredTask = needsDiscovery(node) ? projectTasks.find((task) => generationTaskNodeId(task) === node.id) : undefined;
                     const taskId = node.metadata?.taskId || (!layer && node.metadata?.agentGenerationContinuation?.taskId) || discoveredTask?.id;
                     if (!taskId) {
-                        if (!isCurrentProject()) return;
+                        if (!isCurrentProject() || (!layer && !discoverySucceeded)) return;
                         setNodes((current) =>
                             !isCurrentProject()
                                 ? current

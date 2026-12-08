@@ -655,7 +655,7 @@ const GroupCard = memo(function GroupCard({
     const done = shots.filter((shot) => studioShotPreview(shot)).length;
     const complete = done > 0 && done === shots.length;
     const needsJoinCheck = complete && group.kind === "detail" && (group.plannedDetail || shots.some((shot) => Boolean(studioAttemptForOutput(shot, studioShotPreview(shot)!.resourceId)?.input?.compiled.continuity?.anchor)));
-    const active = progress.active;
+    const active = progress.active + progress.waiting;
     const failed = shots.filter((shot) => {
         const latest = studioShotLatestAttempt(shot);
         return !studioShotPreview(shot) && latest && (latest.status === "failed" || latest.status === "cancelled");
@@ -775,7 +775,8 @@ const GroupCard = memo(function GroupCard({
             okText: "删除",
             okButtonProps: { danger: true },
             cancelText: "取消",
-            onOk: () =>
+            onOk: () => {
+                void runner.cancelGroup(product.id, group.ref);
                 edit(
                     (current) =>
                         "runId" in group.ref
@@ -786,7 +787,8 @@ const GroupCard = memo(function GroupCard({
                                   pendingGeneration: current.pendingGeneration?.kind === (group.ref as { planKind: StudioPlanKind }).planKind ? undefined : current.pendingGeneration,
                               },
                     { immediate: true },
-                ),
+                );
+            },
         });
 
     const downloadAll = () => {

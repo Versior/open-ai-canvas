@@ -184,7 +184,7 @@ apiClient.request = (async (request) => {
     } else if (path === "/resources" && method === "POST") {
         expect(request.data.get("kind")).toBe("image");
         const key = String(request.headers?.["X-Idempotency-Key"]);
-        if (key.startsWith(`commerce-ref-v1:${scope}:${styleSource}:`)) {
+        if (key.startsWith(`commerce-ref-v2:${scope}:${styleSource}:`)) {
             const [, start, height] = key.match(/:(\d+):(\d+)$/)!;
             expect([request.data.get("width"), request.data.get("height")]).toEqual(["750", height]);
             expect(request.headers?.["X-Canvas-Expected-User"]).toBe(scope);

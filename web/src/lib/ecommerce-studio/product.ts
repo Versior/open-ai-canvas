@@ -1,6 +1,6 @@
 import { ECOMMERCE_PLATFORMS, type EcommercePlatformId } from "@/lib/ecommerce/ecommerce-platform-specs";
 import { createStudioBrief, normalizeStudioBrief, STUDIO_LANGUAGES, STUDIO_OUTPUT_TYPES, studioCleanNotes } from "./brief";
-import { STUDIO_DETAIL_LAYOUT_IDS, STUDIO_DETAIL_PLAN_LIMITS, STUDIO_SHOT_VISUAL_MAX, studioArtDirectionOf, studioEyebrowText, studioKnowledgeReceiptOf, studioPlanMotifs, studioPlanTone, studioPlanStyleId } from "./detail-plan";
+import { STUDIO_DETAIL_LAYOUT_IDS, STUDIO_DETAIL_PLAN_LIMITS, STUDIO_SHOT_VISUAL_MAX, studioArtDirectionOf, studioEyebrowText, studioKnowledgeReceiptOf, studioPlanMotifs, studioPlanTone, studioPlanStyleId, studioStyleRegionOf } from "./detail-plan";
 import { STUDIO_STYLES } from "./shot-specs";
 import { STUDIO_SUITE_LIMITS } from "./suites";
 import { studioCompositionOf } from "./art-direction";
@@ -463,12 +463,14 @@ function normalizeShot(shot: Record<string, unknown>, fallbackTime: string): Stu
         ...(typeof shot.purchaseQuestion === "string" && shot.purchaseQuestion.trim() ? { purchaseQuestion: shot.purchaseQuestion.slice(0, STUDIO_DETAIL_PLAN_LIMITS.purpose) } : {}),
         ...(typeof shot.displayContent === "string" && shot.displayContent.trim() ? { displayContent: shot.displayContent.slice(0, STUDIO_DETAIL_PLAN_LIMITS.visual) } : {}),
         ...(typeof shot.visualBeat === "string" && shot.visualBeat.trim() ? { visualBeat: shot.visualBeat.trim().slice(0, STUDIO_DETAIL_PLAN_LIMITS.visualBeat) } : {}),
+        ...(typeof shot.visualDirection === "string" && shot.visualDirection.trim() ? { visualDirection: shot.visualDirection.trim().slice(0, STUDIO_DETAIL_PLAN_LIMITS.visualDirection) } : {}),
         ...(typeof shot.transitionOut === "string" && shot.transitionOut.trim() ? { transitionOut: shot.transitionOut.trim().slice(0, STUDIO_DETAIL_PLAN_LIMITS.transitionOut) } : {}),
         ...(typeof shot.visualFocus === "string" && shot.visualFocus.trim() ? { visualFocus: shot.visualFocus.slice(0, STUDIO_DETAIL_PLAN_LIMITS.elements) } : {}),
         ...(typeof shot.imagePrompt === "string" && shot.imagePrompt.trim() ? { imagePrompt: shot.imagePrompt.slice(0, STUDIO_DETAIL_PLAN_LIMITS.imagePrompt) } : {}),
         ...(typeof shot.negativePrompt === "string" && shot.negativePrompt.trim() ? { negativePrompt: shot.negativePrompt.slice(0, STUDIO_DETAIL_PLAN_LIMITS.negativePrompt) } : {}),
         ...(Array.isArray(shot.evidenceRefs) ? { evidenceRefs: strings(shot.evidenceRefs).filter(Boolean) } : {}),
         detailSource: studioDetailSourceOf(shot.detailSource),
+        ...(studioStyleRegionOf(shot.styleRegion) ? { styleRegion: studioStyleRegionOf(shot.styleRegion) } : {}),
         ...(typeof shot.styleReferenceResourceId === "string" && shot.styleReferenceResourceId.trim() ? { styleReferenceResourceId: shot.styleReferenceResourceId.trim() } : {}),
         attempts: arrayOf(shot.attempts, (attempt) => normalizeAttempt(attempt, fallbackTime)),
         adopted: isRecord(shot.adopted) ? normalizeOutput(shot.adopted) : undefined,

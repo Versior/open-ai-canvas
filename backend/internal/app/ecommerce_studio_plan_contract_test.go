@@ -200,3 +200,25 @@ func TestStudioPlanContractIsSpecificToFinalPlan(t *testing.T) {
 		input.Metadata[invalid.key] = previous
 	}
 }
+
+func TestEcommerceStudioPlanContractFollowReferenceScreens(t *testing.T) {
+	contract, err := ecommerceStudioPlanContract(map[string]any{
+		"source":                           ecommerceStudioSource,
+		"ecommerceCapability":              "detail-plan",
+		"studioStep":                       "plan",
+		"studioPlanScope":                  "detail",
+		"studioPlanKind":                   "detail",
+		"studioPlanCount":                  10,
+		"studioPlanFollowReferenceScreens": true,
+		"studioPlanRoles":                  []string{"detail-hero", "detail-closeup", "detail-model", "detail-closing"},
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if strings.Contains(contract, "正好 10 项") {
+		t.Fatalf("follow-reference contract must not force fixed 10 screens: %s", contract)
+	}
+	if !strings.Contains(contract, "按卖家参考图的实际屏数策划") {
+		t.Fatalf("missing follow-reference guidance in contract: %s", contract)
+	}
+}

@@ -12,6 +12,7 @@ import {
     studioDetailPlanCapacity,
     studioDetailPlanRoles,
     studioDetailScreenCount,
+    studioFollowReferenceScreens,
     studioKnowledgeReceiptOf,
     studioTemplatePlanRoles,
 } from "@/lib/ecommerce-studio/detail-plan";
@@ -249,7 +250,10 @@ function preflightImage(product: StudioProduct, located: StudioLocatedShot, mode
 async function planImages(product: StudioProduct, current: ModelConfigInput, textModel: string, withReferences = true, assertCurrent?: () => void) {
     const draft = buildEcommerceAnalysisGeneration(current, textModel, inputSummary(0));
     const capacity = modelCapabilityConfigFor(current, draft.model).text?.references.maxImages ?? 2;
-    const selected = studioPlanningImages(product, capacity, withReferences);
+    const hasLongReference = withReferences && product.references.some((photo) => Boolean(photo.resourceId && photo.width && photo.height && photo.width > 0 && photo.height / photo.width > 2.5));
+    // 长参考图需要预留至少 2–4 个局部阅读窗名额，避免原图把 maxImages 吃光导致 readingViews 与 styleRegion 静默归零。
+    const baseBudget = hasLongReference && capacity >= 4 ? Math.max(2, capacity - Math.min(4, Math.floor(capacity / 2))) : capacity;
+    const selected = studioPlanningImages(product, baseBudget, withReferences);
     if (!selected.references.length) return { ...selected, readingViews: undefined };
     const prepared = await prepareCommerceReferenceViews(
         {
@@ -294,9 +298,21 @@ function planSpecification(product: StudioProduct) {
     const targets = scope === "single" ? studioSingleTargets(product.brief) : undefined;
     const roles = targets ? studioPlanTargetRoles(targets) : suite ? studioTemplatePlanRoles(product, suite) : studioDetailPlanRoles(product, scope === "main" ? "main" : "detail");
     const requestedCount = targets ? roles.length : suite ? suite.shots.length : scope === "detail" ? studioDetailScreenCount(product.brief) : STUDIO_PLAN_SCOPES[scope].screens;
+    const followReferenceScreens = scope === "detail" && studioFollowReferenceScreens(product);
     // 资料容量是可视化诊断，不是隐式的屏数裁剪；模型必须按用户选定数量返回策划。
     const count = requestedCount;
-    return { scope, targets, roles, metadata: { studioPlanScope: scope, studioPlanCount: count, studioPlanRoles: [...new Set(roles)], ...(suite ? { studioTemplateId: suite.id, studioTemplateSource: suite.source } : {}) } };
+    return {
+        scope,
+        targets,
+        roles,
+        metadata: {
+            studioPlanScope: scope,
+            studioPlanCount: count,
+            ...(followReferenceScreens ? { studioPlanFollowReferenceScreens: true } : {}),
+            studioPlanRoles: [...new Set(roles)],
+            ...(suite ? { studioTemplateId: suite.id, studioTemplateSource: suite.source } : {}),
+        },
+    };
 }
 
 function checkPlanTask(task: GenerationTask, productId: string, receipt: StudioPlanReceipt) {
@@ -405,7 +421,9 @@ export function useStudioRunner() {
                 if (!product.photos.length) throw new Error("请先上传至少一张商品图");
                 const current = configRef.current;
                 const draft = buildEcommerceAnalysisGeneration(current, textModel, inputSummary(1));
-                const maxImages = Math.max(1, modelCapabilityConfigFor(current, draft.model).text?.references.maxImages || product.photos.length);
+                const declaredMaxImages = modelCapabilityConfigFor(current, draft.model).text?.references.maxImages;
+                if (declaredMaxImages !== undefined && declaredMaxImages <= 0) throw new Error("当前文本模型不支持识图，请换用支持看图的文本模型");
+                const maxImages = Math.max(1, declaredMaxImages ?? product.photos.length);
                 const photos = product.photos.slice(0, maxImages);
                 const generation = buildEcommerceAnalysisGeneration(current, textModel, inputSummary(photos.length));
                 const prompt = buildFillPrompt({
@@ -508,7 +526,7 @@ export function useStudioRunner() {
                             attemptId: receipt.attemptId,
                             taskId: receipt.taskId,
                             startedAt: Date.parse(receipt.createdAt) || Date.now(),
-                            totalScreens: metadata.studioPlanCount,
+                            totalScreens: metadata.studioPlanFollowReferenceScreens ? 0 : metadata.studioPlanCount,
                             unit: planScope === "detail" || (planScope === "template" && product.brief.suite?.kind === "detail") ? "屏" : "张",
                             scope: planScope,
                             inputSignature: inputFingerprint,
@@ -592,6 +610,7 @@ export function useStudioRunner() {
                                 ...(studioDetailOffersAlternatives(product, planScope) ? { studioPlanIncludeAlternatives: true } : {}),
                             },
                             onTaskUpdate: (task) => {
+                                bindTaskId(task.id);
                                 if (task.status === "succeeded") taskSucceeded = true;
                                 showProgress({ taskId: task.id, ...(task.status === "queued" && !task.textDraft ? { phase: "queued" as const } : task.status === "running" ? { phase: "writing" as const } : {}) });
                                 if (receipt.taskId !== task.id) persist({ ...receipt, taskId: task.id });
@@ -607,10 +626,16 @@ export function useStudioRunner() {
                     showProgress({ phase: "validating" });
                     parsed = parseDetailPlan(raw || "", product, roles, { id: receipt.attemptId, model: receipt.model, createdAt: receipt.createdAt }, { ...request, images: receipt }, receipt.knowledgeReceipt);
                 } catch (error) {
-                    const message = error instanceof Error ? error.message : "策划未完成";
+                    const canceled = mergedController.signal.aborted || (error instanceof DOMException && error.name === "AbortError");
+                    const message = canceled ? "已手动停止页面设计" : error instanceof Error ? error.message : "策划未完成";
                     showProgress({ phase: "failed" });
                     const diagnosis = error instanceof StudioPlanValidationError ? { review: error.review, issues: error.issues } : {};
-                    persist({ ...receipt, state: taskSucceeded ? "not-accepted" : !receipt.taskId || isGenerationTaskTerminalError(error) ? "task-failed" : "submitted", message, ...diagnosis });
+                    persist({
+                        ...receipt,
+                        state: canceled ? "task-failed" : taskSucceeded ? "not-accepted" : !receipt.taskId || isGenerationTaskTerminalError(error) ? "task-failed" : "submitted",
+                        message,
+                        ...diagnosis,
+                    });
                     await useStudioStore.getState().flush(productId);
                     throw error;
                 }

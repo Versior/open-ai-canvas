@@ -158,7 +158,7 @@ func (s *Service) enqueueCloudAgentTask(run *model.CloudAgentExecution, state *c
 		}
 		if media != nil && prepared != nil {
 			if approvalID != "" {
-				if err := repo.TransferCloudAgentResourceLeases(run.UserID, approvalID, "task:"+task.ID, task.ID, prepared.Quote.ExpiresAt); err != nil {
+				if err := repo.TransferCloudAgentResourceLeases(run.UserID, approvalID, "task:"+task.ID, run.ID, prepared.Quote.ExpiresAt); err != nil {
 					return err
 				}
 			} else {

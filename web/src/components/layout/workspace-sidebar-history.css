@@ -34,7 +34,9 @@
 }
 
 .workspace-sidebar-history {
-    padding-top: var(--space-2);
+    padding-top: 10px;
+    border-top: 1px solid color-mix(in srgb, var(--user-ink) 6%, transparent);
+    gap: 10px;
 }
 
 .workspace-history-section {

@@ -1,7 +1,7 @@
 import { App, Button, Input, Popover, Tooltip } from "antd";
 import { useRequireLogin } from "@/hooks/use-require-login";
 import { useUserStore } from "@/stores/use-user-store";
-import { ArrowRight, Check, ChevronDown, Images, LayoutTemplate, ListChecks, RotateCcw, Rows3, ScanSearch } from "lucide-react";
+import { ArrowRight, Check, ChevronDown, Images, LayoutTemplate, ListChecks, RotateCcw, Rows3, ScanSearch, Sparkles } from "lucide-react";
 import { useDeferredValue, useMemo, useRef, useState, useSyncExternalStore, type ClipboardEvent, type ReactNode } from "react";
 import { studioPromptOverridesRevision, subscribeStudioPromptOverrides } from "@/lib/ecommerce-studio/prompt-overrides";
 import { studioImageInput, studioImageReferenceSummary, studioLocateRunShot, type StudioImageReferenceSummary } from "@/lib/ecommerce-studio/generation-input";
@@ -44,7 +44,7 @@ import {
 import { studioModelAdapter, studioReferencePhotos } from "@/lib/ecommerce-studio/prompt-compiler";
 import { studioPlanningImages } from "@/lib/ecommerce-studio/reference-selection";
 import { studioChangeStyle } from "@/lib/ecommerce-studio/product";
-import { patchStudioDetailPlanScreen, STUDIO_DETAIL_PLAN_LIMITS, STUDIO_DETAIL_SCREEN_OPTIONS, studioDetailScreenCount, studioScreenCopyIssue, STUDIO_PLAN_FIELD, STUDIO_PLAN_SCOPES } from "@/lib/ecommerce-studio/detail-plan";
+import { patchStudioDetailPlanScreen, STUDIO_DETAIL_PLAN_LIMITS, STUDIO_DETAIL_SCREEN_OPTIONS, studioDetailScreenCount, studioFollowReferenceScreens, studioScreenCopyIssue, STUDIO_PLAN_FIELD, STUDIO_PLAN_SCOPES } from "@/lib/ecommerce-studio/detail-plan";
 import { studioPickedDirection } from "@/lib/ecommerce-studio/plan-prep";
 import { createStudioRun, moveStudioSetEntry, studioActivePlan, studioEntryRatio, studioPlanScopeOf, studioRevisionPlan, studioSetEntries, studioSetKind, toggleStudioSetEntry } from "@/lib/ecommerce-studio/runs";
 import { previewStudioDetailGeometry } from "@/lib/ecommerce-studio/delivery-geometry";
@@ -274,8 +274,17 @@ export function StudioForm({
     const suiteMissing = brief.outputType === "template-set" && !brief.suite;
     // 详情页必须先按用户选定屏数策划；主图套图没有可用文本模型时仍可按品类清单出。
     // 单张图和模板套图可以直接出，也可以先策划；模板套图按模板的张数策划。
+    const followReferenceScreens = scope === "detail" && studioFollowReferenceScreens(product);
     const requestedPlanScreens =
-        scope === "detail" ? studioDetailScreenCount(brief) : scope === "single" ? singles.length * Math.max(1, Math.min(4, brief.count)) : scope === "template" ? brief.suite?.shots.length || 0 : scopeMeta?.screens || STUDIO_DETAIL_PLAN_LIMITS.screens;
+        scope === "detail"
+            ? followReferenceScreens && activePlan
+                ? activePlan.screens.length
+                : studioDetailScreenCount(brief)
+            : scope === "single"
+              ? singles.length * Math.max(1, Math.min(4, brief.count))
+              : scope === "template"
+                ? brief.suite?.shots.length || 0
+                : scopeMeta?.screens || STUDIO_DETAIL_PLAN_LIMITS.screens;
     // 用户选定的屏数是策划与出图契约；资料容量只做提醒，不得静默把 6 屏改成 4 屏。
     const planScreens = requestedPlanScreens;
     const planUnit = scope === "template" ? unit : scopeMeta?.unit || "张";
@@ -373,7 +382,7 @@ export function StudioForm({
             ].filter(Boolean);
             const summary = `已按这件商品排好 ${count} ${planUnit}${notes.length ? `，${notes.join("，")}` : ""}`;
             // 不足预定张数时如实说明，让用户决定直接出还是重新策划。
-            if (count < planScreens) message.warning(`${summary}，比 ${planScreens} ${planUnit}少 ${planScreens - count} ${planUnit}，可以重新策划`);
+            if (!followReferenceScreens && count < planScreens) message.warning(`${summary}，比 ${planScreens} ${planUnit}少 ${planScreens - count} ${planUnit}，可以重新策划`);
             else message.success(`${summary}，可以展开修改`);
             return true;
         } catch (error) {
@@ -440,7 +449,7 @@ export function StudioForm({
         if (!text.value) return void message.warning("没有可用的文本模型，先到模型设置里添加");
         const ok = await fill(true);
         if (!ok) return;
-        message.success(`商品档案已生成，可先核对或补充信息，确认后再点「策划 ${planScreens} ${planUnit}」`);
+        message.success(`商品档案已生成，可先核对或补充信息，确认后再点「${followReferenceScreens ? "按参考图屏数策划" : `策划 ${planScreens} ${planUnit}`}」`);
     };
 
     const planDetail = () => {
@@ -454,7 +463,8 @@ export function StudioForm({
     };
 
     const needsRecognition = planningAvailable && !product.dossier && textSeesPhotos;
-    const fillCount = Math.min(product.photos.length, modelCapabilityConfigFor(text.config, text.value).text?.references.maxImages || product.photos.length);
+    const textMaxImages = modelCapabilityConfigFor(text.config, text.value).text?.references.maxImages;
+    const fillCount = textMaxImages === 0 ? 0 : Math.min(product.photos.length, textMaxImages ?? product.photos.length);
     const recognitionQuote = useStudioTextEstimate(text.value, needsRecognition ? fillCount : null);
     let planInputCount: number | null = planningImages.images.length;
     for (const ref of planningImages.references) {
@@ -566,9 +576,64 @@ export function StudioForm({
                             pending={uploads.pending.references}
                             onFiles={(files) => void uploads.addFiles("references", files)}
                             onAssets={(assets) => void uploads.addAssets("references", assets)}
-                            onRemove={(photo) => edit((current) => ({ ...current, references: current.references.filter((item) => item.id !== photo.id) }))}
+                            onRemove={(photo) =>
+                                edit((current) => {
+                                    const nextReferences = current.references.filter((item) => item.id !== photo.id);
+                                    return {
+                                        ...current,
+                                        references: nextReferences,
+                                        ...(nextReferences.length === 0 ? { brief: { ...current.brief, sameLayout: false, detailScreensFollowReference: false } } : {}),
+                                    };
+                                })
+                            }
                         />
                     </div>
+                    {product.references.length > 0 ? (
+                        <div className="es-ref-control-card" role="group" aria-label="参考图使用方式">
+                            <div className="es-ref-control-head">
+                                <span className="es-ref-control-title">
+                                    <Sparkles size={14} aria-hidden />
+                                    <strong>参考图策略</strong>
+                                    <span className="es-ref-control-badge">已接入 {product.references.length} 张参考图</span>
+                                </span>
+                                <button
+                                    type="button"
+                                    className={`es-ref-pill-toggle ${followReferenceScreens ? "is-active" : ""}`}
+                                    aria-pressed={followReferenceScreens}
+                                    onClick={() => {
+                                        if (scope === "detail") {
+                                            editBrief({ detailScreensFollowReference: !followReferenceScreens, shotOrder: [], shotSkip: [] });
+                                            return;
+                                        }
+                                        edit((current) => ({
+                                            ...current,
+                                            brief: { ...pickStudioSetType(current.brief, "detail-set"), detailScreensFollowReference: true, shotOrder: [], shotSkip: [] },
+                                        }));
+                                        onOutputChange();
+                                    }}
+                                >
+                                    {followReferenceScreens ? <Check size={13} aria-hidden /> : <Rows3 size={13} aria-hidden />}
+                                    <span>{followReferenceScreens ? "已按参考图屏数" : "按参考图屏数出图"}</span>
+                                </button>
+                            </div>
+                            <div className="es-ref-mode-grid" role="radiogroup" aria-label="参考图复刻模式">
+                                <button type="button" role="radio" aria-checked={!brief.sameLayout} className={`es-ref-mode-option ${!brief.sameLayout ? "is-active" : ""}`} onClick={() => brief.sameLayout && editBrief({ sameLayout: false })}>
+                                    <span className="es-ref-mode-name">
+                                        {!brief.sameLayout ? <Check size={13} aria-hidden /> : null}
+                                        借鉴风格设计
+                                    </span>
+                                    <span className="es-ref-mode-desc">承袭参考图色系与留白节奏，按本品卖点创作</span>
+                                </button>
+                                <button type="button" role="radio" aria-checked={brief.sameLayout} className={`es-ref-mode-option ${brief.sameLayout ? "is-active" : ""}`} onClick={() => !brief.sameLayout && editBrief({ sameLayout: true })}>
+                                    <span className="es-ref-mode-name">
+                                        {brief.sameLayout ? <Check size={13} aria-hidden /> : null}
+                                        一键同款版式
+                                    </span>
+                                    <span className="es-ref-mode-desc">逐屏复刻参考图构图、配色与文字位置，仅换商品</span>
+                                </button>
+                            </div>
+                        </div>
+                    ) : null}
 
                     {suggestion ? (
                         <div className="es-banner">
@@ -742,17 +807,25 @@ export function StudioForm({
                             <Select
                                 appearance="field"
                                 size="large"
-                                value={scope === "detail" ? studioDetailScreenCount(brief) : setKind ? images : brief.count}
+                                value={scope === "detail" ? (followReferenceScreens ? 0 : studioDetailScreenCount(brief)) : setKind ? images : brief.count}
                                 disabled={Boolean(setKind && scope !== "detail") || Boolean(planning)}
                                 options={
                                     scope === "detail"
-                                        ? STUDIO_DETAIL_SCREEN_OPTIONS.map((count) => ({ value: count, label: `${count} 屏` }))
+                                        ? [...(product.references.length > 0 ? [{ value: 0, label: "按参考图屏数" }] : []), ...STUDIO_DETAIL_SCREEN_OPTIONS.map((count) => ({ value: count, label: `${count} 屏` }))]
                                         : setKind
                                           ? [{ value: images, label: `${images} ${unit}` }]
                                           : STUDIO_COUNT_OPTIONS.map((count) => ({ value: count, label: `${count} 张` }))
                                 }
                                 ariaLabel={scope === "detail" ? "详情屏数" : "数量"}
-                                onChange={(value: number) => editBrief(scope === "detail" ? { detailScreens: value, shotOrder: [], shotSkip: [] } : { count: value })}
+                                onChange={(value: number) =>
+                                    editBrief(
+                                        scope === "detail"
+                                            ? value === 0
+                                                ? { detailScreensFollowReference: true, shotOrder: [], shotSkip: [] }
+                                                : { detailScreens: value, detailScreensFollowReference: false, shotOrder: [], shotSkip: [] }
+                                            : { count: value },
+                                    )
+                                }
                             />
                         </Field>
                         <Field label={resolutionOptions.length ? "清晰度 · 质量" : "质量"} span={2}>
@@ -847,11 +920,11 @@ export function StudioForm({
             <section className="es-plan-workspace" aria-labelledby="es-plan-heading">
                 <header className="es-workspace-head">
                     <h2 id="es-plan-heading">逐屏页面设计</h2>
-                    <span>{activePlan ? `${included.length}/${entries.length} ${planUnit}已选` : scope ? `${planScreens} ${planUnit}待策划` : "选择出图类型"}</span>
+                    <span>{activePlan ? `${included.length}/${entries.length} ${planUnit}已选` : scope ? (followReferenceScreens ? "按参考图屏数待策划" : `${planScreens} ${planUnit}待策划`) : "选择出图类型"}</span>
                 </header>
                 <div className="es-form-scroll es-plan-scroll" ref={planScroll}>
                     {showReceiptFirst ? planReceipt : null}
-                    <StudioPlanProgressPanel productId={product.id} inputSignature={planSignature} claimSources={claimSources} />
+                    <StudioPlanProgressPanel productId={product.id} inputSignature={planSignature} claimSources={claimSources} onCancel={() => runner.cancelAnalysis(product.id)} />
                     {running && !planning ? (
                         <p className="es-plan-preparing" role="status">
                             {filling ? "正在识别商品图，整理可用于设计的外观与资料…" : asking ? "正在整理需要卖家确认的问题…" : "正在整理可选的设计参考…"}
@@ -930,13 +1003,17 @@ export function StudioForm({
                                                           : scope === "template"
                                                             ? "没有可用的文本模型，按模板直接出"
                                                             : scope === "detail"
-                                                              ? `先选择文本模型，策划这 ${planScreens} 屏`
+                                                              ? followReferenceScreens
+                                                                  ? "先选择文本模型，按参考图屏数策划"
+                                                                  : `先选择文本模型，策划这 ${planScreens} 屏`
                                                               : `按品类默认的 ${entries.length} ${planUnit}`
                                                       : scope === "single"
                                                         ? `可以先让 AI 策划这 ${planScreens} 张`
                                                         : scope === "template"
                                                           ? `可以先让 AI 按模板策划这 ${planScreens} ${planUnit}`
-                                                          : `策划 ${planScreens} ${planUnit}`}
+                                                          : followReferenceScreens
+                                                            ? "按参考图屏数策划"
+                                                            : `策划 ${planScreens} ${planUnit}`}
                                             </strong>
                                             <span>
                                                 {activePlan
@@ -1049,6 +1126,11 @@ export function StudioForm({
                     <Button size="large" icon={<RotateCcw size={15} />} onClick={() => edit((current) => ({ ...current, brief: resetStudioBriefParameters(current.brief) }))}>
                         重置参数
                     </Button>
+                    {activePlan && text.value && !detailNeedsPlan ? (
+                        <Button size="large" icon={<ListChecks size={15} />} loading={planning || filling} disabled={Boolean(user) && (Boolean(analysisBlock) || asking || directing || starting)} onClick={planDetail}>
+                            {planning ? "策划中…" : "重新策划"}
+                        </Button>
+                    ) : null}
                     {canTryFirst ? (
                         <Button size="large" disabled={Boolean(user) && (Boolean(firstBlocked) || Boolean(running) || starting)} onClick={() => void generate({ firstOnly: true })}>
                             先试首屏
@@ -1073,7 +1155,9 @@ export function StudioForm({
                                       ? "分析商品中…"
                                       : planning
                                         ? "策划中…"
-                                        : `策划 ${planScreens} 屏`
+                                        : followReferenceScreens
+                                          ? "按参考图屏数策划"
+                                          : `策划 ${planScreens} 屏`
                                   : setKind === "detail" && activePlan
                                     ? `确认生成 · ${images} 屏`
                                     : planBeforeGenerate

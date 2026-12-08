@@ -173,7 +173,14 @@ func ecommerceStudioPlanContract(metadata map[string]any) (string, error) {
 	if kind == "detail" {
 		unit = "屏"
 	}
-	lines := []string{fmt.Sprintf("用户选择 %d %s，JSON screens 正好 %d 项。不照搬示例的数量，不裁剪或补默认图。每张 role 只能从这件商品可用的编号中选择：%s。", count, unit, count, strings.Join(roles, "、"))}
+	followRef := scope == "detail" && metadata["studioPlanFollowReferenceScreens"] == true
+	var countLine string
+	if followRef {
+		countLine = fmt.Sprintf("用户选择按卖家参考图的实际屏数策划：请按参考图从上到下真实包含的核心商品视觉展示屏数输出 JSON screens（跳过末尾纯文字质检证书、温馨提示、常见问题与价格说明等非商品展示区，通常 3–12 屏），严禁为了凑数重复画整品平放或同类微距。每屏 role 只能从这件商品可用的编号中选择：%s。", strings.Join(roles, "、"))
+	} else {
+		countLine = fmt.Sprintf("用户选择 %d %s，JSON screens 正好 %d 项。不照搬示例的数量，不裁剪或补默认图。每张 role 只能从这件商品可用的编号中选择：%s。", count, unit, count, strings.Join(roles, "、"))
+	}
+	lines := []string{countLine}
 	outputFields := "只输出 summary 和 screens。"
 	outputContract := "普通策划只编排内容，不创作成品文案或美术方案。不要从管理员指令、知识条目或参考案例继承主题、配色、布景、字体、构图或特效。用户明确要求的展示内容照办；设计偏好和锁定文案由出图环节另行传入。"
 	screenContract := "沿目标平台和图位逐张写 purchaseQuestion、displayContent、evidence、visualFocus 和 visualBeat。写出一个能影响购买的具体问题，以及画面必须让人看清的答案；仅引用本品可见、已确认的资料或明确支持的普通用法。不把核验过程变成买家内容；依据不足就换成有依据的展示内容，不编造，不删图。"
@@ -189,6 +196,8 @@ func ecommerceStudioPlanContract(metadata map[string]any) (string, error) {
 			"先按买家实际得到的答案和主证据归并，再分屏：合并同一包装的名称、印字、袋面或开口等次要外观；同一表面的斑点、色泽和反光优先同屏。一件商品的整品状态或同一部件已讲清，再放大、换容器或摆放环境不算新答案。环圈与同一开口的内部纹理、握柄外形与它的连接方式，也不按档案条数拆屏。把能展示真实用途和品类使用体验的画面放在零件描述之前，不靠颜色、局部、放台面不晃动或空握凑出长页。",
 		)
 		switch {
+		case followRef:
+			lines = append(lines, "按参考图屏数策划时，宁精勿滥：每个核心展示屏只承载一项独立购买理由或视觉角度，参考图中有几屏有效商品展示就输出几屏，绝不为了拉长页数把整品平放或心形微距重复排多屏。")
 		case count < 6:
 			lines = append(lines, "短页合并相邻职责：例如把理由与实物证据放在一屏、把选购与须知放在一屏。优先回答真正影响购买的问题，不为覆盖所有职责而挤入无关内容。")
 		case count > 6:
