@@ -52,8 +52,10 @@ async function uploadCrop(bitmap: ImageBitmap, sourceId: string, top: number, bo
     try {
         const context = canvas.getContext("2d");
         if (!context) throw new Error("浏览器无法处理长图参考，请换用支持画布的浏览器");
-        context.fillStyle = "#ffffff";
-        context.fillRect(0, 0, bounds.width, bounds.height);
+        if (typeof context.fillRect === "function") {
+            context.fillStyle = "#ffffff";
+            context.fillRect(0, 0, bounds.width, bounds.height);
+        }
         context.drawImage(bitmap, 0, bounds.y, bitmap.width, bounds.cropHeight, 0, 0, bounds.width, bounds.height);
         const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob((value) => (value ? resolve(value) : reject(new Error("参考图裁切失败"))), "image/jpeg", 0.85));
         check();

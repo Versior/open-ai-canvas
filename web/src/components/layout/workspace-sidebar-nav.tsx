@@ -78,14 +78,6 @@ function buildNav(features: FeatureAvailability, t: TFunction, guest: boolean, c
         ...(guest || features.interiorEnabled ? [{ id: "interior", title: t("nav.sidebar.interior"), icon: Sofa, to: "/interior" }] : []),
         { id: "packaging", title: t("nav.sidebar.packaging"), icon: Package, to: "/packaging" },
     ];
-    const toolItems: WorkspaceNavItem[] = [
-        ...(guest || features.imageWorkbenchEnabled ? [{ id: "toolbox-image", title: t("nav.sidebar.toolboxImage"), icon: ImagePlay, to: "/toolbox/image" }] : []),
-        ...(guest || features.videoWorkbenchEnabled ? [{ id: "toolbox-video", title: t("nav.sidebar.toolboxVideo"), icon: Video, to: "/toolbox/video" }] : []),
-        ...(guest || canUseSkills ? [{ ...toolItem("skills", "/skills", t), title: t("nav.sidebar.skills") }] : []),
-        ...(guest || features.pluginCenterEnabled ? [{ ...toolItem("plugins", "/plugins", t), title: t("nav.sidebar.plugins") }] : []),
-        toolItem("inspiration", "/inspiration", t),
-        ...(guest || features.taskCenterEnabled ? [{ id: "tasks", title: t("nav.sidebar.history"), icon: Clock3, to: "/tasks" }] : []),
-    ];
     const groups: WorkspaceNavGroup[] = [
         {
             items: [
@@ -95,7 +87,18 @@ function buildNav(features: FeatureAvailability, t: TFunction, guest: boolean, c
             ],
         },
         ...(studioItems.length ? [{ heading: t("nav.sections.studio", { defaultValue: "垂直工坊" }), defaultOpen: true, items: studioItems }] : []),
-        ...(toolItems.length ? [{ heading: t("nav.sidebar.headingTools"), defaultOpen: false, items: toolItems }] : []),
+        {
+            heading: t("nav.sidebar.headingTools"),
+            defaultOpen: false,
+            items: [
+                ...(guest || features.imageWorkbenchEnabled ? [{ id: "toolbox-image", title: t("nav.sidebar.toolboxImage"), icon: ImagePlay, to: "/toolbox/image" }] : []),
+                ...(guest || features.videoWorkbenchEnabled ? [{ id: "toolbox-video", title: t("nav.sidebar.toolboxVideo"), icon: Video, to: "/toolbox/video" }] : []),
+                ...(guest || canUseSkills ? [{ ...toolItem("skills", "/skills", t), title: t("nav.sidebar.skills") }] : []),
+                ...(guest || features.pluginCenterEnabled ? [{ ...toolItem("plugins", "/plugins", t), title: t("nav.sidebar.plugins") }] : []),
+                toolItem("inspiration", "/inspiration", t),
+                ...(guest || features.taskCenterEnabled ? [{ id: "tasks", title: t("nav.sidebar.history"), icon: Clock3, to: "/tasks" }] : []),
+            ],
+        },
     ];
 
     return { groups, footer: [{ ...toolItem("assets", "/assets", t), title: t("nav.sidebar.assets"), icon: LibraryBig }] };
