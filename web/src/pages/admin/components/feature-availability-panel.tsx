@@ -158,6 +158,7 @@ const featureGroups: FeatureGroup[] = [
                 location: "侧栏 · 电商生图台",
                 description: "独立的商品出图工作台，与电商 Agent 共用电商知识库。关闭后隐藏入口，已保存的商品和成品保留。",
                 icon: <Package className="size-4" aria-hidden="true" />,
+                link: { to: "/admin/settings/ecommerce", label: "生图台配置" },
             },
             {
                 key: "videoReplicationEnabled",

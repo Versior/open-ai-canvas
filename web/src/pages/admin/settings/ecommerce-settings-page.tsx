@@ -1,8 +1,8 @@
 import { App, Button, Skeleton, Tabs } from "antd";
 import { canonicalize } from "json-canonicalize";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { useBlocker } from "react-router";
-import { History, RefreshCw, Save, Undo2 } from "lucide-react";
+import { Link, useBlocker } from "react-router";
+import { ExternalLink, History, RefreshCw, Save, Undo2 } from "lucide-react";
 import { AdminPageFrame } from "../components/admin-shell";
 import { AdminStatusBadge } from "../components/admin-ui";
 import { AdminCallout } from "../ui/controls";
@@ -102,6 +102,18 @@ export default function EcommerceSettingsPage() {
     const refresh = () => (dirty ? modal.confirm({ title: "刷新会覆盖当前草稿", okText: "刷新", cancelText: "继续编辑", onOk: load }) : void load());
     const save = async () => {
         if (!draft || operationRef.current || loading) return;
+        for (const template of draft.templates) {
+            const label = template.name.trim() || "未命名模板";
+            if (!template.name.trim()) {
+                message.error("套图模板存在未填写名称的项，请补全后再保存");
+                return;
+            }
+            const emptyShotIndex = template.shots.findIndex((shot) => !shot.title.trim() || !shot.duty.trim());
+            if (emptyShotIndex >= 0) {
+                message.error(`套图模板「${label}」的第 ${emptyShotIndex + 1} 张缺少标题或画面职责`);
+                return;
+            }
+        }
         const expected = structuredClone(draft);
         operationRef.current = true;
         setBusy(true);
@@ -143,24 +155,12 @@ export default function EcommerceSettingsPage() {
         const originalDefaults = !saved?.capabilities && Object.values(capabilities).every((item) => item.enabled && !item.directorPrompt);
         setDraft({ ...draft, capabilities: originalDefaults ? undefined : capabilities });
     };
-    const capabilityTab = (capability: StudioCapability, value: NonNullable<typeof dossier>) => ({
-        key: capability.id,
-        label: tabLabel(capability.name, saved ? !same(value, ecommerceCapabilitySettings(saved)[capability.id]) : false),
-        children: renderStudioCapabilityPanel({
-            capability,
-            value,
-            defaultText: defaults[studioCapabilityDefaultKey(capability)] || "",
-            defaultsLoading,
-            defaultsError,
-            disabled: busy,
-            onChange: (change) => patchCapability(capability, change),
-            onRetryDefaults: loadDefaults,
-        }),
-    });
+    const capabilityChanged = saved && dossier ? !same(dossier, ecommerceCapabilitySettings(saved)[DOSSIER.id]) || Boolean(detailPlan && !same(detailPlan, ecommerceCapabilitySettings(saved)[DETAIL_PLAN.id])) : false;
     const ready = Boolean(draft && dossier && !loading);
     return (
         <AdminPageFrame
-            title="电商生图台"
+            title="商品档案与套图"
+            description="管理商品分析与策划指令、前台生效出图规则及精选套图模板。"
             scroll
             actions={
                 <>
@@ -169,6 +169,10 @@ export default function EcommerceSettingsPage() {
                             <AdminStatusBadge label={dirty ? "有未保存修改" : "已保存"} tone={dirty ? "warning" : "success"} />
                         </span>
                     ) : null}
+                    <Link to="/admin/ecommerce/library" className="ant-btn ant-btn-default inline-flex items-center gap-1.5">
+                        <span>共用知识库</span>
+                        <ExternalLink className="size-3.5" />
+                    </Link>
                     <Button
                         disabled={busy || loading || !draft}
                         onClick={() => (dirty ? modal.confirm({ title: "载入上一版会覆盖当前草稿", okText: "载入上一版", cancelText: "继续编辑", onOk: previous }) : void previous())}
@@ -207,13 +211,42 @@ export default function EcommerceSettingsPage() {
                     <Tabs
                         className="ecm-tabs"
                         items={[
-                            capabilityTab(DOSSIER, dossier),
-                            ...(detailPlan ? [capabilityTab(DETAIL_PLAN, detailPlan)] : []),
+                            {
+                                key: "capabilities",
+                                label: tabLabel("分析与策划", capabilityChanged),
+                                children: (
+                                    <div className="ecm-capabilities-stack">
+                                        {renderStudioCapabilityPanel({
+                                            capability: DOSSIER,
+                                            value: dossier,
+                                            defaultText: defaults[studioCapabilityDefaultKey(DOSSIER)] || "",
+                                            defaultsLoading,
+                                            defaultsError,
+                                            disabled: busy,
+                                            onChange: (change) => patchCapability(DOSSIER, change),
+                                            onRetryDefaults: loadDefaults,
+                                        })}
+                                        {detailPlan
+                                            ? renderStudioCapabilityPanel({
+                                                  capability: DETAIL_PLAN,
+                                                  value: detailPlan,
+                                                  defaultText: defaults[studioCapabilityDefaultKey(DETAIL_PLAN)] || "",
+                                                  defaultsLoading,
+                                                  defaultsError,
+                                                  disabled: busy,
+                                                  onChange: (change) => patchCapability(DETAIL_PLAN, change),
+                                                  onRetryDefaults: loadDefaults,
+                                              })
+                                            : null}
+                                    </div>
+                                ),
+                            },
                             {
                                 key: "prompts",
                                 label: tabLabel("出图提示词", !same(draft.studioPrompts, saved.studioPrompts)),
                                 children: (
                                     <StudioPromptsEditor
+                                        scope="studio"
                                         value={draft.studioPrompts}
                                         disabled={busy}
                                         onChange={(studioPrompts) => {

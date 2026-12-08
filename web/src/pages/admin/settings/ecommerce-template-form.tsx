@@ -54,11 +54,8 @@ export function EcommerceTemplateForm({ template, disabled, onChange, onRemove }
                     <Field label="类目">
                         <Input aria-label="套图模板类目" disabled={disabled} value={template.category} maxLength={200} placeholder="例如：家居日用 / 水杯" onChange={(e) => onChange({ category: e.target.value })} />
                     </Field>
-                    <Field label="用途">
+                    <Field label="用途" hint="主图按主图比例出图，详情页/穿搭/种草按详情页多屏套图流程出图。">
                         <AdminSelect<EcommerceFlowId> ariaLabel="套图模板用途" appearance="field" disabled={disabled} value={template.flow} options={TEMPLATE_FLOW_OPTIONS} onChange={(flow) => onChange({ flow })} />
-                    </Field>
-                    <Field label="来源备注">
-                        <Input aria-label="模板来源" disabled={disabled} maxLength={500} value={template.source} onChange={(e) => onChange({ source: e.target.value })} />
                     </Field>
                 </div>
                 <Field label="整套视觉规范" hint="整套图共用的色调、光线和版式；每张图的职责写在下面。">
@@ -91,9 +88,9 @@ export function EcommerceTemplateForm({ template, disabled, onChange, onRemove }
                                         aria-label={`模板第 ${index + 1} 张职责`}
                                         disabled={disabled}
                                         status={shot.duty.trim() ? undefined : "error"}
-                                        autoSize={{ minRows: 2, maxRows: 10 }}
-                                        maxLength={12000}
-                                        placeholder="这张图要做什么，镜头、布光、文字位置等可以分行写"
+                                        autoSize={{ minRows: 2, maxRows: 8 }}
+                                        maxLength={1200}
+                                        placeholder="这张图要表现的卖点与画面职责（前台取前 1200 字生效）"
                                         value={shot.duty}
                                         onChange={(e) => patchShot(index, { duty: e.target.value })}
                                     />

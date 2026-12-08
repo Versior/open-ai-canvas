@@ -71,17 +71,18 @@ export function InteriorOverviewPanel({ active, onOpenTab, onOpenRecord }: { act
                 </div>
             ) : null}
             <div className="itd-admin-stats">
-                <AdminStatTile label="出图次数" value={generations?.total ?? "—"} detail={generations ? `今天 ${generations.today} · 近 7 天 ${generations.last7Days}` : undefined} />
+                <AdminStatTile label={`近 ${overview?.windowDays ?? 30} 天出图`} value={generations?.total ?? "—"} detail={generations ? `今天 ${generations.today} · 近 7 天 ${generations.last7Days}` : undefined} />
                 <AdminStatTile
                     label="成功率"
                     value={generations ? rateText(generations.succeeded, generations.failed) : "—"}
                     detail={generations ? `完成 ${generations.succeeded} · 失败 ${generations.failed}` : undefined}
                     trend={generations && generations.running + generations.queued ? { value: `${generations.running + generations.queued} 个进行中`, tone: "info" } : undefined}
                 />
-                <AdminStatTile label="出过图的人" value={generations?.users ?? "—"} detail={generations ? `快速出图 ${generations.quick} · 专业模式 ${generations.pro}` : undefined} />
-                <AdminStatTile label="项目" value={projects?.total ?? "—"} detail={projects ? `我的房子 ${projects.home} · 客户方案 ${projects.client}` : undefined} />
-                <AdminStatTile label="建过项目的人" value={projects?.users ?? "—"} detail="项目数不限时间" />
+                <AdminStatTile label="出图用户" value={generations?.users ?? "—"} detail={generations ? `快速 ${generations.quick} · 专业 ${generations.pro}` : undefined} />
+                <AdminStatTile label="项目总数" value={projects?.total ?? "—"} detail={projects ? `我的房子 ${projects.home} · 客户方案 ${projects.client}` : undefined} />
+                <AdminStatTile label="建项用户" value={projects?.users ?? "—"} detail="累计统计" />
             </div>
+            {overview?.truncated ? <p className="itd-admin-footnote">近 {overview.windowDays} 天记录超过 5,000 条，当前展示最近 5,000 条聚合结果。</p> : null}
             <div className="itd-admin-columns">
                 <section className="itd-admin-card" aria-labelledby="itd-admin-trend-title">
                     <header className="itd-admin-card-head">
@@ -129,6 +130,9 @@ export function InteriorOverviewPanel({ active, onOpenTab, onOpenRecord }: { act
                         <div>
                             <h2 id="itd-admin-styles-title">热门风格</h2>
                         </div>
+                        <Button size="small" onClick={() => onOpenTab("styles")}>
+                            管理
+                        </Button>
                     </header>
                     <CountList items={overview?.styles || []} empty={loading ? "正在读取…" : "还没有选过风格"} />
                 </section>
@@ -137,6 +141,9 @@ export function InteriorOverviewPanel({ active, onOpenTab, onOpenRecord }: { act
                         <div>
                             <h2 id="itd-admin-rooms-title">热门空间</h2>
                         </div>
+                        <Button size="small" onClick={() => onOpenTab("rooms")}>
+                            管理
+                        </Button>
                     </header>
                     <CountList items={overview?.rooms || []} empty={loading ? "正在读取…" : "还没有选过空间"} />
                 </section>

@@ -103,10 +103,13 @@ export function AgentPetImportDialog({ open, onClose, onImported }: { open: bool
                 </div>
             }
         >
-            <p className="mb-3 text-xs text-foreground/50">完整形象合集请先解压外层 ZIP，再选择「上传形象」文件夹。内层每个 pet.json 图集包单独导入；遇到限流会保留未完成队列。</p>
-            <Button disabled={running} onClick={() => folderInput.current?.click()}>
-                选择形象文件夹
-            </Button>
+            <p className="mb-3 text-xs leading-5 text-foreground/60">支持 Codex 宠物 ZIP（pet.json + 图集）或单张 WebP / PNG 图集：8 列，1536×1872（v1）或 1536×2288（v2，含 16 个视线方向）。导入后默认未上架，可在编辑中配置说话风格与专属台词。</p>
+            <div className="mb-3 flex items-center gap-2">
+                <Button disabled={running} onClick={() => folderInput.current?.click()}>
+                    选择本地文件夹
+                </Button>
+                <span className="text-xs text-foreground/45">单次最多 {MAX_FILES} 个文件，限流时自动保留剩余队列。</span>
+            </div>
             <input
                 ref={(element) => {
                     folderInput.current = element;
@@ -138,7 +141,7 @@ export function AgentPetImportDialog({ open, onClose, onImported }: { open: bool
                 onKeyDown={(event) => {
                     if (event.key === "Enter" || event.key === " ") {
                         event.preventDefault();
-                        input.current?.click();
+                        if (!running) input.current?.click();
                     }
                 }}
                 onDragOver={(event) => {

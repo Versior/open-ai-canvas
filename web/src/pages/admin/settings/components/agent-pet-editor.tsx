@@ -88,6 +88,7 @@ export function AgentPetEditor({ open, pet, groups, categories, onClose, onSaved
     useEffect(() => {
         if (!open || !pet) return;
         setPreviewRow(pet.spriteVersion === 2 ? "look" : "idle");
+        form.resetFields();
         form.setFieldsValue({
             name: pet.name,
             description: pet.description,
@@ -336,7 +337,7 @@ export function AgentPetEditor({ open, pet, groups, categories, onClose, onSaved
                         <div className="mb-2 text-sm font-medium">说话风格与台词</div>
                         {uploaded ? (
                             <div className="grid gap-x-4 sm:grid-cols-[180px_1fr]">
-                                <Form.Item name="tone" label="说话风格" extra="决定头顶气泡的语气。">
+                                <Form.Item name="tone" label="说话风格" extra="同时决定头顶气泡语气与「自动」聊天皮肤配色。">
                                     <Select options={TONE_OPTIONS} />
                                 </Form.Item>
                                 <Form.Item

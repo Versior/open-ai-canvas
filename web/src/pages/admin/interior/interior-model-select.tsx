@@ -39,7 +39,7 @@ export function InteriorModelSelect({ value, onChange, placeholder = "不指定"
                     showSelectedPrice={false}
                     showOptionPrices={false}
                 />
-                {selected ? (
+                {value ? (
                     <button type="button" className="itd-admin-model-clear" aria-label="清除已选模型" onClick={() => onChange(undefined)}>
                         清除
                     </button>

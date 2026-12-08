@@ -34,8 +34,6 @@ function switchBadge(enabled: boolean | undefined, error: string) {
 export function ReplicationOverviewPanel({ overview, parse, features, featuresError, loading, onOpenTab, onOpenRecord }: Props) {
     const teardowns = overview?.teardowns;
     const imports = overview?.imports;
-    const apis = parse?.apis || [];
-    const activeAPIs = apis.filter((api) => api.status === "active").length;
     const coveredPlatforms = (parse?.platforms || []).filter((platform) => platform.available);
     const daily = overview?.daily || [];
     const hasTrend = daily.some((day) => day.teardowns || day.imports);
@@ -83,20 +81,18 @@ export function ReplicationOverviewPanel({ overview, parse, features, featuresEr
                 ))}
             </ul>
 
-            <div className="admin-vr-stats">
+            <div className="admin-vr-stats is-four">
                 <AdminStatTile label="拆解次数" value={teardowns?.total ?? "—"} detail={teardowns ? `今天 ${teardowns.today} · 近 7 天 ${teardowns.last7Days}` : undefined} />
                 <AdminStatTile
                     label="拆解成功率"
                     value={teardowns ? rateText(teardowns.succeeded, teardowns.failed) : "—"}
-                    detail={teardowns ? `完成 ${teardowns.succeeded} · 失败 ${teardowns.failed}` : undefined}
+                    detail={teardowns ? `完成 ${teardowns.succeeded} · 已分析 ${overview?.analyzed ?? 0}` : undefined}
                     trend={teardowns && teardowns.running + teardowns.queued ? { value: `${teardowns.running + teardowns.queued} 个进行中`, tone: "info" } : undefined}
                 />
-                <AdminStatTile label="已分析" value={overview?.analyzed ?? "—"} detail={teardowns && overview ? `占已完成的 ${percentOf(overview.analyzed, teardowns.succeeded) ?? 0}%` : undefined} />
-                <AdminStatTile label="用过的人" value={teardowns?.users ?? "—"} detail={imports ? `链接导入 ${imports.users} 人` : undefined} />
+                <AdminStatTile label="使用人数" value={teardowns?.users ?? "—"} detail={imports ? `链接导入 ${imports.users} 人` : undefined} />
                 <AdminStatTile label="链接导入" value={imports?.total ?? "—"} detail={imports ? `成功率 ${rateText(imports.succeeded, imports.failed)} · 今天 ${imports.today}` : undefined} />
-                <AdminStatTile label="正常解析接口" value={parse ? `${activeAPIs} / ${apis.length}` : "—"} detail={parse ? `覆盖 ${coveredPlatforms.length} 个平台` : undefined} />
             </div>
-            <p className="admin-vr-footnote">「今天」「近 7 天」和下面的近 14 天都按 UTC 自然日统计，和运行总览同一口径。</p>
+            <p className="admin-vr-footnote">「今天」「近 7 天」及近 14 天趋势按 UTC 自然日统计。</p>
 
             <div className="admin-vr-columns">
                 <section className="admin-vr-card" aria-labelledby="admin-vr-trend-title">
@@ -133,10 +129,9 @@ export function ReplicationOverviewPanel({ overview, parse, features, featuresEr
                     <header className="admin-vr-card-head">
                         <div>
                             <h2 id="admin-vr-platforms-title">各平台链接导入</h2>
-                            <p>累计次数和成功率；导入失败多的平台去「解析接口」里看接口状态。</p>
                         </div>
                         <Button size="small" onClick={() => onOpenTab("parse")}>
-                            解析接口
+                            管理解析池
                         </Button>
                     </header>
                     {overview?.importPlatforms.length ? (

@@ -1,8 +1,9 @@
-import { App, Button, Checkbox, Input, Segmented, Select, Switch } from "antd";
+import { App, Button, Checkbox, Dropdown, Input, Segmented, Select, Switch } from "antd";
+import type { MenuProps } from "antd";
 import type { ColumnsType } from "antd/es/table";
-import { Copy, Download, FlaskConical, Pencil, Plus, RefreshCw, RotateCcw, Search, Trash2, Upload } from "lucide-react";
+import { ChevronDown, Copy, Download, FlaskConical, Pencil, Plus, RefreshCw, RotateCcw, Search, Sparkles, Trash2, Upload } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AdminDataTable, AdminRowActions, AdminStatTile, AdminStatusBadge, AdminTableEmpty } from "@/pages/admin/components/admin-ui";
+import { AdminBatchBar, AdminDataTable, AdminRowActions, AdminStatusBadge, AdminTableEmpty } from "@/pages/admin/components/admin-ui";
 import { AdminModal } from "@/pages/admin/ui/overlays";
 import {
     SOCIAL_VIDEO_PARSE_EXPORT_FORMAT,
@@ -31,7 +32,7 @@ import { PARSE_STATUS_META, ParseHealthTrack, ParseTestResultView, formatLatency
 import "./video-parse.css";
 import { ParsePresetPicker } from "./parse-preset-picker";
 
-type View = "apis" | "sources" | "logs" | "settings";
+export type ParsePoolView = "apis" | "sources" | "logs" | "settings";
 
 /** 表格按导入时的尝试顺序排：和后端 orderSocialVideoParseAPIs 的排序口径一致（轮流在此基础上转圈，按权重随机时权重大的靠前）。 */
 const ORDER_NOTES: Record<SocialVideoParseSettings["strategy"], (attempts: number) => string> = {
@@ -84,12 +85,31 @@ function parseImportText(text: string): SocialVideoParseAPIInput[] {
  * 接口按平台分类，按设置的方式轮询；连续失败自动停用、到点自动恢复；订阅源定时采集新接口。
  * 功能开放里关了视频链接导入时顶部提示：导入、巡检、自动恢复和订阅同步都暂停，手动测试照常。
  */
-export function ParsePoolPanel({ linkImportEnabled, onLoaded, onOpenSettings }: { linkImportEnabled: boolean | undefined; onLoaded: (overview: SocialVideoParseOverview) => void; onOpenSettings: () => void }) {
+export function ParsePoolPanel({
+    initialOverview,
+    view: controlledView,
+    onViewChange,
+    linkImportEnabled,
+    onLoaded,
+    onOpenSettings,
+}: {
+    initialOverview?: SocialVideoParseOverview | null;
+    view?: ParsePoolView;
+    onViewChange?: (view: ParsePoolView) => void;
+    linkImportEnabled: boolean | undefined;
+    onLoaded: (overview: SocialVideoParseOverview) => void;
+    onOpenSettings: () => void;
+}) {
     const { message, modal } = App.useApp();
-    const [overview, setOverview] = useState<SocialVideoParseOverview | null>(null);
-    const [loading, setLoading] = useState(true);
+    const [overview, setOverview] = useState<SocialVideoParseOverview | null>(initialOverview ?? null);
+    const [loading, setLoading] = useState(!initialOverview);
     const [loadError, setLoadError] = useState("");
-    const [view, setView] = useState<View>("apis");
+    const [localView, setLocalView] = useState<ParsePoolView>("apis");
+    const view = controlledView ?? localView;
+    const setView = (next: ParsePoolView) => {
+        if (onViewChange) onViewChange(next);
+        else setLocalView(next);
+    };
     const [platform, setPlatform] = useState("all");
     const [status, setStatus] = useState("all");
     const [keyword, setKeyword] = useState("");
@@ -109,6 +129,15 @@ export function ParsePoolPanel({ linkImportEnabled, onLoaded, onOpenSettings }: 
     const [importing, setImporting] = useState(false);
     const importInputRef = useRef<HTMLInputElement>(null);
     const requestRef = useRef(0);
+    const initializedRef = useRef(Boolean(initialOverview));
+
+    useEffect(() => {
+        if (initialOverview && !overview) {
+            setOverview(initialOverview);
+            setLoading(false);
+            initializedRef.current = true;
+        }
+    }, [initialOverview, overview]);
 
     const reload = useCallback(async () => {
         const request = ++requestRef.current;
@@ -127,6 +156,8 @@ export function ParsePoolPanel({ linkImportEnabled, onLoaded, onOpenSettings }: 
         }
     }, [onLoaded]);
     useEffect(() => {
+        if (initializedRef.current) return;
+        initializedRef.current = true;
         void reload();
     }, [reload]);
 
@@ -388,6 +419,24 @@ export function ParsePoolPanel({ linkImportEnabled, onLoaded, onOpenSettings }: 
         },
     ];
 
+    const parseFilterActive = platform !== "all" || category !== "all" || status !== "all" || Boolean(keyword.trim());
+    const resetFilters = () => {
+        setPlatform("all");
+        setCategory("all");
+        setStatus("all");
+        setKeyword("");
+    };
+    const importToolsMenu: MenuProps["items"] = [
+        { key: "presets", label: "服务预设（多平台）", icon: <Sparkles className="size-3.5" /> },
+        { key: "import", label: "导入 JSON 清单", icon: <Upload className="size-3.5" /> },
+        { key: "export", label: "导出全部接口", icon: <Download className="size-3.5" />, disabled: !apis.length },
+    ];
+    const onImportToolClick: MenuProps["onClick"] = ({ key }) => {
+        if (key === "presets") setPresetsOpen(true);
+        else if (key === "import") setImportOpen(true);
+        else if (key === "export") void exportAll();
+    };
+
     return (
         <>
             <div className="admin-video-parse">
@@ -401,119 +450,123 @@ export function ParsePoolPanel({ linkImportEnabled, onLoaded, onOpenSettings }: 
                 ) : null}
                 {linkImportEnabled === false ? (
                     <div className="admin-video-parse-paused" role="status">
-                        <span>视频链接导入已在功能开放里关闭：用户不能粘贴链接导入，巡检、自动恢复和订阅同步也一并暂停；这里仍可编辑和手动测试接口。</span>
+                        <span>视频链接导入已在设置中关闭：前台暂不可粘贴链接导入，巡检与自动恢复暂停；此处仍可维护与手动测试接口。</span>
                         <Button size="small" onClick={onOpenSettings}>
                             去开启
                         </Button>
                     </div>
                 ) : null}
-                <div className="admin-video-parse-stats">
-                    <AdminStatTile label="正常接口" value={stats.active} detail={`共 ${apis.length} 条`} />
-                    <AdminStatTile label="自动停用" value={stats.autoDisabled} trend={stats.autoDisabled ? { value: "待恢复", tone: "warning" } : undefined} />
-                    <AdminStatTile label="手动停用" value={stats.disabled} />
-                    <AdminStatTile
-                        label="可导入的平台"
-                        value={`${stats.covered} / ${platforms.length || 7}`}
-                        detail={
-                            platforms
-                                .filter((item) => item.available)
-                                .map((item) => item.name)
-                                .join("、") || "还没有"
-                        }
-                    />
-                    <AdminStatTile label="最近成功率" value={stats.rate === null ? "—" : `${stats.rate}%`} detail="各接口最近 10 次" />
-                </div>
                 <div className="admin-video-parse-head">
                     <Segmented
                         className="admin-video-parse-views"
-                        aria-label="解析接口视图"
+                        aria-label="链接解析子视图"
                         value={view}
-                        onChange={(value) => setView(value as View)}
+                        onChange={(value) => setView(value as ParsePoolView)}
                         options={[
-                            { label: `接口（${apis.length}）`, value: "apis" },
+                            { label: `接口池（${apis.length}）`, value: "apis" },
                             { label: `订阅源（${overview?.sources.length || 0}）`, value: "sources" },
-                            { label: "调用记录", value: "logs" },
-                            { label: "解析设置", value: "settings" },
+                            { label: "调用日志", value: "logs" },
+                            { label: "轮询与熔断", value: "settings" },
                         ]}
                     />
-                    {view === "apis" ? (
-                        <div className="admin-video-parse-actions">
-                            <span>已选 {selectedIDs.length} 条</span>
-                            <Button disabled={!selectedIDs.length || batchChanging} onClick={() => void setBatchEnabled(true)}>
-                                批量开启
-                            </Button>
-                            <Button disabled={!selectedIDs.length || batchChanging} onClick={() => void setBatchEnabled(false)}>
-                                批量关闭
-                            </Button>
-                            <Select
-                                aria-label="按接口分类筛选"
-                                value={category}
-                                onChange={setCategory}
-                                options={[{ value: "all", label: "全部分类" }, ...[...new Set(apis.map((api) => api.category || "未分类"))].map((value) => ({ value, label: value }))]}
-                            />
-                            <Button icon={<FlaskConical className="size-4" />} loading={batchTesting} disabled={batchChanging || !(selectedIDs.length || visibleAPIs.length)} onClick={() => void testAll()}>
-                                {selectedIDs.length ? "测试勾选接口" : "测试当前筛选接口"}
-                            </Button>
-                            <Button icon={<Upload className="size-4" />} onClick={() => setImportOpen(true)}>
-                                导入
-                            </Button>
-                            <Button onClick={() => setPresetsOpen(true)}>服务预设 · 多平台</Button>
-                            <Button icon={<Download className="size-4" />} disabled={!apis.length} onClick={() => void exportAll()}>
-                                导出
-                            </Button>
-                            <Button type="primary" icon={<Plus className="size-4" />} onClick={() => openEditor(null)}>
-                                新增接口
-                            </Button>
-                            {presetsOpen ? <ParsePresetPicker onClose={() => setPresetsOpen(false)} onAdded={() => void reload()} /> : null}
-                        </div>
-                    ) : null}
+                    <div className="admin-video-parse-summary" aria-label="解析池状态摘要">
+                        <span>
+                            正常 <strong>{stats.active}</strong> / {apis.length}
+                        </span>
+                        {stats.autoDisabled ? (
+                            <span className="is-warning">
+                                自动停用 <strong>{stats.autoDisabled}</strong>
+                            </span>
+                        ) : null}
+                        <span>
+                            覆盖平台 <strong>{stats.covered}</strong> / {platforms.length || 22}
+                        </span>
+                        <span>
+                            近期成功率 <strong>{stats.rate === null ? "—" : `${stats.rate}%`}</strong>
+                        </span>
+                    </div>
                 </div>
                 {view === "apis" ? (
                     <div className="admin-video-parse-panel">
-                        <div className="admin-video-parse-toolbar">
-                            <div className="admin-video-parse-platform-filter" role="group" aria-label="按平台筛选">
-                                {platformFilters.map((item) => (
-                                    <button
-                                        key={item.id}
-                                        type="button"
-                                        className="admin-video-parse-chip"
-                                        aria-pressed={platform === item.id}
-                                        title={item.id === "all" ? undefined : item.available ? `${item.name}有可用接口，用户可以导入这个平台的链接` : `${item.name}没有可用接口，用户粘贴这个平台的链接会提示暂不支持`}
-                                        onClick={() => setPlatform(item.id)}
-                                    >
-                                        {item.id === "all" ? null : <span className="admin-video-parse-chip-dot" data-available={item.available} aria-hidden="true" />}
-                                        <span>{item.name}</span>
-                                        <span className="admin-video-parse-chip-count">{item.count}</span>
-                                    </button>
-                                ))}
-                            </div>
-                            <div className="admin-video-parse-toolbar-end">
-                                <Select
-                                    aria-label="按状态筛选"
-                                    value={status}
-                                    onChange={setStatus}
-                                    options={[
-                                        { label: "全部状态", value: "all" },
-                                        { label: "正常", value: "active" },
-                                        { label: "自动停用", value: "auto_disabled" },
-                                        { label: "已停用", value: "disabled" },
-                                    ]}
-                                />
-                                <Input aria-label="搜索接口" allowClear prefix={<Search className="size-4" />} placeholder="搜索名称、地址或备注" value={keyword} onChange={(event) => setKeyword(event.target.value)} />
-                                <Button icon={<RefreshCw className="size-4" />} loading={loading} onClick={() => void reload()}>
-                                    刷新
-                                </Button>
-                            </div>
-                        </div>
                         {settings && apis.length ? (
                             <p className="admin-video-parse-order-note">
                                 <span>{ORDER_NOTES[strategy](settings.maxAttempts)}</span>
                                 <Button type="link" size="small" onClick={() => setView("settings")}>
-                                    修改
+                                    调整轮询与熔断
                                 </Button>
                             </p>
                         ) : null}
                         <AdminDataTable
+                            toolbar={<Input aria-label="搜索接口" allowClear prefix={<Search className="size-4" />} placeholder="搜索名称、地址或备注" value={keyword} onChange={(event) => setKeyword(event.target.value)} />}
+                            toolbarFilters={
+                                <>
+                                    <Select
+                                        aria-label="按平台筛选"
+                                        showSearch
+                                        optionFilterProp="label"
+                                        value={platform}
+                                        onChange={setPlatform}
+                                        style={{ width: 170 }}
+                                        options={platformFilters.map((item) => ({
+                                            value: item.id,
+                                            label: item.id === "all" ? `全部平台（${item.count}）` : `${item.available ? "● " : "○ "}${item.name}（${item.count}）`,
+                                        }))}
+                                    />
+                                    <Select
+                                        aria-label="按接口分类筛选"
+                                        value={category}
+                                        onChange={setCategory}
+                                        style={{ width: 126 }}
+                                        options={[{ value: "all", label: "全部分类" }, ...[...new Set(apis.map((api) => api.category || "未分类"))].map((value) => ({ value, label: value }))]}
+                                    />
+                                    <Select
+                                        aria-label="按状态筛选"
+                                        value={status}
+                                        onChange={setStatus}
+                                        style={{ width: 116 }}
+                                        options={[
+                                            { label: "全部状态", value: "all" },
+                                            { label: "正常", value: "active" },
+                                            { label: "自动停用", value: "auto_disabled" },
+                                            { label: "已停用", value: "disabled" },
+                                        ]}
+                                    />
+                                </>
+                            }
+                            toolbarActive={parseFilterActive}
+                            onReset={resetFilters}
+                            trailing={
+                                <div className="admin-video-parse-actions">
+                                    <Button icon={<RefreshCw className="size-3.5" />} loading={loading} onClick={() => void reload()}>
+                                        刷新
+                                    </Button>
+                                    <Button icon={<FlaskConical className="size-3.5" />} loading={batchTesting} disabled={batchChanging || !(selectedIDs.length || visibleAPIs.length)} onClick={() => void testAll()}>
+                                        {selectedIDs.length ? "测试勾选" : "批量测试"}
+                                    </Button>
+                                    <Dropdown trigger={["click"]} menu={{ items: importToolsMenu, onClick: onImportToolClick }}>
+                                        <Button>
+                                            导入与预设 <ChevronDown className="ml-1 inline size-3.5" />
+                                        </Button>
+                                    </Dropdown>
+                                    <Button type="primary" icon={<Plus className="size-3.5" />} onClick={() => openEditor(null)}>
+                                        新增接口
+                                    </Button>
+                                    {presetsOpen ? <ParsePresetPicker onClose={() => setPresetsOpen(false)} onAdded={() => void reload()} /> : null}
+                                </div>
+                            }
+                            batchActions={
+                                <AdminBatchBar count={selectedIDs.length} onClear={() => setSelectedIDs([])}>
+                                    <Button size="small" disabled={batchChanging} onClick={() => void setBatchEnabled(true)}>
+                                        批量开启
+                                    </Button>
+                                    <Button size="small" disabled={batchChanging} onClick={() => void setBatchEnabled(false)}>
+                                        批量关闭
+                                    </Button>
+                                    <Button size="small" icon={<FlaskConical className="size-3.5" />} loading={batchTesting} disabled={batchChanging} onClick={() => void testAll()}>
+                                        测试勾选接口
+                                    </Button>
+                                </AdminBatchBar>
+                            }
                             table={{
                                 rowKey: "id",
                                 loading,
@@ -529,7 +582,7 @@ export function ParsePoolPanel({ linkImportEnabled, onLoaded, onOpenSettings }: 
                                 ) : (
                                     <AdminTableEmpty
                                         title="还没有解析接口"
-                                        description="用户粘贴的抖音、快手等链接要靠第三方解析接口下载视频。新增一条接口，或在「订阅源」里订阅一份接口清单。"
+                                        description="用户粘贴的短视频分享链接通过此处接口解析下载。可新增接口、导入预设或订阅清单。"
                                         action={
                                             <Button type="primary" icon={<Plus className="size-4" />} onClick={() => openEditor(null)}>
                                                 新增接口

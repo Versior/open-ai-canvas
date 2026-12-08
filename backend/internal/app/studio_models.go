@@ -149,7 +149,7 @@ func normalizeStudioModelInput(input AdminStudioModelInput, hasImage bool) (Admi
 	input.Gender = strings.TrimSpace(input.Gender)
 	input.Prompt = strings.TrimSpace(input.Prompt)
 	if _, ok := studioModelKinds[input.Kind]; !ok {
-		return input, BadAuthRequest("素材类型只能是模特人脸、姿势或模特样式")
+		return input, BadAuthRequest("素材类型只能是模特人脸、全身模特、姿势或模特样式")
 	}
 	if input.Name == "" || !runeLimit(input.Name, 60) {
 		return input, BadAuthRequest("名称不能为空，最多 60 个字")
@@ -222,14 +222,13 @@ func ParseStudioModelTags(raw string) []string {
 	return studioModelTagSep.Split(raw, -1)
 }
 
+// studioModelReader 校验模特库读取身份：模特库同时服务自由画布、视频创作与电商生图台，
+// 已登录用户均可读取已上架素材，管理员额外可查看未上架草稿。
 func (s *Service) studioModelReader(actor *model.User) (bool, error) {
 	if actor == nil {
 		return false, Unauthorized("请先登录")
 	}
-	if actor.Role == model.UserRoleAdmin {
-		return true, nil
-	}
-	return false, s.RequireFeature(FeatureEcommerceStudio)
+	return actor.Role == model.UserRoleAdmin, nil
 }
 
 func studioModelPaging(page, pageSize int) (int, int, error) {
@@ -274,23 +273,23 @@ func (s *Service) StudioModels(actor *model.User, kind, query, category, gender 
 	return s.studioModelPage(repository.StudioModelQuery{Kind: kind, Query: query, Category: category, Gender: gender, EnabledOnly: true}, page, pageSize)
 }
 
-// AdminStudioModels 是后台列表，包括未上架的素材；可按分类和上下架（status 为 enabled / disabled）筛选，
+// AdminStudioModels 是后台列表，包括未上架的素材；可按分类、性别和上下架（status 为 enabled / disabled）筛选，
 // 另带每种素材的总条数和当前类型每个分类的条数。
-func (s *Service) AdminStudioModels(actor *model.User, kind, query, category, status string, page, pageSize int) (*StudioModelPage, error) {
+func (s *Service) AdminStudioModels(actor *model.User, kind, query, category, gender, status string, page, pageSize int) (*StudioModelPage, error) {
 	if err := s.RequireAdmin(actor); err != nil {
 		return nil, err
 	}
 	if _, ok := studioModelKinds[kind]; !ok {
 		return nil, BadAuthRequest("素材类型无效")
 	}
-	if !runeLimit(query, 60) || !runeLimit(category, 24) || !studioModelStatuses[status] {
+	if !runeLimit(query, 60) || !runeLimit(category, 24) || !studioModelGenders[gender] || !studioModelStatuses[status] {
 		return nil, BadAuthRequest("筛选条件无效")
 	}
 	page, pageSize, err := studioModelPaging(page, pageSize)
 	if err != nil {
 		return nil, err
 	}
-	result, err := s.studioModelPage(repository.StudioModelQuery{Kind: kind, Query: query, Category: category, EnabledOnly: status == "enabled", DisabledOnly: status == "disabled"}, page, pageSize)
+	result, err := s.studioModelPage(repository.StudioModelQuery{Kind: kind, Query: query, Category: category, Gender: gender, EnabledOnly: status == "enabled", DisabledOnly: status == "disabled"}, page, pageSize)
 	if err != nil {
 		return nil, err
 	}

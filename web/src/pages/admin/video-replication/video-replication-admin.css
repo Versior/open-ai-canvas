@@ -1,6 +1,13 @@
-/* 后台「视频复刻」页：概览、拆解记录、设置。解析接口页签的样式在 video-parse.css；只用管理后台 token。 */
-.admin-vr-tabs > .ant-tabs-nav {
-    margin-bottom: 16px;
+/* 后台「视频创作」页：概览、拆解记录、设置。链接解析的样式在 video-parse.css；只用管理后台 token。 */
+.admin-vr-head-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.admin-vr-stats.is-four {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
 .admin-vr-load-error {

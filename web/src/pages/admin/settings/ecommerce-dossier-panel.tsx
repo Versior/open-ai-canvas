@@ -40,18 +40,23 @@ export function renderStudioCapabilityPanel({
     const custom = Boolean(value.directorPrompt);
     const text = value.directorPrompt || defaultText;
     const promptId = `ecm-${capability.id}-prompt`;
+    const handlePromptChange = (nextValue: string) => {
+        // 与内置默认一致或清空时回到默认（空串），不固化多余覆盖。
+        const normalized = defaultText && nextValue.trim() === defaultText.trim() ? "" : nextValue;
+        onChange({ directorPrompt: normalized });
+    };
     return (
         <div className="ecm-card ecm-dossier">
             <section className="ecm-dossier-switch">
                 <div>
-                    <strong>开放使用</strong>
+                    <strong>{capability.name} · 开放使用</strong>
                     <p>{capability.description}</p>
                 </div>
                 <AdminSwitch aria-label={capability.name + "开放使用"} disabled={disabled} checked={value.enabled} onChange={(enabled) => onChange({ enabled })} />
             </section>
             <section className="ecm-dossier-prompt">
                 <div className="ecm-field-head">
-                    <label htmlFor={promptId}>分析指令</label>
+                    <label htmlFor={promptId}>{capability.name}指令</label>
                     <span className="ecm-field-count">
                         {text.length.toLocaleString()} / {PROMPT_MAX.toLocaleString()} 字
                     </span>
@@ -79,13 +84,13 @@ export function renderStudioCapabilityPanel({
                     className="ecm-dossier-textarea"
                     aria-label={capability.name + "私有分析指令"}
                     disabled={disabled || (!value.directorPrompt && !defaultText)}
-                    autoSize={{ minRows: 8, maxRows: 28 }}
+                    autoSize={{ minRows: 6, maxRows: 20 }}
                     maxLength={PROMPT_MAX}
                     value={text}
                     placeholder={defaultsLoading ? "正在读取内置指令…" : "内置指令未读取成功，请点击上方重试"}
-                    onChange={(event) => onChange({ directorPrompt: event.target.value })}
+                    onChange={(event) => handlePromptChange(event.target.value)}
                 />
-                <p className="ecm-hint">输入内容会直接参与生图；清空后恢复内置指令。</p>
+                <p className="ecm-hint">{capability.id === "detail-plan" ? "留空则使用服务端内置策划指令；填写自定义内容后将在生图台策划阶段生效。" : "用于商品图识别与策划前提问；清空或还原为默认文本后自动沿用内置指令。"}</p>
             </section>
         </div>
     );

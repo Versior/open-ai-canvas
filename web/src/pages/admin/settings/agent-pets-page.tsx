@@ -1,8 +1,11 @@
-import { App, Button } from "antd";
+import { useQuery } from "@tanstack/react-query";
+import { App, Button, Dropdown } from "antd";
+import type { MenuProps } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import dayjs from "dayjs";
-import { ArrowDownToLine, ArrowUpToLine, BadgePercent, Ban, CircleOff, Eye, FolderTree, Pencil, RefreshCw, Search, Sparkles, Tag, Trash2, Upload, Wallet, CloudDownload } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { ArrowDownToLine, ArrowUpToLine, BadgePercent, Ban, ChevronDown, CircleOff, CloudDownload, ExternalLink, Eye, FolderTree, Pencil, RefreshCw, Search, Tag, Trash2, Upload, Wallet } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router";
 
 import { AgentPetSprite } from "@/components/canvas/agent-pet-sprite";
 import { formatCredits } from "@/constant/credits";
@@ -15,6 +18,7 @@ import {
     batchDeleteAdminAgentPets,
     batchUpdateAdminAgentPets,
     deleteAdminAgentPet,
+    getAgentPetRemoteImport,
     listAdminAgentPets,
     updateAdminAgentPet,
     type AdminAgentPet,
@@ -66,6 +70,15 @@ export default function AgentPetsSettingsPage() {
     const [categoryOpen, setCategoryOpen] = useState(false);
     const now = useMinuteClock();
 
+    const remoteQuery = useQuery({
+        queryKey: ["admin", "agent-pet-remote"],
+        queryFn: getAgentPetRemoteImport,
+        refetchInterval: (q) => (q.state.data?.status === "running" ? 2000 : false),
+    });
+    const remoteState = remoteQuery.data;
+    const remoteRunning = remoteState?.status === "running";
+    const wasRemoteRunning = useRef(false);
+
     const load = useCallback(async () => {
         setLoading(true);
         setLoadError("");
@@ -86,6 +99,13 @@ export default function AgentPetsSettingsPage() {
     useEffect(() => {
         void load();
     }, [load]);
+
+    useEffect(() => {
+        if (wasRemoteRunning.current && !remoteRunning) {
+            void load();
+        }
+        wasRemoteRunning.current = Boolean(remoteRunning);
+    }, [load, remoteRunning]);
 
     const replace = useCallback((saved: AdminAgentPet[]) => setPets((items) => mergeAgentPets(items, saved)), []);
 
@@ -373,12 +393,45 @@ export default function AgentPetsSettingsPage() {
     };
     const busy = Boolean(batchBusy);
 
+    const moreBatchMenuItems: MenuProps["items"] = [
+        { key: "category", label: "设置分类", icon: <FolderTree className="size-3.5" /> },
+        { key: "badge", label: "设置角标", icon: <Tag className="size-3.5" /> },
+        { type: "divider" },
+        { key: "promotion", label: "开启限时促销", icon: <BadgePercent className="size-3.5" /> },
+        { key: "end-promo", label: "结束促销", icon: <CircleOff className="size-3.5" /> },
+        { type: "divider" },
+        { key: "first", label: "移到列表最前", icon: <ArrowUpToLine className="size-3.5" /> },
+        { key: "last", label: "移到列表最后", icon: <ArrowDownToLine className="size-3.5" /> },
+    ];
+
+    const onMoreBatchClick: MenuProps["onClick"] = ({ key }) => {
+        if (key === "category" || key === "badge" || key === "promotion") {
+            setBatchMode(key);
+            return;
+        }
+        if (key === "end-promo") {
+            confirmEndPromotion();
+            return;
+        }
+        if (key === "first") {
+            void runBatch("first", { sortPosition: "first" }, (count) => `已把 ${count} 个形象移到最前`);
+            return;
+        }
+        if (key === "last") {
+            void runBatch("last", { sortPosition: "last" }, (count) => `已把 ${count} 个形象移到最后`);
+        }
+    };
+
     return (
         <AdminPageFrame
             title="智能体样式"
-            description="管理用户可更换的助手形象：上架、分类、开放方式与价格、限时促销。形象文件存在本服务器，不访问外部站点。"
+            description="管理用户可选的助手形象目录：上架、分类、开放方式、定价与促销。"
             actions={
                 <div className="flex flex-wrap items-center gap-2">
+                    <Link to="/admin/settings/appearance" className="ant-btn ant-btn-default inline-flex items-center gap-1.5">
+                        <span>站点默认形象</span>
+                        <ExternalLink className="size-3.5" />
+                    </Link>
                     <Button icon={<RefreshCw className="size-4" />} loading={loading} onClick={() => void load()}>
                         刷新
                     </Button>
@@ -386,7 +439,7 @@ export default function AgentPetsSettingsPage() {
                         分类管理
                     </Button>
                     <Button icon={<CloudDownload className="size-4" />} onClick={() => setRemoteOpen(true)}>
-                        GitHub 同步
+                        {remoteRunning && remoteState ? `同步中 ${remoteState.report.done}/${remoteState.report.total}` : "远程同步"}
                     </Button>
                     <Button type="primary" icon={<Upload className="size-4" />} onClick={() => setImportOpen(true)}>
                         批量导入
@@ -412,6 +465,7 @@ export default function AgentPetsSettingsPage() {
                         onValueChange={(value) => setFilter("query", value)}
                     />
                 }
+                toolbarFiltersAlwaysVisible={false}
                 toolbarActive={filtered}
                 onReset={() => {
                     setFilters(EMPTY_FILTERS);
@@ -478,41 +532,14 @@ export default function AgentPetsSettingsPage() {
                         <Button size="small" icon={<Ban className="size-3.5" />} loading={batchBusy === "off"} disabled={busy} onClick={() => void runBatch("off", { enabled: false }, (count) => `已下架 ${count} 个形象，已拥有的用户仍可使用`)}>
                             下架
                         </Button>
-                        <Button size="small" icon={<FolderTree className="size-3.5" />} disabled={busy} onClick={() => setBatchMode("category")}>
-                            设分类
-                        </Button>
-                        <Button size="small" icon={<Tag className="size-3.5" />} disabled={busy} onClick={() => setBatchMode("badge")}>
-                            设角标
-                        </Button>
                         <Button size="small" icon={<Wallet className="size-3.5" />} disabled={busy} onClick={() => setBatchMode("access")}>
-                            定价与开放方式
+                            定价与开放
                         </Button>
-                        <Button size="small" icon={<BadgePercent className="size-3.5" />} disabled={busy} onClick={() => setBatchMode("promotion")}>
-                            开促销
-                        </Button>
-                        <Button size="small" icon={<CircleOff className="size-3.5" />} loading={batchBusy === "end-promo"} disabled={busy} onClick={confirmEndPromotion}>
-                            结束促销
-                        </Button>
-                        <Button
-                            size="small"
-                            icon={<ArrowUpToLine className="size-3.5" />}
-                            loading={batchBusy === "first"}
-                            disabled={busy}
-                            title="按原来的先后排到形象库最前，商店里也排在最前"
-                            onClick={() => void runBatch("first", { sortPosition: "first" }, (count) => `已把 ${count} 个形象移到最前`)}
-                        >
-                            移到最前
-                        </Button>
-                        <Button
-                            size="small"
-                            icon={<ArrowDownToLine className="size-3.5" />}
-                            loading={batchBusy === "last"}
-                            disabled={busy}
-                            title="按原来的先后排到形象库最后"
-                            onClick={() => void runBatch("last", { sortPosition: "last" }, (count) => `已把 ${count} 个形象移到最后`)}
-                        >
-                            移到最后
-                        </Button>
+                        <Dropdown trigger={["click"]} disabled={busy} menu={{ items: moreBatchMenuItems, onClick: onMoreBatchClick }}>
+                            <Button size="small" disabled={busy}>
+                                更多操作 <ChevronDown className="ml-1 inline size-3.5" />
+                            </Button>
+                        </Dropdown>
                         <Button size="small" danger icon={<Trash2 className="size-3.5" />} loading={batchBusy === "delete"} disabled={busy} onClick={confirmDelete}>
                             删除
                         </Button>
@@ -561,10 +588,6 @@ export default function AgentPetsSettingsPage() {
                     )
                 }
             />
-            <p className="mt-3 flex items-center gap-1.5 text-xs text-foreground/50">
-                <Sparkles className="size-3.5" aria-hidden="true" />
-                支持 Codex 宠物 ZIP（pet.json + 图集）或单张 WebP / PNG 图集：8 列，1536×1872（v1）或 1536×2288（v2，带 16 个视线方向）。上传的形象可以在编辑里设置说话风格和专属台词。
-            </p>
             <AgentPetEditor
                 open={editorOpen}
                 pet={editing}

@@ -166,6 +166,7 @@ func ValidateCatalog(c Catalog) error {
 		return errors.New("项目配额、盒型或材料数量超出范围")
 	}
 	ids := map[string]bool{}
+	enabledTemplates := 0
 	for _, t := range c.Templates {
 		if err := ValidateTemplate(t); err != nil {
 			return err
@@ -174,8 +175,15 @@ func ValidateCatalog(c Catalog) error {
 			return errors.New("盒型标识不能重复")
 		}
 		ids[t.ID] = true
+		if t.Enabled {
+			enabledTemplates++
+		}
+	}
+	if enabledTemplates == 0 {
+		return errors.New("至少保留一个启用的盒型")
 	}
 	ids = map[string]bool{}
+	enabledMaterials := 0
 	for _, m := range c.Materials {
 		if err := ValidateMaterial(m); err != nil {
 			return err
@@ -184,6 +192,12 @@ func ValidateCatalog(c Catalog) error {
 			return errors.New("材料标识不能重复")
 		}
 		ids[m.ID] = true
+		if m.Enabled {
+			enabledMaterials++
+		}
+	}
+	if enabledMaterials == 0 {
+		return errors.New("至少保留一种启用的材料")
 	}
 	return nil
 }

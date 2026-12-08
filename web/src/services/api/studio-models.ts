@@ -70,9 +70,9 @@ export function attachStudioModel(id: string) {
     return http.post<{ resourceId: string; width: number; height: number }>(`/ecommerce/studio/models/${encodeURIComponent(id)}/attach`, undefined, { timeout: 30000 });
 }
 
-export function listAdminStudioModels(params: { kind: StudioModelKind; q?: string; category?: string; status?: StudioModelStatusFilter; page?: number; pageSize?: number }, signal?: AbortSignal) {
+export function listAdminStudioModels(params: { kind: StudioModelKind; q?: string; category?: string; gender?: StudioModelGender; status?: StudioModelStatusFilter; page?: number; pageSize?: number }, signal?: AbortSignal) {
     return http.get<StudioModelPage>("/admin/studio-models", {
-        params: { kind: params.kind, q: params.q || undefined, category: params.category || undefined, status: params.status || undefined, page: params.page || 1, pageSize: params.pageSize || 24 },
+        params: { kind: params.kind, q: params.q || undefined, category: params.category || undefined, gender: params.gender || undefined, status: params.status || undefined, page: params.page || 1, pageSize: params.pageSize || 24 },
         signal,
         timeout: 15000,
     });

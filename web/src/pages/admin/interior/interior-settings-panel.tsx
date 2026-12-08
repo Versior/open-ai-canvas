@@ -1,5 +1,8 @@
-import { Alert, App, Button, Form, InputNumber, Select, Skeleton, Switch, Typography } from "antd";
+import { App, Button, Form, InputNumber, Skeleton } from "antd";
+import { RefreshCw, Save, SlidersHorizontal } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { SettingsSectionCard } from "@/pages/admin/components/admin-ui";
+import { AdminCallout, AdminSelect, AdminSwitch } from "@/pages/admin/ui/controls";
 import { getAdminInteriorSettings, saveAdminInteriorSettings, type InteriorSettings, type InteriorSurface } from "@/services/api/interior";
 
 type SettingsForm = { defaultSurface: InteriorSurface; allowSurfaceSwitch: boolean; maxStylesPerRun: number; maxCountPerStyle: number };
@@ -8,22 +11,31 @@ function errorText(error: unknown, fallback: string) {
     return error instanceof Error && error.message ? error.message : fallback;
 }
 
-/** 全局配置：默认交互模式、一次对比几个风格和每个风格出几张。 */
+/** 室内设计模式设置：控制前台默认交互模式、是否允许切换，以及单次风格对比和出图张数上限。 */
 export function InteriorSettingsPanel() {
     const { message } = App.useApp();
     const [form] = Form.useForm<SettingsForm>();
-    const [loaded, setLoaded] = useState(false);
+    const [loading, setLoading] = useState(true);
+    const [ready, setReady] = useState(false);
     const [error, setError] = useState("");
     const [saving, setSaving] = useState(false);
+
     const reload = useCallback(async () => {
+        setLoading(true);
         try {
             const settings = await getAdminInteriorSettings();
-            form.setFieldsValue({ defaultSurface: settings.defaultSurface, allowSurfaceSwitch: settings.allowSurfaceSwitch, maxStylesPerRun: settings.maxStylesPerRun, maxCountPerStyle: settings.maxCountPerStyle });
+            form.setFieldsValue({
+                defaultSurface: settings.defaultSurface,
+                allowSurfaceSwitch: settings.allowSurfaceSwitch,
+                maxStylesPerRun: settings.maxStylesPerRun,
+                maxCountPerStyle: settings.maxCountPerStyle,
+            });
             setError("");
+            setReady(true);
         } catch (cause) {
             setError(errorText(cause, "读取室内设计配置失败"));
         } finally {
-            setLoaded(true);
+            setLoading(false);
         }
     }, [form]);
 
@@ -36,7 +48,7 @@ export function InteriorSettingsPanel() {
         setSaving(true);
         try {
             await saveAdminInteriorSettings(input);
-            message.success("已保存");
+            message.success("室内设计模式设置已保存");
         } catch (cause) {
             message.error(errorText(cause, "保存失败"));
         } finally {
@@ -45,32 +57,68 @@ export function InteriorSettingsPanel() {
     };
 
     return (
-        <div className="itd-admin-panel is-narrow">
-            {error ? <Alert type="error" showIcon message={error} /> : null}
-            {!loaded ? <Skeleton active paragraph={{ rows: 5 }} /> : null}
-            <Form<SettingsForm> form={form} layout="vertical" className="itd-admin-form" onFinish={(values) => void save(values)} hidden={!loaded}>
-                <Form.Item name="defaultSurface" label="默认交互模式" extra="快速出图面向业主，只展示必要选项；专业模式面向设计师和装企，开放模型、比例、画质和全部参数。">
-                    <Select
-                        options={[
-                            { value: "quick", label: "快速出图" },
-                            { value: "pro", label: "专业模式" },
-                        ]}
-                    />
-                </Form.Item>
-                <Form.Item name="allowSurfaceSwitch" label="允许用户切换交互模式" valuePropName="checked">
-                    <Switch />
-                </Form.Item>
-                <Form.Item name="maxStylesPerRun" label="一次最多对比几个风格" extra="每个风格单独建一个生成任务，分别计费。">
-                    <InputNumber min={1} max={4} />
-                </Form.Item>
-                <Form.Item name="maxCountPerStyle" label="每个风格最多出几张" extra="出图方式里的上限更小时以出图方式为准。">
-                    <InputNumber min={1} max={4} />
-                </Form.Item>
-                <Typography.Paragraph type="secondary">出图价格按所选模型在「渠道与模型」里的单价计算；对外开放前请先配置好模型价格。</Typography.Paragraph>
-                <Button type="primary" htmlType="submit" loading={saving}>
-                    保存
-                </Button>
-            </Form>
+        <div className="itd-admin-panel is-settings">
+            {error ? (
+                <AdminCallout
+                    tone="error"
+                    action={
+                        <Button size="small" icon={<RefreshCw className="size-3.5" />} loading={loading} onClick={() => void reload()}>
+                            重新加载
+                        </Button>
+                    }
+                >
+                    {error}
+                </AdminCallout>
+            ) : null}
+
+            {!ready ? (
+                loading ? (
+                    <Skeleton active paragraph={{ rows: 5 }} />
+                ) : null
+            ) : (
+                <Form<SettingsForm> form={form} layout="vertical" className="itd-admin-form" onFinish={(values) => void save(values)}>
+                    <SettingsSectionCard
+                        icon={<SlidersHorizontal className="size-4" />}
+                        title="交互模式与出图限额"
+                        description="控制前台默认打开的交互界面以及每次出图的并发规模。"
+                        footer={
+                            <>
+                                <span className="itd-admin-muted">出图计费按模型在「渠道与模型」里的单价结算。</span>
+                                <div className="itd-admin-form-actions">
+                                    <Button icon={<RefreshCw className="size-3.5" />} loading={loading} onClick={() => void reload()}>
+                                        重新读取
+                                    </Button>
+                                    <Button type="primary" htmlType="submit" icon={<Save className="size-3.5" />} loading={saving}>
+                                        保存设置
+                                    </Button>
+                                </div>
+                            </>
+                        }
+                    >
+                        <div className="itd-admin-grid">
+                            <Form.Item name="defaultSurface" label="默认交互模式" extra="快速出图仅保留核心操作；专业模式开放模型、比例、画质及全部专业参数。">
+                                <AdminSelect<InteriorSurface>
+                                    ariaLabel="默认交互模式"
+                                    appearance="field"
+                                    options={[
+                                        { value: "quick", label: "快速出图" },
+                                        { value: "pro", label: "专业模式" },
+                                    ]}
+                                />
+                            </Form.Item>
+                            <Form.Item name="allowSurfaceSwitch" label="允许用户切换交互模式" valuePropName="checked" extra="关闭后前台严格锁定为默认交互模式，且按出图方式的「面向」隔离可选列表。">
+                                <AdminSwitch aria-label="允许用户切换交互模式" />
+                            </Form.Item>
+                            <Form.Item name="maxStylesPerRun" label="单次最多对比风格数" extra="每个风格单独建立出图任务并分别计费（1–4）。">
+                                <InputNumber min={1} max={4} />
+                            </Form.Item>
+                            <Form.Item name="maxCountPerStyle" label="单风格最多出图张数" extra="若具体出图方式上限更小，以出图方式配置为准（1–4）。">
+                                <InputNumber min={1} max={4} />
+                            </Form.Item>
+                        </div>
+                    </SettingsSectionCard>
+                </Form>
+            )}
         </div>
     );
 }

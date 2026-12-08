@@ -10,7 +10,10 @@ import { PARSE_KIND_LABELS, PARSE_STAGE_LABELS, formatLatency, formatParseTime, 
 export function ParseLogsPanel({ logs, platforms }: { logs: SocialVideoParseLog[]; platforms: readonly SocialVideoPlatform[] }) {
     const [kind, setKind] = useState("all");
     const [result, setResult] = useState("all");
-    const visible = useMemo(() => logs.filter((log) => (kind === "all" || log.kind === kind) && (result === "all" || (result === "ok") === log.ok)), [kind, logs, result]);
+    const visible = useMemo(
+        () => logs.map((log, index) => ({ ...log, _rowKey: `${index}-${log.at}-${log.apiId}-${log.kind}` })).filter((log) => (kind === "all" || log.kind === kind) && (result === "all" || (result === "ok") === log.ok)),
+        [kind, logs, result],
+    );
     const columns: ColumnsType<SocialVideoParseLog> = [
         { title: "时间", width: 150, render: (_, log) => <span className="admin-video-parse-nowrap">{formatParseTime(log.at)}</span> },
         { title: "接口", render: (_, log) => <strong>{log.apiName || log.apiId}</strong> },
@@ -47,7 +50,7 @@ export function ParseLogsPanel({ logs, platforms }: { logs: SocialVideoParseLog[
                 <span className="admin-video-parse-muted">只保留最近 100 条</span>
             </div>
             <AdminDataTable
-                table={{ rowKey: (log) => `${log.at}-${log.apiId}-${log.kind}`, pagination: false, columns, dataSource: visible, scroll: { x: 900 } }}
+                table={{ rowKey: "_rowKey", pagination: false, columns, dataSource: visible, scroll: { x: 900 } }}
                 empty={<AdminTableEmpty filtered={logs.length > 0} title={logs.length ? undefined : "还没有调用记录"} description={logs.length ? undefined : "用户导入、测试和巡检都会记在这里。"} />}
             />
         </div>

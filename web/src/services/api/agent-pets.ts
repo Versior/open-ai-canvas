@@ -170,12 +170,39 @@ export async function updateAdminAgentPet(id: string, input: AdminAgentPetInput)
     return result.pet;
 }
 
-export function batchUpdateAdminAgentPets(input: AdminAgentPetBatchInput) {
-    return http.post<AdminAgentPetBatchResult>("/admin/agent-pets/batch", input);
+const ADMIN_AGENT_PET_BATCH_CHUNK = 200;
+
+export async function batchUpdateAdminAgentPets(input: AdminAgentPetBatchInput): Promise<AdminAgentPetBatchResult> {
+    if (input.ids.length <= ADMIN_AGENT_PET_BATCH_CHUNK) {
+        return http.post<AdminAgentPetBatchResult>("/admin/agent-pets/batch", input);
+    }
+    const merged: AdminAgentPetBatchResult = { pets: [], deleted: [], skipped: [] };
+    for (let index = 0; index < input.ids.length; index += ADMIN_AGENT_PET_BATCH_CHUNK) {
+        const chunk = await http.post<AdminAgentPetBatchResult>("/admin/agent-pets/batch", {
+            ...input,
+            ids: input.ids.slice(index, index + ADMIN_AGENT_PET_BATCH_CHUNK),
+        });
+        merged.pets.push(...chunk.pets);
+        merged.deleted.push(...chunk.deleted);
+        merged.skipped.push(...chunk.skipped);
+    }
+    return merged;
 }
 
-export function batchDeleteAdminAgentPets(ids: string[]) {
-    return http.post<AdminAgentPetBatchResult>("/admin/agent-pets/batch-delete", { ids });
+export async function batchDeleteAdminAgentPets(ids: string[]): Promise<AdminAgentPetBatchResult> {
+    if (ids.length <= ADMIN_AGENT_PET_BATCH_CHUNK) {
+        return http.post<AdminAgentPetBatchResult>("/admin/agent-pets/batch-delete", { ids });
+    }
+    const merged: AdminAgentPetBatchResult = { pets: [], deleted: [], skipped: [] };
+    for (let index = 0; index < ids.length; index += ADMIN_AGENT_PET_BATCH_CHUNK) {
+        const chunk = await http.post<AdminAgentPetBatchResult>("/admin/agent-pets/batch-delete", {
+            ids: ids.slice(index, index + ADMIN_AGENT_PET_BATCH_CHUNK),
+        });
+        merged.pets.push(...chunk.pets);
+        merged.deleted.push(...chunk.deleted);
+        merged.skipped.push(...chunk.skipped);
+    }
+    return merged;
 }
 
 export async function importAdminAgentPet(file: File) {

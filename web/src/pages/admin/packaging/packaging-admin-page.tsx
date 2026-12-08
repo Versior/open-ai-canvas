@@ -1,14 +1,23 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { App, Button, Input, InputNumber, Table, Tag } from "antd";
-import { Download, Plus, RefreshCw, Save } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { App, Button, Input, InputNumber } from "antd";
+import { ArrowDown, ArrowUp, Copy, Download, Eye, Plus, RefreshCw, RotateCcw, Save, SlidersHorizontal, Sparkles, Trash2 } from "lucide-react";
 import { nanoid } from "nanoid";
-import { AppModal } from "@/components/ui/product/app-modal";
 import { packagingApi } from "@/services/api/packaging";
 import { adminResourceFileUrl } from "@/services/api/admin-storage";
 import { captureUserSession, assertCurrentUserSession } from "@/lib/user-scope";
 import { useUserStore } from "@/stores/use-user-store";
 import { compilePackaging } from "@/lib/packaging/geometry";
-import { newPackagingDocument, type PackagingCatalog, type PackagingMaterial, type PackagingParameters, type PackagingProject, type PackagingProjectSummary, type PackagingTemplate } from "@/lib/packaging/types";
+import {
+    newPackagingDocument,
+    validatePackagingParameters,
+    type PackagingCatalog,
+    type PackagingMaterial,
+    type PackagingParameters,
+    type PackagingProject,
+    type PackagingProjectSummary,
+    type PackagingStructure,
+    type PackagingTemplate,
+} from "@/lib/packaging/types";
 import { PackagingDieline } from "@/pages/packaging/packaging-dieline";
 import { PackagingViewport } from "@/pages/packaging/packaging-viewport";
 import { PackagingPreflightPanel } from "@/pages/packaging/packaging-preflight";
@@ -17,49 +26,115 @@ import { downloadPackaging, packagingProjectZip } from "@/lib/packaging/delivery
 import { measurePackagingText } from "@/lib/packaging/typography";
 import { packagingResourceIds } from "@/lib/packaging/layers";
 import { AdminPageFrame } from "../components/admin-shell";
-import { AdminCallout, AdminSegmented, AdminSelect, AdminSwitch } from "../ui/controls";
+import { AdminSearchInput } from "../components/admin-search-input";
+import { AdminDataTable, AdminRowActions, AdminStatTile, AdminStatusBadge, PaginationBar, SettingsSectionCard } from "../components/admin-ui";
+import { AdminCallout, AdminIconButton, AdminSegmented, AdminSelect, AdminSwitch } from "../ui/controls";
+import { AdminModal } from "../ui/overlays";
 import "@/pages/packaging/packaging.css";
 import "./packaging-admin.css";
 
 type Tab = "overview" | "projects" | "templates" | "materials" | "settings";
-const tabs: { value: Tab; label: string }[] = [
+
+const TABS: { value: Tab; label: string }[] = [
     { value: "overview", label: "概览" },
     { value: "projects", label: "项目管理" },
     { value: "templates", label: "盒型目录" },
     { value: "materials", label: "材料库" },
     { value: "settings", label: "开放与配额" },
 ];
-const parameterLabels: Record<keyof PackagingParameters, string> = {
-    length: "外长",
-    width: "外宽",
-    height: "外高",
-    thickness: "厚度",
-    bleed: "出血",
-    glue: "粘口 / 封边",
-    tab: "插舌",
-    gap: "间隙",
-    frontHeight: "展示前沿",
-    windowWidth: "开窗宽",
-    windowHeight: "开窗高",
-    inflation: "袋体鼓胀",
-    spoutRadius: "吸嘴半径",
+
+const CATEGORIES = ["折叠纸盒", "礼盒", "托盘展示", "软包装"] as const;
+
+const STRUCTURE_LABELS: Record<PackagingStructure, string> = {
+    tuck: "直插式折叠盒",
+    "reverse-tuck": "反插式折叠盒",
+    mailer: "飞机盒",
+    tray: "托盘盒",
+    display: "展示盒",
+    "lid-base": "天地盖礼盒",
+    drawer: "抽屉盒",
+    book: "书型盒",
+    "double-door": "双开门礼盒",
+    pillow: "枕头盒",
+    pouch: "软包装袋",
+    "spout-pouch": "吸嘴袋",
 };
 
-function ProjectPreview({ project, onError }: { project: PackagingProject; onError: (message: string) => void }) {
+const STRUCTURE_OPTIONS = (Object.keys(STRUCTURE_LABELS) as PackagingStructure[]).map((value) => ({
+    value,
+    label: STRUCTURE_LABELS[value],
+}));
+
+const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
+
+type ParameterFieldSpec = {
+    key: keyof PackagingParameters;
+    label: string;
+    min: number;
+    max: number;
+    step?: number;
+};
+
+function editableParametersForStructure(structure: PackagingStructure, defaults: PackagingParameters): ParameterFieldSpec[] {
+    const isPouch = structure === "pouch" || structure === "spout-pouch";
+    const isSoft = isPouch || structure === "pillow";
+    const fields: ParameterFieldSpec[] = [
+        { key: "length", label: "外长（mm）", min: 10, max: 1000, step: 1 },
+        { key: "width", label: isPouch ? "袋厚（mm）" : "外宽（mm）", min: 10, max: 1000, step: 1 },
+        { key: "height", label: "外高（mm）", min: 10, max: 1000, step: 1 },
+        { key: "bleed", label: "出血（mm）", min: 0, max: 20, step: 0.5 },
+        { key: "glue", label: isPouch ? "封边（mm）" : "粘口（mm）", min: 2, max: 80, step: 0.5 },
+    ];
+    if (!isPouch) {
+        fields.push({ key: "tab", label: "插舌（mm）", min: 2, max: 100, step: 0.5 }, { key: "gap", label: "套合间隙（mm）", min: 0.1, max: 10, step: 0.1 });
+    }
+    if (structure === "display") {
+        fields.push({ key: "frontHeight", label: "展示前沿高（mm）", min: 5, max: Math.max(5, defaults.height), step: 1 });
+    }
+    if (!isSoft) {
+        fields.push({ key: "windowWidth", label: "默认开窗宽（mm）", min: 0, max: Math.max(0, defaults.length - 4), step: 1 }, { key: "windowHeight", label: "默认开窗高（mm）", min: 0, max: Math.max(0, defaults.height - 4), step: 1 });
+    }
+    if (isSoft) {
+        fields.push({ key: "inflation", label: "袋体鼓胀（0–1）", min: 0, max: 1, step: 0.05 });
+    }
+    if (structure === "spout-pouch") {
+        fields.push({ key: "spoutRadius", label: "吸嘴半径（mm）", min: 0, max: Math.max(1, Math.min(defaults.length, defaults.width) / 4), step: 0.5 });
+    }
+    return fields;
+}
+
+function moveItem<T>(items: T[], index: number, delta: -1 | 1): T[] {
+    const nextIndex = index + delta;
+    if (nextIndex < 0 || nextIndex >= items.length) return items;
+    const copy = [...items];
+    const [moved] = copy.splice(index, 1);
+    copy.splice(nextIndex, 0, moved);
+    return copy;
+}
+
+function upsertItem<T extends { id: string }>(items: T[], next: T): T[] {
+    const exists = items.some((item) => item.id === next.id);
+    return exists ? items.map((item) => (item.id === next.id ? next : item)) : [...items, next];
+}
+
+function ProjectPreview({ project }: { project: PackagingProject }) {
     const [doc, setDoc] = useState(project.document);
     const [selected, setSelected] = useState("");
     const [checking, setChecking] = useState(false);
     const [mockups, setMockups] = useState(false);
     const [exporting, setExporting] = useState(false);
+    const [previewError, setPreviewError] = useState("");
     const exportOperation = useRef<AbortController>(null);
     useEffect(() => () => exportOperation.current?.abort(), []);
     const [loaded, setLoaded] = useState({ resources: new Map<string, Blob>(), images: new Map<string, HTMLImageElement>() });
     const layout = useMemo(() => compilePackaging(doc), [doc.parameters, doc.template]);
+
     useEffect(() => {
         const controller = new AbortController();
         const session = captureUserSession();
         const resources = new Map<string, Blob>();
         const images = new Map<string, HTMLImageElement>();
+        setPreviewError("");
         Promise.all(
             packagingResourceIds(doc).map(async (id) => {
                 const response = await fetch(adminResourceFileUrl(id), { credentials: "include", signal: controller.signal });
@@ -82,12 +157,16 @@ function ProjectPreview({ project, onError }: { project: PackagingProject; onErr
                 if (!controller.signal.aborted) setLoaded({ resources, images });
             })
             .catch((e: unknown) => {
-                if (!controller.signal.aborted && !session.signal.aborted) onError(e instanceof Error ? e.message : "预览读取失败");
+                if (!controller.signal.aborted && !session.signal.aborted) {
+                    setPreviewError(e instanceof Error ? e.message : "预览读取失败");
+                }
             });
         return () => controller.abort();
     }, [project.id]);
+
     return (
         <div className="pkg-admin-preview pkg-workbench">
+            {previewError ? <AdminCallout tone="error">{previewError}</AdminCallout> : null}
             <div className="pkg-toolbar">
                 <button type="button" onClick={() => setChecking(true)}>
                     交付检查
@@ -103,6 +182,7 @@ function ProjectPreview({ project, onError }: { project: PackagingProject; onErr
                         const controller = new AbortController();
                         exportOperation.current = controller;
                         setExporting(true);
+                        setPreviewError("");
                         void document.fonts.ready
                             .then(() => packagingProjectZip(project.name, project.document, loaded.resources, layout, loaded.images, measurePackagingText))
                             .then((blob) => {
@@ -111,7 +191,9 @@ function ProjectPreview({ project, onError }: { project: PackagingProject; onErr
                                 downloadPackaging(blob, project.name, "zip");
                             })
                             .catch((error: unknown) => {
-                                if (!controller.signal.aborted && !session.signal.aborted) onError(error instanceof Error ? error.message : "方案包导出失败");
+                                if (!controller.signal.aborted && !session.signal.aborted) {
+                                    setPreviewError(error instanceof Error ? error.message : "方案包导出失败");
+                                }
                             })
                             .finally(() => {
                                 if (!controller.signal.aborted && !session.signal.aborted) setExporting(false);
@@ -132,21 +214,21 @@ function ProjectPreview({ project, onError }: { project: PackagingProject; onErr
                     onUpload={() => {}}
                     name={project.name}
                     resources={loaded.resources}
-                    onError={onError}
+                    onError={setPreviewError}
                     readOnly
                     resourceUrl={adminResourceFileUrl}
                 />
-                <PackagingViewport document={doc} layout={layout} images={loaded.images} imageRevision={loaded.images.size} onChange={(view) => setDoc((d) => ({ ...d, view: { ...d.view, ...view } }))} onError={onError} name={project.name} />
+                <PackagingViewport document={doc} layout={layout} images={loaded.images} imageRevision={loaded.images.size} onChange={(view) => setDoc((d) => ({ ...d, view: { ...d.view, ...view } }))} onError={setPreviewError} name={project.name} />
             </div>
             <p className="pkg-help">
-                预览开合仅在此窗口生效。记录版本 v{project.revision}；用户 ID：{project.userId}
+                开合状态仅在当前预览窗口生效 · 记录版本 v{project.revision} · 用户 ID：{project.userId}
             </p>
-            <AppModal open={mockups} onCancel={() => setMockups(false)} title="包装效果图库 · 管理员只读" width={960} footer={null} centered styles={{ body: { maxHeight: "calc(100dvh - 128px)", overflowY: "auto" } }} destroyOnHidden>
+            <AdminModal open={mockups} onCancel={() => setMockups(false)} title="包装效果图库 · 只读" width={960} footer={null} centered>
                 <PackagingMockups project={project} enabled={false} admin />
-            </AppModal>
-            <AppModal open={checking} onCancel={() => setChecking(false)} title="包装交付检查" width={760} footer={null} centered styles={{ body: { maxHeight: "calc(100dvh - 128px)", overflowY: "auto" } }} destroyOnHidden>
+            </AdminModal>
+            <AdminModal open={checking} onCancel={() => setChecking(false)} title="包装交付检查" width={760} footer={null} centered>
                 <PackagingPreflightPanel document={project.document} layout={layout} images={loaded.images} name={project.name} />
-            </AppModal>
+            </AdminModal>
         </div>
     );
 }
@@ -156,6 +238,7 @@ export default function PackagingAdminPage() {
     const draftSequence = useRef(0);
     const { modal, message } = App.useApp();
     const [tab, setTab] = useState<Tab>("overview");
+    const [savedCatalog, setSavedCatalog] = useState<PackagingCatalog>();
     const [catalog, setCatalog] = useState<PackagingCatalog>();
     const [dirty, setDirty] = useState(false);
     const [busy, setBusy] = useState(false);
@@ -164,10 +247,23 @@ export default function PackagingAdminPage() {
     const [list, setList] = useState<Awaited<ReturnType<typeof packagingApi.projects>>>();
     const [userFilter, setUserFilter] = useState("");
     const [templateFilter, setTemplateFilter] = useState("");
+    const [templateSearch, setTemplateSearch] = useState("");
+    const [templateCategoryFilter, setTemplateCategoryFilter] = useState("");
+    const [materialSearch, setMaterialSearch] = useState("");
     const [preview, setPreview] = useState<PackagingProject>();
     const [template, setTemplate] = useState<PackagingTemplate>();
     const [material, setMaterial] = useState<PackagingMaterial>();
-    const run = async (action: () => Promise<void>) => {
+
+    useEffect(() => {
+        if (!dirty) return;
+        const onBeforeUnload = (event: BeforeUnloadEvent) => {
+            event.preventDefault();
+        };
+        window.addEventListener("beforeunload", onBeforeUnload);
+        return () => window.removeEventListener("beforeunload", onBeforeUnload);
+    }, [dirty]);
+
+    const run = useCallback(async (action: () => Promise<void>) => {
         setBusy(true);
         setError("");
         try {
@@ -177,386 +273,905 @@ export default function PackagingAdminPage() {
         } finally {
             setBusy(false);
         }
-    };
-    const loadProjects = async (page = 1) => {
-        const session = captureUserSession();
-        const value = await packagingApi.projects(page, true, { userId: userFilter, templateId: templateFilter }, session.signal);
-        assertCurrentUserSession(session);
-        setList(value);
-    };
-    const reload = async () => {
-        const session = captureUserSession();
-        const submitted = draftSequence.current;
-        const [c, s, p] = await Promise.all([packagingApi.catalog(session.signal, true), packagingApi.overview(), packagingApi.projects(1, true, {}, session.signal)]);
-        assertCurrentUserSession(session);
-        if (submitted === draftSequence.current) {
-            setCatalog(c);
-            setDirty(false);
-        }
-        setStats(s);
-        setList(p);
-    };
+    }, []);
+
+    const loadProjects = useCallback(
+        async (page = 1, filters?: { userId?: string; templateId?: string }) => {
+            const session = captureUserSession();
+            const nextUser = filters ? (filters.userId ?? "") : userFilter;
+            const nextTemplate = filters ? (filters.templateId ?? "") : templateFilter;
+            const value = await packagingApi.projects(page, true, { userId: nextUser.trim(), templateId: nextTemplate }, session.signal);
+            assertCurrentUserSession(session);
+            setList(value);
+        },
+        [templateFilter, userFilter],
+    );
+
+    const reload = useCallback(
+        async (filters?: { userId?: string; templateId?: string }) => {
+            const session = captureUserSession();
+            const submitted = draftSequence.current;
+            const activeUser = filters ? (filters.userId ?? "") : userFilter;
+            const activeTemplate = filters ? (filters.templateId ?? "") : templateFilter;
+            const [c, s, p] = await Promise.all([packagingApi.catalog(session.signal, true), packagingApi.overview(), packagingApi.projects(1, true, { userId: activeUser.trim(), templateId: activeTemplate }, session.signal)]);
+            assertCurrentUserSession(session);
+            setSavedCatalog(c);
+            if (submitted === draftSequence.current) {
+                setCatalog(c);
+                setDirty(false);
+            }
+            setStats(s);
+            setList(p);
+        },
+        [templateFilter, userFilter],
+    );
+
     useEffect(() => {
+        setSavedCatalog(undefined);
         setCatalog(undefined);
         setDirty(false);
         draftSequence.current++;
-        void run(reload);
+        void run(() => reload({ userId: "", templateId: "" }));
     }, [userId]);
+
     const updateCatalog = (change: (c: PackagingCatalog) => PackagingCatalog) => {
         draftSequence.current++;
         setCatalog((c) => (c ? change(c) : c));
         setDirty(true);
     };
+
+    const revertDraft = () => {
+        if (!savedCatalog) return;
+        draftSequence.current++;
+        setCatalog(structuredClone(savedCatalog));
+        setDirty(false);
+        setError("");
+    };
+
     const saveCatalog = async () => {
+        if (!catalog) return;
+        if (!catalog.templates.some((t) => t.enabled)) {
+            throw new Error("至少保留一个启用的盒型");
+        }
+        if (!catalog.materials.some((m) => m.enabled)) {
+            throw new Error("至少保留一种启用的材料");
+        }
         const session = captureUserSession();
         const submitted = draftSequence.current;
-        const saved = await packagingApi.saveCatalog(catalog!);
+        const saved = await packagingApi.saveCatalog(catalog);
         assertCurrentUserSession(session);
+        setSavedCatalog(saved);
         setCatalog((current) => (submitted === draftSequence.current ? saved : current ? { ...current, revision: saved.revision } : saved));
         setDirty(submitted !== draftSequence.current);
-        void message.success("盒型、材料与配额已保存到服务器");
+        void message.success("包装刀板配置已保存");
     };
-    const removeProject = (p: PackagingProjectSummary) =>
-        modal.confirm({
-            title: `删除「${p.name}」`,
-            content: "删除用户的包装项目记录。原始素材保留；操作会写入管理员审计。",
-            okText: "删除项目",
-            okButtonProps: { danger: true },
-            onOk: async () => {
-                const session = captureUserSession();
-                await packagingApi.remove(p.id, p.revision, session.signal, true);
-                assertCurrentUserSession(session);
-                setPreview(undefined);
-                await loadProjects();
-                const value = await packagingApi.overview();
-                assertCurrentUserSession(session);
-                setStats(value);
-            },
+
+    const removeProject = async (p: PackagingProjectSummary) => {
+        await run(async () => {
+            const session = captureUserSession();
+            await packagingApi.remove(p.id, p.revision, session.signal, true);
+            assertCurrentUserSession(session);
+            if (preview?.id === p.id) setPreview(undefined);
+            const currentPage = list?.page || 1;
+            const remainingOnPage = (list?.items.length || 1) - 1;
+            const targetPage = remainingOnPage <= 0 && currentPage > 1 ? currentPage - 1 : currentPage;
+            await loadProjects(targetPage);
+            const value = await packagingApi.overview();
+            assertCurrentUserSession(session);
+            setStats(value);
+            void message.success(`已删除「${p.name}」`);
         });
+    };
+
+    const templateNameById = useMemo(() => {
+        const map = new Map<string, PackagingTemplate>();
+        for (const item of catalog?.templates || []) map.set(item.id, item);
+        return map;
+    }, [catalog?.templates]);
+
+    const projectTemplateOptions = useMemo(() => {
+        const options = [{ value: "", label: "全部盒型" }];
+        const seen = new Set<string>();
+        for (const item of catalog?.templates || []) {
+            seen.add(item.id);
+            options.push({ value: item.id, label: item.name });
+        }
+        for (const row of stats?.byTemplate || []) {
+            if (!seen.has(row.templateId)) {
+                seen.add(row.templateId);
+                options.push({ value: row.templateId, label: `${row.templateId}（已移除）` });
+            }
+        }
+        return options;
+    }, [catalog?.templates, stats?.byTemplate]);
+
+    const enabledTemplateCount = useMemo(() => (catalog?.templates || []).filter((t) => t.enabled).length, [catalog?.templates]);
+    const enabledMaterialCount = useMemo(() => (catalog?.materials || []).filter((m) => m.enabled).length, [catalog?.materials]);
+    const defaultTemplateId = useMemo(() => catalog?.templates.find((t) => t.enabled)?.id, [catalog?.templates]);
+    const defaultMaterialId = useMemo(() => catalog?.materials.find((m) => m.enabled)?.id, [catalog?.materials]);
+
+    const filteredTemplates = useMemo(() => {
+        const keyword = templateSearch.trim().toLowerCase();
+        return (catalog?.templates || []).filter((item) => {
+            if (templateCategoryFilter && item.category !== templateCategoryFilter) return false;
+            if (!keyword) return true;
+            return `${item.name} ${item.category} ${STRUCTURE_LABELS[item.structure] || item.structure} ${item.description}`.toLowerCase().includes(keyword);
+        });
+    }, [catalog?.templates, templateCategoryFilter, templateSearch]);
+
+    const filteredMaterials = useMemo(() => {
+        const keyword = materialSearch.trim().toLowerCase();
+        return (catalog?.materials || []).filter((item) => {
+            if (!keyword) return true;
+            return `${item.name} ${item.color} ${item.insideColor}`.toLowerCase().includes(keyword);
+        });
+    }, [catalog?.materials, materialSearch]);
+
+    const savedEnabledTemplates = savedCatalog?.templates.filter((t) => t.enabled) || [];
+    const savedEnabledMaterials = savedCatalog?.materials.filter((m) => m.enabled) || [];
+
+    const openProjectsForTemplate = (templateId: string) => {
+        setTemplateFilter(templateId);
+        setTab("projects");
+        void run(() => loadProjects(1, { userId: userFilter, templateId }));
+    };
+
+    const handleRefreshClick = () => {
+        if (dirty) {
+            modal.confirm({
+                title: "刷新并放弃未保存修改？",
+                content: "当前草稿中的盒型、材料或配额改动尚未保存。",
+                okText: "放弃并刷新",
+                cancelText: "继续编辑",
+                okButtonProps: { danger: true },
+                onOk: () => run(() => reload()),
+            });
+            return;
+        }
+        void run(() => reload());
+    };
+
+    const commitTemplate = () => {
+        if (!template || !catalog) return;
+        const name = template.name.trim();
+        if (!name) {
+            void message.error("请输入盒型名称");
+            return;
+        }
+        const isSoft = template.structure === "pouch" || template.structure === "spout-pouch" || template.structure === "pillow";
+        const normalized: PackagingTemplate = {
+            ...template,
+            name,
+            description: template.description.trim(),
+            defaults: {
+                ...template.defaults,
+                windowWidth: isSoft ? 0 : template.defaults.windowWidth,
+                windowHeight: isSoft ? 0 : template.defaults.windowHeight,
+            },
+        };
+        try {
+            validatePackagingParameters(normalized.defaults);
+            const referenceMaterial = catalog.materials.find((m) => m.enabled) || catalog.materials[0];
+            compilePackaging(newPackagingDocument(normalized, referenceMaterial));
+            updateCatalog((c) => ({ ...c, templates: upsertItem(c.templates, normalized) }));
+            setTemplate(undefined);
+        } catch (e) {
+            void message.error(e instanceof Error ? e.message : "盒型参数无效");
+        }
+    };
+
+    const commitMaterial = () => {
+        if (!material) return;
+        const name = material.name.trim();
+        const color = material.color.trim();
+        const insideColor = material.insideColor.trim();
+        if (!name) {
+            void message.error("请输入材料名称");
+            return;
+        }
+        if (!HEX_COLOR.test(color) || !HEX_COLOR.test(insideColor)) {
+            void message.error("颜色格式须为 6 位十六进制，例如 #f0ece3");
+            return;
+        }
+        if (material.thickness < 0.05 || material.thickness > 10 || material.roughness < 0 || material.roughness > 1 || material.metalness < 0 || material.metalness > 1) {
+            void message.error("厚度、粗糙度或金属度超出允许范围");
+            return;
+        }
+        updateCatalog((c) => ({
+            ...c,
+            materials: upsertItem(c.materials, { ...material, name, color, insideColor }),
+        }));
+        setMaterial(undefined);
+    };
+
+    const projectFilterActive = Boolean(userFilter.trim() || templateFilter);
+    const templateFilterActive = Boolean(templateSearch.trim() || templateCategoryFilter);
+
     return (
         <AdminPageFrame
-            title="包装刀板管理"
-            description="管理包装项目、参数化盒型与材料。目录保存采用版本校验，停用后保留历史项目读取和导出。"
+            title="包装刀板"
+            description="管理用户包装项目、前台可选盒型与纸材，以及保存和效果图配额。"
             scroll
             actions={
-                <div className="pkg-admin-actions">
-                    <Button
-                        icon={<RefreshCw size={14} />}
-                        loading={busy}
-                        onClick={() => {
-                            if (dirty) {
-                                modal.confirm({ title: "重新读取目录", content: "将放弃当前未保存的后台配置。", onOk: () => run(reload) });
-                                return;
-                            }
-                            void run(reload);
-                        }}
-                    >
-                        重新读取
-                    </Button>
-                    <Button type="primary" icon={<Save size={14} />} disabled={!dirty || busy} onClick={() => void run(saveCatalog)}>
-                        保存配置
+                <div className="pkg-admin-head-actions">
+                    <AdminSegmented<Tab> ariaLabel="包装刀板管理视图" value={tab} onChange={setTab} options={TABS} />
+                    <Button icon={<RefreshCw className="size-3.5" />} loading={busy} onClick={handleRefreshClick}>
+                        刷新
                     </Button>
                 </div>
             }
         >
             <div className="pkg-admin">
-                <AdminSegmented<Tab> ariaLabel="包装刀板管理视图" value={tab} onChange={setTab} options={tabs} />
-                {error ? <AdminCallout tone="error">{error}</AdminCallout> : null}
-                {dirty ? <AdminCallout tone="warning">目录修改尚未保存。点击顶部「保存配置」后才会影响用户页面。</AdminCallout> : null}
+                {error ? (
+                    <AdminCallout
+                        tone="error"
+                        action={
+                            <Button size="small" onClick={() => void run(() => reload())}>
+                                重新加载
+                            </Button>
+                        }
+                    >
+                        {error}
+                    </AdminCallout>
+                ) : null}
+
+                {dirty ? (
+                    <AdminCallout
+                        tone="warning"
+                        title="目录与设置修改尚未保存"
+                        action={
+                            <div className="pkg-admin-actions">
+                                <Button size="small" icon={<RotateCcw className="size-3.5" />} disabled={busy} onClick={revertDraft}>
+                                    撤销修改
+                                </Button>
+                                <Button type="primary" size="small" icon={<Save className="size-3.5" />} loading={busy} onClick={() => void run(saveCatalog)}>
+                                    保存配置
+                                </Button>
+                            </div>
+                        }
+                    >
+                        保存后将同步更新前台盒型目录、纸材库及开放配额。
+                    </AdminCallout>
+                ) : null}
+
                 {!catalog ? (
-                    <p role="status">{busy ? "读取目录中…" : "目录读取失败，请重新读取。"}</p>
+                    <p className="pkg-admin-loading" role="status">
+                        {busy ? "正在加载包装刀板目录…" : "目录加载失败，请点击重新加载。"}
+                    </p>
                 ) : (
                     <>
-                        {tab === "overview" && stats ? (
-                            <>
+                        {tab === "overview" && stats && savedCatalog ? (
+                            <div className="pkg-admin-stack">
                                 <div className="pkg-admin-stats">
-                                    {[
-                                        ["已保存项目", stats.projects],
-                                        ["使用用户", stats.users],
-                                        ["近七天新建", stats.last7Days],
-                                        ["启用盒型", catalog.templates.filter((t) => t.enabled).length],
-                                    ].map(([label, count]) => (
-                                        <article key={label}>
-                                            <span>{label}</span>
-                                            <strong>{count}</strong>
-                                        </article>
-                                    ))}
+                                    <AdminStatTile label="已保存项目" value={stats.projects} detail={`近 7 天新建 ${stats.last7Days}`} />
+                                    <AdminStatTile label="使用用户" value={stats.users} detail={`单用户上限 ${savedCatalog.maxProjects} 个`} />
+                                    <AdminStatTile label="启用盒型" value={`${savedEnabledTemplates.length} / ${savedCatalog.templates.length}`} detail={savedEnabledTemplates[0] ? `前台默认：${savedEnabledTemplates[0].name}` : "未启用"} />
+                                    <AdminStatTile
+                                        label="服务状态"
+                                        value={savedCatalog.enabled ? "已开放" : "只读"}
+                                        trend={{
+                                            value: savedCatalog.enabled && savedCatalog.mockupEnabled ? "效果图开启" : "效果图关闭",
+                                            tone: savedCatalog.enabled && savedCatalog.mockupEnabled ? "success" : "neutral",
+                                        }}
+                                        detail={`启用材料 ${savedEnabledMaterials.length} 种`}
+                                    />
                                 </div>
-                                <Table
-                                    rowKey="templateId"
-                                    pagination={false}
-                                    dataSource={stats.byTemplate || []}
-                                    columns={[
-                                        { title: "盒型", dataIndex: "templateId", render: (id: string) => catalog.templates.find((t) => t.id === id)?.name || id },
-                                        { title: "项目数", dataIndex: "total" },
-                                    ]}
-                                />
-                            </>
+
+                                <section className="pkg-admin-panel">
+                                    <div className="pkg-admin-panel-head">
+                                        <h2>各盒型项目分布</h2>
+                                        <Button size="small" onClick={() => setTab("projects")}>
+                                            全部项目
+                                        </Button>
+                                    </div>
+                                    <AdminDataTable<{ templateId: string; total: number }>
+                                        table={{
+                                            rowKey: "templateId",
+                                            pagination: false,
+                                            dataSource: stats.byTemplate || [],
+                                            columns: [
+                                                {
+                                                    title: "盒型",
+                                                    dataIndex: "templateId",
+                                                    render: (id: string) => {
+                                                        const found = templateNameById.get(id);
+                                                        return found ? (
+                                                            <span>
+                                                                {found.name} <span className="pkg-admin-muted">· {STRUCTURE_LABELS[found.structure] || found.structure}</span>
+                                                            </span>
+                                                        ) : (
+                                                            <span>
+                                                                {id} <AdminStatusBadge label="已移除" tone="neutral" />
+                                                            </span>
+                                                        );
+                                                    },
+                                                },
+                                                { title: "项目数", dataIndex: "total", width: 120 },
+                                                {
+                                                    title: "操作",
+                                                    width: 120,
+                                                    render: (_, row) => <AdminRowActions primary={{ label: "查看项目", onClick: () => openProjectsForTemplate(row.templateId) }} actions={[]} />,
+                                                },
+                                            ],
+                                        }}
+                                    />
+                                </section>
+                            </div>
                         ) : null}
+
                         {tab === "projects" ? (
-                            <>
-                                <div className="pkg-admin-actions">
-                                    <Input aria-label="按用户 ID 筛选包装项目" placeholder="用户 ID（精确匹配）" value={userFilter} onChange={(e) => setUserFilter(e.target.value)} />
-                                    <AdminSelect ariaLabel="按盒型筛选项目" value={templateFilter} options={[{ value: "", label: "全部盒型" }, ...catalog.templates.map((t) => ({ value: t.id, label: t.name }))]} onChange={setTemplateFilter} />
-                                    <Button disabled={busy} onClick={() => void run(() => loadProjects())}>
-                                        查询
-                                    </Button>
-                                </div>
-                                <Table<PackagingProjectSummary>
-                                    rowKey="id"
-                                    loading={busy}
-                                    dataSource={list?.items}
-                                    scroll={{ x: 760 }}
-                                    pagination={{ current: list?.page || 1, total: list?.total || 0, pageSize: 30, showSizeChanger: false, onChange: (page) => void run(() => loadProjects(page)) }}
-                                    columns={[
-                                        { title: "项目", dataIndex: "name" },
-                                        { title: "盒型", dataIndex: "templateId", render: (id: string) => catalog.templates.find((t) => t.id === id)?.name || id },
-                                        { title: "用户", dataIndex: "userId" },
-                                        { title: "版本", dataIndex: "revision" },
-                                        { title: "更新", dataIndex: "updatedAt", render: (date: string) => new Date(date).toLocaleString() },
+                            <AdminDataTable<PackagingProjectSummary>
+                                toolbar={
+                                    <AdminSearchInput
+                                        aria-label="按用户 ID 筛选包装项目"
+                                        placeholder="输入用户 ID（精确匹配，回车查询）"
+                                        value={userFilter}
+                                        onValueChange={setUserFilter}
+                                        onPressEnter={() => void run(() => loadProjects(1, { userId: userFilter, templateId: templateFilter }))}
+                                    />
+                                }
+                                toolbarFilters={
+                                    <>
+                                        <AdminSelect
+                                            ariaLabel="按盒型筛选项目"
+                                            value={templateFilter}
+                                            options={projectTemplateOptions}
+                                            onChange={(next) => {
+                                                setTemplateFilter(next);
+                                                void run(() => loadProjects(1, { userId: userFilter, templateId: next }));
+                                            }}
+                                        />
+                                        <Button disabled={busy} onClick={() => void run(() => loadProjects(1))}>
+                                            查询
+                                        </Button>
+                                    </>
+                                }
+                                toolbarActive={projectFilterActive}
+                                onReset={() => {
+                                    setUserFilter("");
+                                    setTemplateFilter("");
+                                    void run(() => loadProjects(1, { userId: "", templateId: "" }));
+                                }}
+                                trailing={<span className="pkg-admin-muted">共 {list?.total || 0} 个项目</span>}
+                                table={{
+                                    rowKey: "id",
+                                    loading: busy,
+                                    dataSource: list?.items || [],
+                                    pagination: false,
+                                    scroll: { x: 760 },
+                                    columns: [
+                                        { title: "项目名称", dataIndex: "name" },
+                                        {
+                                            title: "盒型",
+                                            dataIndex: "templateId",
+                                            render: (id: string) => templateNameById.get(id)?.name || `${id}（已移除）`,
+                                        },
+                                        { title: "用户 ID", dataIndex: "userId", width: 220 },
+                                        { title: "版本", dataIndex: "revision", width: 88, render: (v: number) => `v${v}` },
+                                        { title: "更新时间", dataIndex: "updatedAt", width: 180, render: (date: string) => new Date(date).toLocaleString() },
                                         {
                                             title: "操作",
+                                            width: 168,
                                             render: (_, p) => (
-                                                <div className="pkg-admin-actions">
-                                                    <Button
-                                                        size="small"
-                                                        onClick={() =>
+                                                <AdminRowActions
+                                                    primary={{
+                                                        label: "查看 / 导出",
+                                                        icon: <Eye className="size-3.5" />,
+                                                        onClick: () =>
                                                             void run(async () => {
                                                                 const session = captureUserSession();
                                                                 const item = await packagingApi.project(p.id, session.signal, true);
                                                                 assertCurrentUserSession(session);
                                                                 setPreview(item);
-                                                            })
-                                                        }
-                                                    >
-                                                        查看 / 导出
-                                                    </Button>
-                                                    <Button size="small" danger onClick={() => removeProject(p)}>
-                                                        删除
-                                                    </Button>
-                                                </div>
+                                                            }),
+                                                    }}
+                                                    actions={[
+                                                        {
+                                                            key: "delete",
+                                                            label: "删除",
+                                                            icon: <Trash2 className="size-3.5" />,
+                                                            danger: true,
+                                                            confirm: {
+                                                                title: `删除「${p.name}」`,
+                                                                description: "删除用户的包装项目记录。原始图稿素材保留，操作写入管理员审计。",
+                                                                okText: "删除项目",
+                                                            },
+                                                            onClick: () => removeProject(p),
+                                                        },
+                                                    ]}
+                                                />
                                             ),
                                         },
-                                    ]}
-                                />
-                            </>
+                                    ],
+                                }}
+                                footer={list && list.total > 30 ? <PaginationBar current={list.page} pageSize={30} total={list.total} onChange={(page) => void run(() => loadProjects(page))} /> : undefined}
+                            />
                         ) : null}
+
                         {tab === "templates" ? (
-                            <>
-                                <Button icon={<Plus size={14} />} onClick={() => setTemplate({ ...structuredClone(catalog.templates[0]), id: `template-${nanoid(10)}`, name: "新包装盒型" })}>
-                                    新增盒型
-                                </Button>
-                                <Table<PackagingTemplate>
-                                    rowKey="id"
-                                    pagination={false}
-                                    dataSource={catalog.templates}
-                                    columns={[
-                                        { title: "名称", dataIndex: "name" },
-                                        { title: "分类", dataIndex: "category" },
-                                        { title: "结构", dataIndex: "structure" },
-                                        { title: "状态", render: (_, t) => <AdminSwitch checked={t.enabled} onChange={(enabled) => updateCatalog((c) => ({ ...c, templates: c.templates.map((v) => (v.id === t.id ? { ...v, enabled } : v)) }))} /> },
+                            <AdminDataTable<PackagingTemplate>
+                                toolbar={<AdminSearchInput aria-label="搜索盒型目录" placeholder="搜索名称、分类或结构" value={templateSearch} onValueChange={setTemplateSearch} />}
+                                toolbarFilters={
+                                    <AdminSelect ariaLabel="按盒型分类筛选" value={templateCategoryFilter} options={[{ value: "", label: "全部分类" }, ...CATEGORIES.map((value) => ({ value, label: value }))]} onChange={setTemplateCategoryFilter} />
+                                }
+                                toolbarActive={templateFilterActive}
+                                onReset={() => {
+                                    setTemplateSearch("");
+                                    setTemplateCategoryFilter("");
+                                }}
+                                trailing={
+                                    <Button
+                                        type="primary"
+                                        icon={<Plus className="size-3.5" />}
+                                        onClick={() =>
+                                            setTemplate({
+                                                ...structuredClone(catalog.templates[0]),
+                                                id: `template-${nanoid(10)}`,
+                                                name: "新包装盒型",
+                                                enabled: true,
+                                            })
+                                        }
+                                    >
+                                        新增盒型
+                                    </Button>
+                                }
+                                table={{
+                                    rowKey: "id",
+                                    pagination: false,
+                                    dataSource: filteredTemplates,
+                                    scroll: { x: 860 },
+                                    columns: [
                                         {
-                                            title: "操作",
+                                            title: "盒型名称",
                                             render: (_, t) => (
-                                                <div className="pkg-admin-actions">
-                                                    <Button size="small" onClick={() => setTemplate(structuredClone(t))}>
-                                                        编辑
-                                                    </Button>
-                                                    <Button size="small" onClick={() => setTemplate({ ...structuredClone(t), id: `template-${nanoid(10)}`, name: `${t.name} 副本` })}>
-                                                        复制
-                                                    </Button>
-                                                    <Button
-                                                        size="small"
-                                                        danger
-                                                        disabled={catalog.templates.length === 1}
-                                                        onClick={() =>
-                                                            modal.confirm({
-                                                                title: `移除盒型「${t.name}」`,
-                                                                content: "历史项目保留结构快照。用户须重新选择启用盒型才能再次保存。",
-                                                                onOk: () => updateCatalog((c) => ({ ...c, templates: c.templates.filter((v) => v.id !== t.id) })),
-                                                            })
-                                                        }
-                                                    >
-                                                        移除
-                                                    </Button>
+                                                <div className="pkg-admin-name-cell">
+                                                    <div className="pkg-admin-name-row">
+                                                        <strong>{t.name}</strong>
+                                                        {t.id === defaultTemplateId ? <AdminStatusBadge label="前台默认" tone="info" /> : null}
+                                                    </div>
+                                                    {t.description ? <span className="pkg-admin-muted pkg-admin-clamp">{t.description}</span> : null}
                                                 </div>
                                             ),
                                         },
-                                    ]}
-                                />
-                            </>
-                        ) : null}
-                        {tab === "materials" ? (
-                            <>
-                                <Button icon={<Plus size={14} />} onClick={() => setMaterial({ ...structuredClone(catalog.materials[0]), id: `material-${nanoid(10)}`, name: "新材料" })}>
-                                    新增材料
-                                </Button>
-                                <Table<PackagingMaterial>
-                                    rowKey="id"
-                                    pagination={false}
-                                    dataSource={catalog.materials}
-                                    columns={[
-                                        { title: "材料", dataIndex: "name" },
-                                        { title: "厚度 mm", dataIndex: "thickness" },
-                                        { title: "颜色", render: (_, m) => <Tag color={m.color}>{m.color}</Tag> },
-                                        { title: "启用", render: (_, m) => <AdminSwitch checked={m.enabled} onChange={(enabled) => updateCatalog((c) => ({ ...c, materials: c.materials.map((v) => (v.id === m.id ? { ...v, enabled } : v)) }))} /> },
+                                        { title: "前台分类", dataIndex: "category", width: 112 },
+                                        {
+                                            title: "参数化结构",
+                                            dataIndex: "structure",
+                                            width: 136,
+                                            render: (structure: PackagingStructure) => STRUCTURE_LABELS[structure] || structure,
+                                        },
+                                        {
+                                            title: "默认尺寸（mm）",
+                                            width: 156,
+                                            render: (_, t) => (
+                                                <span className="pkg-admin-mono">
+                                                    {t.defaults.length} × {t.defaults.width} × {t.defaults.height}
+                                                </span>
+                                            ),
+                                        },
+                                        {
+                                            title: "排序",
+                                            width: 92,
+                                            render: (_, t) => {
+                                                const idx = catalog.templates.findIndex((item) => item.id === t.id);
+                                                return (
+                                                    <div className="pkg-admin-order">
+                                                        <AdminIconButton
+                                                            icon={ArrowUp}
+                                                            aria-label={`上移盒型 ${t.name}`}
+                                                            disabled={templateFilterActive || idx <= 0}
+                                                            onClick={() => updateCatalog((c) => ({ ...c, templates: moveItem(c.templates, idx, -1) }))}
+                                                        />
+                                                        <AdminIconButton
+                                                            icon={ArrowDown}
+                                                            aria-label={`下移盒型 ${t.name}`}
+                                                            disabled={templateFilterActive || idx < 0 || idx >= catalog.templates.length - 1}
+                                                            onClick={() => updateCatalog((c) => ({ ...c, templates: moveItem(c.templates, idx, 1) }))}
+                                                        />
+                                                    </div>
+                                                );
+                                            },
+                                        },
+                                        {
+                                            title: "开放",
+                                            width: 80,
+                                            render: (_, t) => {
+                                                const lockDisable = t.enabled && enabledTemplateCount <= 1;
+                                                return (
+                                                    <AdminSwitch
+                                                        size="sm"
+                                                        aria-label={`开放盒型 ${t.name}`}
+                                                        checked={t.enabled}
+                                                        disabled={lockDisable}
+                                                        onChange={(enabled) =>
+                                                            updateCatalog((c) => ({
+                                                                ...c,
+                                                                templates: c.templates.map((v) => (v.id === t.id ? { ...v, enabled } : v)),
+                                                            }))
+                                                        }
+                                                    />
+                                                );
+                                            },
+                                        },
                                         {
                                             title: "操作",
+                                            width: 190,
+                                            render: (_, t) => {
+                                                const cannotDelete = catalog.templates.length <= 1 || (t.enabled && enabledTemplateCount <= 1);
+                                                return (
+                                                    <AdminRowActions
+                                                        primary={{ label: "编辑", onClick: () => setTemplate(structuredClone(t)) }}
+                                                        actions={[
+                                                            {
+                                                                key: "copy",
+                                                                label: "复制",
+                                                                icon: <Copy className="size-3.5" />,
+                                                                onClick: () =>
+                                                                    setTemplate({
+                                                                        ...structuredClone(t),
+                                                                        id: `template-${nanoid(10)}`,
+                                                                        name: `${t.name} 副本`,
+                                                                        enabled: true,
+                                                                    }),
+                                                            },
+                                                            {
+                                                                key: "remove",
+                                                                label: "移除",
+                                                                danger: true,
+                                                                disabled: cannotDelete,
+                                                                confirm: {
+                                                                    title: `移除盒型「${t.name}」`,
+                                                                    description: "历史项目保留结构快照；再次保存时用户须改选其他启用盒型。",
+                                                                    okText: "移除盒型",
+                                                                },
+                                                                onClick: () =>
+                                                                    updateCatalog((c) => ({
+                                                                        ...c,
+                                                                        templates: c.templates.filter((v) => v.id !== t.id),
+                                                                    })),
+                                                            },
+                                                        ]}
+                                                    />
+                                                );
+                                            },
+                                        },
+                                    ],
+                                }}
+                            />
+                        ) : null}
+
+                        {tab === "materials" ? (
+                            <AdminDataTable<PackagingMaterial>
+                                toolbar={<AdminSearchInput aria-label="搜索包装材料" placeholder="搜索材料名称或色号" value={materialSearch} onValueChange={setMaterialSearch} />}
+                                toolbarActive={Boolean(materialSearch.trim())}
+                                onReset={() => setMaterialSearch("")}
+                                trailing={
+                                    <Button
+                                        type="primary"
+                                        icon={<Plus className="size-3.5" />}
+                                        onClick={() =>
+                                            setMaterial({
+                                                ...structuredClone(catalog.materials[0]),
+                                                id: `material-${nanoid(10)}`,
+                                                name: "新材料",
+                                                enabled: true,
+                                            })
+                                        }
+                                    >
+                                        新增材料
+                                    </Button>
+                                }
+                                table={{
+                                    rowKey: "id",
+                                    pagination: false,
+                                    dataSource: filteredMaterials,
+                                    scroll: { x: 760 },
+                                    columns: [
+                                        {
+                                            title: "材料名称",
                                             render: (_, m) => (
-                                                <div className="pkg-admin-actions">
-                                                    <Button size="small" onClick={() => setMaterial(structuredClone(m))}>
-                                                        编辑
-                                                    </Button>
-                                                    <Button size="small" danger disabled={catalog.materials.length === 1} onClick={() => updateCatalog((c) => ({ ...c, materials: c.materials.filter((v) => v.id !== m.id) }))}>
-                                                        移除
-                                                    </Button>
+                                                <div className="pkg-admin-name-row">
+                                                    <strong>{m.name}</strong>
+                                                    {m.id === defaultMaterialId ? <AdminStatusBadge label="前台默认" tone="info" /> : null}
                                                 </div>
                                             ),
                                         },
-                                    ]}
-                                />
-                            </>
+                                        { title: "厚度", dataIndex: "thickness", width: 100, render: (v: number) => `${v} mm` },
+                                        {
+                                            title: "外 / 内侧颜色",
+                                            width: 210,
+                                            render: (_, m) => (
+                                                <div className="pkg-admin-swatches">
+                                                    <span className="pkg-admin-swatch-item">
+                                                        <span className="pkg-admin-swatch-dot" style={{ backgroundColor: m.color }} aria-hidden />
+                                                        <span className="pkg-admin-mono">{m.color}</span>
+                                                    </span>
+                                                    <span className="pkg-admin-swatch-item">
+                                                        <span className="pkg-admin-swatch-dot" style={{ backgroundColor: m.insideColor }} aria-hidden />
+                                                        <span className="pkg-admin-mono">{m.insideColor}</span>
+                                                    </span>
+                                                </div>
+                                            ),
+                                        },
+                                        {
+                                            title: "材质表现",
+                                            width: 170,
+                                            render: (_, m) => (
+                                                <span className="pkg-admin-muted">
+                                                    粗糙 {m.roughness} · 金属 {m.metalness}
+                                                </span>
+                                            ),
+                                        },
+                                        {
+                                            title: "排序",
+                                            width: 92,
+                                            render: (_, m) => {
+                                                const idx = catalog.materials.findIndex((item) => item.id === m.id);
+                                                return (
+                                                    <div className="pkg-admin-order">
+                                                        <AdminIconButton
+                                                            icon={ArrowUp}
+                                                            aria-label={`上移材料 ${m.name}`}
+                                                            disabled={Boolean(materialSearch.trim()) || idx <= 0}
+                                                            onClick={() => updateCatalog((c) => ({ ...c, materials: moveItem(c.materials, idx, -1) }))}
+                                                        />
+                                                        <AdminIconButton
+                                                            icon={ArrowDown}
+                                                            aria-label={`下移材料 ${m.name}`}
+                                                            disabled={Boolean(materialSearch.trim()) || idx < 0 || idx >= catalog.materials.length - 1}
+                                                            onClick={() => updateCatalog((c) => ({ ...c, materials: moveItem(c.materials, idx, 1) }))}
+                                                        />
+                                                    </div>
+                                                );
+                                            },
+                                        },
+                                        {
+                                            title: "开放",
+                                            width: 80,
+                                            render: (_, m) => {
+                                                const lockDisable = m.enabled && enabledMaterialCount <= 1;
+                                                return (
+                                                    <AdminSwitch
+                                                        size="sm"
+                                                        aria-label={`开放材料 ${m.name}`}
+                                                        checked={m.enabled}
+                                                        disabled={lockDisable}
+                                                        onChange={(enabled) =>
+                                                            updateCatalog((c) => ({
+                                                                ...c,
+                                                                materials: c.materials.map((v) => (v.id === m.id ? { ...v, enabled } : v)),
+                                                            }))
+                                                        }
+                                                    />
+                                                );
+                                            },
+                                        },
+                                        {
+                                            title: "操作",
+                                            width: 140,
+                                            render: (_, m) => {
+                                                const cannotDelete = catalog.materials.length <= 1 || (m.enabled && enabledMaterialCount <= 1);
+                                                return (
+                                                    <AdminRowActions
+                                                        primary={{ label: "编辑", onClick: () => setMaterial(structuredClone(m)) }}
+                                                        actions={[
+                                                            {
+                                                                key: "remove",
+                                                                label: "移除",
+                                                                danger: true,
+                                                                disabled: cannotDelete,
+                                                                confirm: {
+                                                                    title: `移除材料「${m.name}」`,
+                                                                    description: "历史项目保留当前材料快照；再次保存时用户须改选其他启用材料。",
+                                                                    okText: "移除材料",
+                                                                },
+                                                                onClick: () =>
+                                                                    updateCatalog((c) => ({
+                                                                        ...c,
+                                                                        materials: c.materials.filter((v) => v.id !== m.id),
+                                                                    })),
+                                                            },
+                                                        ]}
+                                                    />
+                                                );
+                                            },
+                                        },
+                                    ],
+                                }}
+                            />
                         ) : null}
+
                         {tab === "settings" ? (
-                            <div className="pkg-admin-form">
-                                <label>
-                                    允许新建与保存
-                                    <AdminSwitch checked={catalog.enabled} onChange={(enabled) => updateCatalog((c) => ({ ...c, enabled }))} />
-                                </label>
-                                <label>
-                                    允许模型生成包装效果图
-                                    <AdminSwitch checked={catalog.mockupEnabled} onChange={(mockupEnabled) => updateCatalog((c) => ({ ...c, mockupEnabled }))} />
-                                </label>
-                                <label>
-                                    每用户项目配额（1–500）
-                                    <InputNumber
-                                        min={1}
-                                        max={500}
-                                        value={catalog.maxProjects}
-                                        onChange={(value) => {
-                                            if (value !== null) updateCatalog((c) => ({ ...c, maxProjects: value }));
-                                        }}
-                                    />
-                                </label>
-                                <p>当前目录版本 v{catalog.revision}。关闭写入不会删除项目或上传素材。</p>
-                                <p>模型效果图仍校验模型渠道、参考图能力与计费额度。关闭生成后，历史效果图仍可查看。</p>
+                            <div className="pkg-admin-settings">
+                                <SettingsSectionCard
+                                    icon={<SlidersHorizontal className="size-4" />}
+                                    title="前台写入与项目配额"
+                                    description="控制普通用户是否可新建、导入、保存包装方案及单人保存上限。"
+                                    status={{ label: catalog.enabled ? "已开放写入" : "只读模式", color: catalog.enabled ? "success" : "warning" }}
+                                    footer={<span className="pkg-admin-muted">当前目录版本 v{catalog.revision}</span>}
+                                >
+                                    <div className="pkg-admin-setting-list">
+                                        <div className="pkg-admin-setting-row">
+                                            <div>
+                                                <div className="pkg-admin-setting-label">允许新建、导入与保存</div>
+                                                <div className="pkg-admin-setting-help">关闭后前台进入只读模式，已有方案仍可查看与导出。</div>
+                                            </div>
+                                            <AdminSwitch aria-label="允许新建与保存" checked={catalog.enabled} onChange={(enabled) => updateCatalog((c) => ({ ...c, enabled }))} />
+                                        </div>
+                                        <div className="pkg-admin-setting-row">
+                                            <div>
+                                                <div className="pkg-admin-setting-label">每用户项目配额（1–500）</div>
+                                                <div className="pkg-admin-setting-help">前台项目列表将同步显示当前已用数量与上限。</div>
+                                            </div>
+                                            <InputNumber
+                                                aria-label="每用户项目配额"
+                                                min={1}
+                                                max={500}
+                                                value={catalog.maxProjects}
+                                                onChange={(value) => {
+                                                    if (value !== null) updateCatalog((c) => ({ ...c, maxProjects: value }));
+                                                }}
+                                            />
+                                        </div>
+                                    </div>
+                                </SettingsSectionCard>
+
+                                <SettingsSectionCard
+                                    icon={<Sparkles className="size-4" />}
+                                    title="AI 包装效果图"
+                                    description="控制前台 3D 包装生成真实棚拍、生活场景与创意提案效果图。"
+                                    status={{
+                                        label: catalog.enabled && catalog.mockupEnabled ? "已开放" : "已关闭",
+                                        color: catalog.enabled && catalog.mockupEnabled ? "success" : "neutral",
+                                    }}
+                                >
+                                    <div className="pkg-admin-setting-list">
+                                        <div className="pkg-admin-setting-row">
+                                            <div>
+                                                <div className="pkg-admin-setting-label">允许模型生成包装效果图</div>
+                                                <div className="pkg-admin-setting-help">{catalog.enabled ? "生图沿用渠道模型与积分规则；关闭后历史效果图仍可查看下载。" : "写入权限关闭时效果图生成同步暂停，请先开启上方「允许新建、导入与保存」。"}</div>
+                                            </div>
+                                            <AdminSwitch aria-label="允许模型生成包装效果图" checked={catalog.mockupEnabled} disabled={!catalog.enabled} onChange={(mockupEnabled) => updateCatalog((c) => ({ ...c, mockupEnabled }))} />
+                                        </div>
+                                    </div>
+                                </SettingsSectionCard>
                             </div>
                         ) : null}
                     </>
                 )}
             </div>
-            <AppModal
-                title={template?.name || "盒型编辑"}
+
+            <AdminModal
+                title={template ? (catalog?.templates.some((t) => t.id === template.id) ? `编辑盒型 · ${template.name}` : "新增盒型") : "盒型编辑"}
                 open={!!template}
                 onCancel={() => setTemplate(undefined)}
                 width={680}
-                onOk={() => {
-                    if (!template) return;
-                    try {
-                        compilePackaging(newPackagingDocument(template, catalog!.materials[0]));
-                        updateCatalog((c) => ({ ...c, templates: [...c.templates.filter((t) => t.id !== template.id), template] }));
-                        setTemplate(undefined);
-                    } catch (e) {
-                        void message.error(e instanceof Error ? e.message : "参数无效");
-                    }
-                }}
-                okText="加入待保存配置"
+                onOk={commitTemplate}
+                okText="应用到草稿"
+                cancelText="取消"
             >
-                <div className="pkg-admin-form">
-                    {template ? (
-                        <>
+                {template ? (
+                    <div className="pkg-admin-form">
+                        <div className="pkg-admin-form-grid">
                             <label>
-                                名称
-                                <Input maxLength={80} value={template.name} onChange={(e) => setTemplate({ ...template, name: e.target.value })} />
+                                <span>名称</span>
+                                <Input aria-label="盒型名称" maxLength={80} value={template.name} onChange={(e) => setTemplate({ ...template, name: e.target.value })} />
                             </label>
                             <label>
-                                结构
+                                <span>前台分类</span>
+                                <AdminSelect ariaLabel="盒型分类" appearance="field" value={template.category} options={CATEGORIES.map((value) => ({ value, label: value }))} onChange={(category) => setTemplate({ ...template, category })} />
+                            </label>
+                            <label className="pkg-admin-form-span-2">
+                                <span>参数化结构</span>
                                 <AdminSelect
+                                    ariaLabel="盒型结构"
+                                    appearance="field"
                                     value={template.structure}
-                                    options={["tuck", "reverse-tuck", "mailer", "tray", "display", "lid-base", "drawer", "book", "double-door", "pillow", "pouch", "spout-pouch"].map((value) => ({ value, label: value }))}
-                                    onChange={(structure) => setTemplate({ ...template, structure: structure as PackagingTemplate["structure"] })}
+                                    options={STRUCTURE_OPTIONS}
+                                    onChange={(structure) => {
+                                        const next = structure as PackagingStructure;
+                                        const soft = next === "pouch" || next === "spout-pouch" || next === "pillow";
+                                        setTemplate({
+                                            ...template,
+                                            structure: next,
+                                            defaults: soft ? { ...template.defaults, windowWidth: 0, windowHeight: 0 } : template.defaults,
+                                        });
+                                    }}
                                 />
                             </label>
-                            <label>
-                                分类
-                                <AdminSelect value={template.category} options={["折叠纸盒", "礼盒", "托盘展示", "软包装"].map((value) => ({ value, label: value }))} onChange={(category) => setTemplate({ ...template, category })} />
+                            <label className="pkg-admin-form-span-2">
+                                <span>说明</span>
+                                <Input.TextArea aria-label="盒型说明" rows={2} maxLength={800} placeholder="用于前台搜索与悬停提示，可留空" value={template.description} onChange={(e) => setTemplate({ ...template, description: e.target.value })} />
                             </label>
-                            <label>
-                                描述
-                                <Input.TextArea maxLength={800} value={template.description} onChange={(e) => setTemplate({ ...template, description: e.target.value })} />
-                            </label>
-                            <div className="pkg-admin-parameter-grid">
-                                {(Object.keys(parameterLabels) as (keyof PackagingParameters)[]).map((key) => (
-                                    <label key={key}>
-                                        {parameterLabels[key]}
-                                        <InputNumber
-                                            value={template.defaults[key]}
-                                            step={0.1}
-                                            onChange={(value) => {
-                                                if (value !== null) setTemplate({ ...template, defaults: { ...template.defaults, [key]: value } });
-                                            }}
-                                        />
-                                    </label>
-                                ))}
-                            </div>
-                            <p>结构由参数化引擎生成。新增盒型复用上述十二种结构；投产前须核对白样。</p>
-                        </>
-                    ) : null}
-                </div>
-            </AppModal>
-            <AppModal
-                title="材料编辑"
+                        </div>
+                        <div className="pkg-admin-subhead">默认结构参数（纸材厚度由所选材料决定）</div>
+                        <div className="pkg-admin-parameter-grid">
+                            {editableParametersForStructure(template.structure, template.defaults).map((spec) => (
+                                <label key={spec.key}>
+                                    <span>{spec.label}</span>
+                                    <InputNumber
+                                        aria-label={spec.label}
+                                        value={template.defaults[spec.key]}
+                                        min={spec.min}
+                                        max={spec.max}
+                                        step={spec.step ?? 0.1}
+                                        onChange={(value) => {
+                                            if (value !== null) {
+                                                setTemplate({
+                                                    ...template,
+                                                    defaults: { ...template.defaults, [spec.key]: value },
+                                                });
+                                            }
+                                        }}
+                                    />
+                                </label>
+                            ))}
+                        </div>
+                    </div>
+                ) : null}
+            </AdminModal>
+
+            <AdminModal
+                title={material ? (catalog?.materials.some((m) => m.id === material.id) ? `编辑材料 · ${material.name}` : "新增材料") : "材料编辑"}
                 open={!!material}
                 onCancel={() => setMaterial(undefined)}
-                onOk={() => {
-                    if (!material) return;
-                    updateCatalog((c) => ({ ...c, materials: [...c.materials.filter((m) => m.id !== material.id), material] }));
-                    setMaterial(undefined);
-                }}
-                okText="加入待保存配置"
+                width={520}
+                onOk={commitMaterial}
+                okText="应用到草稿"
+                cancelText="取消"
             >
-                <div className="pkg-admin-form">
-                    {material ? (
-                        <>
+                {material ? (
+                    <div className="pkg-admin-form">
+                        <label>
+                            <span>材料名称</span>
+                            <Input aria-label="材料名称" maxLength={80} value={material.name} onChange={(e) => setMaterial({ ...material, name: e.target.value })} />
+                        </label>
+                        <div className="pkg-admin-form-grid">
                             <label>
-                                名称
-                                <Input maxLength={80} value={material.name} onChange={(e) => setMaterial({ ...material, name: e.target.value })} />
+                                <span>外侧颜色</span>
+                                <div className="pkg-admin-color-input">
+                                    <input type="color" aria-label="外侧颜色选择器" value={HEX_COLOR.test(material.color) ? material.color : "#ffffff"} onChange={(e) => setMaterial({ ...material, color: e.target.value })} />
+                                    <Input aria-label="外侧颜色色号" maxLength={7} value={material.color} onChange={(e) => setMaterial({ ...material, color: e.target.value })} />
+                                </div>
                             </label>
                             <label>
-                                外侧颜色
-                                <input type="color" value={material.color} onChange={(e) => setMaterial({ ...material, color: e.target.value })} />
+                                <span>内侧颜色</span>
+                                <div className="pkg-admin-color-input">
+                                    <input type="color" aria-label="内侧颜色选择器" value={HEX_COLOR.test(material.insideColor) ? material.insideColor : "#eeeeee"} onChange={(e) => setMaterial({ ...material, insideColor: e.target.value })} />
+                                    <Input aria-label="内侧颜色色号" maxLength={7} value={material.insideColor} onChange={(e) => setMaterial({ ...material, insideColor: e.target.value })} />
+                                </div>
                             </label>
-                            <label>
-                                内侧颜色
-                                <input type="color" value={material.insideColor} onChange={(e) => setMaterial({ ...material, insideColor: e.target.value })} />
-                            </label>
+                        </div>
+                        <div className="pkg-admin-parameter-grid">
                             {(
                                 [
-                                    ["thickness", "厚度 mm", 0.05, 10],
-                                    ["roughness", "粗糙度", 0, 1],
-                                    ["metalness", "金属度", 0, 1],
+                                    ["thickness", "厚度（mm）", 0.05, 10, 0.05],
+                                    ["roughness", "粗糙度（0–1）", 0, 1, 0.05],
+                                    ["metalness", "金属度（0–1）", 0, 1, 0.05],
                                 ] as const
-                            ).map(([key, label, min, max]) => (
+                            ).map(([key, label, min, max, step]) => (
                                 <label key={key}>
-                                    {label}
+                                    <span>{label}</span>
                                     <InputNumber
+                                        aria-label={label}
                                         value={material[key]}
                                         min={min}
                                         max={max}
-                                        step={0.05}
+                                        step={step}
                                         onChange={(value) => {
                                             if (value !== null) setMaterial({ ...material, [key]: value });
                                         }}
                                     />
                                 </label>
                             ))}
-                        </>
-                    ) : null}
-                </div>
-            </AppModal>
-            <AppModal title={preview?.name} open={!!preview} onCancel={() => setPreview(undefined)} width="min(1400px, 96vw)" footer={null}>
-                {preview ? <ProjectPreview key={preview.id} project={preview} onError={setError} /> : null}
-            </AppModal>
+                        </div>
+                    </div>
+                ) : null}
+            </AdminModal>
+
+            <AdminModal title={preview ? `${preview.name} · 只读预览` : "项目预览"} open={!!preview} onCancel={() => setPreview(undefined)} width="min(1360px, 94vw)" footer={null} centered>
+                {preview ? <ProjectPreview key={preview.id} project={preview} /> : null}
+            </AdminModal>
         </AdminPageFrame>
     );
 }

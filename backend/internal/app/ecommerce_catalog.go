@@ -108,10 +108,17 @@ func (s *Service) allowEcommerceCatalog(actor *model.User) error {
 	return s.RequireFeature(FeatureEcommerceStudio)
 }
 
-// EcommerceStudioPrompts 返回后台改过的出图提示词，生图台出图时替换内置写法；没改过时为空表。
+// EcommerceStudioPrompts 返回后台改过的出图与视频策划提示词；生图台或视频创作任一开放时均可读取。
 func (s *Service) EcommerceStudioPrompts(actor *model.User) (map[string]string, error) {
-	if err := s.allowEcommerceCatalog(actor); err != nil {
-		return nil, err
+	if actor == nil {
+		return nil, Unauthorized("请先登录")
+	}
+	if actor.Role != model.UserRoleAdmin {
+		if errStudio := s.RequireFeature(FeatureEcommerceStudio); errStudio != nil {
+			if errVideo := s.RequireFeature(FeatureVideoReplication); errVideo != nil {
+				return nil, errStudio
+			}
+		}
 	}
 	_, setting, err := s.readEcommerceSetting()
 	if err != nil {

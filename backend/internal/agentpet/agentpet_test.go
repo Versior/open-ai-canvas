@@ -225,7 +225,7 @@ func TestAccessPolicy(t *testing.T) {
 			t.Errorf("%s: got %+v want %+v", tc.name, got, tc.want)
 		}
 	}
-	if rows, err := NormalizeStateRows(map[string]string{"running": "review", "completed": "waving"}); err != nil || rows["running"] != "review" {
+	if rows, err := NormalizeStateRows(map[string]string{"running": "review", "waiting_user": "waiting", "completed": "waving"}); err != nil || rows["running"] != "review" || rows["waiting_user"] != "waiting" {
 		t.Fatalf("state rows = %v %v", rows, err)
 	}
 	for _, invalid := range []map[string]string{{"sleeping": "idle"}, {"running": "dance"}} {

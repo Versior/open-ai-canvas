@@ -81,3 +81,20 @@ func TestPackagingRejectsInvalidGeometryAndArtwork(t *testing.T) {
 		t.Fatal("external artwork URL accepted")
 	}
 }
+
+func TestPackagingCatalogRequiresAtLeastOneEnabledTemplateAndMaterial(t *testing.T) {
+	noTemplates := DefaultCatalog()
+	for i := range noTemplates.Templates {
+		noTemplates.Templates[i].Enabled = false
+	}
+	if err := ValidateCatalog(noTemplates); err == nil {
+		t.Fatal("catalog with all templates disabled should be rejected")
+	}
+	noMaterials := DefaultCatalog()
+	for i := range noMaterials.Materials {
+		noMaterials.Materials[i].Enabled = false
+	}
+	if err := ValidateCatalog(noMaterials); err == nil {
+		t.Fatal("catalog with all materials disabled should be rejected")
+	}
+}

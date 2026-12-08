@@ -88,7 +88,7 @@ export function useAgentPetChatter({ pet, state, approvalPending, active, hovere
         previousState.current = state;
         if (!persona || !active || !chatter || previous === state || approvalPending || state === "idle" || state === "waiting_approval") return;
         const line = agentPetStateLine(persona, state);
-        if (line) show(line.text);
+        if (line?.text) show(line.text);
     }, [persona, active, chatter, approvalPending, state, show]);
 
     // 打开页面后问候一次。

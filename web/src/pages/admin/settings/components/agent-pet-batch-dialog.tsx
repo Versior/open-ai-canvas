@@ -64,6 +64,15 @@ export function AgentPetBatchDialog({
     const paidPets = useMemo(() => pets.filter((pet) => pet.access === "paid"), [pets]);
     const groupOptions = useMemo(() => groups.map((group) => ({ value: group.code, label: `${group.name}（${group.code}）` })), [groups]);
 
+    const handleAccessChange = (next: AgentPetAccess) => {
+        if (next === "vip" && !(form.getFieldValue("groupCodes") as string[] | undefined)?.length) {
+            form.setFieldValue(
+                "groupCodes",
+                groups.filter((group) => group.badgeStyle !== "none").map((group) => group.code),
+            );
+        }
+    };
+
     const submit = async () => {
         if (!mode) return;
         const values = await form.validateFields();
@@ -97,8 +106,20 @@ export function AgentPetBatchDialog({
         }
     };
 
+    const promotionDisabled = mode === "promotion" && paidPets.length === 0;
+
     return (
-        <AdminModal open={Boolean(mode)} title={mode ? `${TITLES[mode]}（${pets.length} 个）` : ""} okText="应用到所选形象" cancelText="取消" confirmLoading={saving} width={560} onOk={() => void submit()} onCancel={() => !saving && onClose()}>
+        <AdminModal
+            open={Boolean(mode)}
+            title={mode ? `${TITLES[mode]}（${pets.length} 个）` : ""}
+            okText="应用到所选形象"
+            cancelText="取消"
+            confirmLoading={saving}
+            okButtonProps={{ disabled: promotionDisabled }}
+            width={560}
+            onOk={() => void submit()}
+            onCancel={() => !saving && onClose()}
+        >
             <Form form={form} layout="vertical" requiredMark={false} className="pt-2">
                 {mode === "category" ? (
                     <Form.Item name="category" label="分类" extra="留空表示移出分类。输入新名称即可新建分类。" rules={[{ max: 12, message: "分类不超过 12 个字" }]}>
@@ -113,7 +134,7 @@ export function AgentPetBatchDialog({
                 {mode === "access" ? (
                     <>
                         <Form.Item name="access" label="开放方式">
-                            <Radio.Group optionType="button" options={AGENT_PET_ACCESS_OPTIONS} />
+                            <Radio.Group optionType="button" options={AGENT_PET_ACCESS_OPTIONS} onChange={(event) => handleAccessChange(event.target.value as AgentPetAccess)} />
                         </Form.Item>
                         {access === "paid" ? (
                             <Form.Item name="priceCredits" label="统一价格（积分）" rules={[{ required: true, message: "请填写价格" }]} extra="已购买的用户不受影响。">

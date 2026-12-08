@@ -25,15 +25,24 @@ export function packagingMockupConfig(config: AiConfig) {
     return resolvedMediaConfig({ ...config, taskWorkflowProvider: "model", count: "1" }, "image", config.model);
 }
 
+const filmLabels: Record<string, string> = {
+    none: "原纸无覆膜",
+    matte: "哑光覆膜",
+    gloss: "亮光覆膜",
+    soft: "触感膜",
+    uv: "局部 UV",
+};
+
 export function packagingMockupPrompt(project: PackagingProject, scene: string, note: string) {
     const selected = packagingMockupScenes.find((item) => item.id === scene);
     if (!selected) throw new Error("请选择有效的包装效果图场景");
     if (note.length > 1200) throw new Error("效果图补充要求不能超过 1200 个字符");
+    const surfaceFinish = (project.document.surface?.film && filmLabels[project.document.surface.film]) || project.document.view.finish;
     return [
         scene === "design"
             ? "以参考图中的包装为结构基础，保留结构轮廓、开合状态、比例、Logo 和已有文字，不重新设计刀版。根据用户要求探索包装视觉，不改变已确认的品牌与产品事实。"
             : "以输入参考图中的包装为唯一包装主体，生成一张真实摄影风格的效果图。保留结构轮廓、开合状态、比例、印刷布局、颜色、Logo 和已有文字，不重新设计刀版，不增加品牌、卖点、价格或认证。参考图没有展示的包装面不得臆造文字。",
-        `包装：${project.document.template.name}；外尺寸 ${project.document.parameters.length} × ${project.document.parameters.width} × ${project.document.parameters.height} mm；材料 ${project.document.material.name}；表面 ${project.document.view.finish}。尺寸仅供比例理解，不写进画面。`,
+        `包装：${project.document.template.name}；外尺寸 ${project.document.parameters.length} × ${project.document.parameters.width} × ${project.document.parameters.height} mm；材料 ${project.document.material.name}；表面 ${surfaceFinish}。尺寸仅供比例理解，不写进画面。`,
         selected.prompt,
         note.trim() ? `补充场景要求：${note.trim()}` : "",
     ]

@@ -58,8 +58,8 @@ export function EcommerceTemplateEditor({ templates, disabled, onChange }: { tem
                     value={view}
                     onChange={setView}
                     options={[
-                        { value: "curated", label: `后台精选 ${templates.length}` },
-                        { value: "library", label: "内置模板库 1173" },
+                        { value: "curated", label: `后台精选（${templates.length}）` },
+                        { value: "library", label: "内置模板库" },
                     ]}
                 />
                 <div className="ecm-toolbar-actions">

@@ -6,7 +6,7 @@ import { reviewStudioCopy, studioFactCopyOptions } from "@/lib/ecommerce-studio/
 import { studioScreenCopyBudget, studioScreenCopyIssue } from "@/lib/ecommerce-studio/detail-plan";
 import { compileStudioShot, type StudioLocatedShot } from "@/lib/ecommerce-studio/generation-input";
 import { studioImageTextContext } from "@/lib/ecommerce-studio/prompt-compiler";
-import { STUDIO_TWEAKS } from "@/lib/ecommerce-studio/shot-specs";
+import { STUDIO_TWEAKS, studioTweakInstruction } from "@/lib/ecommerce-studio/shot-specs";
 import { STUDIO_SHOT_ADJUST_MAX, type StudioCopySource, type StudioProduct, type StudioShot } from "@/lib/ecommerce-studio/types";
 import { useEffectiveConfig } from "@/stores/use-config-store";
 
@@ -114,7 +114,7 @@ export function StudioShotTuner({
             <span className="es-tuner-title">调整这一张</span>
             <div className="es-chips" role="group" aria-label="微调">
                 {STUDIO_TWEAKS.map((tweak) => (
-                    <button key={tweak.id} type="button" className="es-chip" aria-pressed={tweaks.includes(tweak.id)} title={tweak.instruction} onClick={() => toggle(tweak.id)}>
+                    <button key={tweak.id} type="button" className="es-chip" aria-pressed={tweaks.includes(tweak.id)} title={studioTweakInstruction(tweak.id) || tweak.instruction} onClick={() => toggle(tweak.id)}>
                         {tweak.label}
                     </button>
                 ))}

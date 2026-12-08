@@ -1,9 +1,9 @@
 import { App, Button, Input, Progress } from "antd";
 import { CloudDownload, Square } from "lucide-react";
 import { useState } from "react";
-import { AppModal } from "@/components/ui/product/app-modal/app-modal";
 import { cancelStudioModelRemoteImport, startStudioModelRemoteImport, type StudioModelRemoteImport } from "@/services/api/studio-models";
 import { AdminCallout, AdminCheckbox, AdminSegmented } from "../ui/controls";
+import { AdminModal } from "../ui/overlays";
 
 type Mode = "source" | "url";
 
@@ -81,7 +81,7 @@ export function StudioModelRemoteImportModal({ state, onClose, onChange }: { sta
         });
 
     return (
-        <AppModal open title="远程拉取模特库" width={600} footer={null} onCancel={onClose}>
+        <AdminModal open title="远程拉取模特库" width={600} footer={null} onCancel={onClose}>
             <div className="studio-remote">
                 {state.status !== "idle" ? (
                     <section className="studio-remote-state" data-status={state.status} aria-live="polite">
@@ -158,6 +158,6 @@ export function StudioModelRemoteImportModal({ state, onClose, onChange }: { sta
                     </>
                 )}
             </div>
-        </AppModal>
+        </AdminModal>
     );
 }

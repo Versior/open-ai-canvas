@@ -38,12 +38,12 @@ export function interiorModelValue(config: AiConfig, ref?: InteriorModelRef | nu
 }
 
 /**
- * 切换出图方式时预选模型，和服务端顺序一致。
- * 两种模式都尊重当前选择：当前模型 > 模式推荐模型 > 可选范围里第一个可用的。
+ * 切换出图方式时预选模型：
+ * 专业模式尊重用户当前选择；快速出图优先使用该出图方式配置的推荐模型。
  */
 export function interiorInitialModel(config: AiConfig, mode: InteriorMode, current: string, surface: "quick" | "pro") {
     const currentPermitted = Boolean(current) && interiorModelPermitted(mode, interiorModelRef(config, current));
-    if (currentPermitted) return current;
+    if (surface === "pro" && currentPermitted) return current;
     const recommended = interiorModelValue(config, mode.defaultModel);
     if (recommended) return recommended;
     if (currentPermitted) return current;

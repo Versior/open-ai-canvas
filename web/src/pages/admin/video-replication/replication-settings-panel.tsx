@@ -9,6 +9,7 @@ import { updateAdminFeatureAvailability } from "@/services/api/auth";
 import { listAdminAllChannelModels, type AdminChannelModelListItem } from "@/services/api/wallet";
 import { getAdminVideoReplicationSettings, updateVideoReplicationSettings, type AdminVideoReplicationSettingsView, type VideoReplicationSettings } from "@/services/api/video-replication-admin";
 import { useUserStore, type FeatureAvailability } from "@/stores/use-user-store";
+import { VideoPromptsSection } from "./video-prompts-section";
 
 type SwitchKey = "videoReplicationEnabled" | "socialVideoImportEnabled";
 
@@ -253,16 +254,15 @@ export function ReplicationSettingsPanel({ active, features, featuresError, onFe
                     </Form.Item>
                     {transcription ? (
                         <dl className="admin-vr-checks">
-                            <div>
-                                <dt>字幕转写（功能开放）</dt>
-                                <dd>
-                                    <AdminStatusBadge label={transcription.featureEnabled ? "已开放" : "未开放"} tone={transcription.featureEnabled ? "success" : "neutral"} />
-                                    <Link to="/admin/settings/features" className="admin-vr-link">
-                                        功能开放
-                                        <ArrowUpRight className="size-3" aria-hidden="true" />
-                                    </Link>
-                                </dd>
-                            </div>
+                            {!transcription.featureEnabled ? (
+                                <div>
+                                    <dt>字幕转写能力</dt>
+                                    <dd>
+                                        <AdminStatusBadge label="未开放" tone="warning" />
+                                        <span className="admin-vr-muted">当前实例已关闭字幕转写能力，拆解将自动回退画面字幕读取。</span>
+                                    </dd>
+                                </div>
+                            ) : null}
                             <div>
                                 <dt>转写方式</dt>
                                 <dd>
@@ -314,6 +314,7 @@ export function ReplicationSettingsPanel({ active, features, featuresError, onFe
                     </div>
                 </div>
             </Form>
+            <VideoPromptsSection active={active} />
         </div>
     );
 }

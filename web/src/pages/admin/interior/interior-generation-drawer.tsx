@@ -2,14 +2,14 @@ import { Alert, Button, Skeleton } from "antd";
 import { useEffect, useRef, useState } from "react";
 import { AdminStatusBadge } from "@/pages/admin/components/admin-ui";
 import { AdminDrawer } from "@/pages/admin/ui/overlays";
-import { getAdminInteriorGeneration, type AdminInteriorGenerationDetail } from "@/services/api/interior";
+import { getAdminInteriorGeneration, type AdminInteriorGenerationDetail, type InteriorMode } from "@/services/api/interior";
 import { adminUserLabel } from "@/services/api/video-replication-admin";
 import { formatInteriorTime, INTERIOR_SURFACE_LABELS, InteriorAdminThumb, interiorInProgress, interiorModelLabel, interiorStatusMeta } from "./interior-admin-shared";
 
 const IN_PROGRESS_REFRESH_MS = 3000;
 
 /** 一条出图记录：原图和效果图、参考图、出图设置、完整提示词。还在生成时定时刷新。 */
-export function InteriorGenerationDrawer({ id, onClose }: { id: string; onClose: () => void }) {
+export function InteriorGenerationDrawer({ id, modes = [], onClose }: { id: string; modes?: InteriorMode[]; onClose: () => void }) {
     const [detail, setDetail] = useState<AdminInteriorGenerationDetail | null>(null);
     const [error, setError] = useState("");
     const [retry, setRetry] = useState(0);
@@ -41,7 +41,14 @@ export function InteriorGenerationDrawer({ id, onClose }: { id: string; onClose:
     }, [detail, id]);
 
     const meta = detail ? interiorStatusMeta(detail.status, detail.progress) : null;
-    const params = detail ? Object.entries(detail.params) : [];
+    const modeDef = detail ? modes.find((item) => item.key === detail.modeKey || item.name === detail.modeName) : undefined;
+    const params = detail
+        ? Object.entries(detail.params).map(([key, value]) => {
+              const def = modeDef?.params.find((p) => p.key === key);
+              const opt = def?.options.find((o) => o.value === value);
+              return [def?.label || key, opt?.label || value] as const;
+          })
+        : [];
     const facts: [string, string][] = detail
         ? [
               ["用户", adminUserLabel(detail.user)],

@@ -1,7 +1,6 @@
-import { App, Button, Input } from "antd";
+import { App, Button, Input, InputNumber } from "antd";
 import { CloudDownload, ImageOff, Pencil, RefreshCw, Search, Trash2, Upload } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AppModal } from "@/components/ui/product/app-modal/app-modal";
 import {
     batchAdminStudioModels,
     getStudioModelRemoteImport,
@@ -24,13 +23,20 @@ import {
 import { AdminPageFrame } from "../components/admin-shell";
 import { AdminSearchInput } from "../components/admin-search-input";
 import { AdminBatchBar, AdminEmpty, AdminStatusBadge, PaginationBar } from "../components/admin-ui";
-import { AdminCallout, AdminCheckbox, AdminIconButton, AdminSegmented, AdminSelect, AdminSwitch } from "../ui/controls";
+import { AdminCallout, AdminCheckbox, AdminIconButton, AdminSegmented, AdminSelect, AdminSwitch, AdminTooltip } from "../ui/controls";
+import { AdminModal } from "../ui/overlays";
 import { StudioModelRemoteImportModal } from "./studio-models-remote";
 import "./studio-models-page.css";
 
 const KINDS: StudioModelKind[] = ["face", "figure", "pose", "style"];
 const PAGE_SIZE = 48;
 const GENDER_OPTIONS = (Object.keys(STUDIO_MODEL_GENDER_LABEL) as StudioModelGender[]).map((value) => ({ value, label: STUDIO_MODEL_GENDER_LABEL[value] }));
+type GenderFilter = "all" | StudioModelGender;
+const GENDER_FILTER_OPTIONS: { value: GenderFilter; label: string }[] = [
+    { value: "all", label: "全部性别" },
+    { value: "female", label: "女" },
+    { value: "male", label: "男" },
+];
 type StatusFilter = "all" | Exclude<StudioModelStatusFilter, "">;
 const STATUS_OPTIONS: { value: StatusFilter; label: string }[] = [
     { value: "all", label: "全部状态" },
@@ -61,7 +67,7 @@ function parseTags(text: string) {
 }
 
 function emptyInput(kind: StudioModelKind): StudioModelInput {
-    return { kind, name: "", category: "", gender: "", tags: [], prompt: "", consent: false, enabled: !studioModelPortrait(kind) };
+    return { kind, name: "", category: "", gender: "", tags: [], prompt: "", consent: false, enabled: !studioModelPortrait(kind), sortOrder: 0 };
 }
 
 function fileStem(file: File) {
@@ -134,7 +140,7 @@ function StudioModelEditor({ state, onClose, onSaved }: { state: EditorState; on
     };
 
     return (
-        <AppModal open onCancel={busy ? undefined : onClose} title={state.mode === "create" ? `新增${STUDIO_MODEL_KIND_LABEL[kind]}` : `修改${STUDIO_MODEL_KIND_LABEL[kind]}`} width={560} footer={null} maskClosable={!busy}>
+        <AdminModal open onCancel={busy ? undefined : onClose} title={state.mode === "create" ? `新增${STUDIO_MODEL_KIND_LABEL[kind]}` : `编辑${STUDIO_MODEL_KIND_LABEL[kind]}`} width={560} footer={null} mask={{ closable: !busy }}>
             <div className="studio-model-editor">
                 <p className="studio-model-editor-note">{hint.note}</p>
                 {state.mode === "create" ? (
@@ -146,7 +152,10 @@ function StudioModelEditor({ state, onClose, onSaved }: { state: EditorState; on
                         <input ref={input} type="file" hidden multiple={needsImage} accept="image/png,image/jpeg,image/webp" onChange={(event) => pick(event.target.files)} />
                     </div>
                 ) : state.item.hasImage ? (
-                    <img className="studio-model-editor-preview" src={studioModelImageUrl(state.item, true)} alt={state.item.name} />
+                    <div className="space-y-1">
+                        <img className="studio-model-editor-preview" src={studioModelImageUrl(state.item, true)} alt={state.item.name} />
+                        <p className="text-xs text-foreground/45">{state.item.width && state.item.height ? `${state.item.width} × ${state.item.height} px · ` : ""}编辑模式不支持直接替换原图，如需换图请新增素材。</p>
+                    </div>
                 ) : null}
                 {many ? null : (
                     <label className="studio-model-field">
@@ -159,12 +168,16 @@ function StudioModelEditor({ state, onClose, onSaved }: { state: EditorState; on
                         <span>分类</span>
                         <Input value={draft.category} maxLength={24} placeholder={hint.category} disabled={busy} onChange={(event) => patch({ category: event.target.value })} />
                     </label>
-                    {portrait ? (
+                    {portrait || kind === "style" ? (
                         <label className="studio-model-field">
                             <span>性别</span>
                             <AdminSelect<StudioModelGender> ariaLabel="性别" appearance="field" value={draft.gender} options={GENDER_OPTIONS} disabled={busy} onChange={(gender) => patch({ gender })} />
                         </label>
                     ) : null}
+                    <label className="studio-model-field">
+                        <span>排序（越小越靠前）</span>
+                        <InputNumber aria-label="排序" min={-100000} max={100000} precision={0} value={draft.sortOrder ?? 0} disabled={busy} onChange={(sortOrder) => patch({ sortOrder: sortOrder ?? 0 })} className="!w-full" />
+                    </label>
                 </div>
                 <label className="studio-model-field">
                     <span>标签（逗号或空格分隔，最多 12 个）</span>
@@ -192,7 +205,7 @@ function StudioModelEditor({ state, onClose, onSaved }: { state: EditorState; on
                     </Button>
                 </footer>
             </div>
-        </AppModal>
+        </AdminModal>
     );
 }
 
@@ -209,6 +222,7 @@ export default function StudioModelsPage() {
     const [search, setSearch] = useState("");
     const [query, setQuery] = useState("");
     const [category, setCategory] = useState("");
+    const [gender, setGender] = useState<GenderFilter>("all");
     const [status, setStatus] = useState<StatusFilter>("all");
     const [page, setPage] = useState(1);
     const [data, setData] = useState<StudioModelPage>();
@@ -259,7 +273,7 @@ export default function StudioModelsPage() {
         const controller = new AbortController();
         setLoading(true);
         setError("");
-        void listAdminStudioModels({ kind, q: query, category, status: status === "all" ? "" : status, page, pageSize: PAGE_SIZE }, controller.signal)
+        void listAdminStudioModels({ kind, q: query, category, gender: gender === "all" ? "" : gender, status: status === "all" ? "" : status, page, pageSize: PAGE_SIZE }, controller.signal)
             .then((value) => {
                 if (controller.signal.aborted) return;
                 if (value.kindCounts) setKindCounts(value.kindCounts);
@@ -278,7 +292,7 @@ export default function StudioModelsPage() {
                 if (!controller.signal.aborted) setLoading(false);
             });
         return () => controller.abort();
-    }, [kind, query, category, status, page, reload]);
+    }, [kind, query, category, gender, status, page, reload]);
 
     const refresh = useCallback(() => {
         setSelected([]);
@@ -303,6 +317,13 @@ export default function StudioModelsPage() {
     };
 
     const runBatch = async (ids: string[], action: "enable" | "disable" | "delete") => {
+        if (action === "enable") {
+            const unconsented = items.filter((item) => ids.includes(item.id) && studioModelPortrait(item.kind) && !item.consent);
+            if (unconsented.length) {
+                message.warning(`所选素材中有 ${unconsented.length} 条人像未确认肖像授权，请先逐条编辑确认后再上架`);
+                return;
+            }
+        }
         try {
             const result = await batchAdminStudioModels(ids, action);
             message.success(`${{ enable: "已上架", disable: "已下架", delete: "已删除" }[action]} ${result.affected} 条`);
@@ -326,7 +347,7 @@ export default function StudioModelsPage() {
     const pageIds = items.map((item) => item.id);
     const allSelected = pageIds.length > 0 && pageIds.every((id) => selected.includes(id));
     const toggle = (id: string) => setSelected((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
-    const filtered = Boolean(query || category || status !== "all");
+    const filtered = Boolean(query || category || gender !== "all" || status !== "all");
     // 当前分类被删空后仍留在筛选条里标 0，免得选中项凭空消失。
     const categoryCounts = data?.categoryCounts ?? [];
     const chips = category && !categoryCounts.some((item) => item.name === category) ? [...categoryCounts, { name: category, count: 0 }] : categoryCounts;
@@ -335,13 +356,14 @@ export default function StudioModelsPage() {
             setSearch("");
             setQuery("");
             setCategory("");
+            setGender("all");
             setStatus("all");
         });
 
     return (
         <AdminPageFrame
             title="电商模特库"
-            description="生图台出模特图时可选的模特人脸、全身模特、姿势和模特样式；上架后生图台用户可见，人脸和全身模特须确认肖像授权"
+            description="维护生图台、视频创作与自由画布共用的模特人脸、全身模特、姿势与造型素材；人像须确认肖像授权后方可上架。"
             scroll
             actions={
                 <>
@@ -380,6 +402,9 @@ export default function StudioModelsPage() {
                         }))}
                     />
                     <AdminSearchInput className="studio-models-search" allowClear prefix={<Search className="size-3.5" aria-hidden />} placeholder="搜索名称、分类、标签或描述" value={search} onValueChange={setSearch} />
+                    {studioModelPortrait(kind) || kind === "style" ? (
+                        <AdminSelect<GenderFilter> ariaLabel="按性别筛选" className="studio-models-status" value={gender} options={GENDER_FILTER_OPTIONS} onChange={(value) => changeView(() => setGender(value))} />
+                    ) : null}
                     <AdminSelect<StatusFilter> ariaLabel="上架状态" className="studio-models-status" value={status} options={STATUS_OPTIONS} onChange={(value) => changeView(() => setStatus(value))} />
                 </div>
                 {chips.length ? (
@@ -468,7 +493,13 @@ export default function StudioModelsPage() {
                                               </span>
                                           ) : null}
                                           <div className="studio-model-actions">
-                                              <AdminSwitch size="sm" aria-label={item.enabled ? `下架 ${item.name}` : `上架 ${item.name}`} checked={item.enabled} onChange={(enabled) => void runBatch([item.id], enabled ? "enable" : "disable")} />
+                                              {studioModelPortrait(item.kind) && !item.consent && !item.enabled ? (
+                                                  <AdminTooltip title="请先点击编辑并确认肖像使用授权后再上架">
+                                                      <AdminSwitch size="sm" aria-label={`上架 ${item.name}`} checked={false} disabled />
+                                                  </AdminTooltip>
+                                              ) : (
+                                                  <AdminSwitch size="sm" aria-label={item.enabled ? `下架 ${item.name}` : `上架 ${item.name}`} checked={item.enabled} onChange={(enabled) => void runBatch([item.id], enabled ? "enable" : "disable")} />
+                                              )}
                                               <AdminStatusBadge label={state.label} tone={state.tone} />
                                               <span className="studio-model-tools">
                                                   <AdminIconButton icon={Pencil} aria-label={`修改 ${item.name}`} title="修改" onClick={() => setEditor({ mode: "edit", item })} />

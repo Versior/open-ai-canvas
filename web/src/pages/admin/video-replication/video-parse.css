@@ -28,7 +28,30 @@
 .admin-video-parse-actions {
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
     gap: 8px;
+}
+
+.admin-video-parse-summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 14px;
+    padding: 6px 12px;
+    border: 1px solid var(--admin-border);
+    border-radius: var(--admin-radius);
+    background: var(--admin-surface);
+    color: var(--admin-text-muted);
+    font-size: 12px;
+}
+
+.admin-video-parse-summary strong {
+    color: var(--admin-text);
+    font-weight: 600;
+}
+
+.admin-video-parse-summary .is-warning strong {
+    color: var(--admin-status-warning);
 }
 
 .admin-video-parse-paused {

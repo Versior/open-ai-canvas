@@ -149,7 +149,7 @@ const adminNavigation: AdminNavigationGroup[] = [
         key: "ecommerce-studio",
         label: "电商生图台",
         items: [
-            { path: "/admin/settings/ecommerce", keywords: "电商 生图台 商品档案 套图 模板", label: "商品档案与套图", shortLabel: "商品档案", icon: <Package className="size-4" /> },
+            { path: "/admin/settings/ecommerce", keywords: "电商 生图台 商品档案 套图 模板 策划 提示词", label: "商品档案与套图", shortLabel: "商品档案", icon: <Package className="size-4" /> },
             { path: "/admin/settings/studio-models", keywords: "电商 模特库 人物", label: "电商模特库", shortLabel: "模特库", icon: <UserRound className="size-4" /> },
         ],
     },
@@ -179,10 +179,7 @@ const adminNavigation: AdminNavigationGroup[] = [
     {
         key: "interior",
         label: "室内设计",
-        items: [
-            { path: "/admin/interior", label: "室内设计管理", shortLabel: "室内", icon: <Sofa className="size-4" /> },
-            { path: "/admin/interior/knowledge", label: "室内知识库", shortLabel: "知识", icon: <Database className="size-4" /> },
-        ],
+        items: [{ path: "/admin/interior", keywords: "室内 设计 装修 效果图 风格 空间 知识库 出图方式", label: "室内设计管理", shortLabel: "室内", icon: <Sofa className="size-4" /> }],
     },
     {
         key: "packaging",

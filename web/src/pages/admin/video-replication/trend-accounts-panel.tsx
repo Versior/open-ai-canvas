@@ -95,7 +95,7 @@ export function TrendAccountsPanel({ active, source: requested, onSourceChange }
             <div className="admin-vr-trend-intro">
                 <div>
                     <h2>平台账号与选题</h2>
-                    <p>管理员统一连接和同步，用户端只展示选题。确认预览内容后开启前台展示。</p>
+                    <p>管理员统一连接和同步，用户端只展示选题。百度与 B 站公开热榜由前台自动拉取，无需配置账号。</p>
                 </div>
                 <Button size="small" icon={<RefreshCw size={14} />} loading={query.isFetching} disabled={busy} onClick={() => void query.refetch()}>
                     刷新状态
@@ -125,6 +125,7 @@ export function TrendAccountsPanel({ active, source: requested, onSourceChange }
                         <span>前台展示</span>
                         <Switch aria-label="前台展示" checked={item?.enabled ?? false} disabled={busy || !item || (!item.configured && !item.enabled)} onChange={(next) => void run((signal) => setAdminVideoTrendVisibility(source, next, signal))} />
                     </div>
+                    {item?.expiresAt ? <p className="admin-vr-muted">授权到期：{new Date(item.expiresAt).toLocaleString("zh-CN", { hour12: false })}</p> : null}
                     {source !== "douhot" ? (
                         <>
                             <Button icon={<LogIn size={15} />} disabled={busy || !item?.oauthAvailable} onClick={() => void run((signal) => authorizeAdminVideoTrends(source, signal), true)}>
@@ -133,7 +134,10 @@ export function TrendAccountsPanel({ active, source: requested, onSourceChange }
                             {!item?.oauthAvailable && item ? (
                                 <details className="admin-vr-trend-help">
                                     <summary>应用尚未配置</summary>
-                                    <p>请在服务器配置本平台已获批应用和本站HTTPS回调地址。账号登录完成后，授权回调本后台，服务器保存并刷新令牌。</p>
+                                    <p>
+                                        请在服务器配置 <code>{source === "qianchuan" ? "CANVAS_QIANCHUAN_APP_ID" : "CANVAS_OCEANENGINE_APP_ID"}</code>、<code>{source === "qianchuan" ? "CANVAS_QIANCHUAN_APP_SECRET" : "CANVAS_OCEANENGINE_APP_SECRET"}</code>{" "}
+                                        与 <code>CANVAS_PUBLIC_BASE_URL</code>（HTTPS 回调地址）。
+                                    </p>
                                 </details>
                             ) : null}
                         </>

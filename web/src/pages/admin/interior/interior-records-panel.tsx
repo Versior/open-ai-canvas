@@ -4,7 +4,7 @@ import { RefreshCw, Search } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AdminSearchInput } from "@/pages/admin/components/admin-search-input";
 import { AdminDataTable, AdminStatusBadge, AdminTableEmpty, PaginationBar } from "@/pages/admin/components/admin-ui";
-import { listAdminInteriorGenerations, listAdminInteriorModes, type AdminInteriorGeneration, type AdminInteriorGenerationPage } from "@/services/api/interior";
+import { listAdminInteriorGenerations, listAdminInteriorModes, type AdminInteriorGeneration, type AdminInteriorGenerationPage, type InteriorMode } from "@/services/api/interior";
 import { adminUserLabel } from "@/services/api/video-replication-admin";
 import { formatInteriorTime, INTERIOR_STATUS_FILTERS, INTERIOR_SURFACE_LABELS, InteriorAdminThumb, interiorInProgress, interiorModelLabel, interiorStatusMeta } from "./interior-admin-shared";
 import { InteriorGenerationDrawer } from "./interior-generation-drawer";
@@ -20,6 +20,7 @@ export function InteriorRecordsPanel({ active, recordId, onOpenRecord }: { activ
     const [status, setStatus] = useState("all");
     const [mode, setMode] = useState("all");
     const [modeOptions, setModeOptions] = useState([{ value: "all", label: "全部出图方式" }]);
+    const [modes, setModes] = useState<InteriorMode[]>([]);
     const [keyword, setKeyword] = useState("");
     const [appliedKeyword, setAppliedKeyword] = useState("");
     const [page, setPage] = useState(1);
@@ -33,7 +34,10 @@ export function InteriorRecordsPanel({ active, recordId, onOpenRecord }: { activ
     useEffect(() => {
         // 出图方式的名称只用来做筛选项；读不到时只剩「全部」，不影响列表。
         void listAdminInteriorModes()
-            .then((modes) => setModeOptions([{ value: "all", label: "全部出图方式" }, ...modes.map((item) => ({ value: item.key, label: item.name }))]))
+            .then((items) => {
+                setModes(items);
+                setModeOptions([{ value: "all", label: "全部出图方式" }, ...items.map((item) => ({ value: item.key, label: item.name }))]);
+            })
             .catch(() => undefined);
     }, []);
     useEffect(() => {
@@ -208,7 +212,7 @@ export function InteriorRecordsPanel({ active, recordId, onOpenRecord }: { activ
                 table={{ rowKey: "id", loading, pagination: false, columns, dataSource: records, scroll: { x: 1100 } }}
                 empty={filtered ? <AdminTableEmpty filtered /> : <AdminTableEmpty title="还没有出图记录" description="用户在「室内设计」里出图后，记录会出现在这里。" />}
             />
-            <InteriorGenerationDrawer id={recordId} onClose={() => onOpenRecord("")} />
+            <InteriorGenerationDrawer id={recordId} modes={modes} onClose={() => onOpenRecord("")} />
         </div>
     );
 }

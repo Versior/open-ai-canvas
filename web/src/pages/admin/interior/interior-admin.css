@@ -9,6 +9,99 @@
     max-width: 640px;
 }
 
+.itd-admin-panel.is-settings {
+    max-width: 960px;
+}
+
+.itd-admin-form-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.itd-admin-name-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.itd-admin-presets-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.itd-admin-params-section {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-top: 8px;
+    border-top: 1px solid var(--admin-divider);
+}
+
+.itd-admin-params-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.itd-admin-params-head > div {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.itd-admin-param-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.itd-admin-param-card {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px;
+    border: 1px solid var(--admin-border);
+    border-radius: var(--admin-radius);
+    background: var(--admin-surface-2);
+}
+
+.itd-admin-param-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 8px;
+}
+
+.itd-admin-inline-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--admin-text-secondary);
+    white-space: nowrap;
+}
+
+.itd-admin-param-options {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-left: 8px;
+    border-left: 2px solid var(--admin-border-strong);
+}
+
+.itd-admin-param-option {
+    display: grid;
+    grid-template-columns: minmax(0, 120px) minmax(0, 140px) minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 6px;
+}
+
 .itd-admin-toolbar {
     display: flex;
     flex-wrap: wrap;
