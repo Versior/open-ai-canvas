@@ -7,6 +7,7 @@ test("the builtin skill catalog references images shipped by the web application
     for (const [skillId, cover] of Object.entries(covers)) {
         const image = await readFile(new URL(`../public${cover}`, import.meta.url));
         expect(image.length, skillId).toBeGreaterThan(12);
+        if (cover.startsWith("/skill-guide-covers/")) expect(image.length, skillId).toBeLessThanOrEqual(48 * 1024);
         if (cover.endsWith(".webp")) {
             expect(image.toString("ascii", 0, 4), skillId).toBe("RIFF");
             expect(image.toString("ascii", 8, 12), skillId).toBe("WEBP");

@@ -104,6 +104,61 @@ func TestImportChannelModelsPersistsReusedTierAndPreservesExistingModel(t *testi
 	}
 }
 
+func TestImportImageModelsOnlyReuseCompatiblePriceSelectors(t *testing.T) {
+	for _, quality := range []string{"studio", "high"} {
+		t.Run(quality, func(t *testing.T) {
+			t.Setenv("CANVAS_ALLOWED_PRIVATE_UPSTREAM_HOSTS", "127.0.0.1")
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"data":[{"id":"studio-image-1"},{"id":"studio-image-2"},{"id":"gemini-2.5-flash"}]}`))
+			}))
+			defer upstream.Close()
+			svc, db := newChannelModelTestService(t)
+			admin := &model.User{ID: "admin", Role: model.UserRoleAdmin}
+			channel := model.ModelChannel{ID: "image-import", UserID: admin.ID, Scope: model.ChannelScopeSystem, Name: "Test", BaseURL: upstream.URL + "/v1", APIKey: "synthetic-test-key", APIFormat: "openai", ModelsJSON: `[]`}
+			if err := db.Create(&channel).Error; err != nil {
+				t.Fatal(err)
+			}
+			const oldKey, newKey = "studio-image-1", "studio-image-2"
+			protocol := string(model.ChannelInterfaceOpenAIImage)
+			config := DefaultModelCapabilityConfigForModel(protocol, oldKey)
+			config.Image.Parameters = nil
+			config.Image.Quality = ImageQualityConfig{Supported: true, Values: []string{quality}, Default: quality}
+			source, err := svc.SaveAdminChannelModel(admin, channel.ID, "", ChannelModelRequest{
+				ModelKey: oldKey, Capability: "image", Protocol: protocol, CapabilityConfig: config,
+				PriceTiers: []ChannelModelPriceTierRequest{{Selector: map[string]string{"quality": quality}, BillingMode: "fixed_request", UnitPriceMicrocredits: 321, PriceConfigured: true}},
+			})
+			if err != nil || len(source.PriceTiers) != 1 {
+				t.Fatalf("save valid source tier: %v", err)
+			}
+			result, err := svc.ImportAdminChannelModels(t.Context(), admin, channel.ID, []string{oldKey, newKey, "gemini-2.5-flash"})
+			if err != nil || result.Added != 2 {
+				t.Fatalf("import should add both new models: %+v, %v", result, err)
+			}
+			imported, err := svc.repo.ChannelModelByKeyIncludingDisabled(channel.ID, newKey)
+			if err != nil {
+				t.Fatal(err)
+			}
+			imported, err = svc.repo.ChannelModelByID(channel.ID, imported.ID)
+			if err != nil || imported.Enabled || imported.Capability != "image" || len(imported.PriceTiers) != 1 {
+				t.Fatalf("expected a disabled image model with one price tier: %+v, %v", imported, err)
+			}
+			tier := imported.PriceTiers[0]
+			if quality == "high" {
+				if !imported.PriceConfigured || !tier.PriceConfigured || tier.Selector["quality"] != quality || tier.UnitPriceMicrocredits != 321 {
+					t.Fatalf("compatible price was not retained: %+v", tier)
+				}
+			} else if imported.PriceConfigured || tier.PriceConfigured || len(tier.Selector) != 0 || tier.UnitPriceMicrocredits != 0 {
+				t.Fatalf("incompatible price must not be carried over: %+v", tier)
+			}
+			original, err := svc.repo.ChannelModelByID(channel.ID, source.ID)
+			if err != nil || len(original.PriceTiers) != 1 || original.PriceTiers[0].ID != source.PriceTiers[0].ID || original.PriceTiers[0].Selector["quality"] != quality || original.PriceTiers[0].UnitPriceMicrocredits != 321 {
+				t.Fatalf("source tier changed: %+v, %v", original, err)
+			}
+		})
+	}
+}
+
 func TestNewChannelModelIdentityIndependentOfExplicitCapabilities(t *testing.T) {
 	svc, _ := newChannelModelTestService(t)
 	channel := &model.ModelChannel{APIFormat: "openai"}

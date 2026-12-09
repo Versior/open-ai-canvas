@@ -51,6 +51,10 @@ export function AuthSessionHydrator({ children }: { children: ReactNode }) {
                     message: payload.user ? "认证会话已恢复" : "匿名会话已确认",
                     durationMs: performance.now() - startedAt,
                 });
+                const initialPath = window.location.pathname;
+                const warmCreate = payload.user && (initialPath === "/" || /^\/create\/?$/.test(initialPath));
+                // 已确认登录的创作首屏可并行下载页面代码；渲染仍等账号数据按原顺序恢复。
+                if (warmCreate) preloadWorkspaceRoute(initialPath);
                 // 账号数据、画布和素材持久化只属于已登录工作区，登录页不下载这些模块。
                 const { applyUserSession } = await import("@/lib/user-session");
                 if (!isCurrent()) return;
@@ -64,7 +68,7 @@ export function AuthSessionHydrator({ children }: { children: ReactNode }) {
                     message: payload.user ? "登录工作区已解除启动阻塞" : "匿名页面已解除启动阻塞",
                     durationMs: performance.now() - startedAt,
                 });
-                if (payload.user) preloadWorkspaceRoute(window.location.pathname);
+                if (payload.user && (!warmCreate || window.location.pathname !== initialPath)) preloadWorkspaceRoute(window.location.pathname);
             } catch (error) {
                 if (isCurrent() && !(error instanceof DOMException && error.name === "AbortError")) {
                     const failure = error instanceof PageResourceError ? error : phase;

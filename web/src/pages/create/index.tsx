@@ -195,8 +195,10 @@ export default function CreatePage() {
     const location = useLocation();
     const [openingCanvas, setOpeningCanvas] = useState(false);
     const openingCanvasRef = useRef(false);
-    const brandName = useAppearanceStore((state) => state.appearance.brandName);
     const themeHomeHeading = useThemePack()?.copy?.homeHeading;
+    const configuredBrandName = useAppearanceStore((state) => state.appearance.brandName);
+    // 首页主标题展示短品牌名；SEO 长标题仅用于 document.title，不直接铺满创作舞台。
+    const brandName = /[|｜·•—–]/.test(configuredBrandName) ? configuredBrandName.split(/[|｜·•—–]/, 1)[0].trim() || "STAGE" : configuredBrandName;
     const config = useEffectiveConfig();
     const composerPreferencesHydrated = useCreationPreferencesStore((state) => state.hydrated);
     const rememberMode = useCreationPreferencesStore((state) => state.rememberMode);

@@ -620,26 +620,84 @@ html:not(.dark) .creation-brand-sheen {
 .creation-composer-stage .thinking-level-slider .thinking-level-rail {
     background: color-mix(in srgb, var(--user-ink) 12%, transparent);
 }
-/* 极简高定单行快捷动作带（取代臃肿多格杂烩 Bento） */
 .creation-quick-bar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--space-3, 12px);
+    margin-top: var(--space-4, 16px);
+}
+.creation-quick-group {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    justify-content: center;
-    gap: 8px 10px;
-    margin-top: 16px;
-}
-.creation-quick-group {
-    display: inline-flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: center;
     gap: 7px;
 }
-.creation-quick-sep {
-    width: 1px;
-    height: 16px;
-    background: color-mix(in srgb, var(--user-ink) 14%, transparent);
+.creation-quick-skills {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--space-3, 12px);
+}
+.creation-quick-skill {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    overflow: hidden;
+    padding: 0;
+    border: 1px solid color-mix(in srgb, var(--user-ink) 12%, transparent);
+    border-radius: var(--r-lg, 12px);
+    background: var(--user-surface);
+    color: var(--user-ink);
+    text-align: left;
+    cursor: pointer;
+}
+.creation-quick-skill:hover {
+    border-color: color-mix(in srgb, var(--user-ink) 30%, transparent);
+}
+.creation-quick-skill:focus-visible,
+.creation-quick-link:focus-visible {
+    outline: 2px solid var(--user-accent);
+    outline-offset: 2px;
+}
+.creation-quick-skill-cover {
+    display: block;
+    width: 100%;
+    overflow: hidden;
+    aspect-ratio: 16 / 9;
+    background: var(--user-surface-muted);
+}
+.creation-quick-skill-cover img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+.creation-quick-skill-caption {
+    display: flex;
+    width: 100%;
+    min-height: 36px;
+    flex: 1;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2, 8px);
+    padding: 6px 10px;
+    font-size: var(--fs-caption, 13px);
+    font-weight: 600;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+}
+.creation-quick-skill-caption svg {
+    flex: none;
+    color: var(--user-ink-soft);
+}
+@media (prefers-reduced-motion: no-preference) {
+    .creation-quick-skill-cover img {
+        transition: transform 220ms ease;
+    }
+    .creation-quick-skill:hover .creation-quick-skill-cover img {
+        transform: scale(1.035);
+    }
 }
 .creation-quick-pill {
     display: inline-flex;
@@ -713,6 +771,12 @@ html:not(.dark) .creation-brand-sheen {
     color: var(--user-ink);
     font-weight: 560;
 }
+.creation-quick-pill.is-recent {
+    max-width: 100%;
+}
+.creation-quick-pill.is-recent > svg {
+    flex: none;
+}
 .creation-quick-pill.is-recent span {
     max-width: 160px;
     overflow: hidden;
@@ -721,10 +785,11 @@ html:not(.dark) .creation-brand-sheen {
 .creation-quick-link {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-    height: 34px;
-    padding: 0 8px;
-    color: var(--user-ink-soft);
+    justify-self: end;
+    gap: 6px;
+    min-height: 36px;
+    padding: 0 4px;
+    color: var(--user-ink-muted);
     font-size: 12px;
     font-weight: 500;
     text-decoration: none;
@@ -733,9 +798,9 @@ html:not(.dark) .creation-brand-sheen {
 .creation-quick-link:hover {
     color: var(--user-ink);
 }
-@media (max-width: 720px) {
-    .creation-quick-sep {
-        display: none;
+@media (max-width: 780px) {
+    .creation-quick-skills {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 }
 .creation-history-entry {

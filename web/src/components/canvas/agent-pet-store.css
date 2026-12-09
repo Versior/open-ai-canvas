@@ -532,88 +532,201 @@
     margin-top: 2px;
 }
 
-/* ---------- 右键菜单 ---------- */
+/* ---------- 右键菜单（精雕现代玻璃弹出面板） ---------- */
+.agent-pet-menu-popover {
+    padding: 8px;
+    border: 1px solid var(--toolbar-border, color-mix(in srgb, var(--foreground) 10%, transparent));
+    border-radius: 16px;
+    box-shadow:
+        0 18px 44px rgba(15, 23, 42, 0.14),
+        0 2px 6px rgba(15, 23, 42, 0.06);
+    backdrop-filter: blur(22px) saturate(160%);
+}
+
+.dark .agent-pet-menu-popover {
+    box-shadow:
+        0 22px 52px rgba(0, 0, 0, 0.56),
+        0 2px 8px rgba(0, 0, 0, 0.3);
+}
+
 .agent-pet-menu-hero {
     display: flex;
-    align-items: flex-end;
+    align-items: center;
     gap: 10px;
-    min-height: 84px;
-    margin-bottom: 6px;
-    padding: 10px 12px 10px 8px;
-    border-radius: var(--r-md);
+    margin-bottom: 8px;
+    padding: 8px 10px;
+    border-radius: 12px;
+    border: 1px solid color-mix(in srgb, var(--foreground) 6%, transparent);
+    background: color-mix(in srgb, var(--foreground) 3%, transparent);
 }
+
+.agent-pet-menu-hero.is-default {
+    min-height: 60px;
+}
+
+.agent-pet-menu-avatar {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    flex-shrink: 0;
+    overflow: hidden;
+    border-radius: 12px;
+    border: 1px solid color-mix(in srgb, var(--foreground) 8%, transparent);
+    background: color-mix(in srgb, var(--background) 85%, transparent);
+}
+
+.agent-pet-menu-avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    transform: scale(1.08);
+}
+
+.agent-pet-menu-pill {
+    display: inline-flex;
+    align-items: center;
+    height: 18px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--foreground) 7%, transparent);
+    color: var(--pet-muted);
+    font-size: 10px;
+    font-weight: 500;
+    flex-shrink: 0;
+}
+
 .agent-pet-menu-quote {
     display: -webkit-box;
     overflow: hidden;
     color: color-mix(in srgb, var(--pet-tone) 70%, var(--pet-ink));
-    font-size: var(--fs-label);
+    font-size: 11px;
     line-height: 16px;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
 }
 
-.agent-pet-menu-tiles {
+.agent-pet-menu-actions {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 6px;
-    padding: 2px 2px 4px;
-}
-.agent-pet-menu-tile {
-    display: flex;
-    min-width: 0;
-    align-items: center;
-    gap: 8px;
-    min-height: 44px;
-    padding: 6px 10px;
-    border-radius: var(--r-md);
-    background: var(--menu-hover);
-    color: var(--pet-ink);
-    font-size: var(--fs-ui);
-    font-weight: 600;
-    text-align: left;
-    outline: none;
-    transition:
-        background-color 0.15s ease,
-        transform 0.15s ease;
-}
-.agent-pet-menu-tile:enabled:hover {
-    background: color-mix(in srgb, var(--pet-tone, var(--pet-accent)) 16%, var(--menu-hover));
-}
-.agent-pet-menu-tile:enabled:active {
-    transform: scale(0.98);
-}
-.agent-pet-menu-tile:disabled {
-    cursor: not-allowed;
-    opacity: 0.4;
-}
-.agent-pet-menu-tile:focus-visible {
-    box-shadow: 0 0 0 2px var(--tw-ring-color);
-}
-.agent-pet-menu-tile svg {
-    width: 16px;
-    height: 16px;
-    flex-shrink: 0;
-    stroke-width: 1.9;
-    color: color-mix(in srgb, var(--pet-tone, var(--pet-accent)) 70%, var(--pet-ink));
-}
-.agent-pet-menu-tile small {
-    display: block;
-    overflow: hidden;
-    color: var(--pet-muted);
-    font-size: var(--fs-label);
-    font-weight: 400;
-    white-space: nowrap;
-    text-overflow: ellipsis;
+    margin-bottom: 4px;
 }
 
-/* 大小：分段控件，选中项浮起；示意图是当前形象按比例缩小，未选中的去色变淡。 */
+.agent-pet-menu-actions.is-cols-1 {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.agent-pet-menu-actions.is-cols-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.agent-pet-menu-actions.is-cols-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.agent-pet-menu-action {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-width: 0;
+    padding: 9px 6px;
+    border: 1px solid color-mix(in srgb, var(--foreground) 6%, transparent);
+    border-radius: 11px;
+    background: color-mix(in srgb, var(--foreground) 3%, transparent);
+    color: var(--pet-ink);
+    font-size: 11px;
+    font-weight: 500;
+    cursor: pointer;
+    outline: none;
+    transition:
+        background-color 0.14s ease,
+        border-color 0.14s ease,
+        transform 0.12s ease;
+}
+
+.agent-pet-menu-action:enabled:hover {
+    background: var(--menu-hover);
+    border-color: color-mix(in srgb, var(--foreground) 12%, transparent);
+}
+
+.agent-pet-menu-action:enabled:active {
+    transform: scale(0.97);
+}
+
+.agent-pet-menu-action:disabled {
+    cursor: not-allowed;
+    opacity: 0.42;
+}
+
+.agent-pet-menu-action:focus-visible {
+    box-shadow: 0 0 0 2px var(--tw-ring-color);
+}
+
+.agent-pet-menu-action-icon {
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--background) 85%, transparent);
+    color: var(--pet-ink);
+}
+
+.agent-pet-menu-action-icon svg {
+    width: 14px;
+    height: 14px;
+    stroke-width: 1.8;
+}
+
+.agent-pet-section-label {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 4px 6px;
+    color: var(--pet-muted);
+    font-size: 11px;
+    font-weight: 500;
+}
+
+.agent-pet-toggle-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 6px;
+    padding: 6px 8px;
+    border-radius: 10px;
+    cursor: pointer;
+    transition: background-color 0.14s ease;
+}
+
+.agent-pet-toggle-row:hover {
+    background: var(--menu-hover);
+}
+
+.agent-pet-toggle-title {
+    display: block;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 16px;
+}
+
+.agent-pet-toggle-sub {
+    display: block;
+    font-size: 11px;
+    color: var(--pet-muted);
+    line-height: 15px;
+}
+
+/* 大小：分段控件，选中项浮起。 */
 .agent-pet-menu-segmented {
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 2px;
     padding: 3px;
-    border-radius: var(--r-md);
-    background: var(--menu-hover);
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--foreground) 4%, transparent);
 }
 .agent-pet-menu-segmented button {
     display: flex;
@@ -621,18 +734,18 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 3px;
-    height: 42px;
-    padding: 4px 0;
-    border-radius: calc(var(--r-md) - 2px);
+    gap: 1px;
+    height: 38px;
+    padding: 3px 0;
+    border-radius: 8px;
     color: var(--pet-muted);
-    font-size: var(--fs-label);
+    font-size: 11px;
     font-weight: 500;
     line-height: 14px;
     outline: none;
     transition:
-        background-color 0.15s ease,
-        color 0.15s ease;
+        background-color 0.14s ease,
+        color 0.14s ease;
 }
 .agent-pet-menu-segmented button:hover {
     color: var(--pet-ink);
@@ -640,60 +753,110 @@
 .agent-pet-menu-segmented button[aria-pressed="true"] {
     background: var(--pet-raised);
     color: var(--pet-ink);
-    font-weight: 650;
-    box-shadow: 0 1px 3px color-mix(in srgb, var(--pet-ink) 18%, transparent);
+    font-weight: 600;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.1);
 }
 .agent-pet-menu-segmented button:focus-visible {
     box-shadow: 0 0 0 2px var(--tw-ring-color);
 }
 .agent-pet-menu-segmented small {
     color: var(--pet-muted);
-    font-size: var(--fs-label);
+    font-size: 10px;
     font-weight: 400;
 }
-.agent-pet-skin-heading {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 4px 8px 8px;
-    color: var(--pet-muted);
-    font-size: var(--fs-label);
-}
-.agent-pet-skin-heading svg {
-    width: 14px;
-    height: 14px;
-}
+
 .agent-pet-skin-grid {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 4px;
-    padding: 0 4px 8px;
+    gap: 5px;
+    padding-bottom: 2px;
 }
 .agent-pet-skin-grid button {
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 5px;
-    min-height: 32px;
+    gap: 6px;
+    height: 30px;
+    padding: 0 6px;
     border: 1px solid transparent;
-    border-radius: var(--r-md);
-    font-size: var(--fs-label);
+    border-radius: 9px;
+    background: color-mix(in srgb, var(--foreground) 3%, transparent);
+    color: var(--pet-muted);
+    font-size: 11px;
+    font-weight: 500;
+    cursor: pointer;
+    transition:
+        background-color 0.14s ease,
+        border-color 0.14s ease,
+        color 0.14s ease;
 }
 .agent-pet-skin-grid i {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
+    width: 10px;
+    height: 10px;
+    border-radius: 999px;
+    border: 1px solid color-mix(in srgb, var(--foreground) 12%, transparent);
+    flex-shrink: 0;
 }
 .agent-pet-skin-grid button:hover {
     background: var(--menu-hover);
+    color: var(--pet-ink);
 }
 .agent-pet-skin-grid button[aria-pressed="true"] {
-    border-color: var(--pet-accent);
+    border-color: color-mix(in srgb, var(--foreground) 22%, transparent);
     background: var(--pet-raised);
+    color: var(--pet-ink);
+    font-weight: 600;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
 }
 .agent-pet-skin-grid button:focus-visible {
-    outline: 2px solid var(--pet-accent);
+    outline: 2px solid var(--tw-ring-color);
     outline-offset: 1px;
+}
+
+.agent-pet-menu-row {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    gap: 9px;
+    min-height: 34px;
+    padding: 6px 8px;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    text-align: left;
+    cursor: pointer;
+    outline: none;
+    transition: background-color 0.14s ease;
+}
+
+.agent-pet-menu-row:enabled:hover {
+    background: var(--menu-hover);
+}
+
+.agent-pet-menu-row:focus-visible {
+    box-shadow: 0 0 0 2px var(--tw-ring-color);
+}
+
+.agent-pet-menu-row:disabled {
+    cursor: not-allowed;
+    opacity: 0.4;
+}
+
+.agent-pet-menu-row-icon {
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 7px;
+    background: color-mix(in srgb, var(--foreground) 5%, transparent);
+    opacity: 0.8;
+    flex-shrink: 0;
+}
+
+.agent-pet-menu-row-icon svg {
+    width: 13px;
+    height: 13px;
+    stroke-width: 1.8;
 }
 
 /* 换形象：形象多时的搜索框。 */

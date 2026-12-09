@@ -500,6 +500,7 @@ export const koKR: DeepStringRecord<typeof zhCN> = {
     },
     welcome: {
         openFailed: "지금은 환영 페이지를 열 수 없습니다. 잠시 후 다시 시도하세요.",
+        hero: { headline: "아이디어의\n무대를 열다." },
         chapters: {
             opening: { label: "서막", subtitle: "하나의 이야기를 글에서 스크린으로.", description: "AI 영상과 숏드라마 창작을 위한 오픈소스 워크벤치." },
             story: { label: "이야기", title: "한 생각이 이야기가 됩니다." },
@@ -568,9 +569,9 @@ export const koKR: DeepStringRecord<typeof zhCN> = {
             },
         },
         showcases: {
-            video: { name: "영상 제작", detail: "상품과 인물 자료로 대본을 기획하거나 참고 영상을 장면별로 재제작하고 편집 및 비교 영상을 내보냅니다." },
-            studio: { name: "상품 이미지 스튜디오", detail: "상품 사진을 분석하고 대표 이미지와 상세 페이지를 기획하며 각 화면의 정보와 스타일을 확인합니다." },
-            interior: { name: "인테리어 디자인", detail: "공간 사진과 디자인 자료로 렌더링을 만들고 배치, 재질 및 3D 설계를 검토합니다." },
+            video: { name: "영상 제작", detail: "단편을 기획하거나 참고 영상의 장면을 재현하세요." },
+            studio: { name: "상품 이미지 스튜디오", detail: "상품 사진으로 대표 이미지, 연출 컷, 상세 페이지를 만드세요." },
+            interior: { name: "인테리어 디자인", detail: "공간 사진으로 리모델링 후 모습을 미리 보세요." },
             canvas: { name: "자유 캔버스", description: "영감을 이어 작품으로.", detail: "참고 자료를 정리하고 노드를 연결하고 결과를 비교하며, 자신의 흐름대로 창작을 이어 가세요." },
             create: { name: "즉시 창작", description: "한 문장에서 시작하세요.", detail: "모델과 참고 소재를 선택하고 대화하며 이미지와 동영상을 차근차근 완성합니다." },
             projects: { name: "프로젝트 워크벤치", description: "긴 이야기도 체계적으로.", detail: "챕터, 캐릭터, 콘티를 중심으로 제작을 정리하고 진행 중인 이야기로 언제든 돌아갈 수 있습니다." },
@@ -593,8 +594,8 @@ export const koKR: DeepStringRecord<typeof zhCN> = {
         nextChapter: "다음 막",
         chapterNav: "이야기 챕터",
         play: "애니메이션 재생",
-        pause: "애니메이션 일시 정지",
-        workbenchTitle: "상상을 펼칠 자리.",
+        pause: "브랜드 영상 일시 정지",
+        workbenchTitle: "창작 작업실",
         workbenchPreview: "워크벤치 미리 보기",
         enterShowcase: "{{name}} 열기",
         showcaseAlt: "{{brand}} {{name}} 화면",

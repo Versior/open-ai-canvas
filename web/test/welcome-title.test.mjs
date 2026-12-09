@@ -29,27 +29,3 @@ test("welcome entry loads configured appearance", async () => {
     assert.equal(calls, 1, "welcome entry must bootstrap appearance");
     assert.deepEqual(imports, ["./welcome-application"]);
 });
-
-test("welcome effects preserve configured SEO title", () => {
-    const page = source("../src/pages/welcome/index.tsx");
-    // Run the actual mount effects with inert motion/scroll listeners.
-    const effects = [...page.matchAll(/useEffect\(\(\) => \{([\s\S]*?)\n    \}, \[([^\]]*)\]\);/g)].filter((match) => match[2] === "");
-    assert.ok(effects.length > 0);
-    for (const title of ["Custom SEO Title", "Custom Site Name"]) {
-        const document = { title, addEventListener() {}, removeEventListener() {} };
-        for (const [, body] of effects) {
-            vm.runInNewContext(`(() => {${body}\n})()`, {
-                document,
-                window: { matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }), addEventListener() {}, removeEventListener() {} },
-                storyRef: { current: null },
-                pageRef: { current: null },
-                dialogRef: { current: null },
-                restorePickerFocus: { current: false },
-                setReduced() {},
-                setLook() {},
-                getWelcomeLook() {},
-            });
-        }
-        assert.equal(document.title, title, "welcome must preserve appearance metadata title");
-    }
-});

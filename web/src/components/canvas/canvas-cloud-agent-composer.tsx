@@ -234,7 +234,6 @@ export function AgentChatComposer({
     blockReason,
     onLongTextPaste,
     left,
-    character,
     submitAccessory,
     tray,
     footer,
@@ -283,7 +282,6 @@ export function AgentChatComposer({
     /** 粘贴了很长的文字：文字照常粘贴，由调用方决定是否建议转成画布文本节点。 */
     onLongTextPaste?: (text: string) => void;
     left?: ReactNode;
-    character?: ReactNode;
     submitAccessory?: ReactNode;
     /** 输入区底部的附加内容（例如连接器条）。 */
     footer?: ReactNode;
@@ -505,39 +503,34 @@ export function AgentChatComposer({
                     >
                         <span />
                     </button>
-                    {canvasSelection || character ? (
-                        <div className="agent-composer-status-row">
-                            {canvasSelection ? (
-                                <div className="agent-composer-canvas-selection">
-                                    <AgentContextChip
-                                        tone={!canvasSelection.count || canvasSelection.excluded ? "off" : "default"}
-                                        title="发送时会把选中的节点作为重点交给 Agent"
-                                        icon={<SquareDashedMousePointer className="size-3.5 shrink-0" aria-hidden="true" />}
-                                        actions={
-                                            canvasSelection.count > 0 ? (
-                                                <button
-                                                    type="button"
-                                                    className="agent-context-chip-action"
-                                                    aria-pressed={canvasSelection.excluded}
-                                                    aria-label={canvasSelection.excluded ? "这条消息带上选中的节点" : "这条消息不带选中的节点"}
-                                                    onClick={canvasSelection.onToggle}
-                                                >
-                                                    {canvasSelection.excluded ? "带上" : <X className="size-3" aria-hidden="true" />}
-                                                </button>
-                                            ) : null
-                                        }
-                                    >
-                                        {!canvasSelection.count
-                                            ? "未选中节点"
-                                            : canvasSelection.excluded
-                                              ? `这条不带选中的 ${canvasSelection.count} 个节点`
-                                              : canvasSelection.count > AGENT_FOCUS_NODE_LIMIT
-                                                ? `已选 ${canvasSelection.count} 个节点，前 ${AGENT_FOCUS_NODE_LIMIT} 个作为重点`
-                                                : `已选 ${canvasSelection.count} 个节点`}
-                                    </AgentContextChip>
-                                </div>
-                            ) : null}
-                            {character}
+                    {canvasSelection ? (
+                        <div className="agent-composer-canvas-selection">
+                            <AgentContextChip
+                                tone={!canvasSelection.count || canvasSelection.excluded ? "off" : "default"}
+                                title="发送时会把选中的节点作为重点交给 Agent"
+                                icon={<SquareDashedMousePointer className="size-3.5 shrink-0" aria-hidden="true" />}
+                                actions={
+                                    canvasSelection.count > 0 ? (
+                                        <button
+                                            type="button"
+                                            className="agent-context-chip-action"
+                                            aria-pressed={canvasSelection.excluded}
+                                            aria-label={canvasSelection.excluded ? "这条消息带上选中的节点" : "这条消息不带选中的节点"}
+                                            onClick={canvasSelection.onToggle}
+                                        >
+                                            {canvasSelection.excluded ? "带上" : <X className="size-3" aria-hidden="true" />}
+                                        </button>
+                                    ) : null
+                                }
+                            >
+                                {!canvasSelection.count
+                                    ? "未选中节点"
+                                    : canvasSelection.excluded
+                                      ? `这条不带选中的 ${canvasSelection.count} 个节点`
+                                      : canvasSelection.count > AGENT_FOCUS_NODE_LIMIT
+                                        ? `已选 ${canvasSelection.count} 个节点，前 ${AGENT_FOCUS_NODE_LIMIT} 个作为重点`
+                                        : `已选 ${canvasSelection.count} 个节点`}
+                            </AgentContextChip>
                         </div>
                     ) : null}
                     {contextBar ? <div className="agent-composer-context">{contextBar}</div> : null}

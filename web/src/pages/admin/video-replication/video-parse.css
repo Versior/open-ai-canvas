@@ -16,13 +16,18 @@
     align-self: flex-start;
 }
 
-/* 视图切换和接口列表的操作放同一行：操作只跟着「接口」视图出现。 */
+/* 视图切换和状态摘要整合为统一干净的控制台顶条。 */
 .admin-video-parse-head {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 8px 12px;
+    gap: 10px 14px;
+    padding: 10px 14px;
+    border: 1px solid var(--admin-border);
+    border-radius: 12px;
+    background: var(--admin-surface);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
 }
 
 .admin-video-parse-actions {
@@ -37,12 +42,12 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 6px 14px;
-    padding: 6px 12px;
-    border: 1px solid var(--admin-border);
-    border-radius: var(--admin-radius);
-    background: var(--admin-surface);
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--admin-surface-2);
     color: var(--admin-text-muted);
     font-size: 12px;
+    font-variant-numeric: tabular-nums;
 }
 
 .admin-video-parse-summary strong {

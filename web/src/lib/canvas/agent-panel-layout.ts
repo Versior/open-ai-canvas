@@ -2,8 +2,8 @@ export type AgentPanelLayout = { left: number; top: number; width: number; heigh
 export type AgentPanelViewport = { width: number; height: number };
 export type AgentPanelGesture = "move" | "north" | "west" | "northwest";
 
-// v2：默认窗口改为拉满顶栏下方的可用高度；v1 里每位用户都存过旧的 640px 窗口，换键让新默认生效。
-export const AGENT_PANEL_LAYOUT_KEY = "canvas:agent-panel-layout:v2";
+// v3：默认浮窗锚定右侧；换键让旧版本保存的居中坐标不再覆盖新默认位置。
+export const AGENT_PANEL_LAYOUT_KEY = "canvas:agent-panel-layout:v3";
 const MARGIN = 12;
 /** 避开页面顶栏，停靠和窄屏面板从顶栏下方开始。 */
 export const AGENT_PANEL_HEADROOM = 64;

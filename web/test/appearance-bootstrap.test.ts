@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { Window } from "happy-dom";
 
-import { appearanceLogoURL, applyAppearanceMetadata, normalizePublicAppearance } from "../src/stores/use-appearance-store";
+import { appearanceLogoURL, applyAppearanceMetadata, DEFAULT_PUBLIC_APPEARANCE, normalizePublicAppearance } from "../src/stores/use-appearance-store";
 import { composeDocumentTitle } from "../src/lib/document-title";
 import { useDocumentTitleStore } from "../src/stores/use-document-title-store";
 import { moduleGroupSource } from "./helpers/module-group-source";
@@ -9,14 +9,30 @@ import { moduleGroupSource } from "./helpers/module-group-source";
 test("initial HTML exposes crawlable default metadata before the public appearance is resolved", async () => {
     const [html, mainSource] = await Promise.all([Bun.file(new URL("../index.html", import.meta.url)).text(), Bun.file(new URL("../src/main.tsx", import.meta.url)).text()]);
 
-    expect(html).toContain("<title>影策</title>");
-    expect(html).toContain('<meta name="description" content="影策，面向 AI 影视与短剧创作的工作台。" />');
+    const { brandName, seoTitle, seoDescription } = DEFAULT_PUBLIC_APPEARANCE;
+    expect(html).toContain(`<title>${seoTitle}</title>`);
+    expect(html).toContain(`<meta name="description" content="${seoDescription}" />`);
+    expect(html).toContain(`<meta property="og:title" content="${seoTitle}" />`);
+    expect(html).toContain(`<meta property="og:site_name" content="${brandName}" />`);
+    expect(html).toContain(`<meta name="twitter:title" content="${seoTitle}" />`);
     expect(html).toContain('<meta name="robots" content="index,follow" />');
     expect(html).toContain('<link rel="canonical" href="/" vite-ignore />');
     expect(html).toContain('<link rel="sitemap" type="application/xml" href="/sitemap.xml" />');
     expect(mainSource).toContain("bootstrapAppearance()");
     expect(mainSource).toContain('import("./application")');
     expect(mainSource.indexOf("bootstrapAppearance()")).toBeLessThan(mainSource.indexOf('import("./application")'));
+});
+
+test("built-in brand media uses the project files while an admin's chosen media is preserved", () => {
+    const oldVideo = "https://example.com/old.mp4";
+    const oldPoster = "https://example.com/old.jpg";
+    const defaults = normalizePublicAppearance({ authVideoUrl: oldVideo, authVideoPosterUrl: oldPoster });
+    expect(defaults.authVideoUrl).toBe(DEFAULT_PUBLIC_APPEARANCE.authVideoUrl);
+    expect(defaults.authVideoPosterUrl).toBe(DEFAULT_PUBLIC_APPEARANCE.authVideoPosterUrl);
+
+    const custom = normalizePublicAppearance({ authVideoConfigured: true, authVideoPosterConfigured: true, authVideoUrl: "/api/public/appearance/assets/video?v=chosen", authVideoPosterUrl: "/api/public/appearance/assets/poster?v=chosen" });
+    expect(custom.authVideoUrl).toBe("/api/public/appearance/assets/video?v=chosen");
+    expect(custom.authVideoPosterUrl).toBe("/api/public/appearance/assets/poster?v=chosen");
 });
 
 test("a custom login video never falls back to the built-in poster", () => {
@@ -134,7 +150,7 @@ test("appearance management exposes light and dark logo uploads plus the frame s
     expect(pageSource).toContain("setLogoFrameEnabled(!checked)");
     expect(pageSource).not.toContain("<Checkbox");
     expect(pageSource).toContain("深浅模式 Logo 预览");
-    expect(pageSource).toContain("登录页视频自动播放");
+    expect(pageSource).toContain("品牌视频自动播放");
     expect(pageSource).toContain("authVideoAutoplay");
     expect(brandSource).toContain("useActiveTheme");
     expect(brandSource).toContain("data-logo-frame-enabled");

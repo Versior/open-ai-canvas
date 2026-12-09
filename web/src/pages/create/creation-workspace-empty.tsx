@@ -205,22 +205,24 @@ export function CreationEmptySuggest({ onStartPrompt, onOpenLibrary, onRequireLo
                     </button>
                 )}
             </div>
-            <span className="creation-quick-sep" aria-hidden="true" />
-            <div className="creation-quick-group">
+            {canUseSkills ? (
+                <Link to={workspacePath("/skills")} className="creation-quick-link">
+                    <span>更多技能</span>
+                    <ArrowRight size={14} aria-hidden="true" />
+                </Link>
+            ) : null}
+            <div className="creation-quick-skills">
                 {QUICK_SKILLS.map((skill) => (
-                    <button key={skill.title} type="button" className="creation-quick-pill is-media" onClick={() => onStartPrompt(skill.mode, skill.prompt)}>
-                        <span className="creation-quick-thumb" aria-hidden="true">
-                            <img src={skill.cover} alt="" loading="lazy" />
+                    <button key={skill.title} type="button" className="creation-quick-skill" onClick={() => onStartPrompt(skill.mode, skill.prompt)}>
+                        <span className="creation-quick-skill-cover">
+                            <img src={skill.cover} alt="" width={640} height={360} loading="lazy" decoding="async" />
                         </span>
-                        <span>{skill.title}</span>
+                        <span className="creation-quick-skill-caption">
+                            <span>{skill.title}</span>
+                            <ArrowRight size={14} aria-hidden="true" />
+                        </span>
                     </button>
                 ))}
-                {canUseSkills ? (
-                    <Link to={workspacePath("/skills")} className="creation-quick-link">
-                        <span>更多技能</span>
-                        <ArrowRight size={12} aria-hidden="true" />
-                    </Link>
-                ) : null}
             </div>
         </nav>
     );

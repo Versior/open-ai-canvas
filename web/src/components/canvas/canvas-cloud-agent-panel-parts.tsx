@@ -6,17 +6,18 @@
 import type { CanvasTheme } from "@/lib/canvas-theme";
 import { useAppearanceStore } from "@/stores/use-appearance-store";
 import { useEffectiveCanvasAppearance, usePersonalAppearancePreferences } from "@/stores/use-appearance-preferences-store";
-import { agentAvatarClipForState, agentAvatarStateForRunStatus, agentCopy, isAgentAvatarBundleManifest, type AgentAvatarBundleManifest } from "@/lib/canvas/agent-appearance";
+import { agentAvatarClipForState, agentAvatarStateForRunStatus, agentCopy } from "@/lib/canvas/agent-appearance";
+import { useAgentAvatarBundle } from "@/hooks/use-agent-avatar-bundle";
 import { type CSSProperties, type MouseEvent as ReactMouseEvent, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { usePopoverAnchorAlign } from "@/hooks/use-popover-anchor-align";
 import { useAgentLauncherPosition } from "./use-agent-launcher-position";
-import { resolveAgentLauncherAvatarHeight } from "@/lib/canvas/agent-launcher-position";
+import { AGENT_LAUNCHER_COMPACT_AVATAR_HEIGHT, resolveAgentLauncherAvatarHeight } from "@/lib/canvas/agent-launcher-position";
 import { matchPath, useLocation } from "react-router";
 import { workspacePagePath } from "@/lib/workspace-routes";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { cn } from "@/lib/utils";
 import { Live2DAvatar } from "./live2d-avatar";
-import { agentAvatarBundleFileURL, live2DModelURL } from "@/services/api/appearance";
+import { live2DModelURL } from "@/services/api/appearance";
 import { AgentAvatarVideo } from "@/components/canvas/agent-avatar-video";
 import { useThemePack } from "@/themes/use-theme-pack";
 import { AgentPetBubble } from "@/components/canvas/agent-pet-bubble";
@@ -27,10 +28,10 @@ import { useActiveAgentPet } from "@/hooks/use-active-agent-pet";
 import { useAgentPetChatter } from "@/hooks/use-agent-pet-chatter";
 import { useAgentAvatarMotion } from "@/hooks/use-agent-avatar-motion";
 import { AGENT_PET_ASPECT, agentPetLauncherHeight } from "@/lib/canvas/agent-pet";
-import { agentPetSpritesheetURL, type AgentPetRow } from "@/services/api/agent-pets";
+import { agentPetSpritesheetURL, type AgentPet, type AgentPetRow } from "@/services/api/agent-pets";
 import { useAgentPetPrefsStore } from "@/stores/use-agent-pet-prefs-store";
 import { AgentOrb, agentOrbStateForAvatar } from "@/components/ui/agent-orb";
-import { ArrowDown, Brain, Check, ChevronDown, Clapperboard, Download, Ellipsis, LoaderCircle, Maximize2, MessageSquarePlus, Minus, PanelRight, PictureInPicture2, Scaling, Settings2, ShieldCheck, X, Sparkles } from "lucide-react";
+import { ArrowDown, Brain, Check, ChevronDown, Clapperboard, Download, Ellipsis, LoaderCircle, Maximize2, MessageSquarePlus, Minimize2, PanelRight, PictureInPicture2, Scaling, Settings2, ShieldCheck, X } from "lucide-react";
 import { agentModifierShortcut } from "@/lib/canvas/agent-outbox";
 import { Button, Input, Popover } from "antd";
 import { CanvasAnchoredDropdown as Dropdown } from "./canvas-anchored-dropdown";
@@ -65,7 +66,7 @@ import type { ApprovalState } from "./canvas-cloud-agent-events";
 // props 都是基本值或稳定回调，memo 后面板输入、流式输出都不会带着它重渲染。
 export const AgentLauncher = memo(function AgentLauncher({
     theme,
-    statusColor,
+    statusColor: _statusColor,
     approvalPending,
     reducedMotion,
     status,
@@ -82,7 +83,6 @@ export const AgentLauncher = memo(function AgentLauncher({
 }) {
     const appearance = useEffectiveCanvasAppearance();
     const appearanceResolved = useAppearanceStore((state) => state.resolved);
-    const appearanceRevision = useAppearanceStore((state) => state.appearance.revision);
     const pack = useThemePack();
     const { avatar: avatarPreference } = usePersonalAppearancePreferences();
     const themeCapsule = avatarPreference === "site" && pack?.launcher?.defaultForm === "capsule" && appearance.avatarType === "bundle" && !appearance.avatarBundleResourceId && appearance.avatarAssetScope !== "personal";
@@ -113,30 +113,7 @@ export const AgentLauncher = memo(function AgentLauncher({
         setPetAction((current) => ({ id: (current?.id ?? 0) + 1, row }));
     };
     const assetScope = appearance.avatarAssetScope ?? "public";
-    const bundleManifestURL = appearance.avatarBundleResourceId ? agentAvatarBundleFileURL(appearance.avatarBundleResourceId, "avatar.json", assetScope, appearanceRevision) : "/doll/avatar.json";
-    const [bundleManifestState, setBundleManifestState] = useState<{ url: string; manifest: AgentAvatarBundleManifest | null } | null>(null);
-    useEffect(() => {
-        if (!bundleActive) {
-            setBundleManifestState(null);
-            return;
-        }
-        const controller = new AbortController();
-        void (async () => {
-            try {
-                const response = await fetch(bundleManifestURL, { credentials: "include", signal: controller.signal });
-                if (!response.ok) throw new Error(`无法读取 Agent 动画包（HTTP ${response.status}）`);
-                const manifest: unknown = await response.json();
-                if (!isAgentAvatarBundleManifest(manifest)) throw new Error("avatar.json 格式无效");
-                setBundleManifestState({ url: bundleManifestURL, manifest });
-            } catch {
-                if (!controller.signal.aborted) setBundleManifestState({ url: bundleManifestURL, manifest: null });
-            }
-        })();
-        return () => controller.abort();
-    }, [bundleActive, bundleManifestURL]);
-    const currentBundleManifestState = bundleManifestState?.url === bundleManifestURL ? bundleManifestState : null;
-    const bundleManifest = currentBundleManifestState?.manifest ?? null;
-    const bundleManifestLoading = bundleActive && currentBundleManifestState === null;
+    const { url: bundleManifestURL, fileUrl, manifest: bundleManifest, loading: bundleManifestLoading } = useAgentAvatarBundle(appearance, bundleActive);
     const [minimized, setCollapsed] = useState(readAgentLauncherCollapsed);
     const collapsed = !pet && minimized;
     const avatarMotion = useAgentAvatarMotion({
@@ -150,7 +127,7 @@ export const AgentLauncher = memo(function AgentLauncher({
     });
     const clip = avatarMotion.clip;
     const clipFile = bundleManifest?.clips[clip] || "";
-    const mediaURL = bundleActive && clipFile ? (appearance.avatarBundleResourceId ? agentAvatarBundleFileURL(appearance.avatarBundleResourceId, clipFile, assetScope, appearanceRevision) : `/doll/${encodeURIComponent(clipFile)}`) : "";
+    const mediaURL = bundleActive && clipFile ? fileUrl(clipFile) : "";
     const [mediaError, setMediaError] = useState(false);
     const [readyBundleURL, setReadyBundleURL] = useState("");
     useEffect(() => setMediaError(false), [mediaURL]);
@@ -181,20 +158,22 @@ export const AgentLauncher = memo(function AgentLauncher({
     const pathname = workspacePagePath(useLocation().pathname);
     const inCanvasEditor = Boolean(matchPath("/canvas/:id", pathname));
     // 正文距右边缘 20px，额外留出滚动条和拖动热区。
-    const capsule = themeCapsule && !inCanvasEditor && !collapsed && viewport.width >= 640;
-    const compactOrb = themeCapsule && !capsule;
+    const themedLauncher = themeCapsule && !pet && !petPending;
+    const capsule = themedLauncher && !inCanvasEditor && !collapsed && viewport.width >= 640;
+    const compactOrb = themedLauncher && !capsule;
     const capsuleText = `问${appearance.agentName}`;
     const minRight = matchPath("/admin/channels", pathname) ? 44 : 0;
     // 收起后只留小圆球入口：不加载 Live2D / 动画，也不挡画布。位置以右下角为锚点，收起展开不跳位。
     const keepsAvatarSize = largeAvatar && !collapsed;
-    const avatarHeight = pet ? agentPetLauncherHeight(petSize, appearance.avatarHeight, viewport, inCanvasEditor) : resolveAgentLauncherAvatarHeight(appearance.avatarHeight, aspectRatio, viewport, inCanvasEditor);
+    const preferredHeight = pet ? agentPetLauncherHeight(petSize, appearance.avatarHeight, viewport, inCanvasEditor) : resolveAgentLauncherAvatarHeight(appearance.avatarHeight, aspectRatio, viewport, inCanvasEditor);
+    const avatarHeight = inCanvasEditor ? Math.min(preferredHeight, AGENT_LAUNCHER_COMPACT_AVATAR_HEIGHT, AGENT_LAUNCHER_COMPACT_AVATAR_HEIGHT / aspectRatio) : preferredHeight;
     const height = collapsed ? AGENT_LAUNCHER_COLLAPSED_SIZE : keepsAvatarSize ? avatarHeight : 76;
     const width = collapsed ? AGENT_LAUNCHER_COLLAPSED_SIZE : keepsAvatarSize ? Math.round(height * aspectRatio) : 76;
     const { position, dragging, handlers } = useAgentLauncherPosition(onOpen, width, height, { allowDock: Boolean(pet), inCanvasEditor, minRight });
     const [peeking, setPeeking] = useState(false);
     useEffect(() => {
         setPeeking(false);
-        if (!pet || !position.dock || hidden || reducedMotion || dragging) return;
+        if (inCanvasEditor || !pet || !position.dock || hidden || reducedMotion || dragging) return;
         let timer: number;
         const schedule = () => {
             timer = window.setTimeout(
@@ -212,7 +191,7 @@ export const AgentLauncher = memo(function AgentLauncher({
         };
         schedule();
         return () => window.clearTimeout(timer);
-    }, [pet?.id, position.dock, hidden, reducedMotion, dragging]);
+    }, [pet?.id, position.dock, hidden, reducedMotion, dragging, inCanvasEditor]);
     const peekSide = pet && !dragging && !approvalPending ? position.dock : undefined;
     const peekEngaged = petHovered || peeking;
     // 通用图集没有侧身探头帧。保留完整形象，靠边时只用视线互动，避免裁脸和整图倾斜。
@@ -223,11 +202,12 @@ export const AgentLauncher = memo(function AgentLauncher({
     const bodyHitOnly = keepsAvatarSize && (live || media || Boolean(pet));
     const hitInset = bodyHitOnly && (!avatarLoading || showBuiltinPoster) ? AGENT_LAUNCHER_HIT_INSET : null;
     const petHoverHandlers = { onPointerEnter: () => setPetHovered(true), onPointerLeave: () => setPetHovered(false) };
-    // 宠物形象不显示状态圆点、入口文字和待审批角标，改由头顶云朵气泡说话。
     const petShown = Boolean(pet) && !collapsed;
+    // 画布入口只保留形象和待审批标记；气泡可能挡住节点或任务操作。
+    const allowPetChatter = !inCanvasEditor && petShown;
     const petSheetURL = pet ? agentPetSpritesheetURL(pet) : "";
     const petMetrics = useAgentPetSheetMetrics(petSheetURL, pet?.spriteVersion ?? 1);
-    const { message: petMessage, dismiss: dismissPetMessage, speak: petSpeak } = useAgentPetChatter({ pet, state: avatarState, approvalPending, active: petShown && !hidden, hovered: petHovered });
+    const { message: petMessage, dismiss: dismissPetMessage, speak: petSpeak } = useAgentPetChatter({ pet, state: avatarState, approvalPending, active: allowPetChatter && !hidden, hovered: petHovered });
     const showToggle = !pet && !hidden && (largeAvatar || collapsed) && (!avatarLoading || showBuiltinPoster);
     const openMenu = (event: ReactMouseEvent<HTMLElement>) => {
         event.preventDefault();
@@ -241,10 +221,11 @@ export const AgentLauncher = memo(function AgentLauncher({
             <motion.button
                 ref={launcherRef}
                 type="button"
-                aria-label={`打开${appearance.agentName}`}
+                aria-label={`打开${appearance.agentName}${inCanvasEditor && approvalPending ? "（待审批）" : ""}`}
                 title={live && live2DError ? live2DError : `${approvalPending ? "Agent 等待你的审批" : "打开 Agent 助手"} · 拖动可调整位置，聚焦后可用方向键移动 · 右键可换形象、调大小`}
                 className={cn(
-                    "canvas-agent-launcher fixed z-[var(--z-panel-floating)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current/35",
+                    "canvas-agent-launcher fixed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current/35",
+                    inCanvasEditor ? "z-[var(--z-toolbar)]" : "z-[var(--z-panel-floating)]",
                     dragging && "is-dragging",
                     collapsed && "is-collapsed",
                     capsule && "is-capsule",
@@ -347,18 +328,16 @@ export const AgentLauncher = memo(function AgentLauncher({
                         <span aria-hidden="true">正在唤醒…</span>
                         <span className="sr-only">正在加载助手形象</span>
                     </span>
-                ) : appearance.launcherLabel && !collapsed && !petShown ? (
-                    <span className="canvas-agent-launcher-label">{appearance.launcherLabel}</span>
                 ) : null}
                 {live && live2DError ? (
                     <span className="sr-only" role="status">
                         {live2DError}
                     </span>
                 ) : null}
-                {petShown || avatarLoading ? null : <span className={cn("canvas-agent-launcher-status", approvalPending && "is-pending")} style={{ "--canvas-agent-status-color": statusColor } as CSSProperties} />}
-                {approvalPending && !petShown ? <span className="canvas-agent-launcher-badge">待审批</span> : null}
+                {approvalPending && inCanvasEditor ? <span className="canvas-agent-launcher-status is-pending" aria-hidden="true" /> : null}
+                {approvalPending && !inCanvasEditor && !petShown ? <span className="canvas-agent-launcher-badge">待审批</span> : null}
             </motion.button>
-            {petShown && !hidden && petMessage ? (
+            {allowPetChatter && !hidden && petMessage ? (
                 <AgentPetBubble
                     key={petMessage.id}
                     text={petMessage.text}
@@ -368,25 +347,6 @@ export const AgentLauncher = memo(function AgentLauncher({
                     viewport={viewport}
                     onDismiss={dismissPetMessage}
                 />
-            ) : null}
-            {showToggle ? (
-                <button
-                    type="button"
-                    className="canvas-agent-launcher-toggle fixed z-[calc(var(--z-panel-floating)+1)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current/35"
-                    // 只有身体热区可点时，按钮贴在热区左上角，而不是悬在透明外框的角上。
-                    style={{ right: position.right + width * (1 - (hitInset?.side ?? 0)) - 14, bottom: position.bottom + height * (1 - (hitInset?.top ?? 0)) - 14, color: theme.node.text } as CSSProperties}
-                    aria-label={collapsed ? `展开${appearance.agentName}形象` : `收起${appearance.agentName}形象`}
-                    aria-pressed={collapsed}
-                    title={collapsed ? "展开形象" : "收起形象，只保留小入口"}
-                    data-canvas-no-zoom
-                    onPointerDown={(event) => event.stopPropagation()}
-                    onClick={(event) => {
-                        event.stopPropagation();
-                        toggleCollapsed();
-                    }}
-                >
-                    {collapsed ? <Maximize2 className="size-3" aria-hidden="true" /> : <Minus className="size-3" aria-hidden="true" />}
-                </button>
             ) : null}
             {menuPoint && !hidden ? (
                 <AgentPetContextMenu
@@ -399,10 +359,14 @@ export const AgentLauncher = memo(function AgentLauncher({
                     approvalPending={approvalPending}
                     onOpenAgent={onOpen}
                     onOpenStore={() => setStoreOpen(true)}
-                    onSpeak={() => {
-                        petSpeak();
-                        playPetAction("waving");
-                    }}
+                    onSpeak={
+                        allowPetChatter
+                            ? () => {
+                                  petSpeak();
+                                  playPetAction("waving");
+                              }
+                            : undefined
+                    }
                     onToggleCollapsed={toggleCollapsed}
                     onClose={closeMenu}
                 />
@@ -758,6 +722,8 @@ export function AgentConversation({
     busy,
     activity = "running",
     nodeCount = null,
+    welcomePet,
+    welcomePetPending,
     onDraftPrompt,
     approval,
     approvalTargetGenerating,
@@ -788,6 +754,8 @@ export function AgentConversation({
     busy: boolean;
     activity?: "submitting" | "queued" | "running" | "stopping";
     nodeCount?: number | null;
+    welcomePet?: AgentPet | null;
+    welcomePetPending?: boolean;
     /** 欢迎页的创作入口只填草稿；历史恢复完成前不提供。 */
     onDraftPrompt?: (prompt: string) => void;
     approval: ApprovalState | null;
@@ -821,6 +789,7 @@ export function AgentConversation({
     config?: ReturnType<typeof useEffectiveConfig>;
 }) {
     const appearance = useEffectiveCanvasAppearance();
+    const appearanceResolved = useAppearanceStore((state) => state.resolved);
     const reducedMotion = useReducedMotion();
     const scrollRef = useRef<HTMLDivElement>(null);
     const contentRef = useRef<HTMLDivElement>(null);
@@ -964,7 +933,17 @@ export function AgentConversation({
                     syncScrollPosition(event.currentTarget);
                 }}
             >
-                {showWelcome && onDraftPrompt ? <AgentWelcome appearance={appearance} nodeCount={nodeCount} installedSkillCount={installedSkillCount} onOpenSkillRecommendations={onOpenSkillRecommendations} onDraftPrompt={onDraftPrompt} /> : null}
+                {showWelcome && onDraftPrompt ? (
+                    <AgentWelcome
+                        appearance={appearance}
+                        pet={welcomePet}
+                        petPending={welcomePetPending || (!welcomePet && !appearanceResolved)}
+                        nodeCount={nodeCount}
+                        installedSkillCount={installedSkillCount}
+                        onOpenSkillRecommendations={onOpenSkillRecommendations}
+                        onDraftPrompt={onDraftPrompt}
+                    />
+                ) : null}
                 <div ref={contentRef} className="agent-conversation-messages">
                     {startIndex > 0 ? (
                         <button type="button" className="agent-load-earlier" onClick={() => setVisibleCount((count) => count + 80)}>
@@ -1058,7 +1037,6 @@ export function ComposerControls({
     config,
     selectedModel,
     permissionMode,
-    theme,
     onPermissionChange,
     reasoningMode,
     onReasoningModeChange,
@@ -1066,7 +1044,6 @@ export function ComposerControls({
     config: ReturnType<typeof useEffectiveConfig>;
     selectedModel: string;
     permissionMode: AgentPermissionMode;
-    theme: CanvasTheme;
     onPermissionChange: (mode: AgentPermissionMode) => void;
     reasoningMode: AgentReasoningMode;
     onReasoningModeChange: (value: AgentReasoningMode) => void;
@@ -1113,14 +1090,6 @@ export function ComposerControls({
                     </button>
                 </Popover>
             ) : null}
-            <span
-                className="flex h-8 shrink-0 items-center gap-1 rounded-md px-2 text-[var(--fs-label)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current/25"
-                style={{ color: theme.node.muted }}
-                title="Agent 会根据任务自动搜索技能广场并按需读取"
-            >
-                <Sparkles className="size-3.5" />
-                <span className="agent-skills-label max-w-28 truncate">Skills 自动匹配</span>
-            </span>
         </div>
     );
 }

@@ -94,25 +94,61 @@
     gap: 2px;
 }
 
-.pkg-admin-swatches {
+.pkg-admin-template-lead {
     display: flex;
     align-items: center;
-    gap: 12px;
-    flex-wrap: wrap;
+    gap: 10px;
+    min-width: 0;
 }
 
-.pkg-admin-swatch-item {
+.pkg-admin-glyph-box {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    justify-content: center;
+    width: 40px;
+    height: 34px;
+    flex-shrink: 0;
+    border: 1px solid var(--admin-border);
+    border-radius: 8px;
+    background: var(--admin-surface-2);
+    color: var(--admin-text);
 }
 
-.pkg-admin-swatch-dot {
+.pkg-admin-glyph-box .pkg-structure-svg {
+    width: 30px;
+    height: 24px;
+}
+
+.pkg-admin-swatches {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.pkg-admin-swatch-stack {
+    position: relative;
+    display: inline-flex;
+    width: 30px;
+    height: 22px;
+    flex-shrink: 0;
+}
+
+.pkg-admin-swatch-outer {
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    border: 1px solid var(--admin-border-strong);
+}
+
+.pkg-admin-swatch-inner {
+    position: absolute;
+    right: 0;
+    bottom: -1px;
     width: 14px;
     height: 14px;
     border-radius: 999px;
-    border: 1px solid var(--admin-border-strong);
-    flex-shrink: 0;
+    border: 2px solid var(--admin-surface);
+    box-shadow: 0 0 0 1px var(--admin-border-strong);
 }
 
 .pkg-admin-settings {

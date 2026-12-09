@@ -501,6 +501,7 @@ export const enUS: DeepStringRecord<typeof zhCN> = {
     },
     welcome: {
         openFailed: "The welcome page cannot be opened right now. Try again later.",
+        hero: { headline: "Ideas take\nthe stage." },
         chapters: {
             opening: { label: "Prologue", subtitle: "Take a story from words to the screen.", description: "An open-source workbench for AI film and short drama creation." },
             story: { label: "Story", title: "One idea, one story." },
@@ -569,9 +570,9 @@ export const enUS: DeepStringRecord<typeof zhCN> = {
             },
         },
         showcases: {
-            video: { name: "Video creation", detail: "Plan scripts from product and cast references, or recreate a reference video shot by shot, then edit and export a comparison." },
-            studio: { name: "Product image studio", detail: "Analyze product photos, plan hero images and detail pages, and review the visual style and information on every panel." },
-            interior: { name: "Interior design", detail: "Turn room photos and design references into renders, then refine the layout, materials and 3D plan." },
+            video: { name: "Video creation", detail: "Plan short films or recreate reference shots." },
+            studio: { name: "Product image studio", detail: "Turn product photos into hero shots, scenes, and detail pages." },
+            interior: { name: "Interior design", detail: "Preview a room makeover from a photo." },
             canvas: { name: "Free Canvas", description: "Connect ideas into finished work.", detail: "Organize references, connect nodes, compare results and keep creating along your own line of thought." },
             create: { name: "Instant Create", description: "Start with a single sentence.", detail: "Choose models and reference assets, then build images and videos step by step in conversation." },
             projects: { name: "Project Workbench", description: "Keep long stories organized.", detail: "Organize production around chapters, characters and storyboards, and return to your story anytime." },
@@ -594,8 +595,8 @@ export const enUS: DeepStringRecord<typeof zhCN> = {
         nextChapter: "Next scene",
         chapterNav: "Story chapters",
         play: "Play animation",
-        pause: "Pause animation",
-        workbenchTitle: "A place to put imagination to work.",
+        pause: "Pause brand film",
+        workbenchTitle: "Creative workspaces",
         workbenchPreview: "Workbench preview",
         enterShowcase: "Open {{name}}",
         showcaseAlt: "{{brand}} {{name}} interface",

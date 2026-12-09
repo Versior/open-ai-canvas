@@ -2,7 +2,6 @@ import { createRoot } from "react-dom/client";
 import { App } from "antd";
 import { useState } from "react";
 import { AgentChatComposer } from "@/components/canvas/canvas-cloud-agent-composer";
-import { AgentWindowDock } from "@/components/canvas/agent-window-dock";
 import { AgentWindowPerch } from "@/components/canvas/agent-window-perch";
 import { canvasThemes } from "@/lib/canvas-theme";
 import { useAgentPetPrefsStore } from "@/stores/use-agent-pet-prefs-store";
@@ -27,18 +26,8 @@ function Harness() {
                 <div id="history" style={{ height: 220 }}>
                     已保存的对话
                 </div>
-                <AgentChatComposer
-                    prompt={prompt}
-                    onPromptChange={setPrompt}
-                    onSubmit={() => {}}
-                    placeholder="说说要做什么"
-                    theme={canvasThemes.light}
-                    character={
-                        <AgentWindowDock>
-                            <AgentWindowPerch pet={video ? null : pet} status={status} reducedMotion />
-                        </AgentWindowDock>
-                    }
-                />
+                <AgentWindowPerch pet={video ? null : pet} status={status} reducedMotion />
+                <AgentChatComposer prompt={prompt} onPromptChange={setPrompt} onSubmit={() => {}} placeholder="说说要做什么" theme={canvasThemes.light} />
             </main>
         </App>
     );

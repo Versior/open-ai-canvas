@@ -13,7 +13,10 @@ const { createRoot } = await import("react-dom/client");
 const { createInstance } = await import("i18next");
 const { I18nextProvider } = await import("react-i18next");
 const language = createInstance();
-await language.init({ lng: "en", resources: { en: { translation: { auth: { videoLoadFailed: "Video failed to load", playVideo: "Play video", brandFilm: "Brand film" }, common: { retry: "Retry" } } } } });
+await language.init({
+    lng: "en",
+    resources: { en: { translation: { auth: { videoLoadFailed: "Video failed to load", playVideo: "Play video", brandFilm: "Brand film" }, account: { welcome: { pause: "Pause brand film" } }, common: { retry: "Retry" } } } },
+});
 const { BrandFilm } = await import("@/components/brand/brand-film");
 const { DEFAULT_PUBLIC_APPEARANCE, useAppearanceStore } = await import("@/stores/use-appearance-store");
 let root: ReturnType<typeof createRoot> | undefined;
@@ -99,6 +102,50 @@ test("an early media error survives mount effects and retry reloads the same sou
         expect(reloads).toBe(1);
         expect(host.querySelector('[role="alert"]')).toBeNull();
         expect(host.querySelector("video")?.getAttribute("src")).toBe("/brand-video.mp4");
+    } finally {
+        for (const [name, descriptor] of originals) {
+            if (descriptor) Object.defineProperty(prototype, name, descriptor);
+            else Reflect.deleteProperty(prototype, name);
+        }
+    }
+});
+
+test("compact film controls play and pause without a native playback bar", async () => {
+    const prototype = dom.HTMLMediaElement.prototype;
+    const originals = new Map(["play", "pause"].map((name) => [name, Object.getOwnPropertyDescriptor(prototype, name)]));
+    let playing = false;
+    Object.defineProperties(prototype, {
+        play: {
+            configurable: true,
+            value() {
+                playing = true;
+                this.dispatchEvent(new dom.Event("playing"));
+                return Promise.resolve();
+            },
+        },
+        pause: {
+            configurable: true,
+            value() {
+                playing = false;
+                this.dispatchEvent(new dom.Event("pause"));
+            },
+        },
+    });
+    try {
+        useAppearanceStore.setState({ appearance: { ...DEFAULT_PUBLIC_APPEARANCE, authVideoAutoplay: false } });
+        host = document.createElement("div");
+        document.body.append(host);
+        root = createRoot(host);
+        await act(async () => root!.render(createElement(I18nextProvider, { i18n: language }, createElement(BrandFilm, { controls: "compact" }))));
+        const button = host.querySelector<HTMLButtonElement>(".brand-film-toggle")!;
+        expect(host.querySelector("video")!.controls).toBe(false);
+        expect(button.getAttribute("aria-label")).toBe("Play video");
+        await act(async () => button.click());
+        expect(playing).toBe(true);
+        expect(button.getAttribute("aria-label")).toBe("Pause brand film");
+        await act(async () => button.click());
+        expect(playing).toBe(false);
+        expect(button.getAttribute("aria-label")).toBe("Play video");
     } finally {
         for (const [name, descriptor] of originals) {
             if (descriptor) Object.defineProperty(prototype, name, descriptor);

@@ -27,6 +27,15 @@ func TestBuiltinCoversAppearInCatalogAndSurviveAdminEdits(t *testing.T) {
 			t.Fatalf("%s catalog media = %#v, want %#v", item.SkillID, item.ShowcaseMedia, want)
 		}
 	}
+	const ecommerceMethod = "ecommerce-studio-method"
+	if !slices.ContainsFunc(list.Skills, func(item SkillItem) bool {
+		return item.SkillID == ecommerceMethod && item.Tag == "ecommerce" && slices.Equal(item.ShowcaseMedia, []SkillShowcaseMedia{{Type: "image", ShowcaseURL: "/skill-covers/product-sheet.webp"}})
+	}) {
+		t.Fatal("the ecommerce method package and cover must both be shipped")
+	}
+	if file, err := svc.SkillPackageFile("owner", ecommerceMethod, "cards/shot-roles.md"); err != nil || file.Binary || file.Content == "" {
+		t.Fatalf("ecommerce shot guide is unavailable: %v", err)
+	}
 	admin, err := svc.repo.User("owner")
 	if err != nil {
 		t.Fatal(err)

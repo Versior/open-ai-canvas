@@ -7,5 +7,6 @@ import "embed"
 // The Markdown packages live outside internal Go packages so they are easy to
 // review and maintain as product content while remaining embedded in binaries.
 //
-//go:embed all:影策短剧制作工作流 all:curated
+//go:embed all:影策短剧制作工作流 all:电商出图方法库 all:curated
+//go:embed product-image-preflight social-cover-design visual-reference-brief commercial-shot-plan
 var FS embed.FS

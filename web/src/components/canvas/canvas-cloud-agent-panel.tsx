@@ -39,8 +39,6 @@ import type { CanvasResourceReference } from "@/lib/canvas/canvas-resource-refer
 import { canvasThemes } from "@/lib/canvas-theme";
 import { agentSkinTheme, resolveAgentSkin } from "@/lib/canvas/agent-skin";
 import "./agent-skin-scene.css";
-import { AgentWindowPerch } from "./agent-window-perch";
-import { AgentWindowDock } from "./agent-window-dock";
 import { useAgentPetPrefsStore } from "@/stores/use-agent-pet-prefs-store";
 import { useActiveAgentPet } from "@/hooks/use-active-agent-pet";
 import { useAgentPetPalette } from "@/hooks/use-agent-pet-palette";
@@ -296,7 +294,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
     const accountIsCurrent = () => getActiveUserScope() === accountScope && useUserStore.getState().user?.id === userId;
     const baseTheme = canvasThemes[useActiveTheme()];
     const skinPreference = useAgentPetPrefsStore((state) => state.skin);
-    const { pet: selectedSkinPet } = useActiveAgentPet();
+    const { pet: selectedSkinPet, pending: petPending } = useActiveAgentPet();
     const skin = resolveAgentSkin(skinPreference, selectedSkinPet?.tone);
     const palette = useAgentPetPalette(selectedSkinPet, skinPreference === "auto");
     const theme = useMemo(() => agentSkinTheme(baseTheme, skin, palette), [baseTheme, skin, palette]);
@@ -2716,7 +2714,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                                         aria-label="调整 Agent 面板大小"
                                         title="拖动调整宽高，也可用方向键调整"
                                         data-agent-resize="northwest"
-                                        className="agent-panel-resize-corner absolute left-2 top-2 z-10 hidden size-5 cursor-nw-resize touch-none place-items-center rounded-md opacity-60 transition-opacity hover:opacity-100 focus-visible:outline focus-visible:outline-2 sm:grid"
+                                        className="agent-panel-resize-corner absolute left-2 top-2 z-10 hidden size-5 cursor-nw-resize touch-none place-items-center rounded-md transition-opacity focus-visible:outline focus-visible:outline-2 sm:grid"
                                         onKeyDown={panelLayout.onResizeKeyDown}
                                         style={{ color: theme.node.muted }}
                                     >
@@ -2871,6 +2869,8 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                                             approval={approval}
                                             approvalTargetGenerating={approvalTargetGenerating}
                                             nodeCount={canvasId ? nodeCount : null}
+                                            welcomePet={selectedSkinPet}
+                                            welcomePetPending={petPending}
                                             installedSkillCount={skillCatalogReady ? installedSkills.length : null}
                                             approvalSubmitting={approvalSubmitting}
                                             approvalBlockedReason={approvalBlockedReason}
@@ -2958,11 +2958,6 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                                             </div>
                                         ) : null}
                                         <AgentChatComposer
-                                            character={
-                                                <AgentWindowDock>
-                                                    <AgentWindowPerch pet={selectedSkinPet} status={status} reducedMotion={Boolean(reducedMotion)} />
-                                                </AgentWindowDock>
-                                            }
                                             prompt={prompt}
                                             submitDisabled={composerSubmitDisabled}
                                             submitMode={composerSubmitMode}
@@ -3027,7 +3022,6 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                                                     config={config}
                                                     selectedModel={selectedModel}
                                                     permissionMode={permissionMode}
-                                                    theme={theme}
                                                     onPermissionChange={setPermissionMode}
                                                     reasoningMode={reasoningMode}
                                                     onReasoningModeChange={setReasoningMode}

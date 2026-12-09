@@ -19,8 +19,8 @@ export const DEFAULT_PUBLIC_APPEARANCE: PublicAppearance = {
     logoUrl: "/logo.svg",
     darkLogoUrl: "/logo.svg",
     logoFrameEnabled: true,
-    authVideoUrl: "https://boss-shjd.biliapi.net/updream/aniforge/video/video_bbcb00bd-650d-4249-9346-5cd21fd2484c_m1hc-u0-1pu13x-3v1s.mp4",
-    authVideoPosterUrl: "https://i0.hdslb.com/bfs/aitool/aniforge/image/02933f26-5f1b-49ff-a811-b7f95ee5e5b8_m1hc-u0-sau.jpg",
+    authVideoUrl: "/brand/stage-film-v1.mp4",
+    authVideoPosterUrl: "/brand/stage-film-v1.webp",
     authVideoAutoplay: true,
     skinId: "classic",
     activeSkin: DEFAULT_CLASSIC_SKIN,
@@ -69,6 +69,7 @@ export function normalizePublicAppearance(value?: Partial<PublicAppearance> | nu
     const authHeroTitle = normalizeAppearanceCopy(value?.authHeroTitle, DEFAULT_PUBLIC_APPEARANCE.authHeroTitle);
     const authHeroDescription = normalizeAppearanceCopy(value?.authHeroDescription, DEFAULT_PUBLIC_APPEARANCE.authHeroDescription, true);
     const customVideo = Boolean(value?.authVideoConfigured);
+    const customPoster = Boolean(value?.authVideoPosterConfigured);
     const logoUrl = safeAppearanceURL(value?.logoUrl, DEFAULT_PUBLIC_APPEARANCE.logoUrl);
     const darkLogoUrl = safeAppearanceURL(value?.darkLogoUrl, logoUrl);
     const resolvedBrandName = brandName || DEFAULT_PUBLIC_APPEARANCE.brandName;
@@ -91,8 +92,8 @@ export function normalizePublicAppearance(value?: Partial<PublicAppearance> | nu
         logoUrl,
         darkLogoUrl,
         logoFrameEnabled: value?.logoFrameEnabled !== false,
-        authVideoUrl: safeAppearanceURL(value?.authVideoUrl, DEFAULT_PUBLIC_APPEARANCE.authVideoUrl),
-        authVideoPosterUrl: safeAppearanceURL(value?.authVideoPosterUrl, customVideo ? "" : DEFAULT_PUBLIC_APPEARANCE.authVideoPosterUrl),
+        authVideoUrl: customVideo ? safeAppearanceURL(value?.authVideoUrl, DEFAULT_PUBLIC_APPEARANCE.authVideoUrl) : DEFAULT_PUBLIC_APPEARANCE.authVideoUrl,
+        authVideoPosterUrl: customPoster ? safeAppearanceURL(value?.authVideoPosterUrl, "") : customVideo ? "" : DEFAULT_PUBLIC_APPEARANCE.authVideoPosterUrl,
         authVideoAutoplay: value?.authVideoAutoplay !== false,
         skinId: normalizeSkinDefinition(value?.activeSkin).id,
         activeSkin: normalizeSkinDefinition(value?.activeSkin),
@@ -106,7 +107,7 @@ export function normalizePublicAppearance(value?: Partial<PublicAppearance> | nu
         logoConfigured: Boolean(value?.logoConfigured),
         darkLogoConfigured: Boolean(value?.darkLogoConfigured),
         authVideoConfigured: customVideo,
-        authVideoPosterConfigured: Boolean(value?.authVideoPosterConfigured),
+        authVideoPosterConfigured: customPoster,
         configured: Boolean(value?.configured),
         revision: String(value?.revision || DEFAULT_PUBLIC_APPEARANCE.revision),
     };

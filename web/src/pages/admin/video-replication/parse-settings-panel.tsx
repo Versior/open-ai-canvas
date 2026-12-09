@@ -1,4 +1,5 @@
 import { App, Button, Form, Input, InputNumber, Radio, Switch } from "antd";
+import { ChevronDown, ChevronUp } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { SettingsSectionCard } from "@/pages/admin/components/admin-ui";
 import type { SocialVideoPlatform } from "@/services/api/social-video";
@@ -20,6 +21,7 @@ export function ParseSettingsPanel({ settings, platforms, onSaved }: { settings:
     const { message } = App.useApp();
     const [form] = Form.useForm<SocialVideoParseSettings>();
     const [saving, setSaving] = useState(false);
+    const [showAllPlatforms, setShowAllPlatforms] = useState(false);
     const [dirty, setDirtyState] = useState(false);
     const dirtyRef = useRef(false);
     const strategy = Form.useWatch("strategy", form);
@@ -89,11 +91,21 @@ export function ParseSettingsPanel({ settings, platforms, onSaved }: { settings:
                     </Form.Item>
                 </div>
             </SettingsSectionCard>
-            <SettingsSectionCard title="各平台测试链接" description="测试、巡检、自动恢复和订阅新接口的自动启用都用这里的链接，请填能长期打开的公开视频。">
+            <SettingsSectionCard
+                title="各平台测试链接"
+                description="测试、巡检、自动恢复和订阅新接口的自动启用都使用此处填写的公开视频链接。"
+                status={
+                    platforms.length > 6 ? (
+                        <Button size="small" type="text" icon={showAllPlatforms ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />} onClick={() => setShowAllPlatforms((v) => !v)}>
+                            {showAllPlatforms ? "只看常用 6 个平台" : `展开全部 ${platforms.length} 个平台`}
+                        </Button>
+                    ) : undefined
+                }
+            >
                 <div className="admin-video-parse-grid">
-                    {platforms.map((platform) => (
-                        <Form.Item key={platform.id} name={["sampleLinks", platform.id]} label={platform.name}>
-                            <Input className="admin-video-parse-mono" placeholder={`${platform.name}的一条视频分享链接`} allowClear />
+                    {platforms.map((platform, index) => (
+                        <Form.Item key={platform.id} name={["sampleLinks", platform.id]} label={platform.name} hidden={!showAllPlatforms && index >= 6 && !settings.sampleLinks?.[platform.id]}>
+                            <Input className="admin-video-parse-mono" placeholder={`${platform.name}的一条公开视频分享链接`} allowClear />
                         </Form.Item>
                     ))}
                 </div>

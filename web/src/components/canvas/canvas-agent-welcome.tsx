@@ -1,14 +1,25 @@
 import { useSkillLibraryAccess } from "@/lib/skill-access";
 import { ArrowUpRight, Clapperboard, Layers3, Sparkles } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { agentCopy, type CanvasAppearance } from "@/lib/canvas/agent-appearance";
+import { useState } from "react";
+import { AgentOrb } from "@/components/ui/agent-orb";
+import { useAgentAvatarBundle } from "@/hooks/use-agent-avatar-bundle";
+import { agentAvatarClipForState, agentCopy, DEFAULT_AGENT_AVATAR_CLIP_STATES, type CanvasAppearance } from "@/lib/canvas/agent-appearance";
 import { dramaAgentShortcuts } from "@/lib/agent-page-context";
+import { AGENT_PET_ASPECT } from "@/lib/canvas/agent-pet";
+import { live2DModelURL } from "@/services/api/appearance";
+import { agentPetSpritesheetURL, type AgentPet } from "@/services/api/agent-pets";
+import { AgentAvatarVideo } from "./agent-avatar-video";
+import { AgentPetSprite } from "./agent-pet-sprite";
+import { Live2DAvatar } from "./live2d-avatar";
 
 /** 已安装技能少于这个数时，欢迎页主动提示按行业安装推荐技能。 */
 const RECOMMEND_SKILLS_BELOW = 3;
 
 type AgentWelcomeProps = {
     appearance: CanvasAppearance;
+    pet?: AgentPet | null;
+    petPending?: boolean;
     dramaPageLabel?: string;
     workspacePageLabel?: string;
     /** null 表示当前不在画布中。 */
@@ -19,7 +30,50 @@ type AgentWelcomeProps = {
     onDraftPrompt: (prompt: string) => void;
 };
 
-export function AgentWelcome({ appearance, dramaPageLabel, workspacePageLabel, nodeCount, installedSkillCount = null, onOpenSkillRecommendations, onDraftPrompt }: AgentWelcomeProps) {
+function AgentWelcomeAvatar({ appearance, pet, pending }: { appearance: CanvasAppearance; pet?: AgentPet | null; pending?: boolean }) {
+    const builtinPoster = appearance.avatarType === "bundle" && !appearance.avatarBundleResourceId && (appearance.avatarClipStates?.idle || DEFAULT_AGENT_AVATAR_CLIP_STATES.idle) === "idle";
+    const { manifest, fileUrl, loading } = useAgentAvatarBundle(appearance, !pending && !pet && appearance.avatarType === "bundle" && !builtinPoster);
+    const [failedSource, setFailedSource] = useState("");
+    const mediaFile = manifest?.clips[agentAvatarClipForState(appearance, "idle", manifest)];
+    const mediaUrl = mediaFile ? fileUrl(mediaFile) : "";
+    const spriteUrl = pet ? agentPetSpritesheetURL(pet) : "";
+    const height = 86;
+    const orb = <AgentOrb size={60} />;
+    let preview;
+    if (pending || loading) preview = null;
+    else if (pet) {
+        preview =
+            spriteUrl === failedSource ? (
+                orb
+            ) : (
+                <AgentPetSprite
+                    key={spriteUrl}
+                    src={spriteUrl}
+                    version={pet.spriteVersion}
+                    state="idle"
+                    stateRows={pet.stateRows}
+                    width={Math.round(height * AGENT_PET_ASPECT)}
+                    height={height}
+                    pixelated={pet.pixelated}
+                    paused
+                    onError={() => setFailedSource(spriteUrl)}
+                />
+            );
+    } else if (appearance.avatarType === "live2d" && appearance.live2dResourceId && appearance.live2dEntry) {
+        preview = <Live2DAvatar url={live2DModelURL(appearance.live2dResourceId, appearance.live2dEntry, appearance.avatarAssetScope)} width={Math.round(height * 0.75)} height={height} fallback={orb} reducedMotion />;
+    } else if (builtinPoster) {
+        preview = <img src="/doll/mascot-idle.webp" alt="" width={96} height={height} draggable={false} />;
+    } else if (mediaUrl && mediaUrl !== failedSource) {
+        preview = <AgentAvatarVideo key={mediaUrl} src={mediaUrl} paused onError={() => setFailedSource(mediaUrl)} />;
+    } else preview = orb;
+    return (
+        <div className="agent-welcome-agent" role="img" aria-label={pet?.name ?? appearance.agentName} aria-busy={pending || loading || undefined}>
+            {preview}
+        </div>
+    );
+}
+
+export function AgentWelcome({ appearance, pet, petPending, dramaPageLabel, workspacePageLabel, nodeCount, installedSkillCount = null, onOpenSkillRecommendations, onDraftPrompt }: AgentWelcomeProps) {
     const { t } = useTranslation();
     const canUseSkills = useSkillLibraryAccess();
     const suggestRecommendations = canUseSkills && Boolean(onOpenSkillRecommendations) && installedSkillCount !== null && installedSkillCount < RECOMMEND_SKILLS_BELOW;
@@ -57,7 +111,7 @@ export function AgentWelcome({ appearance, dramaPageLabel, workspacePageLabel, n
     return (
         <section className="agent-welcome" aria-label={t("canvasA.welcome.label")}>
             <div className="agent-welcome-intro">
-                <span className="agent-welcome-orb" aria-hidden="true" />
+                <AgentWelcomeAvatar appearance={appearance} pet={pet} pending={petPending} />
                 <h2>{agentCopy(appearance.welcomeTitle, appearance.agentName)}</h2>
                 <p>{agentCopy(appearance.welcomeDescription, appearance.agentName)}</p>
             </div>

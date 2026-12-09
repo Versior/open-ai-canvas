@@ -502,6 +502,7 @@ export const deDE: DeepStringRecord<typeof zhCN> = {
     },
     welcome: {
         openFailed: "Die Willkommensseite kann derzeit nicht geöffnet werden. Bitte später erneut versuchen.",
+        hero: { headline: "Ideen auf\ndie Bühne." },
         chapters: {
             opening: { label: "Prolog", subtitle: "Eine Geschichte vom Wort auf die Leinwand bringen.", description: "Eine Open-Source-Werkbank für KI-Film und Kurzserien." },
             story: { label: "Geschichte", title: "Ein Gedanke wird zur Geschichte." },
@@ -570,9 +571,9 @@ export const deDE: DeepStringRecord<typeof zhCN> = {
             },
         },
         showcases: {
-            video: { name: "Videoerstellung", detail: "Planen Sie Drehbücher mit Produkt- und Personenreferenzen oder erstellen Sie Referenzvideos Szene für Szene neu, inklusive Schnitt und Vergleichsexport." },
-            studio: { name: "Produktbildstudio", detail: "Analysieren Sie Produktfotos, planen Sie Hauptbilder und Detailseiten und prüfen Sie Informationen und Stil jedes Abschnitts." },
-            interior: { name: "Innenraumgestaltung", detail: "Erstellen Sie Renderings aus Raumfotos und Referenzen und prüfen Sie Raumaufteilung, Materialien und den 3D-Entwurf." },
+            video: { name: "Videoerstellung", detail: "Kurzfilme planen oder Referenzvideos nachstellen." },
+            studio: { name: "Produktbildstudio", detail: "Produktfotos in Szenen, Hauptbilder und Detailseiten verwandeln." },
+            interior: { name: "Innenraumgestaltung", detail: "Anhand eines Raumfotos eine neue Einrichtung entwerfen." },
             canvas: { name: "Freie Leinwand", description: "Ideen zu fertigen Werken verbinden.", detail: "Referenzen ordnen, Knoten verbinden, Ergebnisse vergleichen und dem eigenen Gedankengang folgend weiterarbeiten." },
             create: { name: "Sofort erstellen", description: "Mit einem einzigen Satz beginnen.", detail: "Modelle und Referenz-Assets wählen und im Dialog Schritt für Schritt Bilder und Videos erstellen." },
             projects: { name: "Projekt-Werkbank", description: "Lange Geschichten übersichtlich halten.", detail: "Die Produktion nach Kapiteln, Figuren und Storyboards organisieren und jederzeit zur laufenden Geschichte zurückkehren." },
@@ -595,8 +596,8 @@ export const deDE: DeepStringRecord<typeof zhCN> = {
         nextChapter: "Nächste Szene",
         chapterNav: "Kapitel der Geschichte",
         play: "Animation abspielen",
-        pause: "Animation pausieren",
-        workbenchTitle: "Ein Ort, an dem Fantasie Gestalt annimmt.",
+        pause: "Markenfilm pausieren",
+        workbenchTitle: "Kreativwerkstätten",
         workbenchPreview: "Vorschau der Werkbank",
         enterShowcase: "{{name}} öffnen",
         showcaseAlt: "{{brand}} {{name}} Oberfläche",

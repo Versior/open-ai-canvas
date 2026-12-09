@@ -67,12 +67,56 @@ func TestCuratedSkillsSeedOfflineAndPreserveCatalogState(t *testing.T) {
 	if err := svc.EnsureBuiltinSkills(); err != nil {
 		t.Fatal(err)
 	}
+	seeds, err := loadBuiltinSkillPackages(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	var versions, active int64
-	if err := db.Model(&model.SkillVersion{}).Count(&versions).Error; err != nil || versions != int64(len(entries)) {
+	if err := db.Model(&model.SkillVersion{}).Count(&versions).Error; err != nil || versions != int64(len(seeds)-1) {
 		t.Fatalf("unexpected versions after second boot: %d %v", versions, err)
 	}
-	if err := db.Model(&model.Skill{}).Where("status = 1").Count(&active).Error; err != nil || active != int64(len(entries)-1) {
+	if err := db.Model(&model.Skill{}).Where("status = 1").Count(&active).Error; err != nil || active != int64(len(seeds)-2) {
 		t.Fatalf("deleted or disabled seeds returned: %d %v", active, err)
+	}
+}
+
+func TestStudioGuidesSeedInPublicCatalogAndCanBeAdded(t *testing.T) {
+	svc, db := newCatalogTest(t)
+	if err := svc.EnsureBuiltinSkills(); err != nil {
+		t.Fatal(err)
+	}
+	const reader = "studio-guide-reader"
+	createSkillTestUser(t, db, reader, model.UserRoleUser, model.UserStatusActive)
+	for _, spec := range []struct{ id, tag string }{
+		{"product-image-preflight", "ecommerce"},
+		{"social-cover-design", "social"},
+		{"visual-reference-brief", "creative"},
+		{"commercial-shot-plan", "drama"},
+	} {
+		t.Run(spec.id, func(t *testing.T) {
+			list, err := svc.GuestSkills(SkillListRequest{Scope: "public", Tag: spec.tag, PageSize: 100})
+			if err != nil {
+				t.Fatal(err)
+			}
+			cover := SkillShowcaseMedia{Type: "image", ShowcaseURL: "/skill-guide-covers/" + spec.id + ".webp"}
+			if !slices.ContainsFunc(list.Skills, func(item SkillItem) bool {
+				return item.SkillID == spec.id && item.Tag == spec.tag && slices.Equal(item.ShowcaseMedia, []SkillShowcaseMedia{cover})
+			}) {
+				t.Fatalf("public category %s has no matching card and cover", spec.tag)
+			}
+			added, err := svc.SetSkillAdded(reader, spec.id, true)
+			if err != nil || !added.IsAdded || added.VersionID == "" {
+				t.Fatalf("add guide: %+v, %v", added, err)
+			}
+			files, err := svc.SkillPackageFiles(reader, spec.id)
+			if err != nil || len(files) != 1 || files[0].Path != "SKILL.md" {
+				t.Fatalf("guide is not a Markdown-only package: %+v, %v", files, err)
+			}
+			file, err := svc.SkillPackageFile(reader, spec.id, "SKILL.md")
+			if err != nil || file.Binary || !strings.Contains(file.Content, "交付") {
+				t.Fatalf("unreadable guide: %+v, %v", file, err)
+			}
+		})
 	}
 }
 

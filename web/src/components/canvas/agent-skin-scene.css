@@ -65,22 +65,6 @@
     overflow-y: auto;
     text-align: left;
 }
-.agent-window-dock {
-    display: flex;
-    flex: 1 1 44px;
-    min-width: 44px;
-    justify-content: flex-end;
-    margin-bottom: var(--space-2);
-}
-.agent-window-dock:empty {
-    display: none;
-}
-.agent-window-dock .agent-perch-bubble {
-    max-width: 180px;
-    max-height: var(--agent-perch-height);
-    overflow-y: auto;
-    text-align: start;
-}
 :is(.canvas-agent-panel, .agent-chat-theme)[data-skin] .agent-message-body:not(.agent-message-user) {
     padding: 0;
     border: 0;

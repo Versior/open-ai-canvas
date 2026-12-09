@@ -24,14 +24,10 @@ export function UserAvatar({ user, className, iconClassName }: { user: LocalUser
 
     useEffect(() => setFailed(false), [avatarUrl]);
 
-    // 结构保持 button > span > svg：占位图标自动复用顶栏图标按钮的 18px/1.8 描边与配色合同；默认不套圆角容器，hover 由按钮背景反馈。
+    // 结构保持 button > span > svg；全站用户头像统一正圆，且容器与图片同时设圆角，避免 Windows 端合成层裁边漏角。
     return (
-        <span className={cn("grid shrink-0 place-items-center overflow-hidden", className)}>
-            {avatarUrl && !failed ? (
-                <img src={avatarUrl} alt="" referrerPolicy="no-referrer" className="size-full object-cover" onError={() => setFailed(true)} />
-            ) : (
-                <DefaultAvatarIcon className={cn("size-full", iconClassName)} aria-hidden />
-            )}
+        <span className={cn("grid shrink-0 place-items-center overflow-hidden rounded-full", className)}>
+            {avatarUrl && !failed ? <img src={avatarUrl} alt="" referrerPolicy="no-referrer" className="size-full rounded-full object-cover" onError={() => setFailed(true)} /> : <DefaultAvatarIcon className={cn("size-full", iconClassName)} aria-hidden />}
         </span>
     );
 }

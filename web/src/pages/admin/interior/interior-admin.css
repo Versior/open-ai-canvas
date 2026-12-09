@@ -199,10 +199,12 @@ textarea.itd-admin-code {
     display: flex;
     min-width: 0;
     flex-direction: column;
-    gap: 12px;
-    padding: 16px;
-    border-radius: var(--admin-radius-lg);
+    gap: 14px;
+    padding: 18px 20px;
+    border: 1px solid var(--admin-border);
+    border-radius: 12px;
     background: var(--admin-surface);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
 }
 
 .itd-admin-card-head {

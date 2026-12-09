@@ -502,6 +502,7 @@ export const jaJP: DeepStringRecord<typeof zhCN> = {
     },
     welcome: {
         openFailed: "ウェルカムページを開けません。しばらくしてから再試行してください。",
+        hero: { headline: "アイデアが、\n舞台に立つ。" },
         chapters: {
             opening: { label: "序章", subtitle: "ひとつの物語を、文字からスクリーンへ。", description: "AI 映像とショートドラマ制作のためのオープンソースワークベンチ。" },
             story: { label: "物語", title: "ひらめきが、物語になる。" },
@@ -570,9 +571,9 @@ export const jaJP: DeepStringRecord<typeof zhCN> = {
             },
         },
         showcases: {
-            video: { name: "動画制作", detail: "商品と人物の素材から脚本を企画。参考動画の各ショットを再制作し、編集と比較書き出しまで進めます。" },
-            studio: { name: "商品画像スタジオ", detail: "商品写真を分析し、メイン画像と詳細ページを企画。各画面の情報とスタイルを確認します。" },
-            interior: { name: "インテリア設計", detail: "部屋の写真とデザイン資料から完成予想図を制作し、配置、素材、3Dプランを確認します。" },
+            video: { name: "動画制作", detail: "短編を企画し、参考動画のショットを再制作。" },
+            studio: { name: "商品画像スタジオ", detail: "商品写真からメイン画像、シーン画像、詳細ページを制作。" },
+            interior: { name: "インテリア設計", detail: "部屋の写真から、改装後のイメージを確認。" },
             canvas: { name: "フリーキャンバス", description: "ひらめきをつないで作品に。", detail: "参考資料を整理し、ノードをつなぎ、結果を比べながら、自分の発想に沿って制作を続けられます。" },
             create: { name: "インスタント制作", description: "ひとことから始めよう。", detail: "モデルと参考素材を選び、対話しながら画像や動画を少しずつ仕上げます。" },
             projects: { name: "プロジェクトワークベンチ", description: "長い物語も整然と。", detail: "章、キャラクター、絵コンテを軸に制作を整理し、進行中の物語にいつでも戻れます。" },
@@ -595,8 +596,8 @@ export const jaJP: DeepStringRecord<typeof zhCN> = {
         nextChapter: "次の幕へ",
         chapterNav: "物語の章",
         play: "アニメーションを再生",
-        pause: "アニメーションを一時停止",
-        workbenchTitle: "想像を、かたちにする場所。",
+        pause: "ブランドムービーを一時停止",
+        workbenchTitle: "制作ワークスペース",
         workbenchPreview: "ワークベンチのプレビュー",
         enterShowcase: "{{name}}へ",
         showcaseAlt: "{{brand}} {{name}}の画面",

@@ -3,7 +3,7 @@ import { App, Button, Dropdown } from "antd";
 import type { MenuProps } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import dayjs from "dayjs";
-import { ArrowDownToLine, ArrowUpToLine, BadgePercent, Ban, ChevronDown, CircleOff, CloudDownload, ExternalLink, Eye, FolderTree, Pencil, RefreshCw, Search, Tag, Trash2, Upload, Wallet } from "lucide-react";
+import { ArrowDownToLine, ArrowUpToLine, BadgePercent, Ban, ChevronDown, CircleOff, CloudDownload, Coins, Crown, ExternalLink, Eye, FolderTree, PawPrint, Pencil, RefreshCw, Search, Tag, Trash2, Upload, Wallet } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 
@@ -29,7 +29,8 @@ import {
 import { listAdminUserGroups, type UserGroup } from "@/services/api/user-groups";
 import { AdminPageFrame } from "../components/admin-shell";
 import { AdminSearchInput } from "../components/admin-search-input";
-import { AdminBatchBar, AdminDataTable, AdminRowActions, AdminStatTile, AdminStatusBadge, AdminTableEmpty, PaginationBar } from "../components/admin-ui";
+import { AdminStudioHintStrip, AdminStudioKpi, AdminStudioKpiGrid } from "../components/admin-studio-layout";
+import { AdminBatchBar, AdminDataTable, AdminRowActions, AdminStatusBadge, AdminTableEmpty, PaginationBar } from "../components/admin-ui";
 import { AdminSelect, AdminSwitch } from "../ui/controls";
 import { AgentPetBatchDialog, type AgentPetBatchMode } from "./components/agent-pet-batch-dialog";
 import { AgentPetCategoryManager } from "./components/agent-pet-category-manager";
@@ -425,208 +426,224 @@ export default function AgentPetsSettingsPage() {
     return (
         <AdminPageFrame
             title="智能体样式"
-            description="管理用户可选的助手形象目录：上架、分类、开放方式、定价与促销。"
+            description="管理用户可选的助手形象商店：上架状态、分类、定价与限时促销。"
+            scroll
             actions={
                 <div className="flex flex-wrap items-center gap-2">
-                    <Link to="/admin/settings/appearance" className="ant-btn ant-btn-default inline-flex items-center gap-1.5">
-                        <span>站点默认形象</span>
-                        <ExternalLink className="size-3.5" />
-                    </Link>
-                    <Button icon={<RefreshCw className="size-4" />} loading={loading} onClick={() => void load()}>
+                    <Button icon={<RefreshCw className="size-3.5" />} loading={loading} onClick={() => void load()}>
                         刷新
                     </Button>
-                    <Button icon={<FolderTree className="size-4" />} onClick={() => setCategoryOpen(true)}>
+                    <Button icon={<FolderTree className="size-3.5" />} onClick={() => setCategoryOpen(true)}>
                         分类管理
                     </Button>
-                    <Button icon={<CloudDownload className="size-4" />} onClick={() => setRemoteOpen(true)}>
+                    <Button icon={<CloudDownload className="size-3.5" />} onClick={() => setRemoteOpen(true)}>
                         {remoteRunning && remoteState ? `同步中 ${remoteState.report.done}/${remoteState.report.total}` : "远程同步"}
                     </Button>
-                    <Button type="primary" icon={<Upload className="size-4" />} onClick={() => setImportOpen(true)}>
+                    <Button type="primary" icon={<Upload className="size-3.5" />} onClick={() => setImportOpen(true)}>
                         批量导入
                     </Button>
                 </div>
             }
         >
-            <div className="agent-pets-overview">
-                <AdminStatTile label="已上架" value={`${stats.listed} / ${pets.length}`} detail={`内置 ${pets.length - stats.uploads} · 上传 ${stats.uploads}`} />
-                <AdminStatTile label="付费与会员形象" value={stats.paid + stats.spend + stats.vip} detail={`积分购买 ${stats.paid} · 消费解锁 ${stats.spend} · VIP ${stats.vip}`} />
-                <AdminStatTile label="进行中的促销" value={stats.activePromos} detail={stats.scheduledPromos ? `另有 ${stats.scheduledPromos} 个即将开始` : "可在列表中选中后批量开启"} />
-                <AdminStatTile label="累计收入" value={`${formatCredits(stats.revenue, 2)} 积分`} detail={`购买与领取共 ${stats.owners} 人次`} />
+            <div className="adm-workspace">
+                <AdminStudioHintStrip
+                    icon={<PawPrint className="size-3.5" />}
+                    text="用户未在形象商店挑选专属形象时，前台助手将默认使用站点外观中配置的全局默认形象。"
+                    action={
+                        <Link to="/admin/settings/appearance" className="ant-btn ant-btn-sm ant-btn-default inline-flex items-center gap-1.5">
+                            <span>配置站点默认形象</span>
+                            <ExternalLink className="size-3" />
+                        </Link>
+                    }
+                />
+
+                <AdminStudioKpiGrid columns={4}>
+                    <AdminStudioKpi label="已上架形象" value={`${stats.listed} / ${pets.length}`} detail={`内置 ${pets.length - stats.uploads} · 上传 ${stats.uploads}`} icon={<PawPrint className="size-4" />} />
+                    <AdminStudioKpi label="付费与会员" value={stats.paid + stats.spend + stats.vip} detail={`购买 ${stats.paid} · 消费解锁 ${stats.spend} · VIP ${stats.vip}`} icon={<Crown className="size-4" />} />
+                    <AdminStudioKpi
+                        label="限时促销"
+                        value={stats.activePromos}
+                        detail={stats.scheduledPromos ? `另有 ${stats.scheduledPromos} 个即将开始` : "勾选多条可批量开促销"}
+                        badge={stats.activePromos ? { label: "进行中", tone: "success" } : undefined}
+                        icon={<BadgePercent className="size-4" />}
+                    />
+                    <AdminStudioKpi label="累计积分收入" value={`${formatCredits(stats.revenue, 2)}`} detail={`购买与领取共 ${stats.owners} 人次`} icon={<Coins className="size-4" />} />
+                </AdminStudioKpiGrid>
+                <AdminDataTable
+                    toolbar={
+                        <AdminSearchInput
+                            allowClear
+                            className="app-list-search"
+                            prefix={<Search className="size-4 text-foreground/40" />}
+                            value={filters.query}
+                            aria-label="搜索形象"
+                            placeholder="搜索名称、简介、分类或角标"
+                            onValueChange={(value) => setFilter("query", value)}
+                        />
+                    }
+                    toolbarFiltersAlwaysVisible={false}
+                    toolbarActive={filtered}
+                    onReset={() => {
+                        setFilters(EMPTY_FILTERS);
+                        setPage(1);
+                    }}
+                    toolbarFilters={
+                        <>
+                            <AdminSelect
+                                ariaLabel="按分类筛选"
+                                className="w-36"
+                                value={filters.category}
+                                options={[{ value: "all", label: "全部分类" }, ...categories.map((category) => ({ value: category.name, label: `${category.name}（${category.count}）` })), { value: UNCATEGORIZED, label: "未分类" }]}
+                                onChange={(value) => setFilter("category", value)}
+                            />
+                            <AdminSelect
+                                ariaLabel="按开放方式筛选"
+                                className="w-32"
+                                value={filters.access}
+                                options={[{ value: "all", label: "全部方式" }, ...(Object.keys(ACCESS_LABELS) as AgentPetAccess[]).map((value) => ({ value, label: ACCESS_LABELS[value] }))]}
+                                onChange={(value) => setFilter("access", value as Filters["access"])}
+                            />
+                            <AdminSelect
+                                ariaLabel="按上架状态筛选"
+                                className="w-28"
+                                value={filters.status}
+                                options={[
+                                    { value: "all", label: "全部状态" },
+                                    { value: "on", label: "已上架" },
+                                    { value: "off", label: "未上架" },
+                                ]}
+                                onChange={(value) => setFilter("status", value as Filters["status"])}
+                            />
+                            <AdminSelect
+                                ariaLabel="按促销筛选"
+                                className="w-28"
+                                value={filters.promo}
+                                options={[
+                                    { value: "all", label: "全部促销" },
+                                    { value: "active", label: "进行中" },
+                                    { value: "scheduled", label: "未开始" },
+                                    { value: "ended", label: "已结束" },
+                                ]}
+                                onChange={(value) => setFilter("promo", value as Filters["promo"])}
+                            />
+                            <AdminSelect
+                                ariaLabel="按来源筛选"
+                                className="w-28"
+                                value={filters.source}
+                                options={[
+                                    { value: "all", label: "全部来源" },
+                                    { value: "builtin", label: "内置" },
+                                    { value: "upload", label: "上传" },
+                                ]}
+                                onChange={(value) => setFilter("source", value as Filters["source"])}
+                            />
+                        </>
+                    }
+                    trailing={<span className="text-xs text-foreground/45">{filtered ? `筛选出 ${visiblePets.length} 个` : `共 ${pets.length} 个`}</span>}
+                    batchActions={
+                        <AdminBatchBar count={selectedIds.length} onClear={() => setSelectedIds([])}>
+                            <Button size="small" icon={<Eye className="size-3.5" />} loading={batchBusy === "on"} disabled={busy} onClick={() => void runBatch("on", { enabled: true }, (count) => `已上架 ${count} 个形象`)}>
+                                上架
+                            </Button>
+                            <Button size="small" icon={<Ban className="size-3.5" />} loading={batchBusy === "off"} disabled={busy} onClick={() => void runBatch("off", { enabled: false }, (count) => `已下架 ${count} 个形象，已拥有的用户仍可使用`)}>
+                                下架
+                            </Button>
+                            <Button size="small" icon={<Wallet className="size-3.5" />} disabled={busy} onClick={() => setBatchMode("access")}>
+                                定价与开放
+                            </Button>
+                            <Dropdown trigger={["click"]} disabled={busy} menu={{ items: moreBatchMenuItems, onClick: onMoreBatchClick }}>
+                                <Button size="small" disabled={busy}>
+                                    更多操作 <ChevronDown className="ml-1 inline size-3.5" />
+                                </Button>
+                            </Dropdown>
+                            <Button size="small" danger icon={<Trash2 className="size-3.5" />} loading={batchBusy === "delete"} disabled={busy} onClick={confirmDelete}>
+                                删除
+                            </Button>
+                        </AdminBatchBar>
+                    }
+                    skeletonColumns={columns.length}
+                    table={{
+                        className: "app-data-table",
+                        size: "small",
+                        rowKey: "id",
+                        loading,
+                        columns,
+                        dataSource: pagePets,
+                        pagination: false,
+                        scroll: { x: 1180 },
+                        rowSelection: {
+                            columnWidth: 36,
+                            selectedRowKeys: selectedIds,
+                            preserveSelectedRowKeys: true,
+                            onChange: (keys) => setSelectedIds(keys.map(String)),
+                        },
+                    }}
+                    footer={
+                        <PaginationBar
+                            alwaysShow
+                            current={currentPage}
+                            pageSize={pageSize}
+                            total={visiblePets.length}
+                            itemLabel="个"
+                            onChange={(nextPage, nextPageSize) => {
+                                setPage(nextPageSize !== pageSize ? 1 : nextPage);
+                                setPageSize(nextPageSize);
+                            }}
+                        />
+                    }
+                    empty={
+                        loadError ? (
+                            <div className="admin-inline-load-error" role="status">
+                                <span>形象库暂不可用：{loadError}</span>
+                                <Button size="small" onClick={() => void load()}>
+                                    重试
+                                </Button>
+                            </div>
+                        ) : (
+                            <AdminTableEmpty filtered={filtered} title={filtered ? undefined : "还没有形象"} />
+                        )
+                    }
+                />
+                <AgentPetEditor
+                    open={editorOpen}
+                    pet={editing}
+                    groups={groups}
+                    categories={categoryNames}
+                    onClose={() => setEditorOpen(false)}
+                    onSaved={(saved) => {
+                        replace([saved]);
+                        setEditorOpen(false);
+                    }}
+                />
+                <AgentPetBatchDialog
+                    mode={batchMode}
+                    pets={selectedPets}
+                    groups={groups}
+                    categories={categoryNames}
+                    onClose={() => setBatchMode(null)}
+                    onDone={(result) => {
+                        const labels: Record<AgentPetBatchMode, string> = { category: "分类", badge: "角标", access: "开放方式与价格", promotion: "促销" };
+                        finishBatch(result, `已更新 ${result.pets.length} 个形象的${batchMode ? labels[batchMode] : "配置"}`);
+                        setBatchMode(null);
+                    }}
+                />
+                {remoteOpen ? <AgentPetRemoteDialog onClose={() => setRemoteOpen(false)} onChanged={() => void load()} /> : null}
+                <AgentPetImportDialog
+                    open={importOpen}
+                    onClose={() => setImportOpen(false)}
+                    onImported={(imported) => {
+                        const next = mergeAgentPets(pets, imported);
+                        setPets(next);
+                        // 清掉筛选并翻到第一个新形象所在的页（新导入的排在最后），刚导入的形象（未上架、免费）一定看得见。
+                        setFilters(EMPTY_FILTERS);
+                        const first = next.findIndex((pet) => imported.some((item) => item.id === pet.id));
+                        setPage(first >= 0 ? Math.floor(first / pageSize) + 1 : 1);
+                        setSelectedIds(imported.map((pet) => pet.id));
+                        message.success(`已导入 ${imported.length} 个形象并为你选中，可以批量设置分类、价格后上架`);
+                    }}
+                />
+                <AgentPetCategoryManager open={categoryOpen} pets={pets} onClose={() => setCategoryOpen(false)} onDone={(result, summary) => finishBatch(result, summary)} />
             </div>
-            <AdminDataTable
-                toolbar={
-                    <AdminSearchInput
-                        allowClear
-                        className="app-list-search"
-                        prefix={<Search className="size-4 text-foreground/40" />}
-                        value={filters.query}
-                        aria-label="搜索形象"
-                        placeholder="搜索名称、简介、分类或角标"
-                        onValueChange={(value) => setFilter("query", value)}
-                    />
-                }
-                toolbarFiltersAlwaysVisible={false}
-                toolbarActive={filtered}
-                onReset={() => {
-                    setFilters(EMPTY_FILTERS);
-                    setPage(1);
-                }}
-                toolbarFilters={
-                    <>
-                        <AdminSelect
-                            ariaLabel="按分类筛选"
-                            className="w-36"
-                            value={filters.category}
-                            options={[{ value: "all", label: "全部分类" }, ...categories.map((category) => ({ value: category.name, label: `${category.name}（${category.count}）` })), { value: UNCATEGORIZED, label: "未分类" }]}
-                            onChange={(value) => setFilter("category", value)}
-                        />
-                        <AdminSelect
-                            ariaLabel="按开放方式筛选"
-                            className="w-32"
-                            value={filters.access}
-                            options={[{ value: "all", label: "全部方式" }, ...(Object.keys(ACCESS_LABELS) as AgentPetAccess[]).map((value) => ({ value, label: ACCESS_LABELS[value] }))]}
-                            onChange={(value) => setFilter("access", value as Filters["access"])}
-                        />
-                        <AdminSelect
-                            ariaLabel="按上架状态筛选"
-                            className="w-28"
-                            value={filters.status}
-                            options={[
-                                { value: "all", label: "全部状态" },
-                                { value: "on", label: "已上架" },
-                                { value: "off", label: "未上架" },
-                            ]}
-                            onChange={(value) => setFilter("status", value as Filters["status"])}
-                        />
-                        <AdminSelect
-                            ariaLabel="按促销筛选"
-                            className="w-28"
-                            value={filters.promo}
-                            options={[
-                                { value: "all", label: "全部促销" },
-                                { value: "active", label: "进行中" },
-                                { value: "scheduled", label: "未开始" },
-                                { value: "ended", label: "已结束" },
-                            ]}
-                            onChange={(value) => setFilter("promo", value as Filters["promo"])}
-                        />
-                        <AdminSelect
-                            ariaLabel="按来源筛选"
-                            className="w-28"
-                            value={filters.source}
-                            options={[
-                                { value: "all", label: "全部来源" },
-                                { value: "builtin", label: "内置" },
-                                { value: "upload", label: "上传" },
-                            ]}
-                            onChange={(value) => setFilter("source", value as Filters["source"])}
-                        />
-                    </>
-                }
-                trailing={<span className="text-xs text-foreground/45">{filtered ? `筛选出 ${visiblePets.length} 个` : `共 ${pets.length} 个`}</span>}
-                batchActions={
-                    <AdminBatchBar count={selectedIds.length} onClear={() => setSelectedIds([])}>
-                        <Button size="small" icon={<Eye className="size-3.5" />} loading={batchBusy === "on"} disabled={busy} onClick={() => void runBatch("on", { enabled: true }, (count) => `已上架 ${count} 个形象`)}>
-                            上架
-                        </Button>
-                        <Button size="small" icon={<Ban className="size-3.5" />} loading={batchBusy === "off"} disabled={busy} onClick={() => void runBatch("off", { enabled: false }, (count) => `已下架 ${count} 个形象，已拥有的用户仍可使用`)}>
-                            下架
-                        </Button>
-                        <Button size="small" icon={<Wallet className="size-3.5" />} disabled={busy} onClick={() => setBatchMode("access")}>
-                            定价与开放
-                        </Button>
-                        <Dropdown trigger={["click"]} disabled={busy} menu={{ items: moreBatchMenuItems, onClick: onMoreBatchClick }}>
-                            <Button size="small" disabled={busy}>
-                                更多操作 <ChevronDown className="ml-1 inline size-3.5" />
-                            </Button>
-                        </Dropdown>
-                        <Button size="small" danger icon={<Trash2 className="size-3.5" />} loading={batchBusy === "delete"} disabled={busy} onClick={confirmDelete}>
-                            删除
-                        </Button>
-                    </AdminBatchBar>
-                }
-                skeletonColumns={columns.length}
-                table={{
-                    className: "app-data-table",
-                    size: "small",
-                    rowKey: "id",
-                    loading,
-                    columns,
-                    dataSource: pagePets,
-                    pagination: false,
-                    scroll: { x: 1180 },
-                    rowSelection: {
-                        columnWidth: 36,
-                        selectedRowKeys: selectedIds,
-                        preserveSelectedRowKeys: true,
-                        onChange: (keys) => setSelectedIds(keys.map(String)),
-                    },
-                }}
-                footer={
-                    <PaginationBar
-                        alwaysShow
-                        current={currentPage}
-                        pageSize={pageSize}
-                        total={visiblePets.length}
-                        itemLabel="个"
-                        onChange={(nextPage, nextPageSize) => {
-                            setPage(nextPageSize !== pageSize ? 1 : nextPage);
-                            setPageSize(nextPageSize);
-                        }}
-                    />
-                }
-                empty={
-                    loadError ? (
-                        <div className="admin-inline-load-error" role="status">
-                            <span>形象库暂不可用：{loadError}</span>
-                            <Button size="small" onClick={() => void load()}>
-                                重试
-                            </Button>
-                        </div>
-                    ) : (
-                        <AdminTableEmpty filtered={filtered} title={filtered ? undefined : "还没有形象"} />
-                    )
-                }
-            />
-            <AgentPetEditor
-                open={editorOpen}
-                pet={editing}
-                groups={groups}
-                categories={categoryNames}
-                onClose={() => setEditorOpen(false)}
-                onSaved={(saved) => {
-                    replace([saved]);
-                    setEditorOpen(false);
-                }}
-            />
-            <AgentPetBatchDialog
-                mode={batchMode}
-                pets={selectedPets}
-                groups={groups}
-                categories={categoryNames}
-                onClose={() => setBatchMode(null)}
-                onDone={(result) => {
-                    const labels: Record<AgentPetBatchMode, string> = { category: "分类", badge: "角标", access: "开放方式与价格", promotion: "促销" };
-                    finishBatch(result, `已更新 ${result.pets.length} 个形象的${batchMode ? labels[batchMode] : "配置"}`);
-                    setBatchMode(null);
-                }}
-            />
-            {remoteOpen ? <AgentPetRemoteDialog onClose={() => setRemoteOpen(false)} onChanged={() => void load()} /> : null}
-            <AgentPetImportDialog
-                open={importOpen}
-                onClose={() => setImportOpen(false)}
-                onImported={(imported) => {
-                    const next = mergeAgentPets(pets, imported);
-                    setPets(next);
-                    // 清掉筛选并翻到第一个新形象所在的页（新导入的排在最后），刚导入的形象（未上架、免费）一定看得见。
-                    setFilters(EMPTY_FILTERS);
-                    const first = next.findIndex((pet) => imported.some((item) => item.id === pet.id));
-                    setPage(first >= 0 ? Math.floor(first / pageSize) + 1 : 1);
-                    setSelectedIds(imported.map((pet) => pet.id));
-                    message.success(`已导入 ${imported.length} 个形象并为你选中，可以批量设置分类、价格后上架`);
-                }}
-            />
-            <AgentPetCategoryManager open={categoryOpen} pets={pets} onClose={() => setCategoryOpen(false)} onDone={(result, summary) => finishBatch(result, summary)} />
         </AdminPageFrame>
     );
 }

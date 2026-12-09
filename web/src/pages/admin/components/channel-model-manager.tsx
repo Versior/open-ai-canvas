@@ -243,7 +243,7 @@ export function ChannelModelManager({
             await reload();
             await onChanged();
             resetFetchPreview();
-            if (result.added > 0) message.success(`已导入 ${result.added} 个模型，已匹配参数及可复用配置，请核对价格后启用`);
+            if (result.added > 0) message.success(`已导入 ${result.added} 个模型（默认禁用）；不兼容的价格档不会复用，请核对并补齐价格后启用`);
             else message.info("所选模型均已存在，没有新增模型");
         } catch (error) {
             message.error(error instanceof Error ? error.message : "导入模型失败");

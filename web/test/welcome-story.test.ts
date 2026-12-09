@@ -1,53 +1,30 @@
-import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { expect, test } from "bun:test";
+import { existsSync } from "node:fs";
 import { resolve } from "node:path";
-import { chapters, shuffleWelcomeLooks, showcases, welcomeLooks } from "../src/pages/welcome/story";
+import { showcases } from "../src/pages/welcome/story";
+import { DEFAULT_PUBLIC_APPEARANCE } from "../src/stores/use-appearance-store";
 
 const publicFile = (url: string) => resolve(import.meta.dir, "../public", url.replace(/^\//, ""));
 
-describe("welcome story", () => {
-    test("uses Yingce and only the three approved looks", () => {
-        expect(chapters[0].title).toBe("STAGE");
-        expect(welcomeLooks.map((look) => look.id)).toEqual(["spring", "charge", "wing-it"]);
-    });
+test("the default brand film and poster are local and the obsolete reel is gone", () => {
+    const { authVideoUrl, authVideoPosterUrl } = DEFAULT_PUBLIC_APPEARANCE;
+    expect(authVideoUrl).toStartWith("/brand/");
+    expect(authVideoPosterUrl).toStartWith("/brand/");
+    const film = Bun.file(publicFile(authVideoUrl));
+    const poster = Bun.file(publicFile(authVideoPosterUrl));
+    expect(film.size).toBeGreaterThan(100_000);
+    expect(film.size).toBeLessThan(8_000_000);
+    expect(poster.size).toBeGreaterThan(1_000);
+    expect(poster.size).toBeLessThan(100_000);
+    expect(existsSync(publicFile("/welcome/charge/sequence.mp4"))).toBe(false);
+});
 
-    test("random cycles show every look once and never repeat at their boundary", () => {
-        for (const seed of [0, 0.4, 0.999]) {
-            let previous = "";
-            for (let cycle = 0; cycle < 10; cycle++) {
-                const ids = shuffleWelcomeLooks(previous, () => seed).map((look) => {
-                    expect(look.id).not.toBe(previous);
-                    previous = look.id;
-                    return look.id;
-                });
-                expect([...ids].sort()).toEqual(welcomeLooks.map((look) => look.id).sort());
-            }
-        }
-        expect(shuffleWelcomeLooks("", () => 0)[0].id).not.toBe(shuffleWelcomeLooks("", () => 0.999)[0].id);
-    });
-
-    test("every reel slot has local media and screenplay", () => {
-        for (const look of welcomeLooks) {
-            expect(look.frames).toHaveLength(12);
-            expect(look.screenplay).toHaveLength(12);
-            expect(look.screenplay.every((line) => line.trim().length > 0)).toBe(true);
-            for (const frame of look.frames) expect(existsSync(publicFile(frame))).toBe(true);
-            if (look.video) expect(existsSync(publicFile(look.video))).toBe(true);
-        }
-        expect(welcomeLooks.filter((look) => look.video).map((look) => look.id)).toEqual(["charge"]);
-        for (const showcase of showcases) expect(existsSync(publicFile(showcase.image))).toBe(true);
-    });
-
-    test("previews point to the fork workbenches and their current screenshots", () => {
-        expect(showcases.map((item) => item.href)).toEqual(["/video-replication", "/studio", "/interior"]);
-        expect(showcases.every((item) => item.image.endsWith("-v2.jpg"))).toBe(true);
-    });
-
-    test("credits cover all looks separately from the code license", () => {
-        const credits = readFileSync(publicFile("/welcome/credits.html"), "utf8");
-        expect(credits).toContain("https://creativecommons.org/licenses/by/4.0/");
-        for (const look of welcomeLooks) expect(credits).toContain(`id="${look.id}"`);
-        expect(credits).not.toContain("竹影");
-        expect(existsSync(publicFile("/welcome/sequence.mp4"))).toBe(false);
-    });
+test("the welcome workbench cards keep their routes and use lightweight local covers", () => {
+    expect(showcases.map((item) => item.href)).toEqual(["/video-replication", "/studio", "/interior"]);
+    const covers = showcases.map(({ image }) => Bun.file(publicFile(image)));
+    for (const cover of covers) {
+        expect(cover.type).toBe("image/webp");
+        expect(cover.size).toBeGreaterThan(0);
+    }
+    expect(covers.reduce((sum, cover) => sum + cover.size, 0)).toBeLessThan(128_000);
 });

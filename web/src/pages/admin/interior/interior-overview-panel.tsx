@@ -1,8 +1,9 @@
 import { Button } from "antd";
-import { BarChart3, ChevronRight } from "lucide-react";
+import { BarChart3, CheckCircle2, ChevronRight, FolderKanban, Image as ImageIcon, Users } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Bar, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip as ChartTooltip, XAxis, YAxis } from "recharts";
-import { AdminStatTile, AdminStatusBadge } from "@/pages/admin/components/admin-ui";
+import { AdminStudioKpi, AdminStudioKpiGrid } from "@/pages/admin/components/admin-studio-layout";
+import { AdminStatusBadge } from "@/pages/admin/components/admin-ui";
 import { getAdminInteriorOverview, type AdminInteriorOverview, type InteriorAdminCount } from "@/services/api/interior";
 import { adminUserLabel } from "@/services/api/video-replication-admin";
 import { formatInteriorTime, interiorPercent } from "./interior-admin-shared";
@@ -70,18 +71,24 @@ export function InteriorOverviewPanel({ active, onOpenTab, onOpenRecord }: { act
                     </Button>
                 </div>
             ) : null}
-            <div className="itd-admin-stats">
-                <AdminStatTile label={`近 ${overview?.windowDays ?? 30} 天出图`} value={generations?.total ?? "—"} detail={generations ? `今天 ${generations.today} · 近 7 天 ${generations.last7Days}` : undefined} />
-                <AdminStatTile
+            <AdminStudioKpiGrid columns={5}>
+                <AdminStudioKpi
+                    label={`近 ${overview?.windowDays ?? 30} 天出图`}
+                    value={generations?.total ?? "—"}
+                    detail={generations ? `今天 ${generations.today} · 近 7 天 ${generations.last7Days}` : undefined}
+                    icon={<ImageIcon className="size-4" />}
+                />
+                <AdminStudioKpi
                     label="成功率"
                     value={generations ? rateText(generations.succeeded, generations.failed) : "—"}
                     detail={generations ? `完成 ${generations.succeeded} · 失败 ${generations.failed}` : undefined}
-                    trend={generations && generations.running + generations.queued ? { value: `${generations.running + generations.queued} 个进行中`, tone: "info" } : undefined}
+                    badge={generations && generations.running + generations.queued ? { label: `${generations.running + generations.queued} 进行中`, tone: "info" } : undefined}
+                    icon={<CheckCircle2 className="size-4" />}
                 />
-                <AdminStatTile label="出图用户" value={generations?.users ?? "—"} detail={generations ? `快速 ${generations.quick} · 专业 ${generations.pro}` : undefined} />
-                <AdminStatTile label="项目总数" value={projects?.total ?? "—"} detail={projects ? `我的房子 ${projects.home} · 客户方案 ${projects.client}` : undefined} />
-                <AdminStatTile label="建项用户" value={projects?.users ?? "—"} detail="累计统计" />
-            </div>
+                <AdminStudioKpi label="出图用户" value={generations?.users ?? "—"} detail={generations ? `快速 ${generations.quick} · 专业 ${generations.pro}` : undefined} icon={<Users className="size-4" />} />
+                <AdminStudioKpi label="项目总数" value={projects?.total ?? "—"} detail={projects ? `房子 ${projects.home} · 客户 ${projects.client}` : undefined} icon={<FolderKanban className="size-4" />} />
+                <AdminStudioKpi label="建项用户" value={projects?.users ?? "—"} detail="累计统计" icon={<Users className="size-4" />} />
+            </AdminStudioKpiGrid>
             {overview?.truncated ? <p className="itd-admin-footnote">近 {overview.windowDays} 天记录超过 5,000 条，当前展示最近 5,000 条聚合结果。</p> : null}
             <div className="itd-admin-columns">
                 <section className="itd-admin-card" aria-labelledby="itd-admin-trend-title">

@@ -84,7 +84,12 @@ b.user-group-badge.is-svip::after {
     display: inline-grid;
     flex-shrink: 0;
     place-items: center;
-    border-radius: 999px;
+    overflow: hidden;
+    border-radius: 9999px;
+}
+
+.user-group-avatar-ring > :where(*) {
+    border-radius: 9999px;
 }
 
 .user-group-avatar-ring.is-vip,

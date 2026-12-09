@@ -755,18 +755,18 @@ export default function AppearanceSettingsPage() {
                                                 <div className="admin-appearance-media-list">
                                                     <div className="admin-appearance-video-autoplay-option">
                                                         <span className="admin-appearance-video-autoplay-copy">
-                                                            <strong>登录页视频自动播放</strong>
-                                                            <small>默认开启并静音循环播放；访客启用“减少动态效果”时仍尊重其系统偏好。</small>
+                                                            <strong>品牌视频自动播放</strong>
+                                                            <small>欢迎页与登录页共用。默认静音播放，并遵循访客的“减少动态效果”设置。</small>
                                                         </span>
                                                         <span className="admin-appearance-video-autoplay-control">
                                                             <span>{authVideoAutoplay ? "已开启" : "已关闭"}</span>
-                                                            <Switch checked={authVideoAutoplay} disabled={saving || refreshing || restoring} aria-label="登录页视频自动播放" onChange={setAuthVideoAutoplay} />
+                                                            <Switch checked={authVideoAutoplay} disabled={saving || refreshing || restoring} aria-label="品牌视频自动播放" onChange={setAuthVideoAutoplay} />
                                                         </span>
                                                     </div>
                                                     <AssetPicker
                                                         slot="video"
                                                         title="品牌视频"
-                                                        description="支持 MP4 或 WebM，最多 256MB；服务器运行时上传配额仍会同时生效。"
+                                                        description="欢迎页和登录页共用。支持 MP4 或 WebM，最多 256MB；服务器运行时上传配额仍会同时生效。"
                                                         configured={Boolean(setting.authVideoResourceId) && !resets.video}
                                                         file={files.video}
                                                         inputRef={inputRefs.video}

@@ -1,5 +1,5 @@
 import { App, Button, Input, InputNumber } from "antd";
-import { CloudDownload, ImageOff, Pencil, RefreshCw, Search, Trash2, Upload } from "lucide-react";
+import { CloudDownload, ImageOff, Palette, Pencil, PersonStanding, RefreshCw, Search, Trash2, Upload, User, UserRound } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
     batchAdminStudioModels,
@@ -22,8 +22,9 @@ import {
 } from "@/services/api/studio-models";
 import { AdminPageFrame } from "../components/admin-shell";
 import { AdminSearchInput } from "../components/admin-search-input";
+import { AdminStudioSubnav } from "../components/admin-studio-layout";
 import { AdminBatchBar, AdminEmpty, AdminStatusBadge, PaginationBar } from "../components/admin-ui";
-import { AdminCallout, AdminCheckbox, AdminIconButton, AdminSegmented, AdminSelect, AdminSwitch, AdminTooltip } from "../ui/controls";
+import { AdminCallout, AdminCheckbox, AdminIconButton, AdminSelect, AdminSwitch, AdminTooltip } from "../ui/controls";
 import { AdminModal } from "../ui/overlays";
 import { StudioModelRemoteImportModal } from "./studio-models-remote";
 import "./studio-models-page.css";
@@ -360,6 +361,13 @@ export default function StudioModelsPage() {
             setStatus("all");
         });
 
+    const kindIcons: Record<StudioModelKind, React.ReactNode> = {
+        face: <UserRound className="size-4" />,
+        figure: <User className="size-4" />,
+        pose: <PersonStanding className="size-4" />,
+        style: <Palette className="size-4" />,
+    };
+
     return (
         <AdminPageFrame
             title="电商模特库"
@@ -367,65 +375,70 @@ export default function StudioModelsPage() {
             scroll
             actions={
                 <>
-                    <Button icon={<CloudDownload className="size-4" />} onClick={() => void openRemote()}>
+                    <Button icon={<CloudDownload className="size-3.5" />} onClick={() => void openRemote()}>
                         {remoteRunning && remote ? `拉取中 ${remote.report.done.toLocaleString()}/${remote.report.total ? remote.report.total.toLocaleString() : "…"}` : "远程拉取"}
                     </Button>
-                    <Button icon={<RefreshCw className="size-4" />} disabled={loading} onClick={refresh}>
+                    <Button icon={<RefreshCw className="size-3.5" />} disabled={loading} onClick={refresh}>
                         刷新
                     </Button>
-                    <Button type="primary" icon={<Upload className="size-4" />} onClick={() => setEditor({ mode: "create", kind })}>
+                    <Button type="primary" icon={<Upload className="size-3.5" />} onClick={() => setEditor({ mode: "create", kind })}>
                         新增{STUDIO_MODEL_KIND_LABEL[kind]}
                     </Button>
                 </>
             }
         >
-            <div className="studio-models">
-                <div className="studio-models-toolbar">
-                    <AdminSegmented<StudioModelKind>
-                        ariaLabel="素材类型"
-                        value={kind}
-                        onChange={(value) =>
-                            changeView(() => {
-                                setKind(value);
-                                setCategory("");
-                                setData(undefined);
-                            })
-                        }
-                        options={KINDS.map((value) => ({
-                            value,
-                            label: (
-                                <span className="studio-models-kind">
-                                    {STUDIO_MODEL_KIND_LABEL[value]}
-                                    {kindCounts[value] !== undefined ? <em>{kindCounts[value]}</em> : null}
-                                </span>
-                            ),
-                        }))}
-                    />
-                    <AdminSearchInput className="studio-models-search" allowClear prefix={<Search className="size-3.5" aria-hidden />} placeholder="搜索名称、分类、标签或描述" value={search} onValueChange={setSearch} />
-                    {studioModelPortrait(kind) || kind === "style" ? (
-                        <AdminSelect<GenderFilter> ariaLabel="按性别筛选" className="studio-models-status" value={gender} options={GENDER_FILTER_OPTIONS} onChange={(value) => changeView(() => setGender(value))} />
-                    ) : null}
-                    <AdminSelect<StatusFilter> ariaLabel="上架状态" className="studio-models-status" value={status} options={STATUS_OPTIONS} onChange={(value) => changeView(() => setStatus(value))} />
-                </div>
-                {chips.length ? (
-                    <div className="studio-models-categories" role="group" aria-label="按分类筛选">
-                        <button type="button" aria-pressed={!category} onClick={() => changeView(() => setCategory(""))}>
-                            全部<em>{kindCounts[kind] ?? ""}</em>
-                        </button>
-                        {chips.map((item) => (
-                            <button key={item.name} type="button" aria-pressed={category === item.name} onClick={() => changeView(() => setCategory(item.name))}>
-                                {item.name}
-                                <em>{item.count}</em>
-                            </button>
-                        ))}
+            <div className="adm-workspace studio-models">
+                <AdminStudioSubnav<StudioModelKind>
+                    ariaLabel="素材类型"
+                    value={kind}
+                    onChange={(value) =>
+                        changeView(() => {
+                            setKind(value);
+                            setCategory("");
+                            setData(undefined);
+                        })
+                    }
+                    items={KINDS.map((value) => ({
+                        value,
+                        label: STUDIO_MODEL_KIND_LABEL[value],
+                        icon: kindIcons[value],
+                        count: kindCounts[value],
+                    }))}
+                    trailing={<span className="studio-models-total">{data ? (filtered ? `筛选出 ${data.total} 条` : `共 ${data.total} 条`) : loading ? "读取中…" : ""}</span>}
+                />
+
+                <section className="studio-models-filter-card" aria-label="筛选与选择">
+                    <div className="studio-models-toolbar">
+                        <AdminSearchInput className="studio-models-search" allowClear prefix={<Search className="size-3.5" aria-hidden />} placeholder="搜索名称、分类、标签或描述" value={search} onValueChange={setSearch} />
+                        {studioModelPortrait(kind) || kind === "style" ? (
+                            <AdminSelect<GenderFilter> ariaLabel="按性别筛选" className="studio-models-status" value={gender} options={GENDER_FILTER_OPTIONS} onChange={(value) => changeView(() => setGender(value))} />
+                        ) : null}
+                        <AdminSelect<StatusFilter> ariaLabel="上架状态" className="studio-models-status" value={status} options={STATUS_OPTIONS} onChange={(value) => changeView(() => setStatus(value))} />
+                        <div className="studio-models-toolbar-right">
+                            {filtered ? (
+                                <Button size="small" type="text" onClick={clearFilters}>
+                                    清除筛选
+                                </Button>
+                            ) : null}
+                            <AdminCheckbox checked={allSelected} indeterminate={selected.length > 0 && !allSelected} disabled={!items.length} onChange={(event) => setSelected(event.target.checked ? pageIds : [])}>
+                                全选本页
+                            </AdminCheckbox>
+                        </div>
                     </div>
-                ) : null}
-                <div className="studio-models-meta">
-                    <AdminCheckbox checked={allSelected} indeterminate={selected.length > 0 && !allSelected} disabled={!items.length} onChange={(event) => setSelected(event.target.checked ? pageIds : [])}>
-                        全选本页
-                    </AdminCheckbox>
-                    <span>{data ? (filtered ? `筛出 ${data.total} 条` : `共 ${data.total} 条`) : loading ? "读取中…" : ""}</span>
-                </div>
+                    {chips.length ? (
+                        <div className="studio-models-categories" role="group" aria-label="按分类筛选">
+                            <button type="button" aria-pressed={!category} onClick={() => changeView(() => setCategory(""))}>
+                                全部<em>{kindCounts[kind] ?? ""}</em>
+                            </button>
+                            {chips.map((item) => (
+                                <button key={item.name} type="button" aria-pressed={category === item.name} onClick={() => changeView(() => setCategory(item.name))}>
+                                    {item.name}
+                                    <em>{item.count}</em>
+                                </button>
+                            ))}
+                        </div>
+                    ) : null}
+                </section>
                 <AdminBatchBar count={selected.length} onClear={() => setSelected([])}>
                     <Button size="small" onClick={() => void runBatch(selected, "enable")}>
                         上架

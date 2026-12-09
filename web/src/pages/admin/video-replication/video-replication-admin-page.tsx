@@ -1,9 +1,9 @@
 import { Button } from "antd";
-import { RefreshCw } from "lucide-react";
+import { BarChart3, Film, Flame, Link2, RefreshCw, SlidersHorizontal } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { AdminPageFrame } from "@/pages/admin/components/admin-shell";
-import { AdminSegmented } from "@/pages/admin/ui/controls";
+import { AdminStudioSubnav } from "@/pages/admin/components/admin-studio-layout";
 import { getAdminFeatureAvailability } from "@/services/api/auth";
 import { getSocialVideoParseOverview, type SocialVideoParseOverview } from "@/services/api/social-video-parse";
 import { getAdminVideoReplicationOverview, type AdminVideoReplicationOverview } from "@/services/api/video-replication-admin";
@@ -104,12 +104,12 @@ export default function VideoReplicationAdminPage() {
         [parseView, setParams, tab],
     );
 
-    const tabOptions: Array<{ value: VideoReplicationAdminTab; label: string }> = [
-        { value: "overview", label: "概览" },
-        { value: "records", label: `拆解记录${overview ? `（${overview.teardowns.total}）` : ""}` },
-        { value: "parse", label: "链接解析" },
-        { value: "trends", label: "热点账号" },
-        { value: "settings", label: "创作设置" },
+    const navItems = [
+        { value: "overview" as const, label: "概览", icon: <BarChart3 className="size-4" /> },
+        { value: "records" as const, label: "拆解记录", icon: <Film className="size-4" />, count: overview?.teardowns.total },
+        { value: "parse" as const, label: "链接解析", icon: <Link2 className="size-4" />, count: parse?.apis.length },
+        { value: "trends" as const, label: "热点账号", icon: <Flame className="size-4" /> },
+        { value: "settings" as const, label: "创作设置", icon: <SlidersHorizontal className="size-4" /> },
     ];
 
     return (
@@ -118,69 +118,70 @@ export default function VideoReplicationAdminPage() {
             description="管理视频拆解、链接解析池、热点平台账号、口播转写与视频策划提示词。"
             scroll
             actions={
-                <div className="admin-vr-head-actions">
-                    <AdminSegmented<VideoReplicationAdminTab> ariaLabel="视频创作后台视图" value={tab} onChange={(next) => navigate({ tab: next })} options={tabOptions} />
-                    {tab === "overview" ? (
-                        <Button icon={<RefreshCw className="size-3.5" />} loading={loading} onClick={() => void reload()}>
-                            刷新
-                        </Button>
-                    ) : null}
-                </div>
+                tab === "overview" ? (
+                    <Button icon={<RefreshCw className="size-3.5" />} loading={loading} onClick={() => void reload()}>
+                        刷新
+                    </Button>
+                ) : undefined
             }
         >
-            {overviewError && tab === "overview" ? (
-                <div className="admin-vr-load-error" role="alert">
-                    <span>{overviewError}</span>
-                    <Button size="small" onClick={() => void reload()}>
-                        重新加载
-                    </Button>
-                </div>
-            ) : null}
+            <div className="adm-workspace">
+                <AdminStudioSubnav<VideoReplicationAdminTab> ariaLabel="视频创作后台视图" value={tab} onChange={(next) => navigate({ tab: next })} items={navItems} />
 
-            {tab === "overview" ? (
-                <ReplicationOverviewPanel
-                    overview={overview}
-                    parse={parse}
-                    features={features}
-                    featuresError={featuresError}
-                    loading={loading}
-                    onOpenTab={(next) => navigate({ tab: next })}
-                    onOpenRecord={(id) => navigate({ tab: "records", record: id })}
-                />
-            ) : null}
+                {overviewError && tab === "overview" ? (
+                    <div className="admin-vr-load-error" role="alert">
+                        <span>{overviewError}</span>
+                        <Button size="small" onClick={() => void reload()}>
+                            重新加载
+                        </Button>
+                    </div>
+                ) : null}
 
-            {tab === "records" ? <ReplicationRecordsPanel active recordId={recordId} onOpenRecord={(id) => navigate({ record: id })} onRecordsChanged={() => void reload()} /> : null}
+                {tab === "overview" ? (
+                    <ReplicationOverviewPanel
+                        overview={overview}
+                        parse={parse}
+                        features={features}
+                        featuresError={featuresError}
+                        loading={loading}
+                        onOpenTab={(next) => navigate({ tab: next })}
+                        onOpenRecord={(id) => navigate({ tab: "records", record: id })}
+                    />
+                ) : null}
 
-            {tab === "parse" ? (
-                <ParsePoolPanel
-                    initialOverview={parse}
-                    view={parseView}
-                    onViewChange={(view) => navigate({ tab: "parse", view })}
-                    linkImportEnabled={features?.socialVideoImportEnabled}
-                    onLoaded={setParse}
-                    onOpenSettings={() => navigate({ tab: "settings" })}
-                />
-            ) : null}
+                {tab === "records" ? <ReplicationRecordsPanel active recordId={recordId} onOpenRecord={(id) => navigate({ record: id })} onRecordsChanged={() => void reload()} /> : null}
 
-            {tab === "trends" ? (
-                <TrendAccountsPanel
-                    active
-                    source={params.get("source") || undefined}
-                    onSourceChange={(source) =>
-                        setParams(
-                            (current) => {
-                                const next = new URLSearchParams(current);
-                                next.set("tab", "trends");
-                                next.set("source", source);
-                                return next;
-                            },
-                            { replace: true },
-                        )
-                    }
-                />
-            ) : null}
+                {tab === "parse" ? (
+                    <ParsePoolPanel
+                        initialOverview={parse}
+                        view={parseView}
+                        onViewChange={(view) => navigate({ tab: "parse", view })}
+                        linkImportEnabled={features?.socialVideoImportEnabled}
+                        onLoaded={setParse}
+                        onOpenSettings={() => navigate({ tab: "settings" })}
+                    />
+                ) : null}
 
-            {tab === "settings" ? <ReplicationSettingsPanel active features={features} featuresError={featuresError} onFeaturesChange={changeFeatures} onSaved={() => void reload()} /> : null}
+                {tab === "trends" ? (
+                    <TrendAccountsPanel
+                        active
+                        source={params.get("source") || undefined}
+                        onSourceChange={(source) =>
+                            setParams(
+                                (current) => {
+                                    const next = new URLSearchParams(current);
+                                    next.set("tab", "trends");
+                                    next.set("source", source);
+                                    return next;
+                                },
+                                { replace: true },
+                            )
+                        }
+                    />
+                ) : null}
+
+                {tab === "settings" ? <ReplicationSettingsPanel active features={features} featuresError={featuresError} onFeaturesChange={changeFeatures} onSaved={() => void reload()} /> : null}
+            </div>
         </AdminPageFrame>
     );
 }

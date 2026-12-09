@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { afterAll, expect, test } from "bun:test";
 import { Window } from "happy-dom";
 import type { AgentPet } from "@/services/api/agent-pets";
 
@@ -17,7 +17,7 @@ for (const [key, value] of Object.entries({
 const { act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { AgentWindowPerch } = await import("@/components/canvas/agent-window-perch");
-const { AgentWindowDock } = await import("@/components/canvas/agent-window-dock");
+afterAll(() => dom.happyDOM.abort());
 const { useAgentPetPrefsStore } = await import("@/stores/use-agent-pet-prefs-store");
 useAgentPetPrefsStore.setState({ chatter: false });
 
@@ -106,7 +106,6 @@ test("idle timeout, active work, focus, completion and full-body entry", async (
     expect(expanded()).toBe("true");
     await act(async () => root.unmount());
     expect(timers.size).toBe(0);
-    await dom.happyDOM.abort();
 });
 
 test("an open panel waiting for approval keeps the character but does not prompt the user to open the panel", async () => {
@@ -153,27 +152,4 @@ test("selected pet takes precedence over the private avatar, which uses the priv
         useUserStore.setState({ user: originalUser });
         useAppearancePreferencesStore.setState({ byUser: originalPreferences });
     }
-});
-
-test("window dock stays in the composer positioning context", async () => {
-    const composer = dom.document.createElement("div");
-    composer.className = "relative";
-    dom.document.body.append(composer);
-    const root = createRoot(composer);
-    await act(async () =>
-        root.render(
-            <AgentWindowDock>
-                <span>角色</span>
-            </AgentWindowDock>,
-        ),
-    );
-    const dock = composer.querySelector<HTMLElement>(".agent-window-dock");
-    expect(dock).not.toBeNull();
-    expect(dock?.parentElement).toBe(composer);
-    expect(dock?.hasAttribute("data-side")).toBeFalse();
-    expect(composer.querySelector(".agent-perch-anchor")).toBeNull();
-    await act(async () => root.unmount());
-    expect(composer.querySelector(".agent-window-dock")).toBeNull();
-    composer.remove();
-    await dom.happyDOM.abort();
 });

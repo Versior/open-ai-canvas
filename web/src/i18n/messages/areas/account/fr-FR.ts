@@ -502,6 +502,7 @@ export const frFR: DeepStringRecord<typeof zhCN> = {
     },
     welcome: {
         openFailed: "Impossible d'ouvrir la page d'accueil pour le moment. Réessayez plus tard.",
+        hero: { headline: "Place aux\nidées." },
         chapters: {
             opening: { label: "Prologue", subtitle: "Faire passer une histoire des mots à l'écran.", description: "Un atelier open source pour la création de films et de mini-séries par IA." },
             story: { label: "Histoire", title: "Une idée, une histoire." },
@@ -570,9 +571,9 @@ export const frFR: DeepStringRecord<typeof zhCN> = {
             },
         },
         showcases: {
-            video: { name: "Création vidéo", detail: "Planifiez un scénario à partir des produits et des personnages, ou recréez une vidéo plan par plan avant le montage et l’export comparatif." },
-            studio: { name: "Studio produit", detail: "Analysez les photos, préparez les visuels et les pages produit, puis vérifiez les informations et le style de chaque panneau." },
-            interior: { name: "Design intérieur", detail: "Créez des rendus à partir de photos et de références, puis affinez l’agencement, les matériaux et le plan 3D." },
+            video: { name: "Création vidéo", detail: "Préparez un court-métrage ou recréez une vidéo de référence." },
+            studio: { name: "Studio produit", detail: "Créez des visuels et des pages produit à partir de photos." },
+            interior: { name: "Design intérieur", detail: "Visualisez un nouvel aménagement à partir d’une photo." },
             canvas: { name: "Canevas libre", description: "Relier les idées jusqu'à l'œuvre.", detail: "Organisez les références, reliez les nœuds, comparez les résultats et poursuivez la création à votre façon." },
             create: { name: "Création instantanée", description: "Tout commence par une phrase.", detail: "Choisissez des modèles et des ressources de référence, puis réalisez images et vidéos pas à pas en conversation." },
             projects: { name: "Atelier de projet", description: "Structurer les longues histoires.", detail: "Organisez la production autour des chapitres, personnages et storyboards, et revenez à votre histoire à tout moment." },
@@ -595,8 +596,8 @@ export const frFR: DeepStringRecord<typeof zhCN> = {
         nextChapter: "Scène suivante",
         chapterNav: "Chapitres de l'histoire",
         play: "Lire l'animation",
-        pause: "Mettre l'animation en pause",
-        workbenchTitle: "Un lieu où donner forme à l'imagination.",
+        pause: "Mettre le film de marque en pause",
+        workbenchTitle: "Ateliers de création",
         workbenchPreview: "Aperçu de l'atelier",
         enterShowcase: "Ouvrir {{name}}",
         showcaseAlt: "Interface {{name}} de {{brand}}",

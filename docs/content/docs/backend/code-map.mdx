@@ -452,7 +452,7 @@ HTTP 请求 -> handler -> service（稳定导入面 / 别名）-> app（组合�
 | `kernel` | 结构化错误、错误码、ID 与通用字符串/配额换算 | **已抽出**：`internal/kernel` |
 | `generation` | 协议注册表和生成域边界 | **部分抽出**：`internal/generation` 提供协议注册入口；`provider_*` 执行簇仍在 `app` |
 | `outbound` | 出站 URL/Header 校验、SSRF 防护、HTTP 客户端 | **已抽出**：`internal/outbound` |
-| `skills` | 技能库、GitHub/ZIP 包、内置技能种子、后台同步 | `internal/skills` 管理安装、版本和同步。画布精选来源在 `backend/builtin/curated/manifest.json`，电商工作台方法在 `internal/ecommerceskills/catalog.json`。 |
+| `skills` | 技能库、GitHub/ZIP 包、内置技能种子、后台同步 | `internal/skills` 管理安装、版本和同步。GitHub 精选来源在 `backend/builtin/curated/manifest.json`，第一方技能随 `backend/builtin/embed.go` 嵌入发行包；电商工作台方法在 `internal/ecommerceskills/catalog.json`。 |
 | `prompts` | 提示词模板、用户定制、风格档案、JSON 抽取 | **已抽出**：`internal/prompts` |
 | `auth` | 登录注册、OAuth、邮件验证码、LibTV/TapNow/即梦导入 | **已抽出**：`internal/auth` |
 | `canvas` | 画布公开分享、媒体引用守卫、用户画布/素材库同步 | **已抽出**：`internal/canvas` |

@@ -9,8 +9,15 @@
 .ecm-card {
     min-width: 0;
     border: 1px solid var(--admin-border);
-    border-radius: var(--admin-radius-lg);
+    border-radius: 12px;
     background: var(--admin-surface);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+}
+.ecm-subnav-tools {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
 }
 /* 「已保存」与「有未保存修改」占同样宽度，切换时页头不跳。 */
 .ecm-save-state {

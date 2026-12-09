@@ -122,6 +122,15 @@ func (s *Service) prepareDiscoveredChannelModel(channel *model.ModelChannel, ite
 		return err
 	}
 	req.CapabilityConfig = config
+	if capability == "image" && config.Image.Parameters != nil {
+		for _, tier := range req.PriceTiers {
+			if _, _, _, err := normalizeChannelModelTierSelector(capability, tier, config.Image.Parameters); err != nil {
+				// Reusing only part of an incompatible price table can make a broader tier win.
+				req.PriceTiers = nil
+				break
+			}
+		}
+	}
 	tiers, err := s.normalizeChannelModelPriceTiers(req, capability, protocol, item.ProviderModelKey)
 	if err != nil {
 		return err

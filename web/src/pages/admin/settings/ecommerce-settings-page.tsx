@@ -1,9 +1,10 @@
-import { App, Button, Skeleton, Tabs } from "antd";
+import { App, Button, Skeleton } from "antd";
 import { canonicalize } from "json-canonicalize";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useBlocker } from "react-router";
-import { ExternalLink, History, RefreshCw, Save, Undo2 } from "lucide-react";
+import { BookOpen, ExternalLink, FileText, History, LayoutTemplate, RefreshCw, Save, Sparkles, Undo2 } from "lucide-react";
 import { AdminPageFrame } from "../components/admin-shell";
+import { AdminStudioHintStrip, AdminStudioSubnav } from "../components/admin-studio-layout";
 import { AdminStatusBadge } from "../components/admin-ui";
 import { AdminCallout } from "../ui/controls";
 import { ecommerceCapabilitySettings, ecommerceSettingsEqual, getAdminEcommerceDefaults, getAdminEcommerceSetting, getPreviousEcommerceSetting, saveAdminEcommerceSetting, type EcommerceSetting } from "@/services/api/ecommerce-canvas";
@@ -12,19 +13,7 @@ import { EcommerceTemplateEditor } from "./ecommerce-template-editor";
 import { StudioPromptsEditor } from "./studio-prompts-editor";
 import "./ecommerce-settings-page.css";
 
-/** 页签名后面的状态小字；这一组有没保存的修改时加一个圆点。 */
-function tabLabel(name: string, changed: boolean): ReactNode {
-    return (
-        <span className="ecm-tab">
-            {name}
-            {changed ? (
-                <span className="ecm-tab-dot" title="有未保存修改">
-                    <span className="sr-only">有未保存修改</span>
-                </span>
-            ) : null}
-        </span>
-    );
-}
+type EcommerceTab = "capabilities" | "prompts" | "templates";
 
 const same = (a: unknown, b: unknown) => canonicalize(a ?? null) === canonicalize(b ?? null);
 
@@ -54,6 +43,7 @@ export default function EcommerceSettingsPage() {
         }
     }, []);
     const [draft, setDraft] = useState<EcommerceSetting>();
+    const [activeTab, setActiveTab] = useState<EcommerceTab>("capabilities");
     const [busy, setBusy] = useState(false);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
@@ -169,30 +159,52 @@ export default function EcommerceSettingsPage() {
                             <AdminStatusBadge label={dirty ? "有未保存修改" : "已保存"} tone={dirty ? "warning" : "success"} />
                         </span>
                     ) : null}
-                    <Link to="/admin/ecommerce/library" className="ant-btn ant-btn-default inline-flex items-center gap-1.5">
-                        <span>共用知识库</span>
-                        <ExternalLink className="size-3.5" />
-                    </Link>
-                    <Button
-                        disabled={busy || loading || !draft}
-                        onClick={() => (dirty ? modal.confirm({ title: "载入上一版会覆盖当前草稿", okText: "载入上一版", cancelText: "继续编辑", onOk: previous }) : void previous())}
-                        icon={<History className="size-4" />}
-                    >
-                        载入上一版
-                    </Button>
-                    <Button disabled={busy || loading} onClick={refresh} icon={<RefreshCw className="size-4" />}>
-                        刷新
-                    </Button>
-                    <Button disabled={!dirty || busy} onClick={() => setDraft(saved && structuredClone(saved))} icon={<Undo2 className="size-4" />}>
-                        撤销
-                    </Button>
-                    <Button type="primary" loading={busy} disabled={!dirty || loading} onClick={() => void save()} icon={<Save className="size-4" />}>
+                    <Button type="primary" loading={busy} disabled={!dirty || loading} onClick={() => void save()} icon={<Save className="size-3.5" />}>
                         保存修改
                     </Button>
                 </>
             }
         >
-            <div className="ecm">
+            <div className="adm-workspace ecm">
+                <AdminStudioSubnav<EcommerceTab>
+                    ariaLabel="电商生图台配置视图"
+                    value={activeTab}
+                    onChange={setActiveTab}
+                    items={[
+                        { value: "capabilities", label: "分析与策划", icon: <FileText className="size-4" />, dirty: capabilityChanged },
+                        { value: "prompts", label: "出图提示词", icon: <Sparkles className="size-4" />, dirty: Boolean(draft && saved && !same(draft.studioPrompts, saved.studioPrompts)) },
+                        { value: "templates", label: "套图模板", icon: <LayoutTemplate className="size-4" />, count: draft?.templates.length, dirty: Boolean(draft && saved && !same(draft.templates, saved.templates)) },
+                    ]}
+                >
+                    <div className="ecm-subnav-tools">
+                        <Button
+                            size="small"
+                            disabled={busy || loading || !draft}
+                            onClick={() => (dirty ? modal.confirm({ title: "载入上一版会覆盖当前草稿", okText: "载入上一版", cancelText: "继续编辑", onOk: previous }) : void previous())}
+                            icon={<History className="size-3.5" />}
+                        >
+                            载入上一版
+                        </Button>
+                        <Button size="small" disabled={busy || loading} onClick={refresh} icon={<RefreshCw className="size-3.5" />}>
+                            刷新
+                        </Button>
+                        <Button size="small" disabled={!dirty || busy} onClick={() => setDraft(saved && structuredClone(saved))} icon={<Undo2 className="size-3.5" />}>
+                            撤销
+                        </Button>
+                    </div>
+                </AdminStudioSubnav>
+
+                <AdminStudioHintStrip
+                    icon={<BookOpen className="size-3.5" />}
+                    text="电商生图台与电商 Agent 共用平台电商视觉知识库及品类规范，可在知识与技能页统一维护。"
+                    action={
+                        <Link to="/admin/ecommerce/library" className="ant-btn ant-btn-sm ant-btn-default inline-flex items-center gap-1.5">
+                            <span>共用知识库</span>
+                            <ExternalLink className="size-3" />
+                        </Link>
+                    }
+                />
+
                 {error ? (
                     <AdminCallout
                         tone="error"
@@ -208,62 +220,47 @@ export default function EcommerceSettingsPage() {
                 ) : null}
                 {loading ? <Skeleton active paragraph={{ rows: 8 }} /> : null}
                 {ready && draft && dossier && saved ? (
-                    <Tabs
-                        className="ecm-tabs"
-                        items={[
-                            {
-                                key: "capabilities",
-                                label: tabLabel("分析与策划", capabilityChanged),
-                                children: (
-                                    <div className="ecm-capabilities-stack">
-                                        {renderStudioCapabilityPanel({
-                                            capability: DOSSIER,
-                                            value: dossier,
-                                            defaultText: defaults[studioCapabilityDefaultKey(DOSSIER)] || "",
-                                            defaultsLoading,
-                                            defaultsError,
-                                            disabled: busy,
-                                            onChange: (change) => patchCapability(DOSSIER, change),
-                                            onRetryDefaults: loadDefaults,
-                                        })}
-                                        {detailPlan
-                                            ? renderStudioCapabilityPanel({
-                                                  capability: DETAIL_PLAN,
-                                                  value: detailPlan,
-                                                  defaultText: defaults[studioCapabilityDefaultKey(DETAIL_PLAN)] || "",
-                                                  defaultsLoading,
-                                                  defaultsError,
-                                                  disabled: busy,
-                                                  onChange: (change) => patchCapability(DETAIL_PLAN, change),
-                                                  onRetryDefaults: loadDefaults,
-                                              })
-                                            : null}
-                                    </div>
-                                ),
-                            },
-                            {
-                                key: "prompts",
-                                label: tabLabel("出图提示词", !same(draft.studioPrompts, saved.studioPrompts)),
-                                children: (
-                                    <StudioPromptsEditor
-                                        scope="studio"
-                                        value={draft.studioPrompts}
-                                        disabled={busy}
-                                        onChange={(studioPrompts) => {
-                                            const next = { ...draft, studioPrompts };
-                                            if (!studioPrompts) delete next.studioPrompts;
-                                            setDraft(next);
-                                        }}
-                                    />
-                                ),
-                            },
-                            {
-                                key: "templates",
-                                label: tabLabel("套图模板", !same(draft.templates, saved.templates)),
-                                children: <EcommerceTemplateEditor templates={draft.templates} disabled={busy} onChange={(templates) => setDraft({ ...draft, templates })} />,
-                            },
-                        ]}
-                    />
+                    <>
+                        {activeTab === "capabilities" ? (
+                            <div className="ecm-capabilities-stack">
+                                {renderStudioCapabilityPanel({
+                                    capability: DOSSIER,
+                                    value: dossier,
+                                    defaultText: defaults[studioCapabilityDefaultKey(DOSSIER)] || "",
+                                    defaultsLoading,
+                                    defaultsError,
+                                    disabled: busy,
+                                    onChange: (change) => patchCapability(DOSSIER, change),
+                                    onRetryDefaults: loadDefaults,
+                                })}
+                                {detailPlan
+                                    ? renderStudioCapabilityPanel({
+                                          capability: DETAIL_PLAN,
+                                          value: detailPlan,
+                                          defaultText: defaults[studioCapabilityDefaultKey(DETAIL_PLAN)] || "",
+                                          defaultsLoading,
+                                          defaultsError,
+                                          disabled: busy,
+                                          onChange: (change) => patchCapability(DETAIL_PLAN, change),
+                                          onRetryDefaults: loadDefaults,
+                                      })
+                                    : null}
+                            </div>
+                        ) : null}
+                        {activeTab === "prompts" ? (
+                            <StudioPromptsEditor
+                                scope="studio"
+                                value={draft.studioPrompts}
+                                disabled={busy}
+                                onChange={(studioPrompts) => {
+                                    const next = { ...draft, studioPrompts };
+                                    if (!studioPrompts) delete next.studioPrompts;
+                                    setDraft(next);
+                                }}
+                            />
+                        ) : null}
+                        {activeTab === "templates" ? <EcommerceTemplateEditor templates={draft.templates} disabled={busy} onChange={(templates) => setDraft({ ...draft, templates })} /> : null}
+                    </>
                 ) : null}
             </div>
         </AdminPageFrame>

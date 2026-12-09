@@ -23,7 +23,7 @@
 
 .workspace-account-card-identity > .user-group-avatar-ring,
 .workspace-account-card-avatar {
-    border-radius: var(--r-md);
+    border-radius: 9999px;
 }
 
 .workspace-account-card-avatar {

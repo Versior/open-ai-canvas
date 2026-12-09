@@ -34,6 +34,21 @@ describe("workspace route loading", () => {
         expect(navigation).toContain('onFocus={() => preloadWorkspaceRoute(linkTo, "preview")}');
     });
 
+    test("warms the signed-in creation entry alongside session recovery", () => {
+        const hydrator = source("../src/components/auth/auth-session-hydrator.tsx");
+        const session = hydrator.indexOf("const payload = await getAuthSession();");
+        const validated = hydrator.indexOf("assertCurrentUserSession(session, true);", session);
+        const preload = hydrator.indexOf("if (warmCreate) preloadWorkspaceRoute(initialPath);");
+        const restore = hydrator.indexOf("await applyUserSession(payload, session);");
+
+        expect(session).toBeGreaterThanOrEqual(0);
+        expect(validated).toBeGreaterThan(session);
+        expect(preload).toBeGreaterThan(validated);
+        expect(restore).toBeGreaterThan(preload);
+        expect(hydrator).toContain('const warmCreate = payload.user && (initialPath === "/" || /^\\/create\\/?$/.test(initialPath));');
+        expect(hydrator).toContain("return hydrated ? children : <FullScreenLoader />;");
+    });
+
     test("renders preloaded workspace pages without suspending the layout", async () => {
         const router = source("../src/router.tsx");
         const layout = source("../src/layouts/user-layout.tsx");

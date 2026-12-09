@@ -77,20 +77,24 @@
     position: relative;
     display: flex;
     width: 100%;
-    min-height: 72px;
+    min-height: 76px;
     flex-direction: column;
     gap: 6px;
-    padding: 12px 36px 12px 16px;
-    border: 0;
-    border-radius: var(--admin-radius-lg);
+    padding: 14px 36px 14px 18px;
+    border: 1px solid var(--admin-border);
+    border-radius: 12px;
     background: var(--admin-surface);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
     color: var(--admin-text);
     text-align: left;
     cursor: pointer;
-    transition: background var(--admin-motion);
+    transition:
+        border-color var(--admin-motion),
+        background var(--admin-motion);
 }
 
 .admin-vr-status-item:hover {
+    border-color: var(--admin-border-strong);
     background: var(--admin-nav-hover);
 }
 
@@ -147,10 +151,12 @@
     display: flex;
     min-width: 0;
     flex-direction: column;
-    gap: 12px;
-    padding: 16px;
-    border-radius: var(--admin-radius-lg);
+    gap: 14px;
+    padding: 18px 20px;
+    border: 1px solid var(--admin-border);
+    border-radius: 12px;
     background: var(--admin-surface);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
 }
 
 .admin-vr-card-head {
@@ -728,15 +734,26 @@ div.admin-vr-failure {
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
     gap: 8px;
-    padding: 16px;
+    padding: 16px 18px;
     border: 1px solid var(--admin-border);
-    border-radius: var(--admin-radius-lg);
+    border-radius: 12px;
     background: var(--admin-surface);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
     text-align: left;
+    cursor: pointer;
+    transition:
+        border-color var(--admin-motion),
+        box-shadow var(--admin-motion);
+}
+.admin-vr-trend-sources > button:hover {
+    border-color: var(--admin-border-strong);
 }
 .admin-vr-trend-sources > button[aria-pressed="true"] {
-    border-color: var(--admin-border-strong);
-    background: var(--admin-surface-2);
+    border-color: var(--admin-accent);
+    background: var(--admin-surface);
+    box-shadow:
+        0 0 0 1px var(--admin-accent),
+        0 6px 16px rgba(15, 23, 42, 0.06);
 }
 .admin-vr-trend-sources strong {
     color: var(--admin-text);

@@ -1,7 +1,8 @@
 import { Button } from "antd";
-import { BarChart3, ChevronRight } from "lucide-react";
+import { BarChart3, CheckCircle2, ChevronRight, Film, Link2, Users } from "lucide-react";
 import { Bar, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip as ChartTooltip, XAxis, YAxis } from "recharts";
-import { AdminStatTile, AdminStatusBadge } from "@/pages/admin/components/admin-ui";
+import { AdminStudioKpi, AdminStudioKpiGrid } from "@/pages/admin/components/admin-studio-layout";
+import { AdminStatusBadge } from "@/pages/admin/components/admin-ui";
 import type { SocialVideoParseOverview } from "@/services/api/social-video-parse";
 import { adminUserLabel, type AdminVideoReplicationOverview } from "@/services/api/video-replication-admin";
 import type { FeatureAvailability } from "@/stores/use-user-store";
@@ -81,17 +82,18 @@ export function ReplicationOverviewPanel({ overview, parse, features, featuresEr
                 ))}
             </ul>
 
-            <div className="admin-vr-stats is-four">
-                <AdminStatTile label="拆解次数" value={teardowns?.total ?? "—"} detail={teardowns ? `今天 ${teardowns.today} · 近 7 天 ${teardowns.last7Days}` : undefined} />
-                <AdminStatTile
+            <AdminStudioKpiGrid columns={4}>
+                <AdminStudioKpi label="拆解次数" value={teardowns?.total ?? "—"} detail={teardowns ? `今天 ${teardowns.today} · 近 7 天 ${teardowns.last7Days}` : undefined} icon={<Film className="size-4" />} />
+                <AdminStudioKpi
                     label="拆解成功率"
                     value={teardowns ? rateText(teardowns.succeeded, teardowns.failed) : "—"}
                     detail={teardowns ? `完成 ${teardowns.succeeded} · 已分析 ${overview?.analyzed ?? 0}` : undefined}
-                    trend={teardowns && teardowns.running + teardowns.queued ? { value: `${teardowns.running + teardowns.queued} 个进行中`, tone: "info" } : undefined}
+                    badge={teardowns && teardowns.running + teardowns.queued ? { label: `${teardowns.running + teardowns.queued} 进行中`, tone: "info" } : undefined}
+                    icon={<CheckCircle2 className="size-4" />}
                 />
-                <AdminStatTile label="使用人数" value={teardowns?.users ?? "—"} detail={imports ? `链接导入 ${imports.users} 人` : undefined} />
-                <AdminStatTile label="链接导入" value={imports?.total ?? "—"} detail={imports ? `成功率 ${rateText(imports.succeeded, imports.failed)} · 今天 ${imports.today}` : undefined} />
-            </div>
+                <AdminStudioKpi label="使用人数" value={teardowns?.users ?? "—"} detail={imports ? `链接导入 ${imports.users} 人` : undefined} icon={<Users className="size-4" />} />
+                <AdminStudioKpi label="链接导入" value={imports?.total ?? "—"} detail={imports ? `成功率 ${rateText(imports.succeeded, imports.failed)} · 今天 ${imports.today}` : undefined} icon={<Link2 className="size-4" />} />
+            </AdminStudioKpiGrid>
             <p className="admin-vr-footnote">「今天」「近 7 天」及近 14 天趋势按 UTC 自然日统计。</p>
 
             <div className="admin-vr-columns">

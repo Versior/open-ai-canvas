@@ -1,14 +1,33 @@
 /* 后台「电商模特库」：只用后台 token，类型页签、分类筛选、卡片栅格与上下架开关。 */
 .studio-models {
-    display: grid;
-    gap: var(--space-3);
-    min-width: 0;
+    gap: 16px;
+}
+.studio-models-total {
+    font-size: 12px;
+    color: var(--admin-text-muted);
+    font-variant-numeric: tabular-nums;
+}
+.studio-models-filter-card {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 14px 16px;
+    border: 1px solid var(--admin-border);
+    border-radius: 12px;
+    background: var(--admin-surface);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
 }
 .studio-models-toolbar {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-2) var(--space-3);
+    gap: 8px 10px;
+}
+.studio-models-toolbar-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
 }
 .studio-models-search.ant-input-affix-wrapper {
     flex: 1 1 240px;
@@ -100,15 +119,17 @@
     grid-template-rows: auto 1fr;
     min-width: 0;
     overflow: hidden;
-    border: 1px solid var(--admin-card-border);
-    border-radius: var(--admin-radius-lg);
-    background: var(--admin-layer-1);
+    border: 1px solid var(--admin-border);
+    border-radius: 12px;
+    background: var(--admin-surface);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
     transition:
         border-color var(--admin-motion),
         box-shadow var(--admin-motion);
 }
 .studio-model-card:hover {
     border-color: var(--admin-border-strong);
+    box-shadow: 0 6px 18px rgba(15, 23, 42, 0.06);
 }
 .studio-model-card[data-selected] {
     border-color: var(--admin-text);

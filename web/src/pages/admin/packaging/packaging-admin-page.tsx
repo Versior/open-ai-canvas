@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { App, Button, Input, InputNumber } from "antd";
-import { ArrowDown, ArrowUp, Copy, Download, Eye, Plus, RefreshCw, RotateCcw, Save, SlidersHorizontal, Sparkles, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, BarChart3, Box, Copy, Download, Eye, FolderKanban, Layers, Plus, RefreshCw, ShieldCheck, SlidersHorizontal, Sparkles, Trash2, Users } from "lucide-react";
 import { nanoid } from "nanoid";
 import { packagingApi } from "@/services/api/packaging";
 import { adminResourceFileUrl } from "@/services/api/admin-storage";
@@ -22,26 +22,20 @@ import { PackagingDieline } from "@/pages/packaging/packaging-dieline";
 import { PackagingViewport } from "@/pages/packaging/packaging-viewport";
 import { PackagingPreflightPanel } from "@/pages/packaging/packaging-preflight";
 import { PackagingMockups } from "@/pages/packaging/packaging-mockups";
+import { PackagingStructureIcon } from "@/pages/packaging/packaging-showcase";
 import { downloadPackaging, packagingProjectZip } from "@/lib/packaging/delivery";
 import { measurePackagingText } from "@/lib/packaging/typography";
 import { packagingResourceIds } from "@/lib/packaging/layers";
 import { AdminPageFrame } from "../components/admin-shell";
 import { AdminSearchInput } from "../components/admin-search-input";
-import { AdminDataTable, AdminRowActions, AdminStatTile, AdminStatusBadge, PaginationBar, SettingsSectionCard } from "../components/admin-ui";
-import { AdminCallout, AdminIconButton, AdminSegmented, AdminSelect, AdminSwitch } from "../ui/controls";
+import { AdminStudioFloatingSaveBar, AdminStudioKpi, AdminStudioKpiGrid, AdminStudioPanel, AdminStudioSubnav } from "../components/admin-studio-layout";
+import { AdminDataTable, AdminRowActions, AdminStatusBadge, PaginationBar, SettingsSectionCard } from "../components/admin-ui";
+import { AdminCallout, AdminIconButton, AdminSelect, AdminSwitch } from "../ui/controls";
 import { AdminModal } from "../ui/overlays";
 import "@/pages/packaging/packaging.css";
 import "./packaging-admin.css";
 
 type Tab = "overview" | "projects" | "templates" | "materials" | "settings";
-
-const TABS: { value: Tab; label: string }[] = [
-    { value: "overview", label: "概览" },
-    { value: "projects", label: "项目管理" },
-    { value: "templates", label: "盒型目录" },
-    { value: "materials", label: "材料库" },
-    { value: "settings", label: "开放与配额" },
-];
 
 const CATEGORIES = ["折叠纸盒", "礼盒", "托盘展示", "软包装"] as const;
 
@@ -487,21 +481,38 @@ export default function PackagingAdminPage() {
     const projectFilterActive = Boolean(userFilter.trim() || templateFilter);
     const templateFilterActive = Boolean(templateSearch.trim() || templateCategoryFilter);
 
+    const navItems = [
+        { value: "overview" as const, label: "概览", icon: <BarChart3 className="size-4" /> },
+        { value: "projects" as const, label: "项目管理", icon: <FolderKanban className="size-4" />, count: list?.total ?? stats?.projects },
+        { value: "templates" as const, label: "盒型目录", icon: <Box className="size-4" />, count: catalog?.templates.length },
+        { value: "materials" as const, label: "材料库", icon: <Layers className="size-4" />, count: catalog?.materials.length },
+        { value: "settings" as const, label: "开放与配额", icon: <SlidersHorizontal className="size-4" /> },
+    ];
+
     return (
         <AdminPageFrame
             title="包装刀板"
-            description="管理用户包装项目、前台可选盒型与纸材，以及保存和效果图配额。"
+            description="管理用户包装项目、前台参数化盒型与纸材库，以及保存和效果图配额。"
             scroll
             actions={
-                <div className="pkg-admin-head-actions">
-                    <AdminSegmented<Tab> ariaLabel="包装刀板管理视图" value={tab} onChange={setTab} options={TABS} />
-                    <Button icon={<RefreshCw className="size-3.5" />} loading={busy} onClick={handleRefreshClick}>
-                        刷新
-                    </Button>
-                </div>
+                <Button icon={<RefreshCw className="size-3.5" />} loading={busy} onClick={handleRefreshClick}>
+                    刷新
+                </Button>
             }
         >
-            <div className="pkg-admin">
+            <div className="adm-workspace pkg-admin">
+                <AdminStudioSubnav<Tab>
+                    ariaLabel="包装刀板管理视图"
+                    value={tab}
+                    onChange={setTab}
+                    items={navItems}
+                    trailing={
+                        savedCatalog ? (
+                            <AdminStatusBadge label={dirty ? "草稿待保存" : savedCatalog.enabled ? `v${savedCatalog.revision} · 已开放` : `v${savedCatalog.revision} · 只读`} tone={dirty ? "warning" : savedCatalog.enabled ? "success" : "neutral"} />
+                        ) : null
+                    }
+                />
+
                 {error ? (
                     <AdminCallout
                         tone="error"
@@ -515,25 +526,6 @@ export default function PackagingAdminPage() {
                     </AdminCallout>
                 ) : null}
 
-                {dirty ? (
-                    <AdminCallout
-                        tone="warning"
-                        title="目录与设置修改尚未保存"
-                        action={
-                            <div className="pkg-admin-actions">
-                                <Button size="small" icon={<RotateCcw className="size-3.5" />} disabled={busy} onClick={revertDraft}>
-                                    撤销修改
-                                </Button>
-                                <Button type="primary" size="small" icon={<Save className="size-3.5" />} loading={busy} onClick={() => void run(saveCatalog)}>
-                                    保存配置
-                                </Button>
-                            </div>
-                        }
-                    >
-                        保存后将同步更新前台盒型目录、纸材库及开放配额。
-                    </AdminCallout>
-                ) : null}
-
                 {!catalog ? (
                     <p className="pkg-admin-loading" role="status">
                         {busy ? "正在加载包装刀板目录…" : "目录加载失败，请点击重新加载。"}
@@ -542,28 +534,37 @@ export default function PackagingAdminPage() {
                     <>
                         {tab === "overview" && stats && savedCatalog ? (
                             <div className="pkg-admin-stack">
-                                <div className="pkg-admin-stats">
-                                    <AdminStatTile label="已保存项目" value={stats.projects} detail={`近 7 天新建 ${stats.last7Days}`} />
-                                    <AdminStatTile label="使用用户" value={stats.users} detail={`单用户上限 ${savedCatalog.maxProjects} 个`} />
-                                    <AdminStatTile label="启用盒型" value={`${savedEnabledTemplates.length} / ${savedCatalog.templates.length}`} detail={savedEnabledTemplates[0] ? `前台默认：${savedEnabledTemplates[0].name}` : "未启用"} />
-                                    <AdminStatTile
+                                <AdminStudioKpiGrid columns={4}>
+                                    <AdminStudioKpi label="已保存项目" value={stats.projects} detail={`近 7 天新建 ${stats.last7Days}`} icon={<FolderKanban className="size-4" />} />
+                                    <AdminStudioKpi label="使用用户" value={stats.users} detail={`单人上限 ${savedCatalog.maxProjects} 个`} icon={<Users className="size-4" />} />
+                                    <AdminStudioKpi
+                                        label="启用盒型"
+                                        value={`${savedEnabledTemplates.length} / ${savedCatalog.templates.length}`}
+                                        detail={savedEnabledTemplates[0] ? `默认：${savedEnabledTemplates[0].name}` : "未启用"}
+                                        icon={<Box className="size-4" />}
+                                    />
+                                    <AdminStudioKpi
                                         label="服务状态"
                                         value={savedCatalog.enabled ? "已开放" : "只读"}
-                                        trend={{
-                                            value: savedCatalog.enabled && savedCatalog.mockupEnabled ? "效果图开启" : "效果图关闭",
+                                        badge={{
+                                            label: savedCatalog.enabled && savedCatalog.mockupEnabled ? "效果图开启" : "效果图关闭",
                                             tone: savedCatalog.enabled && savedCatalog.mockupEnabled ? "success" : "neutral",
                                         }}
-                                        detail={`启用材料 ${savedEnabledMaterials.length} 种`}
+                                        detail={`材料 ${savedEnabledMaterials.length} 种`}
+                                        icon={<ShieldCheck className="size-4" />}
                                     />
-                                </div>
+                                </AdminStudioKpiGrid>
 
-                                <section className="pkg-admin-panel">
-                                    <div className="pkg-admin-panel-head">
-                                        <h2>各盒型项目分布</h2>
+                                <AdminStudioPanel
+                                    title="各盒型项目分布"
+                                    description="点击任一盒型可快速筛选对应用户项目。"
+                                    flush
+                                    actions={
                                         <Button size="small" onClick={() => setTab("projects")}>
                                             全部项目
                                         </Button>
-                                    </div>
+                                    }
+                                >
                                     <AdminDataTable<{ templateId: string; total: number }>
                                         table={{
                                             rowKey: "templateId",
@@ -576,9 +577,14 @@ export default function PackagingAdminPage() {
                                                     render: (id: string) => {
                                                         const found = templateNameById.get(id);
                                                         return found ? (
-                                                            <span>
-                                                                {found.name} <span className="pkg-admin-muted">· {STRUCTURE_LABELS[found.structure] || found.structure}</span>
-                                                            </span>
+                                                            <div className="pkg-admin-template-lead">
+                                                                <span className="pkg-admin-glyph-box">
+                                                                    <PackagingStructureIcon structure={found.structure} />
+                                                                </span>
+                                                                <span>
+                                                                    <strong>{found.name}</strong> <span className="pkg-admin-muted">· {STRUCTURE_LABELS[found.structure] || found.structure}</span>
+                                                                </span>
+                                                            </div>
                                                         ) : (
                                                             <span>
                                                                 {id} <AdminStatusBadge label="已移除" tone="neutral" />
@@ -595,7 +601,7 @@ export default function PackagingAdminPage() {
                                             ],
                                         }}
                                     />
-                                </section>
+                                </AdminStudioPanel>
                             </div>
                         ) : null}
 
@@ -724,12 +730,17 @@ export default function PackagingAdminPage() {
                                         {
                                             title: "盒型名称",
                                             render: (_, t) => (
-                                                <div className="pkg-admin-name-cell">
-                                                    <div className="pkg-admin-name-row">
-                                                        <strong>{t.name}</strong>
-                                                        {t.id === defaultTemplateId ? <AdminStatusBadge label="前台默认" tone="info" /> : null}
+                                                <div className="pkg-admin-template-lead">
+                                                    <span className="pkg-admin-glyph-box">
+                                                        <PackagingStructureIcon structure={t.structure} />
+                                                    </span>
+                                                    <div className="pkg-admin-name-cell">
+                                                        <div className="pkg-admin-name-row">
+                                                            <strong>{t.name}</strong>
+                                                            {t.id === defaultTemplateId ? <AdminStatusBadge label="前台默认" tone="info" /> : null}
+                                                        </div>
+                                                        {t.description ? <span className="pkg-admin-muted pkg-admin-clamp">{t.description}</span> : null}
                                                     </div>
-                                                    {t.description ? <span className="pkg-admin-muted pkg-admin-clamp">{t.description}</span> : null}
                                                 </div>
                                             ),
                                         },
@@ -879,16 +890,15 @@ export default function PackagingAdminPage() {
                                         { title: "厚度", dataIndex: "thickness", width: 100, render: (v: number) => `${v} mm` },
                                         {
                                             title: "外 / 内侧颜色",
-                                            width: 210,
+                                            width: 224,
                                             render: (_, m) => (
                                                 <div className="pkg-admin-swatches">
-                                                    <span className="pkg-admin-swatch-item">
-                                                        <span className="pkg-admin-swatch-dot" style={{ backgroundColor: m.color }} aria-hidden />
-                                                        <span className="pkg-admin-mono">{m.color}</span>
+                                                    <span className="pkg-admin-swatch-stack" aria-hidden>
+                                                        <span className="pkg-admin-swatch-outer" style={{ backgroundColor: m.color }} />
+                                                        <span className="pkg-admin-swatch-inner" style={{ backgroundColor: m.insideColor }} />
                                                     </span>
-                                                    <span className="pkg-admin-swatch-item">
-                                                        <span className="pkg-admin-swatch-dot" style={{ backgroundColor: m.insideColor }} aria-hidden />
-                                                        <span className="pkg-admin-mono">{m.insideColor}</span>
+                                                    <span className="pkg-admin-mono">
+                                                        {m.color} / {m.insideColor}
                                                     </span>
                                                 </div>
                                             ),
@@ -1039,6 +1049,8 @@ export default function PackagingAdminPage() {
                         ) : null}
                     </>
                 )}
+
+                <AdminStudioFloatingSaveBar visible={dirty} saving={busy} message="目录与配额修改尚未保存，保存后将同步更新前台" onDiscard={revertDraft} onSave={() => void run(saveCatalog)} />
             </div>
 
             <AdminModal

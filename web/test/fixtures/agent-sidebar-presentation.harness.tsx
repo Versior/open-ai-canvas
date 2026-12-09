@@ -4,6 +4,7 @@ import type { ComponentProps, ReactNode } from "react";
 import type { CloudAgentChatMessage } from "@/components/canvas/canvas-cloud-agent-chat-ui";
 import type { CloudAgentConversation } from "@/services/cloud-agent-conversations";
 import type { CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
+import type { AgentPet } from "@/services/api/agent-pets";
 
 // 子进程隔离 DOM 全局与真实 Zustand store，不替换组件、布局 hook、AntD 或动画库。
 const dom = new Window({ url: "http://localhost/", settings: { device: { prefersReducedMotion: "reduce" } } });
@@ -20,6 +21,7 @@ for (const [key, value] of Object.entries({
     HTMLTextAreaElement: dom.HTMLTextAreaElement,
     Element: dom.Element,
     Node: dom.Node,
+    Image: dom.Image,
     SVGElement: dom.SVGElement,
     ShadowRoot: dom.ShadowRoot,
     DocumentFragment: dom.DocumentFragment,
@@ -45,11 +47,15 @@ const { App, ConfigProvider } = await import("antd");
 const { MotionConfig } = await import("motion/react");
 const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
 const { MemoryRouter } = await import("react-router");
-const { AgentConversation, AgentHeader, AgentHistory, ComposerControls } = await import("@/components/canvas/canvas-cloud-agent-panel-parts");
+const { AgentConversation, AgentHeader, AgentHistory, AgentLauncher, ComposerControls } = await import("@/components/canvas/canvas-cloud-agent-panel-parts");
 const { AgentChatComposer, AgentQuestionBar } = await import("@/components/canvas/canvas-cloud-agent-chat-ui");
 const { useAgentPanelDock } = await import("@/components/canvas/use-agent-panel-dock");
 const { useGlobalAgentStore } = await import("@/stores/use-global-agent-store");
 const { useUserStore } = await import("@/stores/use-user-store");
+const { publishActiveAgentPet, useActiveAgentPet } = await import("@/hooks/use-active-agent-pet");
+const { useAppearancePreferencesStore } = await import("@/stores/use-appearance-preferences-store");
+const { useAppearanceStore } = await import("@/stores/use-appearance-store");
+const { useAgentPetPrefsStore } = await import("@/stores/use-agent-pet-prefs-store");
 const { restoreAgentPanelDock } = await import("@/lib/canvas/agent-panel-dock");
 const { defaultConfig } = await import("@/stores/use-config-store");
 const { canvasThemes } = await import("@/lib/canvas-theme");
@@ -65,6 +71,29 @@ const mutation: CloudAgentChatMessage = {
     title: "canvas_apply_ops",
     text: "已调整镜头标题",
     detail: { eventType: "tool_completed", toolName: "canvas_apply_ops", runId: "run-1", canvasId: "sidebar-canvas", callId: "call-1", result: { snapshotHash: "a".repeat(64), committed: true } },
+};
+const pingo: AgentPet = {
+    id: "pingo",
+    name: "Pingo 企鹅",
+    description: "",
+    spriteVersion: 2,
+    revision: "1",
+    pixelated: true,
+    stateRows: {},
+    access: "free",
+    priceMicrocredits: 0,
+    listPriceMicrocredits: 0,
+    promotion: null,
+    owned: true,
+    memberFree: false,
+    usable: true,
+    purchasable: false,
+    unlockMicrocredits: 0,
+    claimable: false,
+    category: "",
+    badge: "",
+    tone: "gentle",
+    lines: [],
 };
 const pendingApproval = {
     approvalId: "approval-1",
@@ -97,6 +126,10 @@ beforeEach(() => {
     errors = [];
     root = createRoot(host, { onUncaughtError: (error) => errors.push(error) });
     client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    publishActiveAgentPet(client, "sidebar-admin", null);
+    publishActiveAgentPet(client, "sidebar-user", null);
+    useAppearancePreferencesStore.setState({ byUser: {} });
+    useAppearanceStore.setState({ resolved: true });
     historyClicks = 0;
     newClicks = 0;
     sent = [];
@@ -115,13 +148,13 @@ afterAll(() => {
     }
 });
 
-async function render(children: ReactNode) {
+async function render(children: ReactNode, pathname = "/") {
     await act(async () =>
         root.render(
             <ConfigProvider theme={{ token: { motion: false } }}>
                 <App>
                     <QueryClientProvider client={client}>
-                        <MemoryRouter>
+                        <MemoryRouter key={pathname} initialEntries={[pathname]}>
                             <MotionConfig reducedMotion="always">{children}</MotionConfig>
                         </MemoryRouter>
                     </QueryClientProvider>
@@ -196,12 +229,13 @@ function liveIndicators() {
 }
 
 // 这里只持有生产组件要求的受控值；开合与停靠使用真实全局 store/hook，输入区是真实编辑器。
-function SidebarFixture() {
+function SidebarFixture({ busy = false, approval = null, onStop }: { busy?: boolean; approval?: ComponentProps<typeof AgentConversation>["approval"]; onStop?: () => void }) {
     const dock = useAgentPanelDock();
     const open = useGlobalAgentStore((state) => state.open);
     const [prompt, setPrompt] = useState("");
     const [messages, setMessages] = useState<CloudAgentChatMessage[]>([]);
     const nodeCount = useGlobalAgentStore((state) => state.canvas?.nodeCount ?? null);
+    const { pet, pending } = useActiveAgentPet();
     return (
         <>
             {!open ? (
@@ -227,7 +261,7 @@ function SidebarFixture() {
                         onExport={noop}
                         exporting={false}
                     />
-                    {conversation({ messages, nodeCount, onDraftPrompt: (draft) => setPrompt((current) => (current.trim() ? `${current}\n\n${draft}` : draft)) })}
+                    {conversation({ messages, nodeCount, busy, approval, welcomePet: pet, welcomePetPending: pending, onDraftPrompt: (draft) => setPrompt((current) => (current.trim() ? `${current}\n\n${draft}` : draft)) })}
                     <AgentChatComposer
                         prompt={prompt}
                         theme={theme}
@@ -239,7 +273,9 @@ function SidebarFixture() {
                             setPrompt("");
                         }}
                         includeAssetLibrary={false}
-                        left={<ComposerControls config={defaultConfig} selectedModel="" permissionMode="read_only" theme={theme} onPermissionChange={noop} reasoningMode="off" onReasoningModeChange={noop} />}
+                        running={busy}
+                        onStop={onStop}
+                        left={<ComposerControls config={defaultConfig} selectedModel="" permissionMode="read_only" onPermissionChange={noop} reasoningMode="off" onReasoningModeChange={noop} />}
                     />
                 </aside>
             )}
@@ -247,9 +283,9 @@ function SidebarFixture() {
     );
 }
 
-test("空会话保留光球、居中欢迎文案和两个自动技能入口，输入仍可操作", async () => {
+test("空会话展示默认形象、欢迎文案和两个创作入口，输入仍可操作", async () => {
     await render(<SidebarFixture />);
-    expect(host.querySelector(".agent-welcome-orb")).not.toBeNull();
+    expect(host.querySelector(".agent-welcome-agent img")?.getAttribute("src")).toBe("/doll/mascot-idle.webp");
     expect(host.querySelector(".agent-welcome-intro h2")?.textContent).toContain("让灵感，慢慢成形");
     expect(host.querySelectorAll(".agent-welcome-actions button")).toHaveLength(2);
     expect(host.querySelector(".agent-welcome-footnote")?.textContent).toContain("Agent 会按任务自动查找技能");
@@ -268,35 +304,98 @@ test("普通用户输入斜线保留原草稿，不显示固定技能或场景�
     await render(<SidebarFixture />);
     await type("/分镜");
     expect(host.querySelectorAll(".agent-welcome-actions button")).toHaveLength(2);
-    expect(host.textContent).toContain("Skills 自动匹配");
+    expect(host.textContent).not.toContain("Skills 自动匹配");
+    expect(host.querySelector(".agent-composer-selection .lucide-sparkles")).toBeNull();
+    expect(host.querySelector(".agent-welcome-footnote")?.textContent).toContain("Agent 会按任务自动查找技能");
     expect(host.querySelector('[aria-label*="打开 Skills 技能库"], .agent-scene-capsules, [role="listbox"]')).toBeNull();
     await click("发送");
     expect(sent).toEqual(["/分镜"]);
 });
 
-test("输入卡的角色与选区并排，加载或卸载角色不重建输入框", async () => {
-    const composer = (withCharacter: boolean) => (
-        <AgentChatComposer
-            prompt="尚未发送"
-            theme={theme}
-            placeholder="描述创作想法"
-            onPromptChange={noop}
-            onSubmit={noop}
-            canvasSelection={{ count: 1, onToggle: noop, excluded: false }}
-            character={withCharacter ? <button aria-label="角色互动">小影</button> : null}
-        />
-    );
-    await render(composer(false));
-    const input = host.querySelector('[aria-label="Agent 输入"]');
-    const selection = host.querySelector(".agent-composer-canvas-selection")!;
-    expect(input).not.toBeNull();
-    await render(composer(true));
-    const character = host.querySelector('[aria-label="角色互动"]');
-    expect(character?.parentElement === selection.parentElement).toBe(true);
-    expect(selection.parentElement?.contains(input)).toBe(false);
-    await render(composer(false));
-    expect(host.querySelector('[aria-label="Agent 输入"]')).toBe(input);
-    expect(input?.textContent).toBe("尚未发送");
+test("欢迎区换装立即更新、不抢输入焦点，执行和审批时不显示任何装饰", async () => {
+    publishActiveAgentPet(client, "sidebar-admin", pingo);
+    await render(<SidebarFixture />);
+    const avatar = () => host.querySelector(".agent-welcome-agent");
+    const sprite = () => avatar()?.querySelector<HTMLElement>(".agent-pet-sprite");
+    expect(avatar()?.getAttribute("aria-label")).toBe(pingo.name);
+    expect(sprite()?.style.backgroundImage).toContain("/agent-pets/pingo/spritesheet");
+    expect(avatar()?.querySelector("img, button")).toBeNull();
+    expect(host.querySelector(".agent-composer-surface .agent-pet-sprite, .agent-window-perch")).toBeNull();
+    await type("尚未发送");
+    const input = editor();
+    await act(async () => publishActiveAgentPet(client, "sidebar-admin", { ...pingo, id: "new-pet", name: "新形象" }));
+    await eventually(() => expect(sprite()?.style.backgroundImage).toContain("/agent-pets/new-pet/spritesheet"));
+    expect(avatar()?.getAttribute("aria-label")).toBe("新形象");
+    expect(editor()).toBe(input);
+    expect(document.activeElement).toBe(input);
+    expect(editorText()).toBe("尚未发送");
+
+    let stops = 0;
+    await render(<SidebarFixture busy onStop={() => stops++} />);
+    expect(avatar()).toBeNull();
+    await click("停止本轮");
+    expect(stops).toBe(1);
+    await render(<SidebarFixture approval={pendingApproval} />);
+    expect(avatar()).toBeNull();
+    expect(host.textContent).toContain("批准后才会提交收费任务");
+    expect(host.querySelector(".agent-pet-sprite, .agent-window-perch")).toBeNull();
+    expect(editor()).toBe(input);
+});
+
+test("没有选中宠物时，欢迎区跟随个人圆球或上传动画包", async () => {
+    const preferences = useAppearancePreferencesStore.getState();
+    useAppearanceStore.setState({ resolved: false });
+    await render(<SidebarFixture />);
+    const avatar = () => host.querySelector(".agent-welcome-agent");
+    expect(avatar()?.getAttribute("aria-busy")).toBe("true");
+    expect(avatar()?.querySelector("img")).toBeNull();
+    await act(async () => {
+        useAppearanceStore.setState({ resolved: true });
+        preferences.update("sidebar-admin", { avatar: "orb" });
+    });
+    expect(avatar()?.querySelector("img, .agent-pet-sprite, video")).toBeNull();
+    expect(avatar()?.children).toHaveLength(1);
+
+    const fetchBefore = globalThis.fetch;
+    const requests: string[] = [];
+    globalThis.fetch = (async (input) => {
+        const pathname = new URL(String(input), window.location.href).pathname;
+        requests.push(pathname);
+        if (!pathname.endsWith("/appearance/avatar/personal-test/avatar.json")) throw new Error(`意外的请求：${pathname}`);
+        return Response.json({ version: 1, width: 96, height: 86, clips: { idle: "idle.mp4", greeting: "my-greeting.mp4" } });
+    }) as typeof fetch;
+    try {
+        await act(async () => preferences.update("sidebar-admin", { avatar: "custom", customAvatar: { type: "bundle", resourceId: "personal-test", clipStates: { idle: "greeting" } } }));
+        await eventually(() => expect(avatar()?.querySelector("video")?.getAttribute("src")).toEndWith("/appearance/avatar/personal-test/my-greeting.mp4"));
+        expect(requests).toHaveLength(1);
+        expect(requests[0]).not.toContain("/public/");
+        expect(avatar()?.querySelector("img")).toBeNull();
+    } finally {
+        globalThis.fetch = fetchBefore;
+    }
+});
+
+test("画布浮动入口仅显示紧凑形象与待审批状态，键盘仍可以移动并打开", async () => {
+    publishActiveAgentPet(client, "sidebar-admin", pingo);
+    const { size } = useAgentPetPrefsStore.getState();
+    useAgentPetPrefsStore.setState({ size: "xl" });
+    let opened = 0;
+    try {
+        await render(<AgentLauncher theme={theme} statusColor={theme.node.muted} status="waiting_approval" approvalPending reducedMotion onOpen={() => opened++} />, "/canvas/sidebar-canvas");
+        const launcher = button("打开STAGE（待审批）");
+        expect(launcher.querySelector(".agent-pet-sprite")).not.toBeNull();
+        expect(launcher.querySelector(".canvas-agent-launcher-status.is-pending")).not.toBeNull();
+        expect(Number.parseInt(launcher.style.height)).toBeLessThan(168);
+        expect(launcher.className).toContain("z-[var(--z-toolbar)]");
+        expect(host.querySelector(".agent-pet-bubble")).toBeNull();
+        await act(async () => launcher.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true })));
+        expect(localStorage.getItem("canvas:agent-launcher-position:v1")).not.toBeNull();
+        await act(async () => launcher.click());
+        expect(opened).toBe(1);
+    } finally {
+        localStorage.removeItem("canvas:agent-launcher-position:v1");
+        await act(async () => useAgentPetPrefsStore.setState({ size }));
+    }
 });
 
 test("画布选择状态固定占一行，切换选区保留输入与其他上下文", async () => {

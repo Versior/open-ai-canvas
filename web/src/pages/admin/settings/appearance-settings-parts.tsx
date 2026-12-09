@@ -71,14 +71,16 @@ export function useAppearancePreviews(setting: AdminAppearance | null, files: Dr
     const posterObjectURL = useObjectURL(files.poster);
     return useMemo(() => {
         if (!setting) return { logoLight: DEFAULT_PUBLIC_APPEARANCE.logoUrl, logoDark: DEFAULT_PUBLIC_APPEARANCE.darkLogoUrl, video: DEFAULT_PUBLIC_APPEARANCE.authVideoUrl, poster: DEFAULT_PUBLIC_APPEARANCE.authVideoPosterUrl };
-        const customVideo = Boolean(files.video || (!resets.video && setting.authVideoResourceId));
+        const savedVideo = !resets.video && setting.authVideoResourceId;
+        const savedPoster = !resets.poster && setting.authVideoPosterResourceId;
+        const customVideo = Boolean(files.video || savedVideo);
         const lightLogo = logoObjectURL || (!resets.logo && setting.logoResourceId ? setting.public.logoUrl : "");
         const darkLogo = darkLogoObjectURL || (!resets["logo-dark"] && setting.darkLogoResourceId ? setting.public.darkLogoUrl : "");
         return {
             logoLight: lightLogo || darkLogo || DEFAULT_PUBLIC_APPEARANCE.logoUrl,
             logoDark: darkLogo || lightLogo || DEFAULT_PUBLIC_APPEARANCE.darkLogoUrl,
-            video: videoObjectURL || (resets.video ? DEFAULT_PUBLIC_APPEARANCE.authVideoUrl : setting.public.authVideoUrl),
-            poster: posterObjectURL || (resets.poster ? (customVideo ? "" : DEFAULT_PUBLIC_APPEARANCE.authVideoPosterUrl) : setting.public.authVideoPosterUrl),
+            video: videoObjectURL || (savedVideo ? setting.public.authVideoUrl : DEFAULT_PUBLIC_APPEARANCE.authVideoUrl),
+            poster: posterObjectURL || (savedPoster ? setting.public.authVideoPosterUrl : customVideo ? "" : DEFAULT_PUBLIC_APPEARANCE.authVideoPosterUrl),
         };
     }, [darkLogoObjectURL, files.video, logoObjectURL, posterObjectURL, resets, setting, videoObjectURL]);
 }
