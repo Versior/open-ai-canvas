@@ -130,12 +130,9 @@ describe("canvas resource mention editor", () => {
         expect(component).toContain("slash.start + 1 + slash.query.length");
         expect(component).toContain("buildSkillMentionReferences(availableSlashSkills)");
         expect(component).toContain("[/、]([^\\s/、]*)$");
-        // 面板已取消「每轮固定 Skills」，输入框不再承诺「/」技能菜单，改为说明 Agent 自动匹配。
+        expect(component).toContain("applySlashSkill(slashCandidates[activeSlashIndex]);");
+        expect(component).toContain("onClick={() => applySlashSkill(skill)}");
         expect(source("../src/lib/canvas/agent-appearance.ts")).toContain("用 / 或 、 引用 Skills");
-        // 输入框占位文案精简；自动匹配说明保留在实际渲染的 Skills 入口与帮助中。
-        const panel = source("../src/components/canvas/canvas-cloud-agent-panel-parts.tsx");
-        expect(panel).toContain('title="Agent 会根据任务自动搜索技能广场并按需读取"');
-        expect(panel).toContain("Skills 自动匹配");
     });
 
     test("skill chips use one colored icon instead of exposing the serialized token", () => {

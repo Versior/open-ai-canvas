@@ -23,7 +23,7 @@ describe("Agent automatic skill routing", () => {
 
         expect(welcome).toContain("Agent 会按任务自动查找技能");
         expect(welcome).not.toContain("选择技能");
-        expect(controls).toContain("Skills 自动匹配");
+        expect(controls).not.toContain("Skills 自动匹配");
         expect(controls).not.toContain("selectedSkillCount");
         expect(settings).toContain("Agent 按任务自动搜索并读取");
         expect(settings).not.toContain("本轮启用");
