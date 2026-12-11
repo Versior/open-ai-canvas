@@ -42,6 +42,9 @@ const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query
 const { App, ConfigProvider } = await import("antd");
 const { apiClient } = await import("@/services/api/request");
 const { useUserStore } = await import("@/stores/use-user-store");
+const { createModelChannel, defaultConfig, useConfigStore } = await import("@/stores/use-config-store");
+const { defaultModelCapabilityConfig } = await import("@/lib/model-capabilities");
+const { useStudioModel } = await import("@/pages/ecommerce-studio/studio-parts");
 const { setActiveUserScope } = await import("@/lib/user-scope");
 const { createStudioProduct, studioGenerationSource } = await import("@/lib/ecommerce-studio/product");
 const { useStudioStore } = await import("@/pages/ecommerce-studio/use-studio-store");
@@ -53,6 +56,19 @@ const { StudioViewer } = await import("@/pages/ecommerce-studio/studio-viewer");
 const scope = "results-test";
 setActiveUserScope(scope);
 useUserStore.setState({ features: { ...useUserStore.getState().features, creditsEnabled: false } });
+const models = ["gpt-image-2", "gpt-image-2.5"];
+const originalModel = `fixture::${models[0]}`;
+const nextModel = `fixture::${models[1]}`;
+const capabilityConfig = defaultModelCapabilityConfig("gemini-image");
+capabilityConfig.image!.references.maxImages = 3;
+useConfigStore.setState({
+    config: {
+        ...defaultConfig,
+        model: originalModel,
+        imageModel: originalModel,
+        channels: [createModelChannel({ id: "fixture", name: "测试渠道", models, modelCosts: models.map((model) => ({ model, capability: "image", protocol: "gemini-image", capabilityConfig, billingMode: "fixed_request", unitPriceMicrocredits: 0 })) })],
+    },
+});
 const product = createStudioProduct("sample");
 product.photos = [{ id: "original", resourceId: "product-image", url: "", truth: true, view: "front", addedAt: product.createdAt }];
 const shot = (id: string): StudioShot => ({
@@ -90,11 +106,14 @@ apiClient.request = (async (request) => {
     return { data: { code: 0, data, msg: "ok" }, status: 200, headers: {} };
 }) as typeof apiClient.request;
 const regenerations: string[][] = [];
+const regenerationModels: string[] = [];
+const tunes: { shotId: string; imageModel: string; revisionResourceId?: string }[] = [];
 const resumed: StudioProduct[] = [];
 const runner = {
     resume: (value: StudioProduct) => resumed.push(value),
-    rerun: async (_productId: string, _ref: unknown, shotIds: string[]) => {
+    rerun: async (_productId: string, _ref: unknown, shotIds: string[], imageModel: string) => {
         regenerations.push(shotIds);
+        regenerationModels.push(imageModel);
         return shotIds.length;
     },
 } as unknown as StudioRunner;
@@ -102,20 +121,21 @@ const root = createRoot(dom.document.body.appendChild(dom.document.createElement
 const client = new QueryClient();
 function Panel() {
     const current = useStudioStore((state) => state.products[0]);
+    const imageModel = useStudioModel("image").value;
     const [target, setTarget] = useState<StudioViewerTarget>();
     return (
         <>
-            <StudioResults product={current} runner={runner} imageModel="image" edit={(updater) => useStudioStore.setState((state) => ({ products: [updater(state.products[0])] }))} onView={setTarget} onReference={() => {}} />
+            <StudioResults product={current} runner={runner} imageModel={imageModel} edit={(updater) => useStudioStore.setState((state) => ({ products: [updater(state.products[0])] }))} onView={setTarget} onReference={() => {}} />
             <StudioViewer
                 product={current}
                 groups={studioShotGroups(current)}
                 target={target}
-                imageModel="image"
+                imageModel={imageModel}
                 onChange={setTarget}
                 onClose={() => setTarget(undefined)}
                 onDownload={() => {}}
                 onReference={() => {}}
-                onTune={() => {}}
+                onTune={(_group, shot, _patch, revisionResourceId) => tunes.push({ shotId: shot.id, imageModel, revisionResourceId })}
                 onApplyCopy={() => {}}
                 onAdopt={() => {}}
                 onReview={() => {}}
@@ -338,6 +358,55 @@ test("回车导出已采用的候选与原生成平台，只下载一次，不�
         exportFile.mockRestore();
         saveDownload.mockClear();
     }
+});
+
+test("在结果和大图内换模型不发单，显式点击才用新模型重出当前屏", async () => {
+    const secondScreen = { ...saved, id: "comparison-screen", purchaseQuestion: "另一屏" };
+    await act(async () => useStudioStore.setState({ products: [{ ...product, plans: [{ ...product.plans[0], shots: [saved, secondScreen] }] }] }));
+    const original = JSON.stringify(useStudioStore.getState().products);
+    const existingWrites = [...writes];
+    const existingReruns = regenerations.length;
+    const pickerLabel = 'button[aria-label="选择下次出图模型"]';
+    const switchModel = async (trigger: HTMLButtonElement, expectedModel: string) => {
+        expect(trigger).not.toBeNull();
+        await act(async () => trigger.click());
+        expect(trigger.getAttribute("aria-expanded")).toBe("true");
+        const menu = [...dom.document.querySelectorAll('[role="listbox"][aria-label="选择下次出图模型"]')].at(-1);
+        const other = menu?.querySelector<HTMLButtonElement>('[role="option"][aria-selected="false"]:not(:disabled)');
+        expect(other).toBeDefined();
+        await act(async () => other!.click());
+        expect(useConfigStore.getState().config.imageModel).toBe(expectedModel);
+    };
+    await switchModel(dom.document.querySelector<HTMLButtonElement>(`.es-results ${pickerLabel}`)!, nextModel);
+    expect(regenerations).toHaveLength(existingReruns);
+    expect(writes).toEqual(existingWrites);
+    expect(JSON.stringify(useStudioStore.getState().products)).toBe(original);
+
+    const tile = dom.document.querySelector('[data-shot-id="saved-task"]')!;
+    const rerun = tile.querySelector<HTMLButtonElement>('[aria-label="再出一张"]')!;
+    await act(async () => rerun.click());
+    expect(regenerations).toHaveLength(existingReruns + 1);
+    expect(regenerations.at(-1)).toEqual([saved.id]);
+    expect(regenerationModels.at(-1)).toBe(nextModel);
+
+    const view = tile.querySelector<HTMLButtonElement>('[aria-label="查看大图"]')!;
+    await act(async () => view.click());
+    const viewer = dom.document.querySelector(".es-viewer-side")!;
+    const title = viewer.querySelector("h3")?.textContent;
+    const trigger = viewer.querySelector<HTMLButtonElement>(pickerLabel)!;
+    await act(async () => trigger.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })));
+    expect(viewer.querySelector("h3")?.textContent).toBe(title);
+    const tweak = viewer.querySelector<HTMLButtonElement>('.es-chips[aria-label="微调"] button')!;
+    await act(async () => tweak.click());
+    expect(tweak.getAttribute("aria-pressed")).toBe("true");
+    await switchModel(trigger, originalModel);
+    expect(tweak.getAttribute("aria-pressed")).toBe("true");
+    expect(tunes).toEqual([]);
+    expect(writes).toEqual(existingWrites);
+    expect(JSON.stringify(useStudioStore.getState().products)).toBe(original);
+    const generate = [...viewer.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent.trim() === "按调整再出一张")!;
+    await act(async () => generate.click());
+    expect(tunes).toEqual([{ shotId: saved.id, imageModel: originalModel, revisionResourceId: "saved-image" }]);
 });
 
 test("导出失败显示原因；导出过程中更换账号不下载旧账号的文件", async () => {

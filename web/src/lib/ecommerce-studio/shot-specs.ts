@@ -1,6 +1,6 @@
 import type { EcommerceImageRole } from "@/lib/ecommerce/ecommerce-platform-specs";
 import { studioPromptOverride, studioPromptText } from "./prompt-overrides";
-import { studioDesignProfile } from "./design-knowledge";
+import { isStudioMedicalProduct, isStudioPetProduct, isStudioSupplementProduct, studioDesignProfile } from "./design-knowledge";
 import type { StudioBrief, StudioCategoryFamily, StudioPlanKind, StudioProduct, StudioShotRole, StudioStyleId, StudioStylePresetId } from "./types";
 
 /**
@@ -418,6 +418,13 @@ export function studioShotSpec(role: StudioShotRole, family: StudioCategoryFamil
     return override ? { ...patched, ...override } : patched;
 }
 
+export function studioEffectiveFamily(product: Partial<Pick<StudioProduct, "name" | "dossier" | "brief" | "sellerNotes">>): StudioCategoryFamily {
+    if (isStudioMedicalProduct(product)) return "medical";
+    if (isStudioSupplementProduct(product)) return "supplement";
+    if (isStudioPetProduct(product)) return "pet";
+    return product.dossier?.family || "generic";
+}
+
 export function studioFamilyRule(family: StudioCategoryFamily) {
     return studioPromptText(`family.${family}`, STUDIO_FAMILY_RULES[family]);
 }
@@ -435,9 +442,12 @@ const DETAIL_SEQUENCES: Record<StudioCategoryFamily, StudioShotRole[]> = {
     "bags-shoes": ["detail-hero", "detail-selling", "detail-model", "detail-closeup", "detail-material", "detail-angles", "detail-scene", "detail-size", "detail-package", "detail-closing"],
     jewelry: ["detail-hero", "detail-selling", "detail-model", "detail-closeup", "detail-material", "detail-angles", "detail-package", "detail-size", "detail-scene", "detail-closing"],
     beauty: ["detail-hero", "detail-selling", "detail-material", "detail-scene", "detail-closeup", "detail-spec", "detail-angles", "detail-package", "detail-size", "detail-closing"],
+    medical: ["detail-hero", "detail-selling", "detail-closeup", "detail-material", "detail-steps", "detail-spec", "detail-package", "detail-closing"],
+    supplement: ["detail-hero", "detail-selling", "detail-material", "detail-closeup", "detail-steps", "detail-spec", "detail-package", "detail-closing"],
     food: ["detail-hero", "detail-selling", "detail-scene", "detail-closeup", "detail-material", "detail-spec", "detail-package", "detail-angles", "detail-size", "detail-closing"],
     electronics: ["detail-hero", "detail-selling", "detail-spec", "detail-closeup", "detail-scene", "detail-angles", "detail-material", "detail-package", "detail-size", "detail-closing"],
     home: ["detail-hero", "detail-selling", "detail-scene", "detail-size", "detail-material", "detail-closeup", "detail-angles", "detail-spec", "detail-package", "detail-closing"],
+    pet: ["detail-hero", "detail-selling", "detail-closeup", "detail-material", "detail-steps", "detail-spec", "detail-package", "detail-closing"],
     "baby-toys": ["detail-hero", "detail-selling", "detail-scene", "detail-material", "detail-closeup", "detail-size", "detail-angles", "detail-spec", "detail-package", "detail-closing"],
 };
 
@@ -455,10 +465,13 @@ export const STUDIO_FAMILY_RULES: Record<StudioCategoryFamily, string> = {
     apparel: "服装要表现面料的垂坠、纹理和真实褶皱；版型、领口、袖型、下摆长度、纽扣拉链和缝线保持原样，不瘦身、不收腰。",
     "bags-shoes": "包袋保持包体结构、包带长度、五金和缝线；鞋履保持鞋楦、鞋底纹路和左右一致。皮革、织物和金属分别呈现真实质感。",
     jewelry: "珠宝首饰用受控的渐变反射表现金属和宝石，保持宝石数量、切面、镶嵌和链节，不添加彩虹光或额外宝石。",
-    beauty: "美妆个护保留瓶身、泵头、盖子和标签位置；玻璃保留通透和折射，膏体、液体的颜色与质地真实，不暗示医学功效。",
-    food: "食品饮料突出新鲜感和可信的份量，包装与标签文字原样保留；食材点缀克制，不改变食品形状，不虚构配料。",
-    electronics: "3C 数码保持机身边框、接口、按键、指示灯、镜头排列和线材完全一致；用受控的边缘高光和玻璃反射表现工业设计，屏幕留空或保持原样，不生成随机界面。",
-    home: "家居家电保持真实尺寸与比例，与墙面、地面和家具的透视关系正确，产品稳定接地，不添加不存在的抽屉、门或按键。",
+    beauty: "美妆个护保留包装、瓶身、膏体与标签原样；按实际形态呈现质地（固体彩妆不加流动水波），不暗示医学疗效，不画虚构功效前后对比。",
+    medical: "医用医疗用品保持临床冷白或极浅医疗蓝明亮洁净基调，忠实还原包装主体、印字与已有内物实拍；严禁深蓝暗场、发光光晕、3D 悬浮水滴或皮肤症状焦虑人像，适用范围、规格与禁忌严格照原文。",
+    supplement: "保健品与膳食营养保持明亮洁净、克制可信的包装与真实剂型呈现；严禁透明气泡悬浮、能量光晕与热菜油光拍法，剂量、营养成分与适用人群严格照包装原文，不暗示治疗或替代药物。",
+    food: "食品饮料区分热食零食、冷链生鲜与酒茶礼赠：冷链生鲜保留原物洁净状态不加热气油光，酒茶礼赠保持雅致克制；包装与标签文字原样保留，不虚构配料或功效。",
+    electronics: "3C 数码保持机身边框、接口、按键、指示灯、镜头排列和线材完全一致；按机身本色选用清晰明暗背景，屏幕留空或保持原样，不虚构内部芯片、爆炸图或随机界面。",
+    home: "家居家电保持真实尺寸与比例，与墙面、地面和家具的透视关系正确，产品稳定接地，不添加不存在的抽屉、门、按键或虚假爆炸图特效。",
+    pet: "宠物用品与宠粮保持明亮安全的真实质感；宠物驱虫及护理用品严格按包装原文说明体重剂量、使用方法与注意事项，不画夸张虫害焦虑特写，不暗示兽药疗效。",
     "baby-toys": "母婴玩具画面明亮温和，保持结构、配件数量和安全扣件；人物只作尺寸参考，姿态安全，不暗示安全认证。",
     generic: "商品形状、比例、颜色、材质、标识和可见细节保持完全一致，材质表现真实。",
 };
@@ -678,9 +691,12 @@ const STUDIO_FAMILY_STYLE: Record<StudioCategoryFamily, StudioStylePresetId> = {
     "bags-shoes": "luxe",
     jewelry: "luxe",
     beauty: "organic",
+    medical: "pure",
+    supplement: "pure",
     food: "warm",
-    electronics: "tech",
+    electronics: "pure",
     home: "wood",
+    pet: "warm",
     "baby-toys": "cream",
     generic: "pure",
 };

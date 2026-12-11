@@ -59,6 +59,18 @@ export function StudioModelPicker({ kind, imageCount, placeholder }: { kind: "te
     );
 }
 
+export function StudioNextImageModel({ imageCount = 1 }: { imageCount?: number }) {
+    return (
+        <div className="es-next-image-model" role="group" aria-label="下次出图模型">
+            <div className="es-next-image-model-label">
+                <strong>下次出图模型</strong>
+                <small>与「商品与设置」同步，已生成图片不变。</small>
+            </div>
+            <StudioModelPicker kind="image" imageCount={imageCount} placeholder="选择下次出图模型" />
+        </div>
+    );
+}
+
 export function ratioValue(ratio: string) {
     const [width, height] = ratio.split(":").map(Number);
     return width > 0 && height > 0 ? width / height : 1;

@@ -47,7 +47,7 @@ func kb04LayoutCompositionKnowledge() []model.EcommerceKnowledgeEntry {
 		},
 		{
 			"kb04-comparison-layout", "对比图与差异化展示",
-			"对比布局类型：1) 左右对比(before/after、A/B方案) 2) 上下对比(时间线、进化过程) 3) 网格对比(多规格对比)。设计要点：统一背景和光线,保持商品角度一致,用箭头或标注指出差异点,差异部分用高亮或圈注。应用场景：升级款对比、多色对比、尺寸对比、使用前后对比。注意：对比必须基于真实产品,不虚构竞品或夸大差异;保持客观中立的说明文字。",
+			"对比布局类型：1) 左右对比(A/B方案、规格对比) 2) 上下对比(时间线、状态演进) 3) 网格对比(多色多规格对比)。设计要点：统一背景和光线,保持商品角度一致,用清晰标注指出客观差异点。应用场景：升级款对比、多色对比、尺寸对比、配件差异。注意：对比必须基于真实产品,不虚构竞品或夸大差异;医用、保健品、护肤与特殊用途化妆品严禁制作虚构或夸大的「使用前后功效对比(before/after)」图。",
 		},
 	}
 
@@ -70,7 +70,7 @@ func kb04LayoutCompositionKnowledge() []model.EcommerceKnowledgeEntry {
 			PlatformsJSON:   "[]",
 			LanguagesJSON:   "[]",
 			SourceURL:       "builtin://meiyeai/kb04-layout-composition",
-			Version:         "kb04-v1-20261030",
+			Version:         "kb04-v2-20261211",
 			TrustLevel:      "first_party",
 			ReviewStatus:    "approved",
 			License:         "MeiYeAI KB04 Original",

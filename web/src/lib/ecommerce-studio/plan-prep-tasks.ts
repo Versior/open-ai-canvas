@@ -4,7 +4,7 @@ import { studioArtworkFacts, studioClaimSources, supportedStudioDescription } fr
 import { STUDIO_DESIGN_TONE_IDS, STUDIO_DESIGN_TONES, STUDIO_PLAN_SCOPES } from "./detail-plan";
 import { extractStudioJson } from "./dossier-tasks";
 import { STUDIO_PREP_LIMITS, studioAskOf, studioDirectionOf, studioPrepPromptLines } from "./plan-prep";
-import { studioAutoColorIssue, studioDesignKnowledgeLines } from "./design-knowledge";
+import { isStudioMedicalProduct, isStudioPetCareProduct, isStudioSupplementProduct, studioAutoColorIssue, studioDesignKnowledgeLines } from "./design-knowledge";
 import { studioPlanImageLines, type StudioPlanImages } from "./detail-plan-tasks";
 import { STUDIO_FACT_GROUP_LABEL, STUDIO_VIEW_LABEL, studioFactUsable, type StudioAsk, type StudioDirection, type StudioPlanScope, type StudioProduct } from "./types";
 
@@ -106,7 +106,9 @@ export function buildDirectionsPrompt(product: StudioProduct, scope: StudioPlanS
         "1. 每个方案从一个不同的视角讲这件商品：买的人的担心和放心、用的人的体验、真实功能、生活方式、送礼……按已有资料选最适合的 3 个。三个方案还须有不同的首屏构成钩子、文字与摄影关系，不能同一摆拍只换背景、色板或字体名称。用户锁定同款时保留版式，变化未锁定的内容。",
         `2. angle 是视角名字（不超过 8 个字）；positioning 是差异化定位（不超过 ${STUDIO_PREP_LIMITS.positioning} 个字）；concept 是与本品相关的视觉主题（不超过 ${STUDIO_PREP_LIMITS.concept} 个字）；tone 是调性编号；palette 是 3 个颜色（色名和 #色值）；headline 是完整的首屏标题示例，通常用 6–16 字，不为凑字数删除对象与条件；visual 是首屏构成摘要（上限 ${STUDIO_PREP_LIMITS.visual} 字），写标题原文的主次、语义分行、摄影尺度与证据关系，最后写色调；why 说明打动谁、已有证据和构成为何适合（不超过 40 个字）。`,
         "3. headline 是一个具体购买结论，不是泛情绪口号：在内部比较具体描述、真实动作和选购条件的写法，再选择与本品证据和语气最贴切的一句。只用上面的卖点、事实和卖家补充；不编性能，不把品牌字样、印字和型号当卖点。visual 必须按这句实际标题组织阅读路径与摄影证据，不能文案和画面各说各的。",
-        "4. 给孩子、宠物和吃的东西，色彩世界要明亮有温度，不用整套灰白；三个方案不能都是浅色极简。",
+        isStudioMedicalProduct(product) || isStudioSupplementProduct(product) || isStudioPetCareProduct(product)
+            ? "4. 医用、保健与宠护商品三个方案都须保持明亮洁净的专业基调，严禁给出深黑暗场或霓虹发光方案；通过不同的购买角度、构图重心与克制强调色拉开差异。"
+            : "4. 给孩子、宠物和吃的东西，色彩世界要明亮有温度，不用整套灰白；三个方案不能都是浅色极简。",
         "5. 不写其他品牌，不编参数、认证、功效和价格。",
         "",
         "只输出下面这个 JSON，不要任何解释：",

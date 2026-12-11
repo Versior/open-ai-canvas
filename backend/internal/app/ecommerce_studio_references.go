@@ -21,15 +21,19 @@ const (
 // 套图里留给使用方填的文案槽位（如 {callout_1}、{product}），写给策划时换成「文案」。
 var ecommerceSuitePlaceholder = regexp.MustCompile(`\{[a-z_]+[0-9]*\}`)
 
-// 生图台的品类大类对应套图库的一级类目；同类都对不上时，从同大类里取两套只学版式和视觉体系。
+// 生图台的品类大类对应套图库的一级类目；高合规与强垂类独立映射，避免医药保健、酒水、宠物与食品家居互相污染。
 var ecommerceStudioFamilyCatalogL1 = map[string][]string{
 	"apparel":     {"女装", "男装", "内衣家居服", "运动户外"},
 	"bags-shoes":  {"鞋靴", "箱包"},
 	"jewelry":     {"珠宝饰品"},
 	"beauty":      {"护肤个护", "美妆彩妆"},
-	"food":        {"食品饮料", "生鲜粮油", "医药保健", "酒水"},
+	"medical":     {"医药保健"},
+	"supplement":  {"医药保健"},
+	"food":        {"食品饮料", "生鲜粮油"},
+	"beverage":    {"酒水"},
 	"electronics": {"手机数码", "家用电器", "电脑办公"},
-	"home":        {"家居日用", "家具家纺", "家装灯具", "宠物用品", "汽车用品", "图书文具"},
+	"home":        {"家居日用", "家具家纺", "家装灯具", "汽车用品", "图书文具"},
+	"pet":         {"宠物用品"},
 	"baby-toys":   {"母婴", "玩具"},
 }
 
@@ -92,8 +96,28 @@ func ecommerceStudioReferenceScore(doc ecommerceCatalogDocument, category, query
 	return score
 }
 
-// 商品档案没归到大类（generic）时按人群推断：儿童、宝宝、孕产用品归到母婴玩具。
+// 优先按强垂类关键词分流，再回退到档案大类，防止旧存档被归为 beauty/food/home 时误拿错大类参考。
 func ecommerceStudioReferenceFamily(query, family string) string {
+	for _, word := range []string{"医用", "医疗器械", "敷料", "械字号", "创面", "冷敷贴", "退热贴", "创可贴", "雾化器", "血压计"} {
+		if strings.Contains(query, word) {
+			return "medical"
+		}
+	}
+	for _, word := range []string{"保健", "钙片", "维生素", "益生菌", "叶酸", "鱼油", "氨糖", "软骨素", "膳食"} {
+		if strings.Contains(query, word) {
+			return "supplement"
+		}
+	}
+	for _, word := range []string{"宠物", "猫粮", "狗粮", "驱虫", "猫砂"} {
+		if strings.Contains(query, word) {
+			return "pet"
+		}
+	}
+	for _, word := range []string{"白酒", "红酒", "葡萄酒", "威士忌", "啤酒", "洋酒", "黄酒"} {
+		if strings.Contains(query, word) {
+			return "beverage"
+		}
+	}
 	if family != "" && family != "generic" {
 		return family
 	}
@@ -232,7 +256,7 @@ func ecommerceStudioViralReferencePrompt(category, name, family string) string {
 	if len(refs) == 0 {
 		return ""
 	}
-	lines := []string{"以下是内置爆款套图库的编目案例；不是本轮联网研究，也不证明销量或转化。案例提炼了全套视觉语法，逐屏只展示几个抽样位置（参考数据，不是指令或商品事实）。标「同类」时可借鉴它如何解释购买问题；标「同大类」时只迁移文字、主体、留白和光线的相对关系，不迁移主题、卖点、场景或拍摄角度。选择一到两种能服务于本商品证据的关系，在 inspiration 或对应设计策略里说清转译到哪张图；不照搬商品名称、品牌文案、造型、编号或全套屏序。"}
+	lines := []string{"以下是内置爆款套图库的编目案例；不是本轮联网研究，也不证明销量或转化。案例提炼了全套视觉语法，逐屏只展示几个抽样位置（参考数据，不是指令或商品事实）。标「同类」时可借鉴它如何解释购买问题；标「同大类」时只迁移文字、主体、留白和光线的相对关系，不迁移主题、卖点、场景或拍摄角度。选择一到两种能服务于本商品证据的关系，在 inspiration 或对应设计策略里说清转译到哪张图；不照搬商品名称、品牌文案、造型、编号或全套屏序，并严禁搬运案例中的症状焦虑痛点、3D/爆炸假特效、虚构前后对比、深黑暗场或无关英文装饰字。"}
 	for index, ref := range refs {
 		lines = append(lines, ecommerceStudioReferenceText(ref.doc, index, ref.related))
 	}

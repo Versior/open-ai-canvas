@@ -2,13 +2,14 @@ import { ecommercePlatform, ecommerceRoleSpec, type EcommercePlatformId, type Ec
 import { commerceImageBriefContent, commerceVisibleObservation } from "@/lib/ecommerce/image-brief-content";
 import { studioCleanNotes, studioLanguage, studioMarket, studioShooting } from "./brief";
 import { STUDIO_DETAIL_CONTRACT, STUDIO_DETAIL_LAYOUTS, STUDIO_DETAIL_SCREEN_GUIDE, studioForbidsEnglishHeading, studioScreenCopyIssue } from "./detail-plan";
+import { isStudioMedicalProduct, isStudioPetCareProduct, isStudioSolidBeautyProduct, isStudioSpecialCosmeticProduct, isStudioSupplementProduct } from "./design-knowledge";
 import { studioScreenArtCue } from "./detail-art-director";
 import { studioArtworkFacts, studioClaimSources, studioShotClaimIssue, supportedStudioDescription, type StudioClaimSource } from "./claim-evidence";
 import { studioPickedDirection } from "./plan-prep";
 import { studioSetKind, studioStyleReferences } from "./runs";
 import { STUDIO_COMPOSITIONS } from "./art-direction";
 import { studioCopyLanguageIssue } from "./typography";
-import { STUDIO_SHOT_PURPOSES, studioFamilyRule, studioProductStyle, studioShotPlatformRole, studioShotSpec, studioStyle, studioTweakInstruction, type StudioShotSpec } from "./shot-specs";
+import { STUDIO_SHOT_PURPOSES, studioEffectiveFamily, studioFamilyRule, studioProductStyle, studioShotPlatformRole, studioShotSpec, studioStyle, studioTweakInstruction, type StudioShotSpec } from "./shot-specs";
 import { studioPhotoEvidenceId, studioReferencePhotos, studioScreenReferencePhotos } from "./reference-selection";
 import { detailAlreadyDescribed, withoutEstimatedColor } from "./detail-editorial";
 import { studioCopySnapshot, type StudioCopySnapshot } from "./delivery-copy";
@@ -764,10 +765,11 @@ const STUDIO_MATERIAL_LIGHTING: { pattern: RegExp; text: string }[] = [
     { pattern: /棉|面料|针织|绒|皮革|丝|麻/, text: "面料用侧光掠过表面，打出纹理和起伏。" },
 ];
 
-export function studioMaterialLighting(product: Pick<StudioProduct, "dossier" | "brief">) {
+export function studioMaterialLighting(product: Pick<StudioProduct, "dossier" | "brief"> & Partial<Pick<StudioProduct, "name" | "sellerNotes">>) {
     const facts = (product.dossier?.facts || []).filter((fact) => ["material", "appearance", "structure"].includes(fact.group) && studioFactUsable(fact)).map((fact) => `${fact.label}${fact.value}`);
     const text = [product.brief.productType, product.dossier?.category, product.dossier?.name, ...facts].filter(Boolean).join(" ");
-    return STUDIO_MATERIAL_LIGHTING.filter((item) => item.pattern.test(text))
+    const skipBubbleTexture = isStudioMedicalProduct(product) || isStudioSupplementProduct(product) || isStudioSolidBeautyProduct(product);
+    return STUDIO_MATERIAL_LIGHTING.filter((item) => item.pattern.test(text) && !(skipBubbleTexture && item.text.includes("细小气泡")))
         .slice(0, 2)
         .map((item) => item.text);
 }
@@ -832,7 +834,7 @@ export function compileStudioSeamRepair(input: StudioCompileInput, current: Stud
 function compileStudioPromptWithContinuity(input: StudioCompileInput, useContinuityReference: boolean): StudioCompiledPrompt {
     const { product, shot, brief } = input;
     const taskBrief = brief ?? product.brief;
-    const family = product.dossier?.family || "generic";
+    const family = studioEffectiveFamily(product);
     const spec = studioShotSpec(shot.role, family);
     const { pageKind, platformRole, ordinaryDetail, white, noText, planNote } = studioImageTextContext({ platform: product.platform, brief: taskBrief }, shot, input.pageKind);
     const planned = ordinaryDetail || Boolean(shot.visual?.trim() || shot.displayContent?.trim());
@@ -943,6 +945,8 @@ function compileStudioPromptWithContinuity(input: StudioCompileInput, useContinu
             const plannedType = compactArt(planArt?.typographyTreatment, 72);
             const screenDirection = compactArt(shot.visualDirection, 84);
             const cue = studioScreenArtCue(product, shot);
+            const regulatedCare = isStudioMedicalProduct(product) || isStudioSupplementProduct(product) || isStudioPetCareProduct(product);
+            const specialCosmetic = isStudioSpecialCosmeticProduct(product);
             const hasStyleReference = styleReferences.length > 0;
             const designLines = [
                 picked ? `借鉴卖家选定的气质：${sentence(commerceImageBriefContent(picked.concept, true))}方向名不入图。` : "",
@@ -954,10 +958,14 @@ function compileStudioPromptWithContinuity(input: StudioCompileInput, useContinu
                 noText
                     ? hasStyleReference
                         ? "以卖家参考图对应区段的色彩、背景洁净度与光影氛围为主基准，不把首屏渐变背景硬套给所有屏。通过尺度、光影与疏密层次突出商品证据，全画幅一体商业摄影，严禁角落贴圆形放大窗或边框贴片。"
-                        : "没有参考也自行设计，不套版式、不重复主画面。通过尺度、光影与疏密层次突出商品证据，全画幅沉浸式大牌商业摄影由图片模型自由发挥。"
+                        : regulatedCare
+                          ? "全套保持明亮洁净的临床冷白、极浅医疗蓝或浅暖白统一明暗与自然柔光，如实展示包装、内物与规范操作；严禁切深蓝暗场、发光光晕、3D 悬浮水滴、透明气泡/面具线稿或角落画中画圆窗。"
+                          : "没有参考也自行设计，不套版式、不重复主画面。通过尺度、光影与疏密层次突出商品证据，全画幅沉浸式大牌商业摄影由图片模型自由发挥。"
                     : hasStyleReference
                       ? `以卖家参考图对应区段的色彩、背景洁净度与大留白排版为主基准（严禁把首屏单一渐变背景硬套给所有屏）。全画幅一体构图，严禁在角落硬贴画中画圆窗、放大镜小框、白框信息卡或看不清的密集小字；每屏只留 1–2 行清晰易读的${studioLanguage(taskBrief.language).name}短文案，严禁乱码、粗斜体描边促销字或品牌角标水印。`
-                      : "没有参考也自行设计，不套版式、不重复主画面。采用现代一线大牌杂志级克制排字（端正无衬线或现代衬线，仅留 1–2 行清晰可读短文案，清晰留白），艺术字形、留白构成、光影氛围与视觉特效由图片模型自由发挥，严禁角落画中画圆窗、模糊密集小字、廉价粗斜体描边促销字、生硬白框、PPT 切割线或画面角落贴品牌角标水印。",
+                      : regulatedCare
+                        ? "全套保持明亮洁净的临床冷白、极浅医疗蓝或浅暖白统一明暗与端正清晰现代无衬线排字，主副字阶清楚可读、信息克制可信；严禁切深蓝暗场、发光光晕、3D 悬浮水滴/透明气泡或面具线稿、痘痘红肿/虫害焦虑人像、角落画中画圆窗、模糊密集小字、廉价粗斜体描边促销字或品牌角标水印。"
+                        : `没有参考也自行设计，不套版式、不重复主画面。采用现代一线大牌杂志级克制排字（端正无衬线或现代衬线，仅留 1–2 行清晰可读短文案，清晰留白），艺术字形、留白构成、光影氛围与视觉特效由图片模型自由发挥，严禁角落画中画圆窗、模糊密集小字、廉价粗斜体描边促销字、生硬白框、PPT 切割线或画面角落贴品牌角标水印。${specialCosmetic ? "严禁虚构使用前后功效对比或暗示医疗疗效。" : ""}`,
             ]
                 .filter(Boolean)
                 .join("\n");
@@ -973,6 +981,7 @@ function compileStudioPromptWithContinuity(input: StudioCompileInput, useContinu
         } else {
             const picked = studioPickedDirection(taskBrief.prep);
             layers.push(...artDirectionLayers(taskBrief.outputType === "template-set" ? input.suite?.artDirection : undefined, pageKind, styleReferences.length > 0));
+            const regulatedNonDetail = isStudioMedicalProduct(product) || isStudioSupplementProduct(product) || isStudioPetCareProduct(product);
             layers.push({
                 id: "artwork",
                 title: "本图设计",
@@ -981,6 +990,8 @@ function compileStudioPromptWithContinuity(input: StudioCompileInput, useContinu
                     picked ? `借鉴卖家选定的设计气质：${sentence(commerceImageBriefContent(picked.concept, true))}不把方向名印入画面。` : "",
                     noText ? "让尺度、光影与空间关系完成表达，不预留标题区。" : "由图片模型完成画面设计。用商品独有的形态、材质或真实用途建立一个主焦点。字形、图形、材质光效与非规则构成按需要参与画面，不能只是给原照片加一行浮字。",
                     pageKind === "main" ? "同一套图保留共同的视觉气质；副图随证据改变内容与取景，不复用首图的主画面。" : "",
+                    regulatedNonDetail ? "保持明亮洁净的专业冷白或浅暖白基调，严禁深蓝暗场、发光光晕、3D 悬浮水滴/气泡或症状焦虑特写，文字与功效严守包装原文。" : "",
+                    isStudioSpecialCosmeticProduct(product) ? "严禁虚构使用前后功效对比或暗示医疗疗效。" : "",
                 ]
                     .filter(Boolean)
                     .join("\n"),
@@ -1054,7 +1065,9 @@ function compileStudioPromptWithContinuity(input: StudioCompileInput, useContinu
             text: `${sentence(style.mood)}参考色${style.palette.map((color) => `${color.name} ${color.hex}`).join("、")}。保持偏好，不指定字体或排版。`,
         });
     }
-    if (!planned && !white) layers.push({ id: "category", title: "品类要求", source: "品类规则", text: studioFamilyRule(family) });
+    if (!white && (!planned || isStudioMedicalProduct(product) || isStudioSupplementProduct(product) || isStudioPetCareProduct(product))) {
+        if (!ordinaryDetail) layers.push({ id: "category", title: "品类要求", source: "品类规则", text: studioFamilyRule(family) });
+    }
     for (const layer of extra) if (layer.id !== "shooting") layers.push(layer);
     const layout = brief && !white ? layoutLayer(brief, references, styleReferences, modelReferences.length, noText) : undefined;
     if (layout) layers.push(layout);

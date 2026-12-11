@@ -2,6 +2,7 @@ import { checkEcommerceText, type EcommerceComplianceIssue } from "@/lib/ecommer
 import { ecommercePlatform, ecommerceRoleSpec } from "@/lib/ecommerce/ecommerce-platform-specs";
 import { commerceImageBriefContent } from "@/lib/ecommerce/image-brief-content";
 import { studioBrandOf, studioInfoPoints, studioInfoText, studioLanguage, studioMarket, studioOutputSpec, studioProductTypeOf, studioRunRatio, studioShooting, studioTitleOf } from "./brief";
+import { isStudioMedicalProduct, isStudioPetCareProduct, isStudioSpecialCosmeticProduct, isStudioSupplementProduct } from "./design-knowledge";
 import {
     STUDIO_DETAIL_PLAN_LIMITS,
     STUDIO_DETAIL_SCREEN_DEFAULT,
@@ -287,6 +288,20 @@ export function buildDetailPlanPrompt(product: StudioProduct, roles: StudioShotR
     const hasVisualReferences = Boolean(request.images?.references);
     const hasReadingViews = Boolean(request.images?.readingViews?.length);
     const copyLangLabel = brief.language === "none" ? "无字纯视觉" : studioLanguage(brief.language).name;
+    const medical = isStudioMedicalProduct(product);
+    const supplement = isStudioSupplementProduct(product);
+    const petCare = isStudioPetCareProduct(product);
+    const specialCosmetic = isStudioSpecialCosmeticProduct(product);
+    const categoryComplianceLines = [
+        medical
+            ? "【医用护理与医疗器械专项约束】全套必须保持明亮洁净的冷白/极浅医疗蓝统一明暗，严禁任意一屏切深蓝暗场、发光光晕或 3D 悬浮水滴/透明面具线稿；不策划痘痘、红肿、皮炎等皮肤症状特写焦虑人像，不暗示疗效或治疗；优先排清「品名与包装识别 → 拆包内物实拍（无内物图不虚构贴片展开）→ 包装原文适用范围与已确认成分 → 规范使用步骤（呈现真实清洁、拆袋或贴敷动作，不拍仅手持盒子的摆拍充当用法）→ 规格数量（含净含量与每盒数量）与外用/禁忌注意事项」；「医疗器械 vs 普通护肤」类定位对比最多占一屏，严禁拆两屏重复表达；不把「仅限外用」单独放大充当空屏，无注册证或检测报告编号不排资质背书屏。"
+            : "",
+        supplement
+            ? "【保健品与膳食营养专项约束】全套保持明亮洁净的柔白/浅暖米白专业基调，严禁深黑暗场、透明气泡悬浮原料、高饱和能量光晕或热菜油光拍法；不暗示治疗、预防疾病或替代药物，不制造健康焦虑，不虚构蓝帽认证与临床数据；核心配料、含量、食用方法与适用/不适用人群严格照包装原文。"
+            : "",
+        specialCosmetic ? "【特妆与私密护理专项约束】严禁虚构使用前后功效对比（before/after），不暗示医疗疗效、几天淡斑/生发或杀菌治炎，不使用「医美级」「药妆」等违规宣称；质地与适用肤质严格依据已确认资料。" : "",
+        petCare ? "【宠物驱虫与护理专项约束】保持明亮洁净的专业护理风格，严禁画夸张虫害焦虑特写，不暗示兽药疗效；重点写清包装识别、按宠物体重/月龄的规范用法步骤与禁忌注意事项。" : "",
+    ].filter(Boolean);
     const exampleArtDirection = hasVisualReferences
         ? {
               visualWorld: "总结卖家参考图跨屏的整体色彩谱系与克制调性（区分首屏氛围底、内页浅色/干净棚拍底与清爽收尾，严禁把首屏局部背景硬套给全套所有屏）",
@@ -297,12 +312,26 @@ export function buildDetailPlanPrompt(product: StudioProduct, roles: StudioShotR
               materialEffects: ["承袭卖家参考图的高级光影质感与背景洁净度，自然突出当前商品的材质细节"],
               screenVariationPlan: "严格跟随卖家参考图从上到下的核心商品展示节奏（主视觉 → 工艺微距 → 真人实戴 → 搭配/结构 → 清爽收官），保持明亮低饱和统一调性，不偏离参考图明暗体系",
           }
-        : {
-              visualWorld: "围绕商品本色的 Tone-on-Tone 高级品牌视觉基座（全套色彩和谐有呼吸感，不生硬割裂）",
-              typographyTreatment: brief.language === "none" ? "全画面无字纯商业摄影，保留大牌杂志留白呼吸感" : `一线大牌杂志级纯${copyLangLabel}克制商业排字（端正利落无衬线或现代衬线，主副字阶反差清晰，严禁廉价粗斜体描边促销字与背景孤立英文字母）`,
-              materialEffects: ["贴合品类的克制光影与材质层次"],
-              screenVariationPlan: "整套在大景别穿搭/场景、立体斜角、超近微距、俯拍/对比与留白收官间拉开清晰节奏",
-          };
+        : medical || petCare
+          ? {
+                visualWorld: "全套保持明亮洁净的临床冷白与极浅医疗蓝统一浅色基座（严禁任意一屏切深蓝暗场、发光光晕或 3D 悬浮水滴）",
+                typographyTreatment: brief.language === "none" ? "全画面无字洁净商业摄影，保留充足临床留白" : `现代无衬线纯${copyLangLabel}清晰临床排字（主副字阶利落可读，严禁促销描边字、花哨艺术字与孤立英文字母）`,
+                materialEffects: ["均匀柔和临床自然光与洁净台面接触阴影，拒绝发光特效与 3D 气泡"],
+                screenVariationPlan: "围绕包装识别 → 拆包内物/结构（仅限已有实拍）→ 适用范围与成分原文 → 规范使用步骤 → 规格数量与注意事项推进，每屏不重复卖点",
+            }
+          : supplement
+            ? {
+                  visualWorld: "全套保持明亮洁净的柔白与浅暖米白专业营养基座（严禁深黑暗场、能量光晕与透明气泡悬浮）",
+                  typographyTreatment: brief.language === "none" ? "全画面无字洁净商业摄影，保留充足专业留白" : `现代无衬线纯${copyLangLabel}清晰专业排字（主副字阶清楚可读，严禁促销描边字与孤立英文字母）`,
+                  materialEffects: ["均匀明亮自然光与洁净台面接触阴影，真实呈现瓶身与剂型"],
+                  screenVariationPlan: "围绕包装识别 → 真实剂型/食用方式 → 核心配料与含量原文 → 适用/不适用人群与规格推进，不重复卖点",
+              }
+            : {
+                  visualWorld: "围绕商品本色的 Tone-on-Tone 高级品牌视觉基座（全套色彩和谐有呼吸感，不生硬割裂）",
+                  typographyTreatment: brief.language === "none" ? "全画面无字纯商业摄影，保留大牌杂志留白呼吸感" : `一线大牌杂志级纯${copyLangLabel}克制商业排字（端正利落无衬线或现代衬线，主副字阶反差清晰，严禁廉价粗斜体描边促销字与背景孤立英文字母）`,
+                  materialEffects: ["贴合品类的克制光影与材质层次"],
+                  screenVariationPlan: "整套在大景别穿搭/场景、立体斜角、超近微距、俯拍/对比与留白收官间拉开清晰节奏",
+              };
     const outputShape = {
         summary: "购买路径",
         ...(request.scope === "detail" ? { artDirection: exampleArtDirection } : {}),
@@ -314,12 +343,13 @@ export function buildDetailPlanPrompt(product: StudioProduct, roles: StudioShotR
         scopeRequirement(product, request),
         capacityNote,
         ...(request.scope === "detail"
-            ? detailPurchasePath(requestedCount, brief.sameLayout)
+            ? [...detailPurchasePath(requestedCount, brief.sameLayout), ...categoryComplianceLines]
             : request.scope === "template"
               ? [
                     "【购买路径】首屏先让人认出商品并给出一个阅读理由；后续从痛点、解决方案、可验证证据、使用场景、购买顾虑等真实问题中择取并安排顺序，不要求每组覆盖全部环节，也不机械凑满模块。每屏 purpose 明确一个购买问题，visual 提供一个能看懂的回答；不同屏不得重复回答同一问题。信任只来自已确认资料和可见结构，没有报告或实测不画认证、证书、实验曲线；优惠与承诺必须有真实依据。",
+                    ...categoryComplianceLines,
                 ]
-              : [""]),
+              : ["", ...categoryComplianceLines]),
         "",
         "【商品】",
         `名称：${product.dossier?.name || product.name || productType || "见商品图"}`,

@@ -4,7 +4,7 @@ export { studioScreenCopyBudget } from "./copy-budget";
 import { STUDIO_STYLES } from "./shot-specs";
 import { studioCompositionOf } from "./art-direction";
 import { studioDetailSourceOf } from "./reference-selection";
-import { studioEvidenceLayouts } from "./design-knowledge";
+import { isStudioMedicalProduct, studioEvidenceLayouts } from "./design-knowledge";
 import { studioArtworkFacts } from "./claim-evidence";
 import { STUDIO_SUITE_LIMITS, studioSuiteShotRole } from "./suites";
 import {
@@ -181,8 +181,8 @@ export const STUDIO_DESIGN_TONES: Record<StudioDesignToneId, { label: string; us
     },
     care: {
         label: "专业护理",
-        use: "像头部医用、保健和功效个护品牌的详情页：整套一个色彩世界，痛点、机理、成分和证据一路讲清，可信但不冰冷",
-        render: "专业护理品牌的版面：整套一个色彩世界（午夜蓝、天空蓝或水蓝，加一个暖色强调），柔和的光效、光点和光晕，机理和成分用半透明 3D 示意图表现；共用细宋体或中黑体字体家族，标题位置、字号和图文重心随本屏内容变化，关键词换成强调色；图标和标签保持图形语言一致，不能每屏都放同一个栏目头或卡片；人物和场景照片统一调色，信息清楚、可信、不吓人",
+        use: "像专业临床护理与规范医用品牌的详情页：全套保持明亮洁净的统一色系，包装、内物、适用范围、规范用法与注意事项清楚可信、不制造焦虑",
+        render: "专业临床护理品牌的版面：整套保持明亮洁净的统一浅色世界（冷白、极浅医疗蓝或浅灰白，加克制品牌强调色），柔和自然光与真实包装/规范操作摄影为主，严禁跨屏跳深蓝暗场、霓虹发光光晕或 3D 悬浮水滴/器官线稿；共用清晰现代黑体家族，标题位置、字号和图文重心随本屏信息变化；人物与手部皮肤干净自然，信息克制、可信、不吓人",
     },
     "hot-seller": {
         label: "爆款转化",
@@ -323,6 +323,10 @@ export function studioDetailPlanCapacity(product: StudioProduct, requestedScreen
     if (facts.some((fact) => fact.group === "package" && ["confirmed", "visible"].includes(fact.evidence))) max += 1;
     if (confirmed.length >= 3) max += 1;
     const sparseSingleView = truthPhotos.length <= 1 && !views.has("side") && !views.has("back") && !facts.some((fact) => fact.group === "spec" && ["confirmed", "visible"].includes(fact.evidence));
+    if (isStudioMedicalProduct(product)) {
+        if (truthPhotos.length <= 1 && !missingEvidence.some((item) => item.includes("内物"))) missingEvidence.push("拆包后的内物/贴片实拍图（仅拍包装盒时不要硬凑贴敷和质地屏）");
+        if (!views.has("back") && !facts.some((fact) => fact.group === "spec" && ["confirmed", "visible"].includes(fact.evidence))) missingEvidence.push("包装背面规格、每盒数量、适用范围及注意事项原文");
+    }
     max = sparseSingleView ? Math.min(4, max) : Math.max(requested, Math.min(STUDIO_DETAIL_PLAN_LIMITS.maxScreens, max));
     const suggested = Math.min(requested, max);
     if (requested > max) reasons.unshift(`当前资料约支撑 ${max} 个独立购买答案；仍按所选 ${requested} 屏策划`);

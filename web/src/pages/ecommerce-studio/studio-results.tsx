@@ -29,7 +29,7 @@ import { prepareStudioDetailAssembly, type StudioDetailJoin } from "./studio-det
 import { inspectStudioFinishedDuplicates, type StudioFinishedDuplicate } from "./studio-finished-duplicates";
 import { inspectStudioDelivery } from "./studio-delivery-review";
 import type { StudioDeliveryReview } from "@/lib/ecommerce-studio/delivery-review";
-import { ratioStyle, studioImageUrl } from "./studio-parts";
+import { ratioStyle, StudioNextImageModel, studioImageUrl } from "./studio-parts";
 import { patchStudioShotAt, studioShotPending, type StudioRunner, type StudioShotRef } from "./use-studio-runner";
 import { useStudioStore } from "./use-studio-store";
 import "./studio-delivery.css";
@@ -1027,7 +1027,7 @@ function AgentRequestCard({ product, blocked, onConfirm, onDismiss }: { product:
             </div>
             <div className="es-request-actions">
                 <Button onClick={onDismiss}>暂不生成</Button>
-                <Tooltip title={blocked || "用左侧选中的图片模型逐张提交，按模型计费"}>
+                <Tooltip title={blocked || "用当前选择的图片模型逐张提交，按模型计费"}>
                     <Button type="primary" disabled={!runnable.length || Boolean(blocked)} onClick={() => onConfirm(runnable.map((shot) => shot.id))}>
                         生成 {runnable.length} 张
                     </Button>
@@ -1064,6 +1064,7 @@ export function StudioResults({
                 <h2>生成记录</h2>
                 {total ? <span>{total} 张</span> : null}
             </header>
+            {groups.some((group) => group.kind === "detail") ? <StudioNextImageModel /> : null}
             <div className="es-results-scroll">
                 {request ? (
                     <AgentRequestCard

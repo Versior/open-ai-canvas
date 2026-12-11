@@ -1,4 +1,5 @@
 import { checkImageAgainstSpec, type EcommerceImageAudit } from "@/lib/ecommerce/ecommerce-platform-specs";
+import { checkEcommerceText } from "@/lib/ecommerce/ecommerce-compliance";
 import { studioShotPlatformRole } from "./shot-specs";
 import { reviewStudioCopy } from "./art-direction";
 import { studioFactUsable, type StudioPlanKind, type StudioProduct, type StudioShot } from "./types";
@@ -63,8 +64,11 @@ export function reviewStudioDelivery(product: StudioProduct, shots: StudioShot[]
         const [w, h] = shot.ratio.split(":").map(Number);
         if (w > 0 && h > 0 && Math.abs(measured.width / measured.height / (w / h) - 1) > 0.02) issues.push({ shotId: shot.id, title: shot.title, message: `实际画幅 ${measured.width}×${measured.height} 与策划 ${shot.ratio} 偏差超过 2%，请检查排版` });
         const copy = [shot.headline, shot.subline, ...shot.lines].join(" ");
-        const claims = [...new Set(copy.match(/国家级|全网第一|最便宜|百分百有效|100%有效|治疗|治愈|零风险/g) || [])];
-        if (claims.length) issues.push({ shotId: shot.id, title: shot.title, message: `文案包含待人工审核表述：${claims.join("、")}` });
+        const complianceIssues = checkEcommerceText(copy, shot.title);
+        if (complianceIssues.length) {
+            const terms = [...new Set(complianceIssues.map((item) => item.term))];
+            issues.push({ shotId: shot.id, title: shot.title, message: `文案包含待人工审核表述：${terms.join("、")}` });
+        }
         for (const issue of reviewStudioCopy(shot)) issues.push({ shotId: shot.id, title: shot.title, message: issue.message });
     }
     const headlines = new Map<string, string>();

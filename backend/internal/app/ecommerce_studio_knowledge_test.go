@@ -387,6 +387,18 @@ func TestEcommerceStudioDesignPlaybook(t *testing.T) {
 			t.Fatalf("gel playbook is missing %s: %v", id, gel)
 		}
 	}
+	if medicalMask := ecommerceStudioPlaybookIDs("医用面膜", "医用湿性修复贴", "beauty", "", "detail", nil); !slices.Contains(medicalMask, "kb20-category-medical") || slices.Contains(medicalMask, "kb20-category-skincare") {
+		t.Fatalf("medical dressing must pick medical playbook without skincare mix-in: %v", medicalMask)
+	}
+	if calcium := ecommerceStudioPlaybookIDs("保健食品", "氨糖软骨素钙片", "food", "白色瓶身", "detail", nil); !slices.Contains(calcium, "kb20-category-supplement") || slices.Contains(calcium, "kb20-category-food") || slices.Contains(calcium, kb20FoodLightingID) {
+		t.Fatalf("supplement must not inherit food playbook or hot-food lighting: %v", calcium)
+	}
+	if petCare := ecommerceStudioPlaybookIDs("宠物驱虫药", "猫咪体外驱虫滴剂", "home", "", "detail", nil); !slices.Contains(petCare, "kb20-category-pet") || slices.Contains(petCare, "kb20-category-home") {
+		t.Fatalf("pet product must pick pet playbook without home mix-in: %v", petCare)
+	}
+	if jewelry := ecommerceStudioPlaybookIDs("手链", "18K金心形珍珠手链", "jewelry", "金属", "detail", nil); !slices.Contains(jewelry, "kb20-category-jewelry") {
+		t.Fatalf("jewelry must pick dedicated jewelry playbook: %v", jewelry)
+	}
 	if chair := ecommerceStudioPlaybookIDs("餐椅", "奶油白餐椅", "home", "颜色 奶油白；黑框", "detail", nil); slices.Contains(chair, "kb20-light-texture") {
 		t.Fatal("chair color must not unlock gel lighting in the worker")
 	}
@@ -425,6 +437,28 @@ func TestEcommerceStudioDesignPlaybook(t *testing.T) {
 	}
 	if strings.Contains(before, "戴上它，世界清清楚楚") || strings.Contains(before, "不罗列外观和规格") {
 		t.Fatal("copy guidance must not replace visible facts with invented benefits")
+	}
+	for _, banned := range []string{"午夜蓝", "人物不适的神情", "透明人体或器官发光"} {
+		if strings.Contains(before, banned) {
+			t.Fatalf("medical playbook must not push dark glow or symptom tropes (%q): %s", banned, before)
+		}
+	}
+	for _, required := range []string{"临床冷白", "不画痘痘、红肿、皮炎", "最多占一屏"} {
+		if !strings.Contains(before, required) {
+			t.Fatalf("medical playbook missing clinical guardrail (%q): %s", required, before)
+		}
+	}
+	for _, tc := range []struct {
+		cat, name, family, banned string
+	}{
+		{"蓝牙耳机", "白色降噪耳机", "electronics", "透视剖面露出芯片"},
+		{"吹风机", "高速吹风机", "home", "用特效画出来"},
+		{"连衣裙", "法式连衣裙", "apparel", "超大英文标题压在画面上"},
+		{"保健食品", "维生素片", "supplement", "光斑和光晕营造能量感"},
+	} {
+		if got := svc.ecommerceStudioDesignPlaybook(tc.cat, tc.name, tc.family, "", "detail", nil); strings.Contains(got, tc.banned) {
+			t.Fatalf("%s playbook still contains hazardous directive %q", tc.name, tc.banned)
+		}
 	}
 	// 写入知识库后按数据库：驳回一条就不带那一条，停用来源整段不带。
 	if _, err := svc.EnsureBuiltinEcommerceKnowledge(); err != nil {

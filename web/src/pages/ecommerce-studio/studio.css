@@ -106,6 +106,30 @@
 .es-workspace-head > span {
     text-align: end;
 }
+.es-next-image-model {
+    display: grid;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+}
+.es-results > .es-next-image-model {
+    flex: none;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+    padding: var(--space-3) var(--space-5);
+    border-bottom: 1px solid var(--es-line);
+}
+.es-next-image-model-label {
+    display: grid;
+    gap: var(--space-1);
+}
+.es-next-image-model-label strong {
+    font-size: var(--fs-ui);
+    font-weight: 600;
+}
+.es-next-image-model-label small {
+    color: var(--es-ink-2);
+    font-size: var(--fs-caption);
+}
 
 /* ---------- 顶部：悬浮式工作台命令栏 ---------- */
 .es-head {

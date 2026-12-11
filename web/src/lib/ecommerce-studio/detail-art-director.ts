@@ -1,4 +1,5 @@
 import type { StudioCategoryFamily, StudioProduct, StudioShot, StudioShotRole } from "./types";
+import { isStudioBeverageGiftProduct, isStudioFreshFoodProduct, isStudioMedicalProduct, isStudioPetCareProduct, isStudioSolidBeautyProduct, isStudioSupplementProduct } from "./design-knowledge";
 
 /**
  * 全品类通用·极简大片审美点燃器。
@@ -27,9 +28,10 @@ type TonePalette = {
 };
 
 const AIRFLOW_PATTERN = /吹风|风筒|风扇|空气循环|净化|吸尘|除螨|干发|卷发|直发/i;
-const LIQUID_PATTERN = /精华|面霜|乳液|爽肤|卸妆|防晒|香水|洗发|沐浴|饮料|茶|咖啡|水杯|保温杯|保湿|凝胶|喷雾/i;
-const AUDIO_TECH_PATTERN = /耳机|音箱|键盘|鼠标|手表|充电|相机|投影|手机|电脑|美容仪|剃须|电动牙刷|家电|数码|灯/i;
-const FASHION_PATTERN = /眼镜|墨镜|衬衫|外套|连衣裙|鞋|包|首饰|项链|耳环|穿搭|服装|围巾|帽|表/i;
+// 仅限真正有流动液态表现的品类，排除干茶叶（龙井/绿茶等）与固体彩妆。
+const LIQUID_PATTERN = /精华液|爽肤水|化妆水|卸妆水|卸妆油|香水|洗发水|沐浴露|洁面液|饮料|矿泉水|果汁|咖啡液|喷雾|保湿水|玻尿酸原液/i;
+const AUDIO_TECH_PATTERN = /耳机|音箱|键盘|鼠标|手表|充电|相机|投影|手机|电脑|美容仪|剃须|电动牙刷|家电|数码|灯|记录仪/i;
+const FASHION_PATTERN = /眼镜|墨镜|衬衫|外套|连衣裙|鞋|包|首饰|项链|耳环|穿搭|服装|围巾|帽|表|内衣|冲锋衣/i;
 
 /** 识别策划已经指定了明确生活/户外/穿搭场景，避免棚拍模板与其正面打架。 */
 const EXPLICIT_ENV_PATTERN = /街角|街头|户外|街道|马路|公园|校园|玄关|客厅|卧室|书房|浴室|厨房|餐桌|办公|通勤|咖啡|阳台|长凳|地板|地砖|窗边|日光|穿搭|上脚|上身|长裤|九分裤|牛仔裤|外套|针织|托特包|出行|周末|居家/i;
@@ -53,7 +55,35 @@ function primaryColorText(product: Pick<StudioProduct, "name" | "brief" | "dossi
 }
 
 function productTonePalette(product: Pick<StudioProduct, "name" | "brief" | "dossier">): TonePalette {
+    if (isStudioMedicalProduct(product) || isStudioPetCareProduct(product)) {
+        return {
+            name: "临床极净冷白与极浅医疗蓝统一同色系",
+            heroStage: "极净临床冷白与极浅医疗雾蓝柔光棚拍台面（明亮洁净、大留白呼吸感，绝不使用深蓝暗场或发光光晕）",
+            light: "极净临床冷白哑光台面与柔和自然漫射光空间",
+            accentStage: "极浅冷灰白与浅医疗蓝微距棚拍（通透清晰、真实质感，严禁切深色背景）",
+            lifestyle: "明亮干净的现代居家洗漱台或自然光护理空间",
+        };
+    }
+    if (isStudioSupplementProduct(product)) {
+        return {
+            name: "洁净柔白与浅暖米白专业营养同色系",
+            heroStage: "明亮洁净的柔白与极浅暖米灰自然光棚拍台面（专业克制、大留白呼吸感，严禁深黑暗场与能量光晕）",
+            light: "极净柔白哑光台面与自然窗光空间",
+            accentStage: "浅米白与柔雾浅灰微距棚拍（真实还原瓶身与剂型细节，严禁透明气泡悬浮）",
+            lifestyle: "明亮通透的现代居家餐桌或晨间自然光空间",
+        };
+    }
+    if (isStudioBeverageGiftProduct(product)) {
+        return {
+            name: "温润宣纸白与浅砂岩东方雅致同色系",
+            heroStage: "温润宣纸白与极浅暖砂岩柔光棚拍台面（雅致克制、大留白呼吸感）",
+            light: "温润浅砂岩与哑光木石建筑空间",
+            accentStage: "浅暖岩灰与柔光微距棚拍（真实呈现礼盒、器皿或干茶干货细节）",
+            lifestyle: "清雅自然的现代茶席或中式雅致居家空间",
+        };
+    }
     const text = primaryColorText(product);
+    const brightSurface = /纯白|奶白|米白|象牙白|浅白|白色/.test(text);
 
     if (/薄荷|浅绿|雾绿|抹茶|青绿|豆绿|牛油果|森绿|绿/.test(text)) {
         return {
@@ -82,13 +112,14 @@ function productTonePalette(product: Pick<StudioProduct, "name" | "brief" | "dos
             lifestyle: "通透北欧极简冷灰白空间",
         };
     }
-    if (/黑|曜石|炭|深灰|钛|银|金属|枪灰/.test(text)) {
+    // 深黑商品用浅银灰/极净冷白高反差明亮影棚衬托轮廓，避免黑货糊进黑底；纯白金属件同样不落暗棚。
+    if (!brightSurface && /黑|曜石|炭|深灰|枪灰/.test(text)) {
         return {
-            name: "曜石钛灰与极净冷白高定同色系",
-            heroStage: "深曜石炭灰至高级钛灰渐变高定影棚（冷白轮廓光勾勒锋芒，通透不死黑）",
-            light: "极净冷白石膏与拉丝银灰建筑空间",
-            accentStage: "浅冷银灰至柔和炭灰渐变微距影棚（立体侧光拉出真实纹理层次，与首屏深背景拉开明暗反差）",
-            lifestyle: "利落现代建筑灰白空间",
+            name: "极净冷白与浅银灰高反差质感同色系",
+            heroStage: "极净冷白至浅冷银灰柔和渐变影棚（高明度洁净背景精准衬托深色商品清晰轮廓与材质细节，不闷不糊）",
+            light: "极净冷白石膏与浅冷银灰建筑空间",
+            accentStage: "浅冷银灰至柔雾灰渐变微距影棚（立体柔和侧光拉出真实纹理层次，避免黑底吞噬边缘）",
+            lifestyle: "利落明亮的现代建筑灰白空间",
         };
     }
     if (/红|酒红|橙|橘|棕|咖|金|香槟|琥珀|木/.test(text)) {
@@ -110,14 +141,19 @@ function productTonePalette(product: Pick<StudioProduct, "name" | "brief" | "dos
 }
 
 function heroSignatureFx(product: Pick<StudioProduct, "name" | "brief" | "dossier">): string {
+    if (isStudioMedicalProduct(product) || isStudioPetCareProduct(product)) return "伴随干净克制的柔和棚拍自然光与清晰接触阴影，严禁发光光晕、3D 悬浮水滴或透明面具线稿";
+    if (isStudioSupplementProduct(product)) return "伴随明亮均匀的自然柔光与清晰接触阴影，严禁能量光晕、透明悬浮气泡或热菜油光";
+    if (isStudioFreshFoodProduct(product)) return "伴随洁净清透的自然冷白光，真实还原原物色泽与鲜度形态，严禁添加热气、油光或熟食特效";
+    if (isStudioBeverageGiftProduct(product)) return "伴随温润克制的东方柔和侧光与干净接触阴影，不加流动水波或亮橙零食特效";
     const family: StudioCategoryFamily = product.dossier?.family || "generic";
     const text = [product.name, product.brief.productType, product.dossier?.category, product.dossier?.name].filter(Boolean).join(" ");
-    if (AIRFLOW_PATTERN.test(text)) return "伴随克制通透的轻盈气流光影与锐利边缘轮廓光";
-    if (family === "beauty" || LIQUID_PATTERN.test(text)) return "伴随清透流动水波光斑（Caustics）与晶莹背光光泽";
-    if (family === "electronics" || AUDIO_TECH_PATTERN.test(text)) return "伴随冷暖锐利边缘轮廓光与微反射镜面悬浮层次";
-    if (family === "apparel" || family === "bags-shoes" || FASHION_PATTERN.test(text)) return "伴随时尚杂志级硬朗建筑斜射光影切割";
-    if (family === "food") return "伴随诱人侧逆食欲高光与轻柔通透空气感";
-    return "伴随雕塑感锐利侧光与微反射镜面空间层次";
+    if (AIRFLOW_PATTERN.test(text)) return "伴随克制通透的轻盈自然光影与清晰边缘轮廓光";
+    if (family === "jewelry" || isStudioSolidBeautyProduct(product)) return "伴随细腻受控的渐变侧光高光与柔和接触阴影，不加流动水波或彩虹光晕";
+    if (!/儿童|宝宝|婴儿/.test(text) && LIQUID_PATTERN.test(text)) return "伴随清透柔和的水光光泽与干净通透背光";
+    if (family === "electronics" || AUDIO_TECH_PATTERN.test(text)) return "伴随受控工业设计边缘高光与稳定台面接触阴影，不画虚假悬浮或拆机透视";
+    if (family === "apparel" || family === "bags-shoes" || FASHION_PATTERN.test(text)) return "伴随自然干净的商业棚拍斜射光影与清晰面料纹理";
+    if (family === "food") return "伴随真实温暖的侧逆自然光影与清晰食材肌理";
+    return "伴随干净克制的柔和侧光与清晰接触阴影";
 }
 
 /**
@@ -137,65 +173,80 @@ export function studioScreenArtCue(
     const planText = [shot.displayContent, shot.visual, shot.visualBeat, shot.purchaseQuestion].filter(Boolean).join(" ");
     const hasExplicitEnv = EXPLICIT_ENV_PATTERN.test(planText);
     const hasExplicitCompare = role === "detail-compare" || EXPLICIT_COMPARE_PATTERN.test(planText);
+    const regulatedCare = isStudioMedicalProduct(product) || isStudioSupplementProduct(product) || isStudioPetCareProduct(product);
 
-    const cues: StudioScreenArtCue[] = [
-        // 0: 首屏旗舰主视觉
-        {
-            id: "hero-cinematic",
-            palette: paletteLine,
-            mood: `美术馆级旗舰广告主视觉，${palette.heroStage}，优雅舒展视角，${heroSignatureFx(product)}，克制留白、通透高级`,
-        },
-        // 1: 动态斜角悬置商业棚拍
-        {
-            id: "dynamic-angle",
-            palette: paletteLine,
-            mood: `全画幅商业广告棚拍，${palette.light}，以立体斜角、俯拍或腾空错位构图打破原图平放角度，雕塑侧光拉出细腻体积与通透光影`,
-        },
-        // 2: 高定微距材质光影
-        {
-            id: "macro-craft",
-            palette: paletteLine,
-            mood: `高定微距特写大片，${palette.accentStage}，精准柔和侧光掠过核心细节表面打出真实材质肌理与浅景深，主体饱满`,
-        },
-        // 3: 电影剧照级真实人物穿戴/交互大片（严格按品类真实用法落地，绝不硬塞手持模板）
-        {
-            id: "editorial-model",
-            palette: paletteLine,
-            mood: hasExplicitEnv
-                ? `高端杂志电影剧照，忠实还原策划里的真实生活/户外环境与自然侧逆光，按商品真实穿戴或使用方式自然呈现人物互动，克制高级、无镜中倒影穿帮`
-                : `高端杂志电影剧照，${palette.lifestyle}，清透自然侧逆光与松弛真实人物穿戴或使用状态，无镜中倒影穿帮`,
-        },
-        // 4: 真实空间氛围/搭配静物大片（服从策划环境，不与人物屏撞机位）
-        {
-            id: "editorial-scene",
-            palette: paletteLine,
-            mood: hasExplicitEnv ? `高端生活杂志空间大片，完整呈现策划里的真实环境、搭配物件与自然光影氛围，构图开阔松弛、与前后屏景别明显拉开` : `高端生活杂志空间大片，${palette.lifestyle}，以开阔松弛的环境层次与搭配关系烘托商品日常融入感`,
-        },
-        // 5: 高角度建筑硬光静物大片
-        {
-            id: "architectural-still",
-            palette: paletteLine,
-            mood: `极简建筑光影静物大片，${palette.light}，高角度俯拍或立体错落构图，利落斜射光影切割与大幅高级留白`,
-        },
-        // 6: 柔雾镜面层次广告片
-        {
-            id: "mirror-minimal",
-            palette: paletteLine,
-            mood: `轻奢镜面悬浮广告片，${palette.light}配微反射柔和倒影与丝滑轮廓光，画面空灵通透有纵深`,
-        },
-        // 7: 美术馆级极简收官（若末屏本身策划了户外/生活场景，顺应其真实环境收束而非硬拽回石膏棚拍）
-        {
-            id: "gallery-finale",
-            palette: paletteLine,
-            mood: hasExplicitEnv ? `杂志级大幅留白收官大片，完全顺应本屏策划的真实自然场景与光影收束整套视觉，构图舒展且视角与前屏明显错开` : `美术馆级极简留白收官海报，${palette.light}柔渐变背景，商品立体错位陈列与柔和长影，明暗和视角与首屏明显错开`,
-        },
-        // 8: 纯净对比/并置大片
-        {
-            id: "editorial-compare",
-            palette: paletteLine,
-            mood: `高定杂志级视觉对比构成，用一眼可辨的清晰左右/上下对比画面直接呈现策划里的两种状态差异，光线统一、克制留白`,
-        },
-    ];
+    const cues: StudioScreenArtCue[] = regulatedCare
+        ? [
+              { id: "hero-cinematic", palette: paletteLine, mood: `专业洁净商业主视觉，${palette.heroStage}，包装主体端正清晰，${heroSignatureFx(product)}，克制留白、明亮可信` },
+              { id: "dynamic-angle", palette: paletteLine, mood: `明亮专业商业棚拍，${palette.light}，干净利落的平视或微俯视角，柔和自然光呈现真实包装与材质结构，严禁切深蓝暗场或发光特效` },
+              { id: "macro-craft", palette: paletteLine, mood: `清晰细节实拍特写，${palette.accentStage}，均匀柔和侧光如实呈现表面纹理与印字细节，不加 3D 水滴、气泡或光晕` },
+              { id: "editorial-model", palette: paletteLine, mood: `明亮干净的规范使用示范摄影，${palette.lifestyle}，人物或手部自然干净、动作符合说明书规范用法，不画症状或虫害焦虑特写` },
+              { id: "editorial-scene", palette: paletteLine, mood: `明亮洁净的居家使用空间摄影，${palette.lifestyle}，真实呈现日常取用或护理收纳场景，光线通透统一` },
+              { id: "architectural-still", palette: paletteLine, mood: `极净台面信息静物摄影，${palette.light}，主体与清晰信息留白分区明确，明亮克制、无深色暗场与波浪装饰` },
+              { id: "mirror-minimal", palette: paletteLine, mood: `洁净清单棚拍，${palette.light}，包装与已确认配件/内物整齐呈现，柔光干净阴影，绝不虚构悬浮特效` },
+              { id: "gallery-finale", palette: paletteLine, mood: `明亮留白收尾信息页，${palette.light}，清晰承载规格、适用与注意事项，与前屏保持同一明亮色温` },
+              { id: "editorial-compare", palette: paletteLine, mood: `清晰分区对照页，${palette.light}，用干净浅色两栏直接呈现差异要点，光线与色温与全套统一，严禁切深蓝暗场` },
+          ]
+        : [
+              // 0: 首屏旗舰主视觉
+              {
+                  id: "hero-cinematic",
+                  palette: paletteLine,
+                  mood: `美术馆级旗舰广告主视觉，${palette.heroStage}，优雅舒展视角，${heroSignatureFx(product)}，克制留白、通透高级`,
+              },
+              // 1: 动态斜角悬置商业棚拍
+              {
+                  id: "dynamic-angle",
+                  palette: paletteLine,
+                  mood: `全画幅商业广告棚拍，${palette.light}，以立体斜角、俯拍或腾空错位构图打破原图平放角度，雕塑侧光拉出细腻体积与通透光影`,
+              },
+              // 2: 高定微距材质光影
+              {
+                  id: "macro-craft",
+                  palette: paletteLine,
+                  mood: `高定微距特写大片，${palette.accentStage}，精准柔和侧光掠过核心细节表面打出真实材质肌理与浅景深，主体饱满`,
+              },
+              // 3: 电影剧照级真实人物穿戴/交互大片（严格按品类真实用法落地，绝不硬塞手持模板）
+              {
+                  id: "editorial-model",
+                  palette: paletteLine,
+                  mood: hasExplicitEnv
+                      ? `高端杂志电影剧照，忠实还原策划里的真实生活/户外环境与自然侧逆光，按商品真实穿戴或使用方式自然呈现人物互动，克制高级、无镜中倒影穿帮`
+                      : `高端杂志电影剧照，${palette.lifestyle}，清透自然侧逆光与松弛真实人物穿戴或使用状态，无镜中倒影穿帮`,
+              },
+              // 4: 真实空间氛围/搭配静物大片（服从策划环境，不与人物屏撞机位）
+              {
+                  id: "editorial-scene",
+                  palette: paletteLine,
+                  mood: hasExplicitEnv ? `高端生活杂志空间大片，完整呈现策划里的真实环境、搭配物件与自然光影氛围，构图开阔松弛、与前后屏景别明显拉开` : `高端生活杂志空间大片，${palette.lifestyle}，以开阔松弛的环境层次与搭配关系烘托商品日常融入感`,
+              },
+              // 5: 高角度建筑硬光静物大片
+              {
+                  id: "architectural-still",
+                  palette: paletteLine,
+                  mood: `极简建筑光影静物大片，${palette.light}，高角度俯拍或立体错落构图，利落斜射光影切割与大幅高级留白`,
+              },
+              // 6: 柔雾镜面层次广告片
+              {
+                  id: "mirror-minimal",
+                  palette: paletteLine,
+                  mood: `轻奢镜面悬浮广告片，${palette.light}配微反射柔和倒影与丝滑轮廓光，画面空灵通透有纵深`,
+              },
+              // 7: 美术馆级极简收官（若末屏本身策划了户外/生活场景，顺应其真实环境收束而非硬拽回石膏棚拍）
+              {
+                  id: "gallery-finale",
+                  palette: paletteLine,
+                  mood: hasExplicitEnv
+                      ? `杂志级大幅留白收官大片，完全顺应本屏策划的真实自然场景与光影收束整套视觉，构图舒展且视角与前屏明显错开`
+                      : `美术馆级极简留白收官海报，${palette.light}柔渐变背景，商品立体错位陈列与柔和长影，明暗和视角与首屏明显错开`,
+              },
+              // 8: 纯净对比/并置大片
+              {
+                  id: "editorial-compare",
+                  palette: paletteLine,
+                  mood: `高定杂志级视觉对比构成，用一眼可辨的清晰左右/上下对比画面直接呈现策划里的两种状态差异，光线统一、克制留白`,
+              },
+          ];
 
     const [hero, dynamicAngle, macroCraft, editorialModel, editorialScene, architecturalStill, mirrorMinimal, finale, compareEditorial] = cues;
     if (index === 1 || role === "detail-hero" || role === "detail-campaign") return hero;

@@ -12,7 +12,7 @@ export const STUDIO_SINGLE_PLAN_MAX_SHOTS = 72;
 /** 证据等级：图片可见 / 合理推断 / 待确认 / 卖家已确认。只有可见与已确认能进入出图提示词。 */
 export type StudioEvidence = "visible" | "inferred" | "pending" | "confirmed";
 export type StudioPhotoView = "front" | "side" | "back" | "detail" | "tag" | "package" | "scene" | "other";
-export type StudioCategoryFamily = "apparel" | "bags-shoes" | "jewelry" | "beauty" | "food" | "electronics" | "home" | "baby-toys" | "generic";
+export type StudioCategoryFamily = "apparel" | "bags-shoes" | "jewelry" | "beauty" | "medical" | "supplement" | "food" | "electronics" | "home" | "pet" | "baby-toys" | "generic";
 export type StudioFactGroup = "identity" | "appearance" | "material" | "structure" | "text" | "spec" | "usage" | "package";
 export type StudioStep = "dossier" | "plan" | "generate" | "deliver";
 export type StudioPlanKind = "main" | "detail";
@@ -616,9 +616,12 @@ export const STUDIO_FAMILY_LABEL: Record<StudioCategoryFamily, string> = {
     "bags-shoes": "鞋包",
     jewelry: "珠宝配饰",
     beauty: "美妆个护",
+    medical: "医用医疗",
+    supplement: "保健营养",
     food: "食品饮料",
     electronics: "3C 数码",
     home: "家居家电",
+    pet: "宠物用品",
     "baby-toys": "母婴玩具",
     generic: "通用",
 };

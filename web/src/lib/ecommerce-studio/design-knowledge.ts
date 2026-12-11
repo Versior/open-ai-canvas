@@ -63,11 +63,11 @@ const PROFILES: Record<string, DesignProfile> = {
     electronics: {
         key: "electronics",
         reason: "真实接口、操作与规格帮助判断适用性",
-        styles: ["tech", "pure", "editorial", "vivid"],
+        styles: ["pure", "editorial", "tech", "vivid"],
         layouts: ["callout", "macro", "timeline", "checklist", "grid"],
         compositions: ["sidebar", "mosaic", "macro", "ribbon", "timeline", "left"],
-        scenes: "用途对应的桌面与操作特写；接口、按键及可见轮廓作证据",
-        avoid: "不编芯片、参数、兼容性、内部爆炸图和虚假 UI",
+        scenes: "用途对应的桌面与操作特写；浅色机身用冷白极简，深色机身用明亮浅中灰保轮廓，接口、按键及可见轮廓作证据",
+        avoid: "不编芯片、参数、兼容性、内部爆炸图、虚假 UI 和强行纯黑暗场",
     },
     food: {
         key: "food",
@@ -86,6 +86,51 @@ const PROFILES: Record<string, DesignProfile> = {
         compositions: ["macro", "sidebar", "window", "orbit", "ribbon", "vertical"],
         scenes: "真实梳妆空间与已确认用法；包装和质地分主次展示",
         avoid: "不编成分，不画未提供的功效前后对比",
+    },
+    medical: {
+        key: "medical",
+        reason: "临床专业可信优先：买家先核对包装、真实内物、适用范围原文、规范用法与规格注意事项",
+        styles: ["pure", "fresh", "editorial"],
+        layouts: ["cutout", "spec", "timeline", "checklist", "macro"],
+        compositions: ["sidebar", "window", "timeline", "mosaic", "top", "left"],
+        scenes: "明亮洁净的临床冷白或极浅医疗蓝棚拍、无菌台面与规范居家护理动作；包装主体、拆包内物与说明书要点清楚可辨",
+        avoid: "不画痘痘、红肿、皮炎等皮肤症状焦虑人像，不暗示疗效或治疗；不跨屏跳深蓝暗场、霓虹发光、3D 悬浮水滴或透明面具线稿；无拆包内物图不虚构贴片展开，无依据不编注册证、成分或拆两屏重复对比",
+    },
+    supplement: {
+        key: "supplement",
+        reason: "专业透明优先：买家先核对包装识别、真实剂型、核心配料含量、食用方法与适用人群",
+        styles: ["pure", "warm", "fresh"],
+        layouts: ["cutout", "spec", "timeline", "checklist", "macro"],
+        compositions: ["sidebar", "window", "timeline", "mosaic", "top", "left"],
+        scenes: "明亮洁净的浅暖白或冷白自然光棚拍、真实瓶身与已拍到的颗粒/粉体实拍，以及日常居家饮水服食情境",
+        avoid: "不画透明气泡悬浮原料、高饱和能量光晕、热菜油光或深黑暗场；不暗示治疗、预防疾病或替代药物，不编造蓝帽认证与临床数据",
+    },
+    jewelry: {
+        key: "jewelry",
+        reason: "受控金属与宝石高光、真实佩戴尺度与工艺细节决定信任感",
+        styles: ["luxe", "pure", "editorial"],
+        layouts: ["macro", "lookbook", "cutout", "editorial", "callout"],
+        compositions: ["window", "macro", "sidebar", "corner", "vertical", "left"],
+        scenes: "温润哑光展台与受控渐变高光，真实腕部/颈部/耳际佩戴尺度与搭扣工艺特写",
+        avoid: "不添加彩虹光晕或额外宝石，不虚构鉴定证书，不用服装织纹描述套珠宝",
+    },
+    pet: {
+        key: "pet",
+        reason: "区分宠粮日用与宠物驱虫护理：安全成分、规范剂量与真实居家互动决定家长信任",
+        styles: ["warm", "fresh", "pure"],
+        layouts: ["cutout", "spec", "timeline", "checklist", "macro"],
+        compositions: ["sidebar", "window", "mosaic", "timeline", "top", "left"],
+        scenes: "明亮干净的居家互动与自然光实拍；驱虫/宠护按临床洁净台面展示包装、体重剂量与规范滴涂步骤",
+        avoid: "宠粮不套热菜油光；宠物驱虫不画夸张虫害焦虑特写，不暗示兽药疗效或虚构剂量",
+    },
+    "beverage-gift": {
+        key: "beverage-gift",
+        reason: "酒水、干茶与传统滋补礼盒靠东方雅致质感、清晰包装与可核对的产地规格建立信任",
+        styles: ["oriental", "warm", "luxe"],
+        layouts: ["editorial", "cutout", "macro", "spec", "flatlay"],
+        compositions: ["window", "sidebar", "corner", "vertical", "top", "left"],
+        scenes: "温润克制的东方茶席、木石或礼赠棚拍台面，柔和侧光勾勒瓶身、礼盒与干茶/干货真实纹理",
+        avoid: "白酒和滋补干货不用亮橙零食风格或热气食欲特效；干茶叶不画流动水波；不编造年份、产地或保健疗效",
     },
     apparel: {
         key: "apparel",
@@ -116,19 +161,75 @@ const PROFILES: Record<string, DesignProfile> = {
     },
 };
 
+const MEDICAL_PRODUCT_PATTERN = /医用|医疗器械|械字号|[一二三]类医疗|敷料|创面|伤口|冷敷贴|退热贴|敷贴|理疗贴|护理凝胶|药膏|消毒液|无菌敷|医疗护理|创可贴|雾化器|血压计|助听器|外科口罩|medical\s*(?:device|dressing|patch|mask)/i;
+const SUPPLEMENT_PRODUCT_PATTERN = /保健品|保健食品|膳食营养|膳食补充|营养补充|维生素|钙片|钙铁锌|软骨素|氨糖|益生菌|鱼油|叶黄素|叶酸|蛋白粉|胶原蛋白肽|营养软糖|口服液|补钙|补铁|supplement/i;
+const PET_PRODUCT_PATTERN = /宠物|猫粮|狗粮|猫砂|猫条|狗零食|冻干(?:猫|狗)|宠物玩具|猫爬架|宠护|体外驱虫|体内驱虫|宠物驱虫|猫用|犬用/i;
+const PET_CARE_PATTERN = /驱虫|滴剂|宠护|耳漂|洗耳|宠物药|消炎|除螨喷雾|兽用/i;
+const SPECIAL_COSMETIC_PATTERN = /美白|祛斑|淡斑|防脱|育发|生发|特殊用途化妆品|特妆|私密护理|私密洗液|女性护理液|祛痘/i;
+const FRESH_FOOD_PATTERN = /生鲜|冷冻|冰鲜|鲜活|水产|海鲜|鱿鱼|生肉|鲜肉|冷链|鲜虾|活鱼|大闸蟹|贝类/i;
+const BEVERAGE_GIFT_PATTERN = /白酒|酱香|浓香型|红酒|葡萄酒|威士忌|黄酒|洋酒|龙井|绿茶|红茶|乌龙茶|普洱|铁观音|白茶|茶叶|西洋参|人参|花胶|燕窝|冬虫夏草|滋补礼盒|传统滋补/i;
+const SOLID_BEAUTY_PATTERN = /口红|唇膏|唇泥|哑光|雾面|散粉|粉饼|眼影|眉笔|腮红|修容|高光盘|防晒霜|防晒棒/i;
+
+type ProductHint = Partial<Pick<StudioProduct, "name" | "dossier" | "brief" | "sellerNotes">>;
+
+function productSignalText(product: ProductHint) {
+    const dossier = product.dossier;
+    const factText = (dossier?.facts || []).filter(studioFactUsable).map((fact) => `${fact.label} ${fact.value}`);
+    return [product.name, dossier?.name, dossier?.category, dossier?.summary, product.brief?.productType, product.sellerNotes, ...factText].filter(Boolean).join(" ");
+}
+
+export function isStudioMedicalProduct(product: ProductHint): boolean {
+    return product.dossier?.family === "medical" || MEDICAL_PRODUCT_PATTERN.test(productSignalText(product));
+}
+
+export function isStudioSupplementProduct(product: ProductHint): boolean {
+    return !isStudioMedicalProduct(product) && (product.dossier?.family === "supplement" || SUPPLEMENT_PRODUCT_PATTERN.test(productSignalText(product)));
+}
+
+export function isStudioPetProduct(product: ProductHint): boolean {
+    return product.dossier?.family === "pet" || PET_PRODUCT_PATTERN.test(productSignalText(product));
+}
+
+export function isStudioPetCareProduct(product: ProductHint): boolean {
+    const text = productSignalText(product);
+    return isStudioPetProduct(product) && PET_CARE_PATTERN.test(text);
+}
+
+export function isStudioSpecialCosmeticProduct(product: ProductHint): boolean {
+    return !isStudioMedicalProduct(product) && SPECIAL_COSMETIC_PATTERN.test(productSignalText(product));
+}
+
+export function isStudioFreshFoodProduct(product: ProductHint): boolean {
+    return FRESH_FOOD_PATTERN.test(productSignalText(product));
+}
+
+export function isStudioBeverageGiftProduct(product: ProductHint): boolean {
+    return !isStudioSupplementProduct(product) && BEVERAGE_GIFT_PATTERN.test(productSignalText(product));
+}
+
+export function isStudioSolidBeautyProduct(product: ProductHint): boolean {
+    return SOLID_BEAUTY_PATTERN.test(productSignalText(product));
+}
+
 export function studioDesignProfile(product: DesignProduct): DesignProfile {
     const dossier = product.dossier;
     const audienceFacts = (dossier?.facts || []).filter((fact) => studioFactUsable(fact) && /人群|年龄|适用/.test(fact.label)).map((fact) => fact.value);
     const answers = (product.brief?.prep?.asks || []).filter((ask) => /谁|人群|年龄|多大/.test(ask.question)).flatMap((ask) => [...ask.picked, ask.note]);
     const text = [product.name, dossier?.name, dossier?.category, product.brief?.productType, product.brief?.audience, ...audienceFacts, ...answers].filter(Boolean).join(" ");
     const family = dossier?.family;
+    // 医用与保健品的专业合规调性高于童趣糖果色（如儿童医用退热贴、孕期叶酸片）。
+    if (isStudioMedicalProduct(product)) return PROFILES.medical;
+    if (isStudioSupplementProduct(product)) return PROFILES.supplement;
     if (family === "baby-toys" || /儿童|孩子|宝宝|婴幼|童装|童鞋|小学|kids?\b|children|baby\b/i.test(text)) return PROFILES.kids;
+    if (isStudioPetProduct(product)) return PROFILES.pet;
     if (/眼镜|镜框|太阳镜|eyewear|glasses/i.test(text)) return PROFILES.eyewear;
-    if (family === "electronics" || /耳机|键盘|手机|数码|headphone|keyboard/i.test(text)) return PROFILES.electronics;
-    if (family === "food" || /零食|食品|饮料|咖啡豆|饼干|snack|food/i.test(text)) return PROFILES.food;
-    if (family === "beauty" || /护肤|精华|香水|美妆|洗发|serum|cosmetic/i.test(text)) return PROFILES.beauty;
-    if (["apparel", "bags-shoes", "jewelry"].includes(family || "") || /服装|衬衫|鞋|项链|dress|apparel/i.test(text)) return PROFILES.apparel;
-    if (family === "home" || /保温杯|陶瓷杯|家具|家居|椅|灯|沙发|furniture/i.test(text)) return PROFILES.home;
+    if (family === "jewelry" || /珠宝|首饰|项链|手链|手镯|耳环|耳钉|戒指|吊坠|珍珠|钻戒|腕表|jewelry/i.test(text)) return PROFILES.jewelry;
+    if (isStudioBeverageGiftProduct(product)) return PROFILES["beverage-gift"];
+    if (family === "electronics" || /耳机|键盘|手机|数码|美容仪|记录仪|headphone|keyboard/i.test(text)) return PROFILES.electronics;
+    if (family === "food" || /零食|食品|饮料|咖啡|饼干|生鲜|水产|snack|food/i.test(text)) return PROFILES.food;
+    if (family === "beauty" || /护肤|精华|香水|美妆|洗发|口红|彩妆|私密|serum|cosmetic/i.test(text)) return PROFILES.beauty;
+    if (["apparel", "bags-shoes"].includes(family || "") || /服装|衬衫|鞋|连衣裙|内衣|冲锋衣|dress|apparel/i.test(text)) return PROFILES.apparel;
+    if (family === "home" || /保温杯|陶瓷杯|家具|家居|椅|灯|沙发|锅|四件套|furniture/i.test(text)) return PROFILES.home;
     return PROFILES.general;
 }
 
@@ -162,14 +263,27 @@ export function studioDesignKnowledgeLines(product: StudioProduct): string[] {
     ];
 }
 
-/** 不暗中把模型灰板换成彩板；无明确锁定时拒绝不适合儿童的自动方向，错误直接回到策划界面。 */
+/** 不暗中把模型色板改掉；无明确锁定时拒绝不适合儿童、医用或保健营养商品的自动方向，错误直接回到策划界面。 */
 export function studioAutoColorIssue(product: StudioProduct, design: { style?: string; styleId?: string; palette?: { hex: string }[] }): string | undefined {
     const prep = product.brief.prep;
-    if (product.style !== "auto" || product.brief.outputType === "white" || studioDesignProfile(product).key !== "kids" || product.brief.sameLayout || prep?.directions.some((direction) => direction.id === prep.picked)) return;
+    const profileKey = studioDesignProfile(product).key;
+    if (product.style !== "auto" || product.brief.outputType === "white" || !["kids", "medical", "supplement"].includes(profileKey) || product.brief.sameLayout || prep?.directions.some((direction) => direction.id === prep.picked)) return;
     const request = `${product.brief.extra} ${product.brief.planNote}`;
-    if (/灰|银|黑白|暗调|极简|冷调|冷色/i.test(request) && !/(?:不要|不用|避免|拒绝|别用|去掉)[^。；\n]{0,12}(?:灰|银|黑白|暗调|极简|冷调|冷色)/.test(request)) return;
     const style = design.style || "";
     const colors = [...(design.palette?.map((color) => color.hex) || []), ...(style.match(/#[0-9a-f]{6}\b/gi) || [])];
+    if (profileKey === "medical" || profileKey === "supplement") {
+        if (/暗场|暗调|深色|深蓝|黑底|午夜蓝/i.test(request) && !/(?:不要|不用|避免|拒绝|别用|去掉)[^。；\n]{0,12}(?:暗场|暗调|深色|深蓝|黑底|午夜蓝)/.test(request)) return;
+        const darkHex = (hex: string) => {
+            const channels = [1, 3, 5].map((start) => Number.parseInt(hex.slice(start, start + 2), 16));
+            return Math.max(...channels) < 105;
+        };
+        const hasBrightHex = colors.some((hex) => !darkHex(hex));
+        const darkPalette = colors.length > 0 && !hasBrightHex;
+        if (darkPalette || /暗场|暗黑|深黑|纯黑|午夜蓝|深蓝发光|霓虹|荧光/i.test(style) || ["noir", "tech"].includes(design.styleId || ""))
+            return `${profileKey === "medical" ? "医用" : "保健营养"}商品的自动策划给出了深暗或发光色板，缺少明亮洁净的专业感。请重新策划；如需暗调风格，请明确选定质感或补充要求`;
+        return;
+    }
+    if (/灰|银|黑白|暗调|极简|冷调|冷色/i.test(request) && !/(?:不要|不用|避免|拒绝|别用|去掉)[^。；\n]{0,12}(?:灰|银|黑白|暗调|极简|冷调|冷色)/.test(request)) return;
     const colorful =
         colors.some((color) => {
             const channels = [1, 3, 5].map((start) => Number.parseInt(color.slice(start, start + 2), 16));

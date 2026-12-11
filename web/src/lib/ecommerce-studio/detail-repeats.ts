@@ -73,6 +73,7 @@ function purchaseIntent(question: string, content: string, controls: ReadonlySet
     if (asksAboutColor && !/(?:可选|可挑|哪几款|不同款|选哪|色号|(?:怎么|如何|怎样)(?:靠|沿|用|通过)|按下|按压|拆装|拆卸|卡扣)/u.test(question)) return "body-colors";
     const describesWhole = uncutItem.test(exhibit) || /连(?:在一起|成一体|为一体|着)|(?:完整|保持)(?:相连|连接)/u.test(content);
     if ((completeItem.test(question) || /完整度/u.test(question)) && describesWhole && !/(?:怎么|怎样|如何)(?:切|清洗|冲洗|拆|分)/u.test(question)) return "whole-form";
+    if (/(?:不是普通|区别于普通|与普通[^？?。]{0,8}(?:区别|对比|不同)|(?:日常|普通)[^？?。]{0,8}(?:vs|or|还是|对比)[^？?。]{0,8}(?:专业|医用|护理))/i.test(exhibit)) return "positioning-compare";
     if (/(?:外壳|外包|壳体|筒身|风筒|瓶身|袋身)/u.test(question) && /轮廓|圆角|圆弧|圆筒|方角|方盒|收口/u.test(question) && !/出风口|开关|尺寸|手柄|开盖|用途|怎么用/u.test(question)) return "shell-form";
     return "";
 }
@@ -129,8 +130,11 @@ function compare(current: ReturnType<typeof screenSignals>, prior: ReturnType<ty
     const repeatWholeForm = current.intent === "whole-form" && evidence.shared > 0;
     const repeatShell = current.intent === "shell-form" && Boolean(current.primaryEvidence && current.primaryEvidence === prior.primaryEvidence);
     const repeatOutlet = current.intent === "outlet-form" && !prior.hero && evidence.shared > 0;
+    const repeatPositioningCompare = !current.descriptiveOnly && !prior.descriptiveOnly && current.intent === "positioning-compare";
     const sameIntent =
-        current.intent && current.intent === prior.intent && (relatedFocus || (exhibits.shared >= 3 && exhibits.score >= 0.12) || repeatControl || repeatPlacement || repeatUse || repeatColors || repeatWholeForm || repeatShell || repeatOutlet);
+        current.intent &&
+        current.intent === prior.intent &&
+        (relatedFocus || (exhibits.shared >= 3 && exhibits.score >= 0.12) || repeatControl || repeatPlacement || repeatUse || repeatColors || repeatWholeForm || repeatShell || repeatOutlet || repeatPositioningCompare);
     const wholeAlreadyShown = current.intent === "whole-form" && prior.hero && prior.showsWhole && evidence.shared >= 2;
     const incompleteUse = (intent: string) => intent === "drying-pose" || intent === "drying-occasion";
     const repeatedUseSetup = !current.descriptiveOnly && !prior.descriptiveOnly && ((incompleteUse(current.intent) && prior.intent === "drying-motion") || (incompleteUse(prior.intent) && current.intent === "drying-motion"));

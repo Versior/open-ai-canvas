@@ -29,7 +29,7 @@ type Rule = { pattern: RegExp; level: EcommerceComplianceLevel; reason: string }
 const ABSOLUTE_TERMS: Rule[] = [
     { pattern: /国家级|世界级|全球级|国际级/, level: "block", reason: "广告法禁止使用「国家级」「世界级」等用语" },
     { pattern: /最高级|最佳|最优|最好|最强|最先进|最便宜|最低价|最受欢迎|最新科技|最新科学|最新技术/, level: "block", reason: "广告法禁止「最高级」「最佳」等绝对化用语" },
-    { pattern: /第一品牌|销量第一|排名第一|全国第一|世界第一|独家|唯一|首个|首家|首创/, level: "block", reason: "「第一」「唯一」「独家」属绝对化用语，需有权威依据" },
+    { pattern: /第一品牌|销量第一|排名第一|全网第一|全国第一|世界第一|独家|唯一|首个|首家|首创/, level: "block", reason: "「第一」「唯一」「独家」属绝对化用语，需有权威依据" },
     { pattern: /顶级|极致|冠军|王牌|领导品牌|领袖品牌|王者|天花板/, level: "block", reason: "「顶级」「冠军」「领导品牌」属绝对化用语" },
     { pattern: /全网最低|史上最低|空前绝后|绝无仅有|无与伦比/, level: "block", reason: "无法验证的极端表述，属绝对化用语" },
     { pattern: /最[好棒优良强佳]/, level: "warn", reason: "疑似绝对化用语，请核对是否有权威依据" },
@@ -37,12 +37,13 @@ const ABSOLUTE_TERMS: Rule[] = [
 
 /** 功效与承诺。没有依据的功效宣称在多数类目都违规。 */
 const CLAIM_TERMS: Rule[] = [
-    { pattern: /治疗|治愈|根治|药到病除|包治|疗效|处方/, level: "block", reason: "非药品不得宣称治疗功效" },
+    { pattern: /治疗|治愈|根治|药到病除|包治|疗效|处方|替代药物/, level: "block", reason: "非药品不得宣称治疗功效或替代药物" },
+    { pattern: /消炎|杀菌|抑菌率|祛痘|祛斑|速效美白|生发|育发/, level: "block", reason: "涉及医疗或特殊用途功效宣称，普通商品禁止直接使用" },
     { pattern: /100%|百分百|绝对|永不|终身|永久/, level: "block", reason: "绝对化承诺，无法验证" },
     { pattern: /无效退款|不满意退款|保证有效|立竿见影|一次见效/, level: "block", reason: "效果承诺需有依据，且部分类目直接禁止" },
     { pattern: /防癌|抗癌|抗肿瘤|降血压|降血糖|壮阳|丰胸/, level: "block", reason: "疾病相关宣称，普通商品不得使用" },
     { pattern: /纯天然|零添加|无添加|有机/, level: "warn", reason: "需有认证依据，否则不得标注" },
-    { pattern: /医用级|药妆|械字号|医美级/, level: "warn", reason: "需有相应资质依据" },
+    { pattern: /医用级|药妆|械字号|医美级|防脱发|抗衰|增强免疫力|临床验证|无副作用|零风险/, level: "warn", reason: "需有对应资质或权威检测依据，请谨慎核对" },
 ];
 
 /** 价格标注。原价、折扣要有真实依据。 */

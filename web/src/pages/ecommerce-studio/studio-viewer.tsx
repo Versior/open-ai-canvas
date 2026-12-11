@@ -95,7 +95,7 @@ export function StudioViewer({
         if (!shot) return;
         const onKey = (event: KeyboardEvent) => {
             const element = event.target as HTMLElement | null;
-            if (element?.closest("input, textarea, [contenteditable='true']") || event.metaKey || event.ctrlKey || event.altKey) return;
+            if (event.defaultPrevented || element?.closest("input, textarea, [contenteditable='true'], [aria-haspopup='listbox'], [role='listbox']") || event.metaKey || event.ctrlKey || event.altKey) return;
             if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
                 event.preventDefault();
                 move(event.key === "ArrowLeft" ? -1 : 1);
@@ -184,14 +184,7 @@ export function StudioViewer({
                                 active={active}
                                 reviewRevision={reviewRevision?.key === previewKey ? reviewRevision.value : undefined}
                                 revisionResourceId={overlay ? undefined : current.resourceId}
-                                onRun={(patch) =>
-                                    onTune(
-                                        group,
-                                        shot,
-                                        patch,
-                                        !overlay && (patch.adjust || patch.tweaks.length || patch.headline !== shot.headline || patch.subline !== shot.subline || JSON.stringify(patch.lines) !== JSON.stringify(shot.lines)) ? current.resourceId : undefined,
-                                    )
-                                }
+                                onRun={(patch, editResourceId) => onTune(group, shot, patch, editResourceId)}
                                 onApplyCopy={overlay ? (patch) => onApplyCopy(group, shot, patch) : undefined}
                             />
                         ) : null}

@@ -9,6 +9,7 @@ import { studioImageTextContext } from "@/lib/ecommerce-studio/prompt-compiler";
 import { STUDIO_TWEAKS, studioTweakInstruction } from "@/lib/ecommerce-studio/shot-specs";
 import { STUDIO_SHOT_ADJUST_MAX, type StudioCopySource, type StudioProduct, type StudioShot } from "@/lib/ecommerce-studio/types";
 import { useEffectiveConfig } from "@/stores/use-config-store";
+import { StudioNextImageModel } from "./studio-parts";
 
 export type StudioShotPatch = Pick<StudioShot, "tweaks" | "headline" | "subline" | "lines" | "adjust"> & { copySource?: StudioCopySource };
 
@@ -38,7 +39,7 @@ export function StudioShotTuner({
     imageModel: string;
     blocked: string;
     active: boolean;
-    onRun: (patch: StudioShotPatch) => void;
+    onRun: (patch: StudioShotPatch, revisionResourceId?: string) => void;
     onApplyCopy?: (patch: StudioShotPatch) => void;
     reviewRevision?: string;
     revisionResourceId?: string;
@@ -80,21 +81,23 @@ export function StudioShotTuner({
         adjust: adjust.trim().slice(0, STUDIO_SHOT_ADJUST_MAX),
         copySource: copyChanged ? "user" : shot.copySource,
     };
-    const changed = !sameList(patch.tweaks, shot.tweaks) || patch.headline !== shot.headline || patch.subline !== shot.subline || !sameList(patch.lines, shot.lines) || patch.adjust !== (shot.adjust || "");
+    const copyUpdated = patch.headline !== shot.headline || patch.subline !== shot.subline || !sameList(patch.lines, shot.lines);
+    const changed = !sameList(patch.tweaks, shot.tweaks) || copyUpdated || patch.adjust !== (shot.adjust || "");
+    const editResourceId = revisionResourceId && (patch.adjust || patch.tweaks.length || copyUpdated) ? revisionResourceId : undefined;
     const copyBudget = studioScreenCopyBudget(shot.role);
     const copyIssue = copyAllowed && (onApplyCopy || patch.copySource === "user") ? studioScreenCopyIssue({ ...shot, ...patch }) : undefined;
 
     const preview = useMemo(() => {
         if (!promptOpen) return undefined;
-        if (!imageModel) return { error: "先在左侧选择图片模型" };
+        if (!imageModel) return { error: "先选择图片模型" };
         const latest = located.shot.attempts.at(-1);
         if (!changed && latest?.input && ["submitting", "queued", "running"].includes(latest.status)) return { compiled: latest.input.compiled };
         try {
-            return { compiled: compileStudioShot(product, { ...located, shot: { ...located.shot, ...patch } }, imageModel, config, revisionResourceId && (changed || patch.adjust || patch.tweaks.length) ? revisionResourceId : undefined).compiled };
+            return { compiled: compileStudioShot(product, { ...located, shot: { ...located.shot, ...patch } }, imageModel, config, editResourceId).compiled };
         } catch (error) {
             return { error: error instanceof Error ? error.message : "提示词编译失败" };
         }
-    }, [config, imageModel, patch, product, promptOpen, located, revisionResourceId, changed, promptRevision]);
+    }, [config, imageModel, patch, product, promptOpen, located, editResourceId, changed, promptRevision]);
 
     const toggle = (id: string) => setTweaks((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
 
@@ -112,6 +115,7 @@ export function StudioShotTuner({
     return (
         <section className="es-tuner" aria-label="调整这一张">
             <span className="es-tuner-title">调整这一张</span>
+            {located.pageKind === "detail" ? <StudioNextImageModel imageCount={editResourceId ? 2 : 1} /> : null}
             <div className="es-chips" role="group" aria-label="微调">
                 {STUDIO_TWEAKS.map((tweak) => (
                     <button key={tweak.id} type="button" className="es-chip" aria-pressed={tweaks.includes(tweak.id)} title={studioTweakInstruction(tweak.id) || tweak.instruction} onClick={() => toggle(tweak.id)}>
@@ -164,7 +168,7 @@ export function StudioShotTuner({
                     {copyIssue}
                 </p>
             ) : null}
-            <Button type="primary" icon={<RefreshCw size={14} />} disabled={Boolean(blocked || copyIssue) || active} title={blocked || copyIssue || undefined} onClick={() => onRun(patch)}>
+            <Button type="primary" icon={<RefreshCw size={14} />} disabled={Boolean(blocked || copyIssue) || active} title={blocked || copyIssue || undefined} onClick={() => onRun(patch, editResourceId)}>
                 {active ? "正在出新的一张…" : changed ? "按调整再出一张" : "再出一张"}
             </Button>
             {onApplyCopy && copyAllowed ? (

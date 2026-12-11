@@ -46,7 +46,7 @@ const VISUAL_REVIEW_FINDING_STATUSES = new Set<string>(["pass", "fail", "unknown
 const PLATFORM_IDS = new Set(ECOMMERCE_PLATFORMS.map((platform) => platform.id));
 const STYLE_IDS = new Set<string>(["auto", ...STUDIO_STYLES.map((style) => style.id)]);
 const OUTPUT_IDS = new Set(STUDIO_OUTPUT_TYPES.map((item) => item.id));
-const FAMILIES = new Set<string>(["apparel", "bags-shoes", "jewelry", "beauty", "food", "electronics", "home", "baby-toys", "generic"]);
+const FAMILIES = new Set<string>(["apparel", "bags-shoes", "jewelry", "beauty", "medical", "supplement", "food", "electronics", "home", "pet", "baby-toys", "generic"]);
 const GROUPS = new Set<string>(["identity", "appearance", "material", "structure", "text", "spec", "usage", "package"]);
 const EVIDENCE = new Set<string>(["visible", "inferred", "pending", "confirmed"]);
 const ACTIVE: StudioAttemptStatus[] = ["submitting", "queued", "running"];

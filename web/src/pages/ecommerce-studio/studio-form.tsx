@@ -44,7 +44,17 @@ import {
 import { studioModelAdapter, studioReferencePhotos } from "@/lib/ecommerce-studio/prompt-compiler";
 import { studioPlanningImages } from "@/lib/ecommerce-studio/reference-selection";
 import { studioChangeStyle } from "@/lib/ecommerce-studio/product";
-import { patchStudioDetailPlanScreen, STUDIO_DETAIL_PLAN_LIMITS, STUDIO_DETAIL_SCREEN_OPTIONS, studioDetailScreenCount, studioFollowReferenceScreens, studioScreenCopyIssue, STUDIO_PLAN_FIELD, STUDIO_PLAN_SCOPES } from "@/lib/ecommerce-studio/detail-plan";
+import {
+    patchStudioDetailPlanScreen,
+    STUDIO_DETAIL_PLAN_LIMITS,
+    STUDIO_DETAIL_SCREEN_OPTIONS,
+    studioDetailPlanCapacity,
+    studioDetailScreenCount,
+    studioFollowReferenceScreens,
+    studioScreenCopyIssue,
+    STUDIO_PLAN_FIELD,
+    STUDIO_PLAN_SCOPES,
+} from "@/lib/ecommerce-studio/detail-plan";
 import { studioPickedDirection } from "@/lib/ecommerce-studio/plan-prep";
 import { createStudioRun, moveStudioSetEntry, studioActivePlan, studioEntryRatio, studioPlanScopeOf, studioRevisionPlan, studioSetEntries, studioSetKind, toggleStudioSetEntry } from "@/lib/ecommerce-studio/runs";
 import { previewStudioDetailGeometry } from "@/lib/ecommerce-studio/delivery-geometry";
@@ -803,7 +813,29 @@ export function StudioForm({
                                 </details>
                             </div>
                         ) : null}
-                        <Field label={scope === "detail" ? "详情屏数" : singles.length > 1 ? "每种数量" : "数量"} span={2}>
+                        <Field
+                            label={scope === "detail" ? "详情屏数" : singles.length > 1 ? "每种数量" : "数量"}
+                            span={2}
+                            hint={(() => {
+                                if (scope !== "detail" || followReferenceScreens) return undefined;
+                                const cap = studioDetailPlanCapacity(product, studioDetailScreenCount(brief));
+                                if (cap.suggestedScreens >= cap.requestedScreens) return undefined;
+                                return (
+                                    <span>
+                                        当前资料约支撑 {cap.suggestedScreens} 屏，屏数过多易重复。
+                                        <button
+                                            type="button"
+                                            className="es-link"
+                                            style={{ marginLeft: 6 }}
+                                            disabled={Boolean(planning)}
+                                            onClick={() => editBrief({ detailScreens: cap.suggestedScreens, detailScreensFollowReference: false, shotOrder: [], shotSkip: [] })}
+                                        >
+                                            改用 {cap.suggestedScreens} 屏
+                                        </button>
+                                    </span>
+                                );
+                            })()}
+                        >
                             <Select
                                 appearance="field"
                                 size="large"

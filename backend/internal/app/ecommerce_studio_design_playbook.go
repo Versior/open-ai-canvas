@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -96,6 +97,16 @@ func ecommerceStudioPlaybookIDs(category, name, family, materials, kind string, 
 		return result
 	}
 	categories := pick(kb20CategoryKind, "", ecommerceStudioPlaybookCategories)
+	// 跨界高危类目隔离：医用不混入护肤美妆，保健品不混入零食餐饮，宠物不混入家居日用。
+	if slices.Contains(categories, "kb20-category-medical") {
+		categories = slices.DeleteFunc(categories, func(id string) bool { return id == "kb20-category-skincare" })
+	}
+	if slices.Contains(categories, "kb20-category-supplement") {
+		categories = slices.DeleteFunc(categories, func(id string) bool { return id == "kb20-category-food" })
+	}
+	if slices.Contains(categories, "kb20-category-pet") {
+		categories = slices.DeleteFunc(categories, func(id string) bool { return id == "kb20-category-home" })
+	}
 	if len(categories) == 0 {
 		for _, spec := range kb20DesignSpecs {
 			for _, item := range spec.families {
@@ -109,7 +120,12 @@ func ecommerceStudioPlaybookIDs(category, name, family, materials, kind string, 
 		categories = []string{kb20GenericID}
 	}
 	ids = append(ids, categories...)
-	ids = append(ids, pick(kb20PhotoKind, material, ecommerceStudioPlaybookLighting)...)
+	lighting := pick(kb20PhotoKind, material, ecommerceStudioPlaybookLighting)
+	// 保健食品、医用和宠物类目不套热菜的「热气、油光和酥脆边缘」布光。
+	if slices.Contains(categories, "kb20-category-supplement") || slices.Contains(categories, "kb20-category-medical") || slices.Contains(categories, "kb20-category-pet") {
+		lighting = slices.DeleteFunc(lighting, func(id string) bool { return id == kb20FoodLightingID })
+	}
+	ids = append(ids, lighting...)
 	return append(ids, kb20LayoutID, kb20CopyID, kb20ColorID, kb20CompositionID)
 }
 

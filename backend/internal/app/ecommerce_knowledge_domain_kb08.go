@@ -31,7 +31,7 @@ func kb08PlatformRulesKnowledge() []model.EcommerceKnowledgeEntry {
 		},
 		{
 			"kb08-xiaohongshu-content", "小红书商品笔记图片规范",
-			"图片尺寸：首图3:4竖图(1080x1440px)或1:1方图(1080x1080px),最多9张,JPEG/PNG,单张不超过20MB。内容风格：真实生活场景,个人使用体验,自然光摄影,生活化构图(非精修商业图)。封面图要求：有吸引力的场景或使用效果,可适当添加标题文字(但不要满屏文字),真实不过度美颜,第一眼就能看懂内容。详情图：展示使用前后对比,多角度展示,真实使用场景,适当标注重点(箭头/圈注)。禁止内容：纯商品白底图(太硬广),过度P图失真,夸大效果,虚假对比,诱导关注的文字。注意：小红书用户更看重真实分享而非广告感,建议UGC风格而非传统电商图风格。",
+			"图片尺寸：首图3:4竖图(1080x1440px)或1:1方图(1080x1080px),最多9张,JPEG/PNG,单张不超过20MB。内容风格：真实生活场景,个人使用体验,自然光摄影,生活化构图(非精修商业图)。封面图要求：有吸引力的场景或真实使用瞬间,可适当添加标题文字(但不要满屏文字),真实不过度美颜,第一眼就能看懂内容。详情图：多角度展示,真实使用场景,细节实拍,适当标注重点。禁止内容：纯商品白底图(太硬广),过度P图失真,夸大效果,医用/保健/护肤/特妆虚构使用前后对比,诱导关注的文字。注意：小红书用户更看重真实分享而非广告感,建议UGC风格而非传统电商图风格。",
 		},
 		{
 			"kb08-pinduoduo-requirements", "拼多多商品图片规范",
@@ -70,7 +70,7 @@ func kb08PlatformRulesKnowledge() []model.EcommerceKnowledgeEntry {
 			PlatformsJSON:   "[]",
 			LanguagesJSON:   "[]",
 			SourceURL:       "builtin://meiyeai/kb08-platform-rules",
-			Version:         "kb08-v1-20261030",
+			Version:         "kb08-v2-20261211",
 			TrustLevel:      "first_party",
 			ReviewStatus:    "approved",
 			License:         "MeiYeAI KB08 Original",
