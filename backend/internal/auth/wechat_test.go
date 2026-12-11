@@ -145,11 +145,11 @@ func TestWechatRegistrationIsAtomicAndExistingIdentitySurvivesClosedRegistration
 	if _, err := s.CompleteWechatRegistration(pending.RegistrationToken, RegisterRequest{QQ: "12345678"}); err == nil {
 		t.Fatal("missing agreement accepted")
 	}
-	result, err := s.CompleteWechatRegistration(pending.RegistrationToken, RegisterRequest{QQ: "12345678", AcceptedTerms: true})
+	result, err := s.CompleteWechatRegistration(pending.RegistrationToken, RegisterRequest{QQ: "12345678", DisplayName: "  自选昵称  ", AcceptedTerms: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.User.Role != model.UserRoleUser || result.User.PasswordHash != "" || result.User.IdentityProvider != "wechat" || result.User.AvatarURL == "" {
+	if result.User.Role != model.UserRoleUser || result.User.DisplayName != "自选昵称" || result.User.PasswordHash != "" || result.User.IdentityProvider != "wechat" || result.User.AvatarURL == "" {
 		t.Fatalf("unexpected user %#v", result.User)
 	}
 	identity, err := s.repo.UserIdentity("wechat", "wx1234567890123456:openid-one")
@@ -163,7 +163,7 @@ func TestWechatRegistrationIsAtomicAndExistingIdentitySurvivesClosedRegistration
 		t.Fatal(err)
 	}
 	login, err := s.CompleteWechatLogin(context.Background(), beginWechatTestLogin(t, s), "another-code", "", LoginContext{})
-	if err != nil || login.Session == nil || login.Session.User.ID != result.User.ID || login.Next != "/projects?tab=mine" {
+	if err != nil || login.Session == nil || login.Session.User.ID != result.User.ID || login.Session.User.DisplayName != "自选昵称" || login.Next != "/projects?tab=mine" {
 		t.Fatalf("existing login=%#v err=%v", login, err)
 	}
 }
@@ -216,8 +216,8 @@ func TestWechatRegistrationRequiresVerificationAndRollsBackIdentityConflicts(t *
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.User.EmailVerifiedAt == nil {
-		t.Fatal("verified email not retained")
+	if result.User.EmailVerifiedAt == nil || result.User.DisplayName != "微信创作者" {
+		t.Fatal("verified email or default WeChat nickname not retained")
 	}
 }
 

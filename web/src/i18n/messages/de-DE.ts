@@ -241,6 +241,7 @@ export const deDE: Messages = {
             passwordPlaceholder: "Passwort (mind. 8 Zeichen)",
             confirmPassword: "Passwort bestätigen",
             confirmPlaceholder: "Passwort bestätigen",
+            nicknameOptional: "Anzeigename (optional)",
             settingsFailed: "Die Registrierungseinstellungen konnten nicht geladen werden; die Nutzungsbedingungen sind noch nicht verfügbar.",
             reload: "Neu laden",
             agree: "Ich habe gelesen und stimme zu:",

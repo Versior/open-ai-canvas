@@ -16,6 +16,7 @@ export type ProfileEmailTicket = { ticket: string; expiresIn: number; retryAfter
 export type ProfileEmailResult = { changed: true; notificationStatus: "sent" | "failed" | "not_needed" };
 
 export const getUserProfile = (signal?: AbortSignal) => http.get<UserProfile>("/auth/profile", { signal });
+export const updateProfileDisplayName = (displayName: string) => http.put<{ displayName: string }>("/auth/profile/display-name", { displayName });
 
 export function uploadProfileAvatar(file: File) {
     const data = new FormData();

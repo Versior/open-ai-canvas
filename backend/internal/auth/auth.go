@@ -13,6 +13,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 	"yingce/backend/internal/kernel"
 	"yingce/backend/internal/repository"
 
@@ -195,6 +197,10 @@ func (s *Service) Register(req RegisterRequest) (*AuthSessionResult, error) {
 			return nil, err
 		}
 	}
+	displayName, err := parseUserNickname(req.DisplayName)
+	if err != nil {
+		return nil, err
+	}
 	s.registrationMu.Lock()
 	defer s.registrationMu.Unlock()
 	count, err := s.repo.UserCount()
@@ -259,7 +265,9 @@ func (s *Service) Register(req RegisterRequest) (*AuthSessionResult, error) {
 			return nil, err
 		}
 	}
-	displayName := NormalizeDisplayName(req.DisplayName, username)
+	if displayName == "" {
+		displayName = username
+	}
 	if _, err := s.repo.UserByUsername(username); err == nil {
 		return nil, kernel.BadAuthRequest("用户名已存在")
 	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
@@ -626,14 +634,24 @@ func ValidateQQ(value string) error {
 	return nil
 }
 
+const maxDisplayNameRunes = 40
+
+func parseUserNickname(value string) (string, error) {
+	value = strings.TrimSpace(value)
+	if utf8.RuneCountInString(value) > maxDisplayNameRunes || strings.ContainsFunc(value, unicode.IsControl) {
+		return "", kernel.BadAuthRequest("昵称最多 40 个字符，不能包含控制字符")
+	}
+	return value, nil
+}
+
 func NormalizeDisplayName(value string, fallback string) string {
 	value = strings.TrimSpace(value)
 	if value == "" {
 		value = fallback
 	}
 	runes := []rune(value)
-	if len(runes) > 40 {
-		value = string(runes[:40])
+	if len(runes) > maxDisplayNameRunes {
+		value = string(runes[:maxDisplayNameRunes])
 	}
 	return value
 }

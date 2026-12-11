@@ -187,7 +187,10 @@ test("微信注册成功后多次会话失败只重试读取，最后进入回�
         return { user };
     };
     await showRegistration();
+    await input("昵称（选填）", "  自选昵称  ");
+    await input("QQ号", "12345678");
     await submit();
+    expect(registrationBodies[0]).toMatchObject({ displayName: "自选昵称", qq: "12345678" });
     expect(document.body.textContent).toContain("账号已创建");
     expect(document.activeElement).toBe(document.querySelector('[role="status"]'));
     expect(document.querySelector('input[type="email"]')).toBeNull();

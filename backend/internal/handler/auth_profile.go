@@ -34,6 +34,22 @@ func registerAuthProfileRoutes(r *gin.RouterGroup, svc *service.Service) {
 		}
 		ok(c, result)
 	})
+	profile.PUT("/display-name", func(c *gin.Context) {
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 2<<10)
+		var req struct {
+			DisplayName string `json:"displayName"`
+		}
+		if err := c.ShouldBindJSON(&req); err != nil {
+			failService(c, service.BadAuthRequest("昵称参数无效"))
+			return
+		}
+		displayName, err := svc.UpdateProfileDisplayName(actor(c), req.DisplayName)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		ok(c, gin.H{"displayName": displayName})
+	})
 	profile.PUT("/avatar", func(c *gin.Context) {
 		policy, available := loadRuntimePolicy(c, svc)
 		if !available || !enforceRateLimit(c, "profile-avatar:"+actor(c).ID, policy.Request.ResourceUploadPerMinute, time.Minute) {

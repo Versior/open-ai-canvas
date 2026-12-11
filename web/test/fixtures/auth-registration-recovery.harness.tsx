@@ -162,7 +162,10 @@ test("注册成功后多次会话失败只重试读取，最后正常进入", as
         return { user };
     };
     await beginRegistration();
+    await input("昵称（选填）", "  片场助理🎬  ");
+    await input("QQ号", "12345678");
     await submit();
+    expect(post).toHaveBeenCalledWith("/auth/register", expect.objectContaining({ username: "new-user", displayName: "片场助理🎬", qq: "12345678" }), { session: "public" });
     expect(document.body.textContent).toContain("账号已创建");
     expect(document.activeElement).toBe(document.querySelector('[role="status"]'));
     expect(document.querySelector('input[aria-label="确认密码"]')).toBeNull();

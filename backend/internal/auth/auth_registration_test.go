@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strconv"
+	"strings"
 	"testing"
 
 	"yingce/backend/internal/model"
@@ -70,7 +71,7 @@ func TestRegisterAcceptedTermsCreatesFirstAdmin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.User.Username != "new-user" || result.User.Role != model.UserRoleAdmin || result.Session == "" {
+	if result.User.Username != "new-user" || result.User.DisplayName != "new-user" || result.User.Role != model.UserRoleAdmin || result.Session == "" {
 		t.Fatalf("Register() result = %#v", result)
 	}
 	if len(bonusHost.userIDs) != 1 || bonusHost.userIDs[0] != result.User.ID {
@@ -114,12 +115,33 @@ func TestRegisterAcceptedTermsCreatesEmailUser(t *testing.T) {
 	if err := svc.SendRegistrationEmailCode("member@example.com"); err != nil {
 		t.Fatal(err)
 	}
-	result, err := svc.Register(RegisterRequest{QQ: "12345678", Username: "member", Email: "member@example.com", EmailCode: code, Password: "password", AcceptedTerms: true})
+	result, err := svc.Register(RegisterRequest{QQ: "12345678", Username: "member", Email: "member@example.com", EmailCode: code, DisplayName: "  片场助理🎬  ", Password: "password", AcceptedTerms: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.User.Role != model.UserRoleUser || result.Session == "" {
-		t.Fatalf("Register() result = %#v", result)
+	if result.User.Role != model.UserRoleUser || result.User.DisplayName != "片场助理🎬" || result.Session == "" {
+		t.Fatalf("unexpected account after registering: role=%s name=%q", result.User.Role, result.User.DisplayName)
+	}
+	current, err := svc.CurrentUser(result.Session)
+	if err != nil || current.Username != "member" || current.DisplayName != "片场助理🎬" {
+		t.Fatalf("session did not preserve the login name and nickname: %v", err)
+	}
+}
+
+func TestRegisterRejectsInvalidNicknameBeforeWriting(t *testing.T) {
+	svc, db := newRegistrationTestService(t)
+	for _, name := range []string{strings.Repeat("字", 41), "断\n行"} {
+		_, err := svc.Register(RegisterRequest{QQ: "12345678", Username: "new-user", Password: "password", DisplayName: name, AcceptedTerms: true})
+		var authErr *AuthError
+		if !errors.As(err, &authErr) || authErr.Status != http.StatusBadRequest {
+			t.Fatalf("invalid nickname error = %v", err)
+		}
+	}
+	for _, entity := range []any{&model.User{}, &model.AuthSession{}} {
+		var count int64
+		if err := db.Model(entity).Count(&count).Error; err != nil || count != 0 {
+			t.Fatalf("invalid nickname wrote %T: count=%d err=%v", entity, count, err)
+		}
 	}
 }
 

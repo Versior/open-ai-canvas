@@ -27,6 +27,7 @@ export function WechatRegistrationForm({ settings, settingsFailed, onReloadSetti
     const [chosenMethod, setChosenMethod] = useState<VerificationMethod | null>(null);
     const [email, setEmail] = useState("");
     const [qq, setQq] = useState("");
+    const [displayName, setDisplayName] = useState("");
     const [accepted, setAccepted] = useState(false);
     const [agreementOpen, setAgreementOpen] = useState(false);
     const [turnstileToken, setTurnstileToken] = useState("");
@@ -95,6 +96,7 @@ export function WechatRegistrationForm({ settings, settingsFailed, onReloadSetti
                     ...(required ? verification : {}),
                     email: contactEmail,
                     qq: qq.trim(),
+                    displayName: displayName.trim() || undefined,
                     acceptedTerms: accepted,
                     referralCode: readReferralCode() || undefined,
                     turnstileToken: turnstileToken || undefined,
@@ -144,7 +146,17 @@ export function WechatRegistrationForm({ settings, settingsFailed, onReloadSetti
             <AuthNotice icon={<Info className="size-3.5" />} tone="blue">
                 {t("auth.wechat.newAccount", { defaultValue: "首次使用微信登录，请完成本站注册。已有账号请先登录，再在个人设置中绑定微信。" })}
             </AuthNotice>
-            {info ? <p className="auth-form-switch">{info.displayName}</p> : null}
+            {info ? (
+                <Input
+                    size="large"
+                    value={displayName}
+                    onChange={(event) => setDisplayName(event.target.value)}
+                    aria-label={t("auth.register.nicknameOptional")}
+                    placeholder={t("auth.register.nicknameOptional")}
+                    autoComplete="nickname"
+                    disabled={submitting || blocked}
+                />
+            ) : null}
             {error ? (
                 <AuthNotice icon={<TriangleAlert className="size-3.5" />}>
                     <span role="alert">{error}</span>

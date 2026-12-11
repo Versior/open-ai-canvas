@@ -242,6 +242,7 @@ export const zhCN = {
             passwordPlaceholder: "密码（至少 8 位）",
             confirmPassword: "确认密码",
             confirmPlaceholder: "确认密码",
+            nicknameOptional: "昵称（选填）",
             settingsFailed: "读取注册设置失败，暂时无法确认服务协议名称与条款。",
             reload: "重新读取",
             agree: "我已阅读并同意",

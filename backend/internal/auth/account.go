@@ -135,6 +135,27 @@ func (s *Service) UserProfile(actor *model.User, cookie string) (*UserProfile, e
 	return result, nil
 }
 
+func (s *Service) UpdateProfileDisplayName(actor *model.User, value string) (string, error) {
+	if actor == nil || actor.ID == "" {
+		return "", kernel.Unauthorized("请先登录")
+	}
+	displayName, err := parseUserNickname(value)
+	if err != nil {
+		return "", err
+	}
+	if displayName == "" {
+		return "", kernel.BadAuthRequest("请输入昵称")
+	}
+	err = s.repo.UpdateActiveUserDisplayName(actor.ID, displayName)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return "", kernel.Forbidden("该账号已被禁用或不存在")
+	}
+	if err != nil {
+		return "", err
+	}
+	return displayName, nil
+}
+
 func (s *Service) ChangeProfilePassword(actor *model.User, cookie string, req ProfilePasswordRequest) error {
 	if err := ValidatePassword(req.NewPassword); err != nil {
 		return err

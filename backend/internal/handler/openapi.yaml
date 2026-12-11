@@ -5072,6 +5072,29 @@ paths:
           $ref: "#/components/responses/Error"
         "403":
           $ref: "#/components/responses/Error"
+  /auth/profile/display-name:
+    put:
+      tags: [auth]
+      summary: 保存当前用户昵称
+      description: 去除首尾空白后须为 1–40 个 Unicode 字符且不含控制字符。仅更新本账号昵称，不修改登录账号或会话。返回 data.displayName。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [displayName]
+              properties:
+                displayName: { type: string }
+      responses:
+        "200":
+          $ref: "#/components/responses/Envelope"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
   /auth/profile/avatar:
     put:
       tags: [auth]
@@ -5439,7 +5462,9 @@ paths:
                 phone: { type: string }
                 smsCode: { type: string }
                 ticket: { type: string }
-                displayName: { type: string }
+                displayName:
+                  type: string
+                  description: 可选昵称。去除首尾空白后最多 40 个 Unicode 字符且不能含控制字符；留空时使用登录用户名。
                 password: { type: string }
                 acceptedTerms: { type: boolean }
                 referralCode: { type: string }
@@ -5564,6 +5589,9 @@ paths:
               type: object
               required: [acceptedTerms]
               properties:
+                displayName:
+                  type: string
+                  description: 可选昵称。去除首尾空白后最多 40 个 Unicode 字符且不能含控制字符；留空时使用微信昵称。
                 acceptedTerms: { type: boolean }
                 email: { type: string }
                 phone: { type: string }

@@ -16,6 +16,10 @@ type VerificationTicket = auth.VerificationTicket
 func (s *Service) UserProfile(actor *model.User, cookie string) (*UserProfile, error) {
 	return s.authDomain().UserProfile(actor, cookie)
 }
+func (s *Service) UpdateProfileDisplayName(actor *model.User, value string) (string, error) {
+	return s.authDomain().UpdateProfileDisplayName(actor, value)
+}
+
 func (s *Service) ChangeProfilePassword(actor *model.User, cookie string, req ProfilePasswordRequest) error {
 	return s.authDomain().ChangeProfilePassword(actor, cookie, req)
 }

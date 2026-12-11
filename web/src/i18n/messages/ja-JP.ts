@@ -241,6 +241,7 @@ export const jaJP: Messages = {
             passwordPlaceholder: "パスワード（8 文字以上）",
             confirmPassword: "パスワード（確認）",
             confirmPlaceholder: "パスワードを再入力",
+            nicknameOptional: "ニックネーム（任意）",
             settingsFailed: "登録設定を読み込めないため、利用規約を表示できません。",
             reload: "再読み込み",
             agree: "以下に同意します：",

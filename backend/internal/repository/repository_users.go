@@ -27,6 +27,18 @@ func (r *Repository) User(id string) (*model.User, error) {
 	return &user, nil
 }
 
+func (r *Repository) UpdateActiveUserDisplayName(userID, displayName string) error {
+	result := r.db.Model(&model.User{}).Where("id = ? AND status = ?", userID, model.UserStatusActive).
+		Update("display_name", displayName)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
+}
+
 // UpdateUserLoginTime preserves concurrent changes to status and profile fields.
 func (r *Repository) UpdateUserLoginTime(userID string, now time.Time) error {
 	return r.db.Model(&model.User{}).Where("id = ?", userID).

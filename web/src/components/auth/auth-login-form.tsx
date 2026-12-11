@@ -36,6 +36,7 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
     const [username, setUsername] = useState("");
     const [password, setPassword] = useState("");
     const [confirmPassword, setConfirmPassword] = useState("");
+    const [displayName, setDisplayName] = useState("");
     const [email, setEmail] = useState("");
     const [qq, setQq] = useState("");
     const [submitting, setSubmitting] = useState(false);
@@ -103,6 +104,7 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
         const account = username.trim();
         setPending({ accountKind });
         setConfirmPassword("");
+        setDisplayName("");
         setEmail(accountKind === "email" ? account : "");
         setQq("");
         // 邮箱账号直接带入验证码表单，用户只需获取验证码。
@@ -113,6 +115,7 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
         setPending(null);
         setCreatedAccount(null);
         setConfirmPassword("");
+        setDisplayName("");
         setQq("");
         setRegisterVerification({ ...emptyVerification });
     };
@@ -160,6 +163,7 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
                 username: current.accountKind === "username" ? account : "",
                 ...contact,
                 qq: qq.trim(),
+                displayName: displayName.trim() || undefined,
                 password,
                 acceptedTerms: agreementAccepted,
                 ...(referralCode ? { referralCode } : {}),
@@ -302,6 +306,15 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
                                     autoComplete="new-password"
                                     required
                                     autoFocus
+                                />
+                                <Input
+                                    size="large"
+                                    value={displayName}
+                                    onChange={(event) => setDisplayName(event.target.value)}
+                                    aria-label={t("auth.register.nicknameOptional")}
+                                    placeholder={t("auth.register.nicknameOptional")}
+                                    autoComplete="nickname"
+                                    disabled={submitting}
                                 />
                                 {showEmailField ? (
                                     <Input

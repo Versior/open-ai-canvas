@@ -241,6 +241,7 @@ export const koKR: Messages = {
             passwordPlaceholder: "비밀번호 (8자 이상)",
             confirmPassword: "비밀번호 확인",
             confirmPlaceholder: "비밀번호 확인",
+            nicknameOptional: "닉네임 (선택)",
             settingsFailed: "가입 설정을 불러오지 못해 서비스 약관을 아직 표시할 수 없습니다.",
             reload: "다시 불러오기",
             agree: "다음을 읽고 동의합니다:",

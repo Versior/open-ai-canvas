@@ -387,7 +387,8 @@ func (s *Service) CompleteWechatRegistration(ticket string, req RegisterRequest)
 	if err != nil {
 		return nil, err
 	}
-	req.Username, req.DisplayName = user.Username, profile.Name
+	req.Username = user.Username
+	req.DisplayName = kernel.FirstNonEmpty(req.DisplayName, profile.Name)
 	req.wechatRegistration = state
 	return s.Register(req)
 }

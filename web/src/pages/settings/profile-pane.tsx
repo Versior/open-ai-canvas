@@ -17,7 +17,7 @@ import { cropProfileAvatar } from "@/services/profile-avatar";
 import { loadProfileSession } from "@/services/profile-session";
 import { applyUserSession } from "@/lib/user-session";
 import { invalidateAuthSessionCache, type LocalUser } from "@/services/api/auth";
-import { changeProfileEmail, changeProfilePassword, profileLinuxDOReauthURL, requestProfileEmailCode, selectDefaultProfileAvatar, uploadProfileAvatar, type UserProfile } from "@/services/api/profile";
+import { changeProfileEmail, changeProfilePassword, profileLinuxDOReauthURL, requestProfileEmailCode, selectDefaultProfileAvatar, updateProfileDisplayName, uploadProfileAvatar, type UserProfile } from "@/services/api/profile";
 import { ApiError } from "@/services/api/request";
 import { profileWechatURL } from "@/services/api/wechat";
 import { getNotificationSettings, updateNotificationSettings } from "@/services/api/email";
@@ -28,7 +28,7 @@ import "./profile-pane.css";
 
 type PasswordFields = { currentPassword: string; newPassword: string; confirmPassword: string };
 type EmailFields = { currentPassword: string; email: string; emailCode: string };
-type PendingAction = "crop-avatar" | "avatar" | "reset-avatar" | "password" | "email-code" | "email";
+type PendingAction = "nickname" | "crop-avatar" | "avatar" | "reset-avatar" | "password" | "email-code" | "email";
 type AvatarTab = "upload" | "preset";
 type EmailTicket = { value: string; expiresAt: number };
 
@@ -48,7 +48,10 @@ export function ProfilePane() {
     const [emailForm] = Form.useForm<EmailFields>();
     const [pending, setPending] = useState<PendingAction | null>(null);
     const pendingRef = useRef(false);
-    const [errors, setErrors] = useState({ avatar: "", password: "", email: "" });
+    const [errors, setErrors] = useState({ nickname: "", avatar: "", password: "", email: "" });
+    const [nicknameDraft, setNicknameDraft] = useState<string | null>(null);
+    const nickname = nicknameDraft ?? profile?.user.displayName ?? "";
+    const canSaveNickname = nicknameDraft !== null && !!profile && nickname.trim() !== profile.user.displayName;
     const [draftAvatar, setDraftAvatar] = useState<{ file: File; url: string; sourceFile: File } | null>(null);
     const [cropSource, setCropSource] = useState<{ file: File; url: string } | null>(null);
     const [avatarDialogOpen, setAvatarDialogOpen] = useState(false);
@@ -112,6 +115,26 @@ export function ProfilePane() {
     const end = () => {
         pendingRef.current = false;
         setPending(null);
+    };
+
+    const saveNickname = async () => {
+        if (!canSaveNickname || !begin("nickname")) return;
+        setError("nickname", "");
+        try {
+            const { displayName } = await updateProfileDisplayName(nickname);
+            await queryClient.cancelQueries({ queryKey });
+            const { user, setUser } = useUserStore.getState();
+            if (!user || user.id !== userId) return;
+            invalidateAuthSessionCache();
+            setUser({ ...user, displayName });
+            queryClient.setQueryData<UserProfile>(queryKey, (current) => (current ? { ...current, user: { ...current.user, displayName } } : current));
+            setNicknameDraft(null);
+            message.success(t("account.settings.profile.nicknameSaved"));
+        } catch (error) {
+            setError("nickname", errorMessage(error, t("account.settings.profile.nicknameFailed")));
+        } finally {
+            end();
+        }
     };
 
     const updateAvatarUser = (user: LocalUser) => {
@@ -327,6 +350,35 @@ export function ProfilePane() {
                                 {t("account.settings.profile.changeAvatar")}
                             </Button>
                         </div>
+                        <Form className="mt-5 max-w-sm" layout="vertical" onFinish={() => void saveNickname()} disabled={!!pending}>
+                            <Form.Item
+                                label={t("account.settings.profile.nickname")}
+                                htmlFor="profile-nickname"
+                                validateStatus={errors.nickname ? "error" : undefined}
+                                help={
+                                    errors.nickname ? (
+                                        <span id="profile-nickname-error" role="alert">
+                                            {errors.nickname}
+                                        </span>
+                                    ) : undefined
+                                }
+                            >
+                                <Input
+                                    id="profile-nickname"
+                                    autoComplete="nickname"
+                                    value={nickname}
+                                    aria-invalid={!!errors.nickname}
+                                    aria-describedby={errors.nickname ? "profile-nickname-error" : undefined}
+                                    onChange={(event) => {
+                                        setNicknameDraft(event.target.value);
+                                        setError("nickname", "");
+                                    }}
+                                />
+                            </Form.Item>
+                            <Button htmlType="submit" disabled={!canSaveNickname || !!pending} loading={pending === "nickname"}>
+                                {t("account.settings.profile.saveNickname")}
+                            </Button>
+                        </Form>
                     </section>
 
                     <PersonalSpaceCreditOverview />

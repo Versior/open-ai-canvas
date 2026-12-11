@@ -240,6 +240,7 @@ export const enUS: Messages = {
             passwordPlaceholder: "Password (at least 8 characters)",
             confirmPassword: "Confirm password",
             confirmPlaceholder: "Confirm password",
+            nicknameOptional: "Nickname (optional)",
             settingsFailed: "Couldn't load sign-up settings, so the terms of service can't be shown yet.",
             reload: "Reload",
             agree: "I have read and agree to",

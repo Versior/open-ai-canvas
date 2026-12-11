@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { AxiosHeaders, type AxiosRequestConfig } from "axios";
 import { profileAvatarError, PROFILE_AVATAR_MAX_BYTES, profilePasswordError, profileReauthReady, profileSecondsRemaining } from "../src/pages/settings/profile-validation";
 import { settingsPath } from "../src/lib/settings-navigation";
-import { changeProfileEmail, changeProfilePassword, getUserProfile, profileLinuxDOReauthURL, requestProfileEmailCode, resetProfileAvatar, selectDefaultProfileAvatar, uploadProfileAvatar } from "../src/services/api/profile";
+import { changeProfileEmail, changeProfilePassword, getUserProfile, profileLinuxDOReauthURL, requestProfileEmailCode, resetProfileAvatar, selectDefaultProfileAvatar, updateProfileDisplayName, uploadProfileAvatar } from "../src/services/api/profile";
 import { ApiError, apiClient } from "../src/services/api/request";
 import { getActiveUserScope } from "../src/lib/user-scope";
 
@@ -76,6 +76,21 @@ describe("profile API request contract", () => {
             expect(requests[3]).toMatchObject({ url: "/auth/profile/avatar/default", method: "post", data: { preset: "cat" } });
         } finally {
             controller.abort();
+            apiClient.request = original;
+        }
+    });
+    test("saves only the display name in the current user scope", async () => {
+        const original = apiClient.request;
+        const expectedUser = getActiveUserScope();
+        apiClient.request = (async (config: AxiosRequestConfig) => {
+            expect(config).toMatchObject({ url: "/auth/profile/display-name", method: "put" });
+            expect(config.data).toEqual({ displayName: " 新昵称🎬 " });
+            expect(AxiosHeaders.from(config.headers).get("X-Canvas-Expected-User")).toBe(expectedUser);
+            return { data: { code: 0, data: { displayName: "新昵称🎬" }, msg: "ok" }, status: 200 };
+        }) as typeof apiClient.request;
+        try {
+            expect(await updateProfileDisplayName(" 新昵称🎬 ")).toEqual({ displayName: "新昵称🎬" });
+        } finally {
             apiClient.request = original;
         }
     });

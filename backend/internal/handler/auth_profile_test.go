@@ -73,7 +73,8 @@ func profileRequest(router http.Handler, method, path, body, cookie string) *htt
 func TestProfileRoutesRejectAnonymousBeforeMutation(t *testing.T) {
 	router, _, _ := profileHandlerFixture(t)
 	for _, route := range []struct{ method, path string }{
-		{"GET", "/api/auth/profile"}, {"PUT", "/api/auth/profile/avatar"},
+		{"GET", "/api/auth/profile"}, {"PUT", "/api/auth/profile/display-name"},
+		{"PUT", "/api/auth/profile/avatar"},
 		{"DELETE", "/api/auth/profile/avatar"}, {"GET", "/api/auth/profile/avatar/profile-user"},
 		{"POST", "/api/auth/profile/avatar/default"},
 		{"POST", "/api/auth/profile/password"}, {"POST", "/api/auth/profile/email-code"},
@@ -83,6 +84,75 @@ func TestProfileRoutesRejectAnonymousBeforeMutation(t *testing.T) {
 		if rec.Code != http.StatusUnauthorized {
 			t.Errorf("%s %s returned %d", route.method, route.path, rec.Code)
 		}
+	}
+}
+
+func TestProfileDisplayNameHTTPOnlyUpdatesCurrentUser(t *testing.T) {
+	router, db, cookie := profileHandlerFixture(t)
+	const path = "/api/auth/profile/display-name"
+	repo := repository.New(db)
+	if err := db.Model(&model.User{}).Where("id = ?", "profile-user").Updates(map[string]any{
+		"display_name": "", "email": "creator@example.test", "avatar_mode": "default", "avatar_preset": "cat",
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	before, err := repo.User("profile-user")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := model.User{ID: "other-user", Username: "other-user", DisplayName: "Other", Role: model.UserRoleUser, Status: model.UserStatusActive}
+	if err := db.Create(&other).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	nameAtLimit := strings.Repeat("影", 39) + "🎬"
+	for _, tc := range []struct{ body, name string }{
+		{`{"displayName":"  初始昵称🎬  ","userId":"other-user","username":"not-the-account","email":"changed@example.test","avatarPreset":"robot","role":"admin"}`, "初始昵称🎬"},
+		{`{"displayName":"` + nameAtLimit + `"}`, nameAtLimit},
+	} {
+		rec := profileRequest(router, http.MethodPut, path, tc.body, cookie)
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"displayName":"`+tc.name+`"`) {
+			t.Fatalf("save nickname: status=%d body=%s", rec.Code, rec.Body.String())
+		}
+	}
+	for _, readPath := range []string{"/api/auth/profile", "/api/auth/session"} {
+		rec := profileRequest(router, http.MethodGet, readPath, "", cookie)
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"displayName":"`+nameAtLimit+`"`) {
+			t.Fatalf("reload %s: status=%d body=%s", readPath, rec.Code, rec.Body.String())
+		}
+	}
+	saved, err := repo.User(before.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.DisplayName != nameAtLimit || saved.Username != before.Username || saved.Email != before.Email ||
+		saved.AvatarMode != before.AvatarMode || saved.AvatarPreset != before.AvatarPreset || saved.Role != before.Role || saved.PasswordHash != before.PasswordHash {
+		t.Fatal("nickname was not persisted or changed unrelated account fields")
+	}
+	untouched, err := repo.User(other.ID)
+	if err != nil || untouched.DisplayName != other.DisplayName {
+		t.Fatalf("other account changed or cannot be read: %v", err)
+	}
+}
+
+func TestProfileDisplayNameHTTPRejectsInvalidNames(t *testing.T) {
+	router, db, cookie := profileHandlerFixture(t)
+	const path = "/api/auth/profile/display-name"
+	for _, body := range []string{`{}`, `{"displayName":27}`, `{"displayName":"   "}`, `{"displayName":"A\nB"}`, `{"displayName":"` + strings.Repeat("影", 41) + `"}`} {
+		rec := profileRequest(router, http.MethodPut, path, body, cookie)
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("invalid nickname status=%d body=%s", rec.Code, rec.Body.String())
+		}
+	}
+	if err := db.Model(&model.User{}).Where("id = ?", "profile-user").Update("status", model.UserStatusDisabled).Error; err != nil {
+		t.Fatal(err)
+	}
+	if rec := profileRequest(router, http.MethodPut, path, `{"displayName":"新昵称"}`, cookie); rec.Code != http.StatusForbidden {
+		t.Fatalf("disabled account status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	user, err := repository.New(db).User("profile-user")
+	if err != nil || user.DisplayName != "Creator" {
+		t.Fatalf("rejected nickname changed data or user cannot be read: %v", err)
 	}
 }
 

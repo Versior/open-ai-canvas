@@ -241,6 +241,7 @@ export const frFR: Messages = {
             passwordPlaceholder: "Mot de passe (8 caractères min.)",
             confirmPassword: "Confirmer le mot de passe",
             confirmPlaceholder: "Confirmer le mot de passe",
+            nicknameOptional: "Pseudo (facultatif)",
             settingsFailed: "Impossible de charger les paramètres d'inscription ; les conditions d'utilisation ne peuvent pas encore s'afficher.",
             reload: "Recharger",
             agree: "J'ai lu et j'accepte",
