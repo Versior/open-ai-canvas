@@ -208,7 +208,7 @@ const BUILTIN_NODE_TRAITS = {
     [CanvasNodeType.ActionVariation]: { label: "动作裂变", paletteGroup: "模特", icon: <Film />, minSize: { width: 210, height: 216 }, showInCreateMenu: true, acceptsInputKind: "image", maxInputCount: 7, showOutputConnection: false },
     [CanvasNodeType.MultiModel]: { label: "一图多模", paletteGroup: "模特", icon: <UsersRound />, minSize: { width: 210, height: 216 }, showInCreateMenu: true, acceptsInputKind: "image", maxInputCount: 7, showOutputConnection: false },
     [CanvasNodeType.ModelTryOn]: { label: "模特换装", paletteGroup: "模特", icon: <Shirt />, minSize: { width: 210, height: 210 }, showInCreateMenu: true, acceptsInputKind: "image", maxInputCount: 2, showOutputConnection: false },
-    [CanvasNodeType.ObjectTransfer]: { label: "万物迁移", paletteGroup: "电商", icon: <ArrowRightLeft />, minSize: { width: 210, height: 224 }, showInCreateMenu: true, acceptsInputKind: "image", maxInputCount: 2, showOutputConnection: false },
+    [CanvasNodeType.ObjectTransfer]: { label: "万物迁移", paletteGroup: "电商", icon: <ArrowRightLeft />, minSize: { width: 210, height: 224 }, showInCreateMenu: true, acceptsInputKind: "image", showOutputConnection: false },
     [CanvasNodeType.SkuDelivery]: { label: "SKU 多规格交付", paletteGroup: "交付", icon: <PackageCheck />, minSize: { width: 204, height: 196 }, showInCreateMenu: true, acceptsInputKind: "image", maxInputCount: 1, showOutputConnection: false },
     [CanvasNodeType.MediaConversion]: {
         label: "转换",

@@ -1134,7 +1134,7 @@ function CanvasViewportPage() {
             setArkPrivateAssetUploadNodeId(clearDeletedId);
             setComparedImageIds((current) => (current?.some((id) => removedIds.has(id)) ? null : current));
             setCollageSources((current) => (current?.some((item) => removedIds.has(item.id)) ? null : current));
-            setPairedEdit((current) => (current && (removedIds.has(current.toolId) || removedIds.has(current.target.id) || removedIds.has(current.source.id)) ? null : current));
+            setPairedEdit((current) => (current && (removedIds.has(current.toolId) || removedIds.has(current.target.id) || current.sources.some((source) => removedIds.has(source.id))) ? null : current));
             setLocalEdit((current) => (current && (removedIds.has(current.toolId) || removedIds.has(current.sourceId)) ? null : current));
             setScriptScrollTopById((current) => Object.fromEntries(Object.entries(current).filter(([id]) => !removedIds.has(id))));
             setBatchScrollById((current) => Object.fromEntries(Object.entries(current).filter(([id]) => !removedIds.has(id))));
@@ -2714,9 +2714,7 @@ function CanvasViewportPage() {
                         originals={canvasOriginals}
                         onConnect={(sourceId) => connectNodes({ nodeId: sourceId, handleType: "source" }, contentNode.id)}
                         onTarget={(id) => updateNodeMetadataFromContent(contentNode.id, { [targetField]: id })}
-                        onSubject={(subject) => updateNodeMetadataFromContent(contentNode.id, { transferSubject: subject })}
                         onPatch={(patch) => updateNodeMetadataFromContent(contentNode.id, patch)}
-                        onSettingsChange={(patch) => updateRegionSettings(contentNode.id, patch)}
                         onPick={(library) => pickCast(contentNode, library)}
                         onOpen={(session) => {
                             setPairedEdit(session);

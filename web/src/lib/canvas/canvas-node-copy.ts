@@ -238,6 +238,14 @@ export function isolateCopiedNodeMetadata(node: CanvasNodeData, idMap: ReadonlyM
         : undefined;
     metadata.tryOnPersonId = remapReferenceId(node.metadata?.tryOnPersonId, idMap);
     if (node.metadata?.transferTargetId) metadata.transferTargetId = remapOwnedNodeId(node.metadata.transferTargetId, idMap);
+    if (node.metadata?.transferSubjects) {
+        metadata.transferSubjects = Object.fromEntries(
+            Object.entries(node.metadata.transferSubjects).flatMap(([id, subject]) => {
+                const copiedId = idMap.get(id);
+                return copiedId ? [[copiedId, subject]] : [];
+            }),
+        );
+    }
     if (node.metadata?.transferNodeId) metadata.transferNodeId = remapReferenceId(node.metadata.transferNodeId, idMap);
     if (node.metadata?.localEditDraft) metadata.localEditDraft = { ...node.metadata.localEditDraft, sourceId: idMap.get(node.metadata.localEditDraft.sourceId) || node.metadata.localEditDraft.sourceId };
     metadata.tryOnNodeId = remapReferenceId(node.metadata?.tryOnNodeId, idMap);

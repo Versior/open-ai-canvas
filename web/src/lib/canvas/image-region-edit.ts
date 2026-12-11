@@ -1,7 +1,7 @@
 import type { ImageCropRect, PixelSize } from "@/lib/canvas/image-operation-plan";
 import type { ImageCapabilityConfig } from "@/lib/model-capabilities";
 import { imageResolutionUsesQuality, imageSingleSizeTier } from "@/lib/image-size-presets";
-import type { PairedEditKind, PairedEditSession } from "./paired-region-edit";
+import { pairedReferenceIssue, transferSourceInstructions, type PairedEditKind } from "./paired-region-edit";
 import { CanvasNodeType } from "@/types/canvas";
 
 /** 区域框使用原图像素坐标；index 创建后不再变化，删除区域不会重排已写进提示词的 @区域N。 */
@@ -125,13 +125,14 @@ export function regionEditIssue(
     mode: RegionEditMode,
     refs: MaskReferences | undefined,
     size: PixelSize,
-    { pairedKind, hasProtection, localEdit, crop }: { pairedKind?: PairedEditKind; hasProtection?: boolean; localEdit?: boolean; crop?: ImageCropRect } = {},
+    { pairedKind, pairedReferenceCount = 2, hasProtection, localEdit, crop }: { pairedKind?: PairedEditKind; pairedReferenceCount?: number; hasProtection?: boolean; localEdit?: boolean; crop?: ImageCropRect } = {},
 ) {
     const pairedLabel = pairedKind === CanvasNodeType.ObjectTransfer ? "万物迁移" : "模特换装";
     if (mode === "crop" && (!localEdit || pairedKind)) return "裁片重绘仅用于独立的单图局部修改节点。";
     if (localEdit && mode === "reference") return "局部修改节点只支持严格局改或裁片重绘，不会整图重绘。";
     if (hasProtection && mode === "reference") return "整图参考重绘不能保护选区；请先移除保护区。";
-    if (pairedKind && (!refs || refs.maxImages < 2)) return `${pairedLabel}需要支持两张参考图的图片型号。`;
+    if (pairedKind && pairedReferenceCount > 2 && mode === "strict") return "多物件迁移暂不支持严格蒙版，请使用参考选区。";
+    if (pairedKind && (!refs || refs.maxImages < pairedReferenceCount)) return pairedReferenceCount === 2 ? `${pairedLabel}需要支持两张参考图的图片型号。` : pairedReferenceIssue(pairedReferenceCount, refs?.maxImages ?? 0);
     if (!refs?.maxImages) return "当前模型不支持参考图编辑";
     if (mode === "reference") return "";
     if (mode === "crop") return localCropIssue(size, crop);
@@ -259,13 +260,23 @@ export function describeRegionPosition(region: ImageEditRegion, size: PixelSize)
  * 把用户写的 @区域N 编译成模型可执行的区域编辑提示词。
  * 位置用相对百分比给出，标注参考图只是辅助；不支持多图的模型仍能按坐标定位。
  */
-export function buildRegionEditPrompt(input: { prompt: string; regions: readonly ImageEditRegion[]; size: PixelSize; annotatedReference: boolean; mask: boolean; cropped?: boolean; pairedEdit?: Pick<PairedEditSession, "kind" | "subject"> }) {
+export function buildRegionEditPrompt(input: {
+    prompt: string;
+    regions: readonly ImageEditRegion[];
+    size: PixelSize;
+    annotatedReference: boolean;
+    mask: boolean;
+    cropped?: boolean;
+    pairedEdit?: { kind: PairedEditKind; sources: readonly { subject: string }[] };
+}) {
     const issue = regionInstructionIssue(input.prompt);
     if (issue) throw new Error(issue);
     const regions = [...input.regions].sort((a, b) => a.index - b.index);
     const intro =
         input.pairedEdit?.kind === CanvasNodeType.ObjectTransfer
-            ? `万物迁移。第一张参考图是目标底图，决定成品的主体、构图与空间。第二张参考图是来源图，只用于识别「${input.pairedEdit.subject}」。将该物件自然融入第一张图的选区，匹配原场景的比例、透视、遮挡、光照和接触阴影，保留物件本身的形状、材质与图案。成品只呈现一个连贯场景，第二张图的背景、其他物件和人物不出现在成品里。`
+            ? input.pairedEdit.sources.length === 1
+                ? `万物迁移。第一张参考图是目标底图，决定成品的主体、构图与空间。第二张参考图是来源图，只用于识别「${input.pairedEdit.sources[0].subject}」。将该物件自然融入第一张图的选区，匹配原场景的比例、透视、遮挡、光照和接触阴影，保留物件本身的形状、材质与图案。成品只呈现一个连贯场景，第二张图的背景、其他物件和人物不出现在成品里。`
+                : `万物迁移。第一张参考图是唯一目标底图。${transferSourceInstructions(input.pairedEdit.sources)}。把这些指定物件一起自然放入图 1 的选区，按区域指令与物件说明安排位置。保留每个物件的形状、图案和材质，匹配底图的透视、遮挡、光照和阴影。只生成一张连贯成品，不带入来源图的背景、无关人物或物件。`
             : input.pairedEdit?.kind === CanvasNodeType.ModelTryOn
               ? "模特换装。第一张参考图是人物原图，第二张参考图是指定服装。在指定选区为图一人物换上图二服装，保留服装的颜色、印花、标识与版型，以图一人物的身份、姿势和场景完成一张自然照片。"
               : input.annotatedReference

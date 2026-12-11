@@ -819,6 +819,7 @@ export type CanvasNodeMetadata = {
     tryOnNodeId?: string;
     transferTargetId?: string;
     transferSubject?: string;
+    transferSubjects?: Record<string, string>;
     transferNodeId?: string;
     /** 用户手动拉伸过尺寸；图片按真实比例自动适配时避让它。 */
     manualSize?: boolean;

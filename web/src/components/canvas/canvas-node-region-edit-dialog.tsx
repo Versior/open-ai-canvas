@@ -99,7 +99,7 @@ function regionModelOptions(config: AiConfig, model: string) {
 
 export function CanvasNodeRegionEditDialog(props: RegionEditorProps) {
     const identity = props.image.storageKey || props.image.url;
-    return props.open && identity ? <RegionEditor key={JSON.stringify([identity, props.localEdit?.toolId, props.pairedEdit?.toolId, props.pairedEdit?.source.storageKey])} {...props} /> : null;
+    return props.open && identity ? <RegionEditor key={JSON.stringify([identity, props.localEdit?.toolId, props.pairedEdit?.toolId, props.pairedEdit?.sources.map((source) => source.storageKey)])} {...props} /> : null;
 }
 
 /** 富文本编辑器在有引用时是 contentEditable，否则是 textarea；两种都把光标放到末尾。 */
@@ -123,6 +123,7 @@ function focusEditorEnd(container: HTMLElement | null) {
 function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSaveDraft, onSettingsChange, onClose, onConfirm }: RegionEditorProps) {
     const countLimit = Math.min(15, useGenerationBatchLimit());
     const transfer = pairedEdit?.kind === CanvasNodeType.ObjectTransfer;
+    const multiTransfer = transfer && pairedEdit.sources.length > 1;
     const title = transfer ? "万物迁移" : pairedEdit ? "模特换装" : localEdit ? "局部修改" : "区域标注";
     const surfaceRef = useRef<HTMLDivElement>(null);
     const editorRef = useRef<HTMLDivElement>(null);
@@ -141,7 +142,7 @@ function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSave
     const [focusRequest, setFocusRequest] = useState(0);
     const [draft, setDraft] = useState<Omit<ImageEditRegion, "index"> | null>(null);
     const [dragging, setDragging] = useState(false);
-    const [prompt, setPrompt] = useState(initial?.prompt || (transfer ? `将${pairedEdit.subject}放入选区，匹配底图的光照与透视。` : pairedEdit ? "将选区内的衣物换为指定服装，保留人物原来的身份和动作。" : ""));
+    const [prompt, setPrompt] = useState(initial?.prompt || (transfer ? `将${multiTransfer ? "所有指定物件" : pairedEdit.sources[0].subject}放入选区，匹配底图的光照与透视。` : pairedEdit ? "将选区内的衣物换为指定服装，保留人物原来的身份和动作。" : ""));
     const [error, setError] = useState("");
     const pending = useRef<AbortController | null>(null);
     const [action, setAction] = useState<"save" | "submit" | null>(null);
@@ -272,15 +273,19 @@ function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSave
     const submitMode = cropOffer ? "crop" : editMode;
     const submitSettings = cropOffer ? { ...settings, ...cropOffer.options } : settings;
     const imageProfile = modelCapabilityConfigFor(submitSettings, submitSettings.model).image;
-    const pairedStrictAvailable = !!pairedEdit && supportsStrictEdit(imageProfile?.references, true);
+    const pairedStrictAvailable = !!pairedEdit && !multiTransfer && supportsStrictEdit(imageProfile?.references, true);
     const protocol = singleCrop ? resolveModelRequestConfig(submitSettings, submitSettings.model).interfaceType : undefined;
     const frame = singleCrop ? strictCropFrame(imageProfile, protocol, submitSettings) : undefined;
     const outputSizeIssue = singleCrop && !frame ? "请在生成设置选择固定画幅；自动尺寸不能用于裁片。" : "";
-    const referenceCount = pairedEdit || (submitMode === "reference" && (imageProfile?.references.maxImages ?? 0) >= 2) ? 2 : 1;
+    const referenceCount = pairedEdit ? pairedEdit.sources.length + 1 : submitMode === "reference" && (imageProfile?.references.maxImages ?? 0) >= 2 ? 2 : 1;
     const functionOrder = pairedEdit || localEdit ? reviewRegionImageEdit(submitSettings, referenceCount, countLimit) : undefined;
     const countIssue = functionOrder?.countIssue;
     const correctedCount = Number(submitSettings.count) > countLimit ? countLimit : 1;
-    const issue = (!cropOffer && modelIssue) || (size ? regionEditIssue(submitMode, imageProfile?.references, size, { pairedKind: pairedEdit?.kind, hasProtection, localEdit: !!localEdit, crop }) : "") || outputSizeIssue || functionOrder?.issue;
+    const issue =
+        (!cropOffer && modelIssue) ||
+        (size ? regionEditIssue(submitMode, imageProfile?.references, size, { pairedKind: pairedEdit?.kind, pairedReferenceCount: referenceCount, hasProtection, localEdit: !!localEdit, crop }) : "") ||
+        outputSizeIssue ||
+        functionOrder?.issue;
     const instructionIssue = regionInstructionIssue(trimmedPrompt);
     const canSubmit = Boolean(source && editRegions.length && !instructionIssue && !issue);
     const frameChoice = outputSizeIssue && !missingModel ? suggestedCropFrame(imageProfile, protocol, settings) : undefined;
@@ -617,15 +622,18 @@ function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSave
                         <section className="rgn-section">
                             <h3 className="rgn-label">{localEdit ? "修改方式" : pairedEdit ? "来源素材" : "成品保护"}</h3>
                             {pairedEdit ? (
-                                <div className="flex items-center gap-3 rounded-lg border border-border p-2">
-                                    <span className="size-14 shrink-0 overflow-hidden rounded-md bg-foreground/5">
-                                        <CachedResourceImage storageKey={pairedEdit.source.storageKey} variant="thumbnail" alt={transfer ? "本次迁移的来源图" : "本次试穿的指定服装"} className="size-full object-contain" />
-                                    </span>
-                                    <div className="min-w-0 flex-1">
-                                        <strong>{transfer ? "来源图 · 图 2" : "指定服装 · 图 2"}</strong>
-                                        <p className="truncate">{pairedEdit.source.title}</p>
+                                pairedEdit.sources.map((input, index) => (
+                                    <div key={input.id} className="flex items-center gap-3 rounded-lg border border-border p-2">
+                                        <span className="size-14 shrink-0 overflow-hidden rounded-md bg-foreground/5">
+                                            <CachedResourceImage storageKey={input.storageKey} variant="thumbnail" alt={transfer ? `本次迁移的来源图 ${index + 1}` : "本次试穿的指定服装"} className="size-full object-contain" />
+                                        </span>
+                                        <div className="min-w-0 flex-1">
+                                            <strong>{transfer ? `来源图 · 图 ${index + 2}` : "指定服装 · 图 2"}</strong>
+                                            <p className="truncate">{input.title}</p>
+                                            {transfer ? <p className="break-words">{input.subject}</p> : null}
+                                        </div>
                                     </div>
-                                </div>
+                                ))
                             ) : localEdit ? (
                                 <Segmented
                                     block
@@ -678,7 +686,9 @@ function RegionEditor({ image, config, pairedEdit, localEdit, localDraft, onSave
                                               ? "模型只看裁片。蒙版留在本站，成品的框外与保护区保留原像素。"
                                               : strict
                                                 ? "成品保留框外和保护区的原图像素。"
-                                                : "选区提供位置，图片模型生成整张成品，框外细节也可能变化。")}
+                                                : multiTransfer
+                                                  ? "多物件使用参考选区，模型生成整张成品，框外细节也可能变化。严格蒙版仅用于单张来源图。"
+                                                  : "选区提供位置，图片模型生成整张成品，框外细节也可能变化。")}
                                     {sizeIssue && issue !== sizeIssue && <span className="block">{sizeIssue}</span>}
                                     {crop && !sizeIssue && (
                                         <span className="block">

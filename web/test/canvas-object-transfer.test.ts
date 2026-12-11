@@ -1,9 +1,16 @@
 import { expect, test } from "bun:test";
 import { canvasConnectionError } from "@/lib/canvas/canvas-connection-policy";
 import { createCanvasNode } from "@/lib/canvas/canvas-project-domain";
+import { createCanvasNodeGraph } from "@/lib/canvas/canvas-node-graph";
+import { isolateCopiedNodeMetadata } from "@/lib/canvas/canvas-node-copy";
+import { currentPairedEditInputs, freezePairedEditInputs, pairedEditReferences, pairedReferenceIssue, readPairedEditInputs } from "@/lib/canvas/paired-region-edit";
 import { buildRegionEditPrompt, regionEditIssue } from "@/lib/canvas/image-region-edit";
 import { getNodeDefinition } from "@/lib/canvas/node-registry";
-import { defaultConfig } from "@/stores/use-config-store";
+import { createModelChannel, defaultConfig } from "@/stores/use-config-store";
+import { defaultModelCapabilityConfig } from "@/lib/model-capabilities";
+import { defaultImageParamsForModel } from "@/lib/model-selection";
+import { runBackendCanvasGenerationTask } from "@/lib/canvas/canvas-project-generation";
+import type { CreateTaskInput } from "@/services/api/task-center";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
 import { assertTransparentTransferSource, compositeTransparentTransfer } from "@/lib/canvas/object-transfer";
 import { decode, encode } from "fast-png";
@@ -16,25 +23,26 @@ const tool: CanvasNodeData = { ...target, id: "tool", type: "object-transfer", m
 const edges = [source, target].map((n) => ({ id: n.id, fromNodeId: n.id, toNodeId: tool.id }));
 const size = { width: 640, height: 360 };
 
-test("万物迁移是独立的双原图节点，不接同一原件、预览或第三张图", () => {
-    expect(getNodeDefinition(tool.type)).toMatchObject({ label: "万物迁移", paletteGroup: "电商", maxInputCount: 2, showInCreateMenu: true });
+test("万物迁移允许第三张原图，不接同一原件或预览；模特换装仍限制两张", () => {
+    expect(getNodeDefinition(tool.type)).toMatchObject({ label: "万物迁移", paletteGroup: "电商", showInCreateMenu: true });
     const error = (n: CanvasNodeData, connections = edges.slice(1)) => canvasConnectionError(defaultConfig, [...[tool, target, source].filter((existing) => existing.id !== n.id), n], connections, { fromNodeId: n.id, toNodeId: tool.id });
     expect(error(source)).toBe("");
     expect(error({ ...target, id: "same" })).not.toBe("");
     expect(error({ ...source, metadata: { content: "preview-only" } })).not.toBe("");
-    expect(error(image("third"), edges)).not.toBe("");
+    const third = image("third");
+    expect(error(third, edges)).toBe("");
+    expect(canvasConnectionError(defaultConfig, [{ ...tool, type: CanvasNodeType.ModelTryOn }, target, source, third], edges, { fromNodeId: third.id, toNodeId: tool.id })).toMatch(/最多连接 2/);
 });
 
-test("冻结时依据明确角色而非连线顺序，提交前重验版本、对象、授权和两条连线", async () => {
-    const { freezePairedEditInputs, currentPairedEditInputs, pairedSourceReference } = await import("@/lib/canvas/paired-region-edit");
+test("旧双图读取原有物件名称，提交前重验原图、对象、授权和连线", () => {
     expect(() => freezePairedEditInputs(kind, tool, [source, target], false)).toThrow(/使用权/);
-    expect(() => freezePairedEditInputs(kind, { ...tool, metadata: { ...tool.metadata, transferSubject: "  " } }, [source, target], true)).toThrow(/迁移对象/);
+    expect(() => freezePairedEditInputs(kind, { ...tool, metadata: { ...tool.metadata, transferSubject: "  " } }, [source, target], true)).toThrow(/要迁移的对象/);
     expect(() => freezePairedEditInputs(kind, tool, [source, { ...target, metadata: source.metadata }], true)).toThrow();
     const session = freezePairedEditInputs(kind, tool, [source, target], true);
     const nodes = [source, tool, target];
-    expect(session).toMatchObject({ kind, target: { id: "target" }, source: { id: "source" }, subject: "红色手提包" });
-    expect(currentPairedEditInputs(session, nodes, edges)).toEqual({ target, source });
-    expect(pairedSourceReference(session)).toEqual({ id: source.id, storageKey: "resource:source", name: "transfer-source", type: "image/png", dataUrl: "" });
+    expect(session).toMatchObject({ kind, target: { id: "target" }, sources: [{ id: "source", subject: "红色手提包" }] });
+    expect(currentPairedEditInputs(session, nodes, edges)).toEqual({ target });
+    expect(pairedEditReferences({ id: target.id, name: "base", type: "image/png", storageKey: target.metadata?.storageKey, dataUrl: "" }, session).map(({ storageKey }) => storageKey)).toEqual(["resource:target", "resource:source"]);
     for (const changed of [source, target])
         expect(() =>
             currentPairedEditInputs(
@@ -45,6 +53,88 @@ test("冻结时依据明确角色而非连线顺序，提交前重验版本、�
         ).toThrow();
     for (const change of [{ transferTargetId: source.id }, { transferSubject: "蓝包" }, { locked: true }]) expect(() => currentPairedEditInputs(session, [source, target, { ...tool, metadata: { ...tool.metadata, ...change } }], edges)).toThrow();
     expect(() => currentPairedEditInputs(session, nodes, edges.slice(1))).toThrow();
+});
+
+test("多物件在同一个请求中保持图 1 底图和逐图物件顺序", async () => {
+    const extra = image("extra");
+    const next = { ...tool, metadata: { transferTargetId: target.id, transferSubjects: { [source.id]: "红色手提包（桌面左侧）", [extra.id]: "蓝色台灯（右侧）" } } };
+    const nodes = [source, target, extra, next];
+    const links = [{ id: extra.id, fromNodeId: extra.id, toNodeId: next.id }, ...edges];
+    const inputs = createCanvasNodeGraph(nodes, links).getInputNodes(next.id);
+    const session = freezePairedEditInputs(kind, next, inputs, true);
+    const refs = pairedEditReferences({ id: target.id, name: "base", type: "image/png", storageKey: target.metadata?.storageKey, dataUrl: "" }, session);
+    expect(refs.map((item) => [item.id, item.storageKey])).toEqual([
+        ["target", "resource:target"],
+        ["source", "resource:source"],
+        ["extra", "resource:extra"],
+    ]);
+    expect(refs.slice(1).every((item) => item.dataUrl === "")).toBe(true);
+    expect(currentPairedEditInputs(session, nodes, links).target.id).toBe(target.id);
+    expect(() => currentPairedEditInputs(session, nodes, links.slice(1))).toThrow(/已变化/);
+    expect(() =>
+        currentPairedEditInputs(
+            session,
+            nodes.map((node) => (node.id === next.id ? { ...next, metadata: { ...next.metadata, transferSubjects: { [source.id]: "白色茶杯", [extra.id]: "蓝色台灯" } } } : node)),
+            links,
+        ),
+    ).toThrow(/已变化/);
+    expect(readPairedEditInputs(kind, next, [source, extra]).issue).toMatch(/重新选择目标底图/);
+    expect(readPairedEditInputs(kind, tool, inputs).issue).toMatch(/图 3/);
+    expect(pairedReferenceIssue(refs.length, 2)).toMatch(/需要 3 张参考图/);
+    expect(pairedReferenceIssue(refs.length, 3)).toBe("");
+    const capability = { maxImages: 3, maskSupported: true, strictRegionVerified: true };
+    const constraints = { pairedKind: kind, pairedReferenceCount: refs.length };
+    expect(regionEditIssue("reference", { ...capability, maxImages: 2 }, size, constraints)).toMatch(/需要 3 张参考图/);
+    expect(regionEditIssue("reference", capability, size, constraints)).toBe("");
+    expect(regionEditIssue("strict", capability, size, constraints)).toMatch(/暂不支持严格蒙版/);
+    const prompt = buildRegionEditPrompt({ prompt: "@区域1 放两个物件", size, regions: [{ index: 1, x: 2, y: 2, width: 80, height: 90 }], mask: false, annotatedReference: false, pairedEdit: session });
+    expect(prompt).toContain("第一张参考图是唯一目标底图");
+    expect(prompt).toContain("图 2：只取「红色手提包（桌面左侧）」；图 3：只取「蓝色台灯（右侧）」");
+    expect(prompt).toContain("【区域1】");
+
+    const copied = isolateCopiedNodeMetadata(
+        next,
+        new Map([
+            [source.id, "source-copy"],
+            [extra.id, "extra-copy"],
+            [target.id, "target-copy"],
+        ]),
+    );
+    expect(copied.transferTargetId).toBe("target-copy");
+    expect(copied.transferSubjects).toEqual({ "source-copy": "红色手提包（桌面左侧）", "extra-copy": "蓝色台灯（右侧）" });
+
+    const model = "fixture::editor";
+    const capabilityConfig = defaultModelCapabilityConfig("gemini-image");
+    capabilityConfig.image!.references.maxImages = 3;
+    const channel = createModelChannel({
+        id: "fixture",
+        models: ["editor"],
+        modelCosts: [{ model: "editor", capability: "image", protocol: "gemini-image", capabilityConfig, billingMode: "fixed_request", unitPriceMicrocredits: 0 }],
+    });
+    const config = { ...defaultConfig, model, imageModel: model, channels: [channel] };
+    const sent: CreateTaskInput[] = [];
+    await expect(
+        runBackendCanvasGenerationTask(
+            {
+                projectId: "transfer-project",
+                nodeId: "output",
+                mode: "image",
+                prompt,
+                referenceImages: refs,
+                config: { ...config, ...defaultImageParamsForModel(config, model), count: "1" },
+                beforeTaskCreate: () => void currentPairedEditInputs(session, nodes, links),
+            },
+            {
+                createTask: async (order) => {
+                    sent.push(order);
+                    throw new Error("stop at submission boundary");
+                },
+            },
+        ),
+    ).rejects.toThrow("stop at submission boundary");
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ model, prompt, input: { config: { count: "1" }, referenceImages: [{ storageKey: "resource:target" }, { storageKey: "resource:source" }, { storageKey: "resource:extra" }] } });
+    expect(sent[0].input.referenceImages).toHaveLength(3);
 });
 
 test("双参考图型号可按选区迁移，严格模式需要实测蒙版", () => {
@@ -59,7 +149,7 @@ test("双参考图型号可按选区迁移，严格模式需要实测蒙版", ()
     expect(regionEditIssue("reference", { ...refs, maxImages: 1 }, size, { pairedKind: kind })).toMatch(/两张参考图/);
     expect(regionEditIssue("reference", refs, size, { pairedKind: kind, hasProtection: true })).toMatch(/保护区/);
     expect(regionEditIssue("strict", refs, size, { pairedKind: kind })).toBe("");
-    const prompt = buildRegionEditPrompt({ prompt: "@区域1 放在桌上", size, regions: [{ index: 1, x: 2, y: 2, width: 80, height: 90 }], mask: true, annotatedReference: false, pairedEdit: { kind, subject: "红色手提包" } });
+    const prompt = buildRegionEditPrompt({ prompt: "@区域1 放在桌上", size, regions: [{ index: 1, x: 2, y: 2, width: 80, height: 90 }], mask: true, annotatedReference: false, pairedEdit: { kind, sources: [{ subject: "红色手提包" }] } });
     for (const text of ["第一张参考图是目标底图", "第二张参考图是来源图", "红色手提包", "【区域1】"]) expect(prompt).toContain(text);
     expect(prompt).not.toMatch(/试穿|指定服装|编号矩形框/);
 });

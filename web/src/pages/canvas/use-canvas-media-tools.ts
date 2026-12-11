@@ -6,7 +6,7 @@ import type { CanvasImageCropRect } from "@/components/canvas/canvas-node-crop-d
 import type { CanvasImageRegionEditPayload } from "@/components/canvas/canvas-node-region-edit-dialog";
 import { buildRegionEditPrompt, localEditCrop, regionsInCrop, regionEditIssue } from "@/lib/canvas/image-region-edit";
 import { detectTransparentBackgroundNode, flattenTransparentBlobToWhiteDataUrl, resolvePairedBackgroundPreservation, syncTransparentImageParameters } from "@/lib/canvas/target-background-preservation";
-import { currentPairedEditInputs, isPairedEditKind, pairedSourceReference } from "@/lib/canvas/paired-region-edit";
+import { currentPairedEditInputs, isPairedEditKind, pairedEditReferences, pairedReferenceIssue, transferSourceInstructions, type PairedEditSession } from "@/lib/canvas/paired-region-edit";
 import { currentLocalEditInput, localEditSettings } from "@/lib/canvas/local-edit";
 import type { CanvasImageEditPayload } from "@/components/canvas/canvas-node-image-edit-dialog";
 import { confirmedImageEditConfig, reviewRegionImageEdit } from "@/lib/canvas/canvas-image-edit-order";
@@ -898,6 +898,7 @@ export function useCanvasMediaTools({
     const regionEditImageNode = useCallback(
         async (node: CanvasNodeData, payload: CanvasImageRegionEditPayload) => {
             const paired = payload.pairedEdit;
+            const referenceCount = paired ? paired.sources.length + 1 : 1;
             const transfer = paired?.kind === CanvasNodeType.ObjectTransfer;
             const localEdit = payload.localEdit;
             const functionEdit = Boolean(paired || localEdit);
@@ -911,7 +912,7 @@ export function useCanvasMediaTools({
                     return;
                 }
             } else if (paired || isPairedEditKind(owner.type)) {
-                if (!paired || owner.type !== paired.kind || owner.id !== paired.toolId) return message.error("请重新确认本次使用的两张原图");
+                if (!paired || owner.type !== paired.kind || owner.id !== paired.toolId) return message.error("请重新确认本次使用的原图");
                 try {
                     node = currentPairedEditInputs(paired, nodesRef.current, connectionsRef.current).target;
                 } catch (e) {
@@ -931,7 +932,7 @@ export function useCanvasMediaTools({
             }
             const composed = payload.editMode !== "reference";
             const crop = !paired && composed ? localEditCrop(payload.size, payload.regions) : undefined;
-            const constraints = { pairedKind: paired?.kind, hasProtection: payload.regions.length !== editRegionCount, localEdit: !!localEdit, crop };
+            const constraints = { pairedKind: paired?.kind, pairedReferenceCount: referenceCount, hasProtection: payload.regions.length !== editRegionCount, localEdit: !!localEdit, crop };
             const issue = functionEdit ? "" : regionEditIssue(payload.editMode, selectedImageProfile?.references, payload.size, constraints);
             if (issue) {
                 message.error(issue);
@@ -956,7 +957,7 @@ export function useCanvasMediaTools({
             const checkFunctionOrder = () => {
                 if (!payload.requestSpec) throw new Error("请重新打开选区确认生成设置");
                 const config = { ...currentEffectiveConfig(), ...localEditSettings(generationConfig), imageModel: generationConfig.model, taskWorkflowProvider: "model" as const };
-                const { issue, spec } = reviewRegionImageEdit(config, paired ? 2 : 1, currentGenerationBatchLimit());
+                const { issue, spec } = reviewRegionImageEdit(config, referenceCount, currentGenerationBatchLimit());
                 if (!spec) throw new Error(issue);
                 assertConfirmedImageRequestSpec(payload.requestSpec, spec);
                 const profile = modelCapabilityConfigFor(config, config.model).image;
@@ -1006,7 +1007,7 @@ export function useCanvasMediaTools({
                         transparentBackground: "true",
                         imageParameters: syncTransparentImageParameters(generationConfig.imageParameters, "true"),
                     };
-                    const probe = reviewRegionImageEdit({ ...currentEffectiveConfig(), ...localEditSettings(candidateConfig), imageModel: candidateConfig.model, taskWorkflowProvider: "model" as const }, paired ? 2 : 1, currentGenerationBatchLimit());
+                    const probe = reviewRegionImageEdit({ ...currentEffectiveConfig(), ...localEditSettings(candidateConfig), imageModel: candidateConfig.model, taskWorkflowProvider: "model" as const }, referenceCount, currentGenerationBatchLimit());
                     let contractCompatible = false;
                     if (probe.spec) {
                         try {
@@ -1039,7 +1040,7 @@ export function useCanvasMediaTools({
                 }
             }
             const annotatedReference = { id: `${node.id}-regions`, name: "regions.jpg", type: "image/jpeg", dataUrl: payload.annotatedDataUrl };
-            const referenceImages = paired ? [source, pairedSourceReference(paired)] : useAnnotatedReference ? [source, annotatedReference] : [source];
+            const referenceImages = paired ? pairedEditReferences(source, paired) : useAnnotatedReference ? [source, annotatedReference] : [source];
             const mask = composed ? { id: `${node.id}-mask`, name: "mask.png", type: "image/png", dataUrl: payload.maskDataUrl } : undefined;
             const styleExecution = resolveImageEditStyle(owner, prompt, generationConfig);
             if (!styleExecution) return;
@@ -1217,33 +1218,35 @@ export function useCanvasMediaTools({
     );
 
     const generatePairedDirect = useCallback(
-        async (owner: CanvasNodeData, payload: { target: CanvasNodeData; source: CanvasNodeData; subject: string }) => {
-            if (owner.metadata?.locked) return;
-            const transfer = owner.type === CanvasNodeType.ObjectTransfer;
-            const subject = payload.subject.trim();
-            if (transfer && !subject) {
-                message.warning("请先填写要迁移的物件名称");
+        async (owner: CanvasNodeData, session: PairedEditSession) => {
+            let target: CanvasNodeData;
+            try {
+                target = currentPairedEditInputs(session, nodesRef.current, connectionsRef.current).target;
+            } catch (error) {
+                message.warning(generationErrorMessage(error));
                 return;
             }
-            const targetRef = nodeReferenceImage(payload.target);
-            const sourceRef = nodeReferenceImage(payload.source);
-            if (!targetRef || !sourceRef) {
-                message.warning("请确保两张原图已保存完成");
+            const transfer = session.kind === CanvasNodeType.ObjectTransfer;
+            const subject = transfer ? session.sources.map((source) => source.subject).join("、") : "";
+            const targetRef = nodeReferenceImage(target);
+            if (!targetRef) {
+                message.warning("请确保目标底图已保存完成");
                 return;
             }
             const baseConfig = buildGenerationConfig(effectiveConfig, owner, "image");
             const selectedModel = owner.metadata?.model || baseConfig.imageModel || baseConfig.model;
             const modelDefaults = defaultImageParamsForModel(baseConfig, selectedModel);
             const selectedProfile = modelCapabilityConfigFor(baseConfig, selectedModel).image;
-            if ((selectedProfile?.references.maxImages ?? 0) < 2) {
-                message.warning("当前所选图片模型不支持双图参考，请换用支持多图的图片模型");
+            const modelIssue = pairedReferenceIssue(1 + session.sources.length, selectedProfile?.references.maxImages ?? 0);
+            if (modelIssue) {
+                message.warning(modelIssue);
                 return;
             }
-            const requestedCount = Math.max(1, Math.min(currentGenerationBatchLimit(), Math.floor(Number(owner.metadata?.count)) || 1));
+            const requestedCount = Math.max(1, Math.min(15, currentGenerationBatchLimit(), Math.floor(Number(owner.metadata?.count)) || 1));
             const rawPrompt = transfer
-                ? `万物迁移：图1是目标底图，图2是来源图。请精准识别图2中的「${subject}」，将其自然无缝地迁移融合到图1中的合理位置（如人物穿戴、桌面摆放或场景主体位）。严格保留图1原有底图场景、人物身份、姿态与背景不变，完整还原图2该物件的款式、图案、材质、颜色和细节，自动匹配图1的透视比例、遮挡关系、光影色温与自然阴影。严禁复制图2的背景或其他无关物体，严禁添加任何文字或水印。`
+                ? `万物迁移：图 1 是唯一目标底图。${transferSourceInstructions(session.sources)}。把这些指定物件一起自然融入图 1，遵循各物件描述中的摆放要求；未指定位置时自然安置。保留目标底图的构图、人物身份、姿态和背景，以及各物件的形状、图案、材质与颜色。匹配底图的透视、比例、遮挡、光照和阴影。不引入来源图背景、无关人物或物件，不添加文字、水印。只生成一张包含全部指定物件的连贯成品。`
                 : "模特换装：图1是目标人物原图，图2是指定服装图。只将图1人物身上的对应服装完整替换为图2中的服装款式，严格保留图1人物的面部身份、发型、姿态、手部动作与原始背景，精准还原图2服装的版型、领口袖口结构、面料质感、花纹图案与颜色，自然处理肢体遮挡与衣物垂坠褶皱。严禁引入图2的人物或背景，严禁添加文字或水印。";
-            const targetBg = await detectTransparentBackgroundNode(payload.target);
+            const targetBg = await detectTransparentBackgroundNode(target);
             const bgPlan = resolvePairedBackgroundPreservation({
                 targetHasTransparentBackground: targetBg.transparent,
                 modelSupportsTransparent: Boolean(selectedProfile?.transparentBackground.supported),
@@ -1254,7 +1257,7 @@ export function useCanvasMediaTools({
             if (bgPlan.flattenTargetToWhite && targetBg.blob) {
                 const whiteDataUrl = await flattenTransparentBlobToWhiteDataUrl(targetBg.blob);
                 if (whiteDataUrl) {
-                    resolvedTargetRef = { id: payload.target.id, name: "target-white.png", type: "image/png", dataUrl: whiteDataUrl };
+                    resolvedTargetRef = { id: target.id, name: "target-white.png", type: "image/png", dataUrl: whiteDataUrl };
                 }
             }
             const preservedSettings = selectedProfile
@@ -1292,7 +1295,7 @@ export function useCanvasMediaTools({
             const styleExecution = resolveImageEditStyle(owner, bgPlan.prompt, generationConfig);
             if (!styleExecution) return;
             const { prompt: effectivePrompt, metadata: styleMetadata } = styleExecution;
-            const referenceImages = [resolvedTargetRef, sourceRef];
+            const referenceImages = pairedEditReferences(resolvedTargetRef, session);
             const generationMetadata = {
                 ...buildImageGenerationMetadata("edit", generationConfig, requestedCount, referenceImages),
                 ...(transfer ? { transferNodeId: owner.id } : { tryOnNodeId: owner.id }),
@@ -1304,7 +1307,7 @@ export function useCanvasMediaTools({
             const rootId = nanoid();
             const childIds = requestedCount > 1 ? Array.from({ length: requestedCount }, () => nanoid()) : [];
             const targetIds = requestedCount > 1 ? childIds : [rootId];
-            const imageSize = { width: payload.target.width, height: payload.target.height };
+            const imageSize = { width: target.width, height: target.height };
             const preferredPosition = { x: owner.position.x + owner.width + 96, y: owner.position.y };
             const rootPosition = findAvailableGenerationGroupPosition(nodesRef.current, preferredPosition, imageGenerationGroupSize(imageSize, imageSize, childIds.length));
             const now = new Date().toISOString();
@@ -1313,8 +1316,8 @@ export function useCanvasMediaTools({
                 type: CanvasNodeType.Image,
                 title: titleBase,
                 position: rootPosition,
-                width: payload.target.width,
-                height: payload.target.height,
+                width: target.width,
+                height: target.height,
                 metadata: {
                     ...canvasGenerationPromptMetadata(subject || titleBase, effectivePrompt),
                     status: NODE_STATUS_LOADING,
@@ -1333,8 +1336,8 @@ export function useCanvasMediaTools({
                 type: CanvasNodeType.Image,
                 title: `${titleBase} · ${index + 1}`,
                 position: imageGenerationChildPosition(rootNode.position, rootNode.width, imageSize, index),
-                width: payload.target.width,
-                height: payload.target.height,
+                width: target.width,
+                height: target.height,
                 metadata: {
                     ...canvasGenerationPromptMetadata(subject || titleBase, effectivePrompt),
                     status: NODE_STATUS_LOADING,
@@ -1368,27 +1371,11 @@ export function useCanvasMediaTools({
                                     referenceImages,
                                     signal: controller.signal,
                                     beforeTaskCreate: () => {
-                                        const liveById = new Map(nodesRef.current.map((item) => [item.id, item]));
-                                        const liveOwner = liveById.get(owner.id);
-                                        const liveTarget = liveById.get(payload.target.id);
-                                        const liveSource = liveById.get(payload.source.id);
-                                        const liveEdges = connectionsRef.current;
-                                        const stillWired = (sourceId: string) => liveEdges.some((edge) => edge.fromNodeId === sourceId && edge.toNodeId === owner.id);
-                                        if (
-                                            !liveOwner ||
-                                            !liveTarget ||
-                                            !liveSource ||
-                                            !stillWired(payload.target.id) ||
-                                            !stillWired(payload.source.id) ||
-                                            (liveTarget.metadata?.storageKey || liveTarget.metadata?.content) !== (payload.target.metadata?.storageKey || payload.target.metadata?.content) ||
-                                            (liveSource.metadata?.storageKey || liveSource.metadata?.content) !== (payload.source.metadata?.storageKey || payload.source.metadata?.content)
-                                        ) {
-                                            throw new Error("原图连线已变化，请确认已连接的原图后重试");
-                                        }
+                                        currentPairedEditInputs(session, nodesRef.current, connectionsRef.current);
                                     },
                                     metadata: {
                                         ...styleMetadata,
-                                        sourceNodeId: payload.target.id,
+                                        sourceNodeId: target.id,
                                         edit: "image-edit",
                                         pairedDirectWorkflow: transfer ? "object-transfer" : "model-try-on",
                                     },
