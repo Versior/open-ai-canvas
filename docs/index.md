@@ -13,6 +13,7 @@
 ## 设计沉淀
 
 - [画布 AI 节点：竞品调研与实施方案](plans/canvas-ai-node-product-plan.md)：左侧节点栏、严格局改、印花 PNG、详情页及模特和商品工具已分项实现并本地验证；逐项记录成品证据、真实渠道待验项，以及动作和设计源文件的可行性边界。
+- Nano Banana 3 原生分层生成、已有图片拆分、渠道开关与画布交互（调研方案）。 [Nano Banana 3 画布分层设计](design/nano-banana-3-layering.md)
 
 - [短剧拆镜与段间连续性调研](design/short-drama-shot-continuity-research.md)：对照制作台、同类产品和公开 Skill，区分同镜续拍、同场换镜与换场，附真实样片回查方法（调研建议，未实施）。
 

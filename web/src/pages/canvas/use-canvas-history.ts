@@ -46,6 +46,8 @@ type CanvasHistoryPatch = {
 };
 
 type UseCanvasHistoryOptions = EditorHistorySnapshot & {
+    onApplyNodeHistory?: (before: CanvasNodeData[], after: CanvasNodeData[]) => void;
+    onRetainNodeHistory?: (nodeIds: ReadonlySet<string>) => void;
     projectLoaded: boolean;
     restoreHistoryNodes: (nodes: CanvasNodeData[]) => CanvasNodeData[];
     setConnections: Dispatch<SetStateAction<CanvasConnection[]>>;
@@ -61,6 +63,8 @@ type UseCanvasHistoryOptions = EditorHistorySnapshot & {
 };
 
 export function useCanvasHistory({
+    onApplyNodeHistory,
+    onRetainNodeHistory,
     projectLoaded,
     nodes,
     connections,
@@ -103,20 +107,31 @@ export function useCanvasHistory({
         historyCommitTimerRef.current = null;
     }, []);
 
+    const retainNodeHistory = useCallback(() => {
+        if (!onRetainNodeHistory) return;
+        const nodeIds = new Set<string>();
+        for (const patch of [...historyRef.current.past, ...historyRef.current.future]) {
+            for (const change of patch.nodes?.changes || []) nodeIds.add(change.id);
+        }
+        onRetainNodeHistory(nodeIds);
+    }, [onRetainNodeHistory]);
+
     const resetHistory = useCallback(
         (snapshot: CanvasHistorySnapshot) => {
             clearCommitTimer();
             historyRef.current = { past: [], future: [] };
+            retainNodeHistory();
             lastHistoryRef.current = { ...snapshot, themeOverride: themeOverrideRef.current };
             historyPausedRef.current = false;
             setHistoryState({ canUndo: false, canRedo: false });
         },
-        [clearCommitTimer],
+        [clearCommitTimer, retainNodeHistory],
     );
 
     const applyHistorySnapshot = useCallback(
         (snapshot: EditorHistorySnapshot) => {
             clearCommitTimer();
+            onApplyNodeHistory?.(lastHistoryRef.current?.nodes || [], snapshot.nodes);
             const nodes = restoreHistoryNodes(snapshot.nodes);
             lastHistoryRef.current = { ...snapshot, nodes };
             setCanvasAppearance(snapshot.canvasAppearance);
@@ -131,7 +146,7 @@ export function useCanvasHistory({
             setContextMenu(null);
             setHistoryState({ canUndo: historyRef.current.past.length > 0, canRedo: historyRef.current.future.length > 0 });
         },
-        [clearCommitTimer, restoreHistoryNodes, setCanvasAppearance, setThemeOverride, setActiveChatId, setBackgroundMode, setChatSessions, setConnections, setContextMenu, setSelectedConnectionId, setSelectedNodeIds, setShowImageInfo],
+        [clearCommitTimer, onApplyNodeHistory, restoreHistoryNodes, setCanvasAppearance, setThemeOverride, setActiveChatId, setBackgroundMode, setChatSessions, setConnections, setContextMenu, setSelectedConnectionId, setSelectedNodeIds, setShowImageInfo],
     );
 
     const flushPendingHistory = useCallback(() => {
@@ -146,7 +161,8 @@ export function useCanvasHistory({
         if (!patch) return;
         historyRef.current.past = [...historyRef.current.past.slice(-49), patch];
         historyRef.current.future = [];
-    }, [clearCommitTimer, createHistorySnapshot]);
+        retainNodeHistory();
+    }, [clearCommitTimer, createHistorySnapshot, retainNodeHistory]);
 
     const undoCanvas = useCallback(() => {
         if (historyPausedRef.current) return;
@@ -184,6 +200,7 @@ export function useCanvasHistory({
             if (!patch) return;
             historyRef.current.past = [...historyRef.current.past.slice(-49), patch];
             historyRef.current.future = [];
+            retainNodeHistory();
             setHistoryState({ canUndo: true, canRedo: false });
         };
         // Node/connection insertions and removals are discrete commands. Never merge rapid structural edits
@@ -192,11 +209,34 @@ export function useCanvasHistory({
         else historyCommitTimerRef.current = setTimeout(record, 180);
 
         return clearCommitTimer;
-    }, [clearCommitTimer, createHistorySnapshot, projectLoaded]);
+    }, [clearCommitTimer, createHistorySnapshot, projectLoaded, retainNodeHistory]);
 
-    useEffect(() => clearCommitTimer, [clearCommitTimer]);
+    useEffect(
+        () => () => {
+            clearCommitTimer();
+            onRetainNodeHistory?.(new Set());
+        },
+        [clearCommitTimer, onRetainNodeHistory],
+    );
 
-    return { getHistoryCleanupContext, historyPausedRef, historyState, redoCanvas, resetHistory, undoCanvas };
+    const commitHistoryNow = useCallback(() => {
+        clearCommitTimer();
+        const current = createHistorySnapshot();
+        const last = lastHistoryRef.current;
+        if (!last) {
+            lastHistoryRef.current = current;
+            return;
+        }
+        const patch = createCanvasHistoryPatch(last, current);
+        lastHistoryRef.current = current;
+        if (!patch) return;
+        historyRef.current.past = [...historyRef.current.past.slice(-49), patch];
+        historyRef.current.future = [];
+        retainNodeHistory();
+        setHistoryState({ canUndo: true, canRedo: false });
+    }, [clearCommitTimer, createHistorySnapshot, retainNodeHistory]);
+
+    return { getHistoryCleanupContext, historyPausedRef, historyState, redoCanvas, resetHistory, undoCanvas, commitHistoryNow };
 }
 
 function snapshotsShareReferences(before: EditorHistorySnapshot, after: EditorHistorySnapshot) {

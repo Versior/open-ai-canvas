@@ -144,6 +144,9 @@ func (r *Repository) CreateTaskWithCreditReservation(task *model.Task, order *mo
 		if err := tx.Create(task).Error; err != nil {
 			return err
 		}
+		if err := repo.syncTaskResourceReferences(task, true); err != nil {
+			return err
+		}
 		if task.Operation == "cloud_agent" && task.ProjectID != "" {
 			repo.canvasChanged(task.UserID, task.ProjectID)
 		}
@@ -173,6 +176,9 @@ func (r *Repository) CreateTaskWithActiveLimit(task *model.Task, activeTaskLimit
 			return err
 		}
 		if err := tx.Create(task).Error; err != nil {
+			return err
+		}
+		if err := repo.syncTaskResourceReferences(task, true); err != nil {
 			return err
 		}
 		if task.Operation == "cloud_agent" && task.ProjectID != "" {
@@ -233,8 +239,10 @@ func (r *Repository) RetryTaskWithBilling(userID string, prepared *model.Task, o
 			"provider_request_id": "", "poll_stage": "", "next_poll_at": nil,
 			"provider_cancel_status": "", "provider_cancel_error": "", "provider_cancel_attempts": 0,
 			"provider_cancel_requested_at": nil, "provider_cancelled_at": nil, "provider_cancel_next_check_at": nil,
-			// Explicit retries advance beyond the legacy first-run range, even for direct tasks that start at zero.
-			"route_run":                 max(task.RouteRun, 1) + 1,
+			// attempts 只统计当前 route run 的领取次数；新 run 必须重新计数，
+			// 且 route_run 推进到至少第 2 轮，避免直接任务首次显式重试被旧任务保护拦截。
+			"attempts":  0,
+			"route_run": max(task.RouteRun, 1) + 1,
 			"logical_model_revision_id": prepared.LogicalModelRevisionID, "route_id": prepared.RouteID,
 			"channel_model_id": prepared.ChannelModelID, "input_json": prepared.InputJSON, "protocol_binding_json": prepared.ProtocolBindingJSON,
 			"model": prepared.Model, "provider": prepared.Provider,
@@ -254,6 +262,9 @@ func (r *Repository) RetryTaskWithBilling(userID string, prepared *model.Task, o
 		}
 		if updated.RowsAffected != 1 {
 			return ErrTaskNotRetryable
+		}
+		if err := New(tx).resyncTaskResourceReferences(taskID); err != nil {
+			return err
 		}
 		if err := tx.Delete(&model.TaskTextDelta{}, "user_id = ? AND task_id = ?", userID, taskID).Error; err != nil {
 			return err

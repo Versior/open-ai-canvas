@@ -104,7 +104,12 @@ export function pricingDimensions(values: PricingContext): PricingDimension[] {
     if (values.capability === "image") {
         const image = values.capabilityConfig?.image;
         if (!image) return dimensions;
-        add("operation", "生成方式", ["text_to_image", ...(image.references.maxImages > 0 ? ["image_to_image"] : [])]);
+        add("operation", "生成方式", [
+            "text_to_image",
+            ...(image.references.maxImages > 0 ? ["image_to_image"] : []),
+            ...(image.layeredGeneration?.supported ? ["layered_generation"] : []),
+            ...(image.layerDecomposition?.supported ? ["layer_decomposition"] : []),
+        ]);
         if (image.parameters) {
             const definitions = pricingImageParameters(values);
             for (const field of image.parameters) {

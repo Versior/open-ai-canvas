@@ -11,6 +11,7 @@ import { dispatchImageLayerRecovery, imageLayerOrder, type ImageLayerRecoveryAct
 import { batchRowReceipt } from "@/lib/canvas/canvas-batch-receipt";
 import { studioRetryRoute } from "@/lib/canvas/commerce-image-edits.mjs";
 import { isCanvasGenerationDurableAckError } from "@/services/canvas-generation-consumer";
+import { layeredGenerationCapability, layerDecompositionConfig, parseLayeredGenerationMetadata, supportsLayerDecomposition } from "@/lib/canvas/canvas-image-layers";
 import { producedModelCandidateForGeneration } from "@/lib/canvas/produced-model";
 import type { CanvasNodeGenerationMode } from "@/components/canvas/canvas-node-prompt-panel";
 import { buildEmotionImageArtifacts, emotionGenerationSizeFor, emotionProviderMask, normalizeEmotionPromptForProvider, resolveEmotionEditPlan, supportsEmotionEdit } from "@/lib/canvas/canvas-emotion";
@@ -264,6 +265,23 @@ export function useCanvasGenerationRetry({
                           count: "1",
                       }
                     : { ...sourceGenerationConfig, count: "1" };
+            if (node.metadata?.layerDecomposition) generationConfig = layerDecompositionConfig(generationConfig, generationConfig.model);
+            if (node.metadata?.layerDecomposition && !supportsLayerDecomposition(generationConfig, generationConfig.model)) {
+                message.error(translate("canvasPage.retry.layerProtocolMissing"));
+                return;
+            }
+            const retryLayeredGeneration = (() => {
+                if (!node.metadata?.layeredGeneration?.enabled) return undefined;
+                try {
+                    const parsed = parseLayeredGenerationMetadata(node.metadata.layeredGeneration, layeredGenerationCapability(generationConfig, generationConfig.model));
+                    if (!parsed) return undefined;
+                    return { enabled: true as const, ...parsed };
+                } catch (error) {
+                    message.error(error instanceof Error ? error.message : "当前模型未启用分层生成，无法重试");
+                    return null;
+                }
+            })();
+            if (retryLayeredGeneration === null) return;
             if (!isAiConfigReady(generationConfig, generationConfig.model)) {
                 navigateToSettings({ continueCreation: true });
                 return;
@@ -596,6 +614,8 @@ export function useCanvasGenerationRetry({
                     metadata: {
                         retry: true,
                         sourceNodeId: sourceNode.id,
+                        layerDecomposition: Boolean(node.metadata?.layerDecomposition),
+                        ...(retryLayeredGeneration ? { layeredGeneration: retryLayeredGeneration } : {}),
                         resolvedCharacterVersions: context?.resolvedCharacterVersions || [],
                         promptTemplateOperation: node.metadata?.promptTemplateOperation,
                         promptTemplateVariables: node.metadata?.promptTemplateVariables,

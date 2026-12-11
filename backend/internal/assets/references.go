@@ -186,7 +186,7 @@ func isBareResourceIDField(field string) bool {
 
 func isResourceLocatorField(field string) bool {
 	switch field {
-	case "storageKey", "refs", "content", "previewContent", "drawingPreviewStorageKey", "drawingPreviewUrl", "url", "dataUrl", "coverUrl", "imageUrl", "videoUrl", "audioUrl", "referenceUrl", "referenceUrls", "artifactRef", "providerArtifactRef":
+	case "storageKey", "refs", "content", "previewContent", "drawingPreviewStorageKey", "drawingPreviewUrl", "url", "dataUrl", "dataURL", "coverUrl", "imageUrl", "videoUrl", "audioUrl", "referenceUrl", "referenceUrls", "artifactRef", "providerArtifactRef", "src", "coverStorageKey", "voiceSampleStorageKey", "previewStorageKey", "characterCoverUrl", "characterVoiceSampleUrl":
 		return true
 	default:
 		return false

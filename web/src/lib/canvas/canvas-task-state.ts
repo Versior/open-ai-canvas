@@ -9,7 +9,21 @@ import { isMissingVideoResult } from "@/lib/creation-message-recovery";
 export function generationTaskInput(task: Pick<GenerationTask, "inputJson">) {
     if (!task.inputJson) return null;
     try {
-        return JSON.parse(task.inputJson) as { mode?: CanvasGenerationMode; metadata?: { nodeId?: string; sourceNodeId?: string; domainProjectId?: string; layerDecomposition?: boolean; edit?: string; studioTool?: string }; prompt?: string };
+        return JSON.parse(task.inputJson) as {
+            mode?: CanvasGenerationMode;
+            operation?: string;
+            layering?: { layerCount?: number; layerDescriptions?: string[] };
+            metadata?: {
+                nodeId?: string;
+                sourceNodeId?: string;
+                domainProjectId?: string;
+                layerDecomposition?: boolean;
+                layeredGeneration?: { enabled?: boolean; layerCount?: number; layerDescriptions?: string[] };
+                edit?: string;
+                studioTool?: string;
+            };
+            prompt?: string;
+        };
     } catch {
         return null;
     }

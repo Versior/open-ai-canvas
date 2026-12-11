@@ -69,7 +69,20 @@ type Task struct {
 	CreatedAtEpoch    int64      `json:"-" gorm:"index:idx_tasks_created_epoch"`
 	UpdatedAt         time.Time  `json:"updatedAt"`
 
-	RetryInPlaceSupported bool `json:"retryInPlaceSupported,omitempty" gorm:"-"`
+	RetryInPlaceSupported     bool                    `json:"retryInPlaceSupported,omitempty" gorm:"-"`
+	ResourceReferencesIndexed bool                    `json:"-" gorm:"<-:create;not null;default:false"`
+	ResourceReferences        []TaskResourceReference `json:"-" gorm:"foreignKey:TaskID;constraint:OnDelete:CASCADE"`
+}
+
+const (
+	TaskResourceInput  = "input"
+	TaskResourceResult = "result"
+)
+
+type TaskResourceReference struct {
+	TaskID     string `gorm:"primaryKey;size:36;index:idx_task_resource_lookup,priority:2"`
+	ResourceID string `gorm:"primaryKey;size:36;index:idx_task_resource_lookup,priority:1"`
+	Role       string `gorm:"primaryKey;size:8"`
 }
 
 func (t *Task) BeforeCreate(tx *gorm.DB) error {

@@ -69,7 +69,7 @@ FROM node:22.19-alpine
 
 # ffmpeg/ffprobe：短剧抽取剧情段视频最后一帧、时间线合成成片、视频播放转码、视频复刻切镜，以及校验链接导入下载的视频。
 # 链接导入改走后台配置的第三方解析接口，镜像不再带 yt-dlp。
-RUN apk add --no-cache ca-certificates tzdata wget ffmpeg \
+RUN apk add --no-cache ca-certificates tzdata wget ffmpeg postgresql17-client \
 	&& ffprobe -version \
     && addgroup -S app \
     && adduser -S app -G app

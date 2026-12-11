@@ -63,7 +63,11 @@ const { canvasThemes } = await import("@/lib/canvas-theme");
 const theme = canvasThemes.light;
 const initialDock = { ...useGlobalAgentStore.getState().dock };
 const noop = () => {};
-const canvas = { canvasId: "sidebar-canvas", nodeCount: 1, selectedNodeIds: [], references: [] };
+const canvas = { canvasId: "sidebar-canvas", hasCloudRevision: true, nodeCount: 1, selectedNodeIds: [], references: [] };
+const preset: SkillPreset = { presetId: "story", name: "短片起步组合", scene: "film", skillIds: ["story-skill"], rationale: "先梳理短片结构", source: "test", evidence: "fixture", upgrade: "" };
+const presetBuckets = [{ key: "film", label: "影视创作", presets: [preset], skills: [] }];
+const curationState = { curation: null, error: "", retry: noop };
+const installedIds = new Set<string>();
 const reference: CanvasResourceReference = { id: "video-123", nodeId: "video-123", kind: "video", label: "片头镜头", title: "片头镜头", sourceType: "video", active: true };
 const mutation: CloudAgentChatMessage = {
     id: "mutation-1",

@@ -490,9 +490,12 @@ export function shouldRecoverCanvasImageOutputs(node: CanvasNodeData, nodes = [n
 
 async function buildGenerationTaskNodeResults(node: CanvasNodeData, task: GenerationTask, nodes: CanvasNodeData[], keys?: Map<number, string>) {
     const tool = canvasResultTool(node, task);
-    if (!requiresTransparentPng(tool) && generationTaskInput(task)?.metadata?.layerDecomposition) return buildImageLayerTaskResult(node, task, nodes);
-    const resultNode = await buildGenerationTaskNodeResult(node, task, nodes, 0, keys?.get(0), tool);
+    const taskInput = generationTaskInput(task);
     const images = generationTaskMode(task) === "image" ? parseBackendGenerationResult(task).images || [] : [];
+    // 任务入参是首选口径；节点兜底只接受真实多图结果，旧任务或重试丢参时不会把单图误当图层组。
+    const layered = Boolean(taskInput?.operation === "layered_generation" || taskInput?.layering?.layerCount || taskInput?.metadata?.layeredGeneration?.enabled || (node.metadata?.layeredGeneration?.enabled && images.length > 1));
+    if (!requiresTransparentPng(tool) && (taskInput?.metadata?.layerDecomposition || layered)) return buildImageLayerTaskResult(node, task, nodes);
+    const resultNode = await buildGenerationTaskNodeResult(node, task, nodes, 0, keys?.get(0), tool);
     if (images.length <= 1) return { node: resultNode, additionalNodes: [] as CanvasNodeData[] };
     const children: CanvasNodeData[] = [];
     for (let index = 0; index < images.length; index += 1) {
@@ -549,6 +552,8 @@ async function buildGenerationTaskNodeResults(node: CanvasNodeData, task: Genera
 
 export async function buildImageLayerTaskResult(node: CanvasNodeData, task: GenerationTask, nodes: CanvasNodeData[]) {
     const images = parseBackendGenerationResult(task).images || [];
+    const taskInput = generationTaskInput(task);
+    const layerDescriptions = taskInput?.layering?.layerDescriptions || taskInput?.metadata?.layeredGeneration?.layerDescriptions || node.metadata?.layeredGeneration?.layerDescriptions || [];
     if (node.metadata?.taskId === task.id && node.metadata.content && node.metadata.imageLayerGroup && node.metadata.generationOutputCount === images.length)
         return {
             node: node.metadata.status === "success" ? node : { ...node, metadata: { ...node.metadata, ...completedTaskMetadata(task), status: "success" as const } },
@@ -606,7 +611,7 @@ export async function buildImageLayerTaskResult(node: CanvasNodeData, task: Gene
         children.push({
             id,
             type: CanvasNodeType.Image,
-            title: decoded.layers[index].transparent ? `图层 ${index + 1}` : "底图",
+            title: layerDescriptions[index]?.trim() || (decoded.layers[index].transparent ? `图层 ${index + 1}` : "底图"),
             ...size,
             position: (() => {
                 const position = imageGenerationChildPosition(node.position, size.width, size, index);
