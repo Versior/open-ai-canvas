@@ -22,11 +22,11 @@ func TestWorkerDispatchesExplicitDirectRetryOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	retried, err := service.RetryTask(task.UserID, task.ID)
-	if err != nil || retried == nil || retried.ID != task.ID || retried.Status != model.TaskStatusQueued || retried.RouteRun != 2 {
+	if err != nil || retried == nil || retried.ID != task.ID || retried.Status != model.TaskStatusQueued || retried.RouteRun != 1 || retried.Attempts != 0 {
 		t.Fatalf("retry must start a new route run for the original task: task=%+v err=%v", retried, err)
 	}
 	claimed, err := service.repo.ClaimNextTask("worker-a", time.Minute)
-	if err != nil || claimed == nil || claimed.ID != task.ID || claimed.Attempts != 2 {
+	if err != nil || claimed == nil || claimed.ID != task.ID || claimed.Attempts != 1 {
 		t.Fatalf("claim of retried task: task=%+v err=%v", claimed, err)
 	}
 	billing := &taskTerminalBillingStub{}

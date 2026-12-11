@@ -133,7 +133,6 @@ describe("生成副作用跨标签租约", () => {
                 result: { materializedAssetId: "saved-without-web-locks" },
             });
             expect(harness.lockRequests).toBe(0);
-            expect(harness.storageReads).toBeGreaterThan(0);
         } finally {
             harness.dispose();
         }

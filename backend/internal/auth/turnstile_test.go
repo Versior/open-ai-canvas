@@ -359,7 +359,7 @@ func TestWechatCompletionRequiresCaptchaWithoutConsumingPendingRegistration(t *t
 	svc.SetGeetestHTTPClient(&http.Client{Transport: turnstileRoundTripper(func(*http.Request) (*http.Response, error) {
 		return captchaResponse(`{"result":"success"}`), nil
 	})})
-	result, err := svc.CompleteWechatRegistration(pending.RegistrationToken, RegisterRequest{AcceptedTerms: true, CaptchaProof: geetestTestProof()})
+	result, err := svc.CompleteWechatRegistration(pending.RegistrationToken, RegisterRequest{QQ: "12345678", AcceptedTerms: true, CaptchaProof: geetestTestProof()})
 	if err != nil || result.Session == "" {
 		t.Fatalf("validated completion failed: result=%+v err=%v", result, err)
 	}
@@ -404,7 +404,7 @@ func TestCaptchaFirstAdminRegistrationAndPasswordLogin(t *testing.T) {
 		return captchaResponse(`{"result":"success"}`), nil
 	})})
 	proof := geetestTestProof()
-	created, err := svc.Register(RegisterRequest{Username: "creator", Password: "strong-password", AcceptedTerms: true, CaptchaProof: proof})
+	created, err := svc.Register(RegisterRequest{Username: "creator", Password: "strong-password", QQ: "12345678", AcceptedTerms: true, CaptchaProof: proof})
 	if err != nil || created.User.Role != model.UserRoleAdmin || created.Session == "" {
 		t.Fatalf("first admin registration failed: result=%+v err=%v", created, err)
 	}

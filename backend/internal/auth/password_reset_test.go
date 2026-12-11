@@ -404,7 +404,7 @@ func TestSMSRegistrationLoginAndRebinding(t *testing.T) {
 		return VerificationConfirm{Ticket: ticket.Ticket, SMSCode: sender.code}
 	}
 	reg := code("register", firstPhone, nil)
-	created, err := s.Register(RegisterRequest{Username: "sms-user", Password: "phone-password", AcceptedTerms: true, Phone: firstPhone, Ticket: reg.Ticket, SMSCode: reg.SMSCode})
+	created, err := s.Register(RegisterRequest{Username: "sms-user", Password: "phone-password", QQ: "12345678", AcceptedTerms: true, Phone: firstPhone, Ticket: reg.Ticket, SMSCode: reg.SMSCode})
 	if err != nil {
 		t.Fatal(err)
 	}
