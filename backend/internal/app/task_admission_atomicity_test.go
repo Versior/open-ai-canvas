@@ -17,7 +17,7 @@ func newTaskAdmissionAtomicityTestService(t *testing.T) (*Service, *gorm.DB) {
 	db := newSQLiteTestDB(t)
 	if err := db.AutoMigrate(
 		&model.SystemSetting{}, &model.Project{}, &model.CanvasProject{}, &model.EcommerceProject{},
-		&model.Asset{}, &model.Task{}, &model.TaskLog{}, &model.Result{},
+		&model.Asset{}, &model.Task{}, &model.TaskResourceReference{}, &model.TaskLog{}, &model.Result{},
 		&model.TaskTextDelta{}, &model.ApiCallLog{}, &model.RouteAttempt{}, &model.CloudAgentResourceLease{},
 		&model.BillingOrder{}, &model.CreditAccount{}, &model.CreditLedgerEntry{},
 		&model.ModelChannel{}, &model.ChannelModel{}, &model.ChannelModelPriceTier{},

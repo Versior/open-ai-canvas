@@ -769,9 +769,10 @@ export function studioMaterialLighting(product: Pick<StudioProduct, "dossier" | 
     const facts = (product.dossier?.facts || []).filter((fact) => ["material", "appearance", "structure"].includes(fact.group) && studioFactUsable(fact)).map((fact) => `${fact.label}${fact.value}`);
     const text = [product.brief.productType, product.dossier?.category, product.dossier?.name, ...facts].filter(Boolean).join(" ");
     const skipBubbleTexture = isStudioMedicalProduct(product) || isStudioSupplementProduct(product) || isStudioSolidBeautyProduct(product);
-    return STUDIO_MATERIAL_LIGHTING.filter((item) => item.pattern.test(text) && !(skipBubbleTexture && item.text.includes("细小气泡")))
+    const hasExplicitGel = /凝胶|啫喱/.test(text);
+    return STUDIO_MATERIAL_LIGHTING.filter((item) => item.pattern.test(text) && !(skipBubbleTexture && item.text.includes("细小气泡") && !hasExplicitGel))
         .slice(0, 2)
-        .map((item) => item.text);
+        .map((item) => (skipBubbleTexture && item.text.includes("细小气泡") ? "质地要看得见光泽和通透感：侧逆光让膏体或凝胶发亮，保留柔和干净高光。" : item.text));
 }
 
 export function studioImageTextContext(product: Pick<StudioProduct, "platform" | "brief">, shot: StudioShot, kind?: StudioPlanKind | "single") {

@@ -23,12 +23,13 @@ test("模特换装只收两张不同的已保存图片，不把角色卡或预�
 });
 
 test("本次授权冻结两张原件和图序；编辑期间换版、断线、换角色或锁定工具均阻断", async () => {
-    const { freezePairedEditInputs, currentPairedEditInputs, pairedSourceReference } = await import("@/lib/canvas/paired-region-edit");
+    const { freezePairedEditInputs, currentPairedEditInputs, pairedEditReferences } = await import("@/lib/canvas/paired-region-edit");
     expect(() => freezePairedEditInputs(CanvasNodeType.ModelTryOn, tool, [garment, person], false)).toThrow(/使用权/);
     const session = freezePairedEditInputs(CanvasNodeType.ModelTryOn, tool, [garment, person], true);
     const nodes = [tool, garment, person];
-    expect(currentPairedEditInputs(session, nodes, edges)).toEqual({ target: person, source: garment });
-    expect(pairedSourceReference(session)).toEqual({ id: garment.id, name: "garment", type: "image/png", storageKey: "resource:sku", dataUrl: "" });
+    expect(currentPairedEditInputs(session, nodes, edges)).toEqual({ target: person });
+    const targetRef = { id: person.id, name: "person", type: "image/png", storageKey: "resource:portrait", dataUrl: "" };
+    expect(pairedEditReferences(targetRef, session)).toEqual([targetRef, { id: garment.id, name: "garment", type: "image/png", storageKey: "resource:sku", dataUrl: "" }]);
     for (const original of [person, garment])
         expect(() =>
             currentPairedEditInputs(

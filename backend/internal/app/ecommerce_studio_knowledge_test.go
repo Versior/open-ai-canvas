@@ -151,7 +151,7 @@ func TestStudioCatalogBootstrapsSharedDesignMethods(t *testing.T) {
 	if err := db.Where("knowledge_domain = ?", "KB20").Find(&entries).Error; err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 81 {
+	if len(entries) != 83 {
 		t.Fatalf("expected original methods plus 24 layouts, 18 compositions and 10 platform guides, got %d", len(entries))
 	}
 	var platform model.EcommerceKnowledgeEntry
@@ -165,7 +165,7 @@ func TestStudioCatalogBootstrapsSharedDesignMethods(t *testing.T) {
 		t.Fatal(err)
 	}
 	var count int64
-	if err := db.Model(&model.EcommerceKnowledgeEntry{}).Where("knowledge_domain = ?", "KB20").Count(&count).Error; err != nil || count != 81 {
+	if err := db.Model(&model.EcommerceKnowledgeEntry{}).Where("knowledge_domain = ?", "KB20").Count(&count).Error; err != nil || count != 83 {
 		t.Fatal("repeated bootstrap duplicated shared design methods")
 	}
 }

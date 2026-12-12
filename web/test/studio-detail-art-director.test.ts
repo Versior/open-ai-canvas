@@ -41,12 +41,12 @@ function makeShot(overrides: Partial<StudioShot>): StudioShot {
 
 test("全品类自动匹配商品同色系品牌色板，且提示极简无 PPT 框线束缚", () => {
     const cases: { name: string; type: string; family: StudioCategoryFamily; color: string; paletteHint: string; fxHint: string }[] = [
-        { name: "薄荷绿吹风机", type: "吹风机", family: "electronics", color: "浅薄荷绿", paletteHint: "雾青白", fxHint: "气流光影" },
-        { name: "樱花粉精华液", type: "精华液", family: "beauty", color: "柔雾樱花粉", paletteHint: "柔雾奶白", fxHint: "水波光斑" },
-        { name: "雾蓝机械键盘", type: "机械键盘", family: "electronics", color: "冰川雾蓝", paletteHint: "冰川冷白", fxHint: "边缘轮廓光" },
-        { name: "琥珀棕实木餐椅", type: "餐椅", family: "home", color: "焦糖棕", paletteHint: "暖玉奶白", fxHint: "雕塑感锐利侧光" },
-        { name: "象牙白亚麻衬衫", type: "衬衫", family: "apparel", color: "象牙白", paletteHint: "玉石白", fxHint: "建筑斜射光影" },
-        { name: "深红车厘子礼盒", type: "水果", family: "food", color: "深酒红", paletteHint: "暖玉奶白", fxHint: "食欲高光" },
+        { name: "薄荷绿吹风机", type: "吹风机", family: "electronics", color: "浅薄荷绿", paletteHint: "雾青白", fxHint: "边缘轮廓光" },
+        { name: "樱花粉精华液", type: "精华液", family: "beauty", color: "柔雾樱花粉", paletteHint: "柔雾奶白", fxHint: "水光光泽" },
+        { name: "雾蓝机械键盘", type: "机械键盘", family: "electronics", color: "冰川雾蓝", paletteHint: "冰川冷白", fxHint: "边缘高光" },
+        { name: "琥珀棕实木餐椅", type: "餐椅", family: "home", color: "焦糖棕", paletteHint: "暖玉奶白", fxHint: "柔和侧光" },
+        { name: "象牙白亚麻衬衫", type: "衬衫", family: "apparel", color: "象牙白", paletteHint: "玉石白", fxHint: "斜射光影" },
+        { name: "深红车厘子礼盒", type: "水果", family: "food", color: "深酒红", paletteHint: "暖玉奶白", fxHint: "自然光影" },
     ];
 
     for (const item of cases) {
@@ -95,9 +95,9 @@ test("跨品类（跑鞋/家电/美妆/食品）：不混入单手轻持、服�
         inputSignature: "sig",
     };
 
-    // 主色识别不被包装盒颜色污染
+    // 主色识别不被包装盒颜色污染，深色鞋身使用高反差浅银灰/极净冷白背景不糊黑底
     const heroCue = studioScreenArtCue(shoe, { role: "detail-hero", screenIndex: 1, screenCount: 8 });
-    expect(heroCue.palette).toContain("曜石钛灰");
+    expect(heroCue.palette).toContain("极净冷白与浅银灰");
     expect(heroCue.palette).not.toContain("雾青白");
 
     // 第 6 屏对比场景绝不注入「单手轻持」，输出清晰对比导演指令
