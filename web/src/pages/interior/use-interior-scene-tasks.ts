@@ -5,6 +5,7 @@ import { applySceneLocalEdit } from "@/lib/interior/scene-local-edit";
 import { buildSceneSpecPrompt, normalizeSceneMeta, specDimensionCheck, type InteriorSceneV2, type SceneSpec } from "@/lib/interior/scene-spec";
 import { applyDrawingFinishes, checkSceneCompletion } from "@/lib/interior/scene-validation";
 import { parseBackendGenerationResult } from "@/services/api/generation-task";
+import { ApiError } from "@/services/api/request";
 import { isGenerationTaskTerminalError, waitForGenerationTask } from "@/services/api/task-center";
 import type { InteriorCatalog, InteriorProject, InteriorProjectDocument, InteriorSceneItem } from "@/services/api/interior";
 import type { AiConfig } from "@/stores/use-config-store";
@@ -25,6 +26,21 @@ function errorText(error: unknown, fallback: string) {
 
 /** 查询中断（网络、超时）和任务本身失败分开：前者让用户点「重新查询」，后者直接记失败。 */
 class SceneStalledError extends Error {}
+
+function isTransientSceneIOError(error: unknown) {
+    if (error instanceof DOMException && error.name === "AbortError") return false;
+    if (error instanceof ApiError) return Boolean(error.retryable) || error.status === undefined || error.status >= 500 || error.status === 408 || error.status === 429;
+    return error instanceof TypeError;
+}
+
+async function runSceneIO<T>(action: () => Promise<T>, fallback: string): Promise<T> {
+    try {
+        return await action();
+    } catch (error) {
+        if (isTransientSceneIOError(error)) throw new SceneStalledError(`${errorText(error, fallback)}，可点击重新查询继续`);
+        throw error;
+    }
+}
 
 /**
  * 等任务完成并取回文字。onText 收到的是到目前为止的完整文字：优先走文本事件流；
@@ -115,6 +131,9 @@ export function useInteriorSceneTasks(project: InteriorProject | null, update: U
 
     useEffect(() => {
         const active = running.current;
+        setStalled({});
+        setLive({});
+        buffer.current = {};
         return () => {
             for (const controller of active.values()) controller.abort();
             active.clear();
@@ -211,9 +230,12 @@ export function useInteriorSceneTasks(project: InteriorProject | null, update: U
             const { id: _id, createdAt: _createdAt, ...changed } = next;
             return { ...changed, status: "review", notice: "图纸结构已读出，请对照原图确认尺寸、层高和空间后继续建模" };
         }
-        const { knowledge, refs } = await fetchSceneKnowledge(sceneKnowledgeQuery(next));
+        const { knowledge, refs } = await runSceneIO(() => fetchSceneKnowledge(sceneKnowledgeQuery(next)), "知识库读取中断");
         if (signal.aborted) throw new DOMException("已离开", "AbortError");
-        const task = await submitSceneTask(configRef.current, item.model, buildSceneSpecPrompt({ ...scenePromptInput(next, knowledge), ...catalogKeys(catalog) }), "spec", item.reference, { projectId, sceneId: item.id, sourceTaskId: item.taskId }, signal);
+        const task = await runSceneIO(
+            () => submitSceneTask(configRef.current, item.model, buildSceneSpecPrompt({ ...scenePromptInput(next, knowledge), ...catalogKeys(catalog) }), "spec", item.reference, { projectId, sceneId: item.id, sourceTaskId: item.taskId }, signal),
+            "建模提交中断",
+        );
         window.dispatchEvent(new CustomEvent("wallet:updated"));
         const { id: _id, createdAt: _createdAt, status: _status, ...changed } = next;
         return { ...changed, stage: "spec", taskId: task.id, knowledge: refs };
@@ -253,7 +275,7 @@ export function useInteriorSceneTasks(project: InteriorProject | null, update: U
         }
         if (!spec) throw new Error("没有可保存的建模方案");
         const scene: InteriorSceneV2 = { version: 2, title: spec.title, summary: spec.summary, spec };
-        const sceneFile = await saveSceneFile(scene);
+        const sceneFile = await runSceneIO(() => saveSceneFile(scene), "模型文件保存中断");
         const room = item.roomKey ? undefined : catalog.rooms.find((entry) => entry.key === meta.roomKey);
         const style = item.styleKey ? undefined : catalog.styles.find((entry) => entry.key === meta.styleKey);
         return {
@@ -276,10 +298,10 @@ export function useInteriorSceneTasks(project: InteriorProject | null, update: U
     async function runEdit(item: InteriorSceneItem, scenes: InteriorSceneItem[], signal: AbortSignal, onText: (text: string) => void): Promise<Partial<InteriorSceneItem>> {
         const parent = scenes.find((scene) => scene.id === item.parentId);
         if (!parent?.sceneFile) throw new Error("要修改的那一版已经删掉了");
-        const [text, base] = await Promise.all([taskText(item.taskId!, signal, onText), loadSceneFile(parent.sceneFile.resourceId)]);
+        const [text, base] = await Promise.all([taskText(item.taskId!, signal, onText), runSceneIO(() => loadSceneFile(parent.sceneFile!.resourceId), "读取原模型中断")]);
         if (item.editTarget) {
             const scene = applySceneLocalEdit(base, item.editTarget, parseSceneJson(text).value);
-            const sceneFile = await saveSceneFile(scene);
+            const sceneFile = await runSceneIO(() => saveSceneFile(scene), "修改结果保存中断");
             return { status: "succeeded", sceneFile, title: scene.title, summary: scene.summary, stats: sceneStats(scene), error: undefined };
         }
         if (base.version === 2) {
@@ -287,12 +309,12 @@ export function useInteriorSceneTasks(project: InteriorProject | null, update: U
             const { spec, issues } = checkSceneCompletion(parsed.value, base.spec.scope, { truncated: parsed.truncated });
             if (issues.length) throw new Error(`修改未通过检查，原模型保留：${issues.slice(0, 5).join("；")}`);
             const scene: InteriorSceneV2 = { version: 2, title: spec.title, summary: spec.summary, spec };
-            const sceneFile = await saveSceneFile(scene);
+            const sceneFile = await runSceneIO(() => saveSceneFile(scene), "修改结果保存中断");
             const notice = specDimensionCheck(spec);
             return { status: "succeeded", sceneFile, title: spec.title, summary: spec.summary, stats: sceneStats(scene), error: undefined, ...(notice ? { notice } : {}) };
         }
         const { scene, dropped } = applyScenePatch(base, parseSceneJson(text).value);
-        const sceneFile = await saveSceneFile(scene);
+        const sceneFile = await runSceneIO(() => saveSceneFile(scene), "修改结果保存中断");
         return { status: "succeeded", sceneFile, title: scene.title, summary: scene.summary, objectCount: scene.objects.length, error: undefined, ...(dropped ? { dropped } : {}) };
     }
 

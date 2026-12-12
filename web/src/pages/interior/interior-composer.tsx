@@ -7,6 +7,7 @@ import { SegmentedControl } from "@/components/ui/base/segmented-control";
 import { cn } from "@/lib/utils";
 import { uploadResourceFile } from "@/services/api/resources";
 import type { InteriorCatalog, InteriorImageRef, InteriorMode, InteriorPreset, InteriorSurface } from "@/services/api/interior";
+import { modelRequestOptions, type ModelRequirements } from "@/lib/model-selection";
 import type { AiConfig } from "@/stores/use-config-store";
 import { interiorImageUrl, interiorModelPermitted, interiorModelRef } from "./interior-models";
 import { useInteriorEstimate } from "./use-interior-estimate";
@@ -513,6 +514,14 @@ export function InteriorComposer({ catalog, config, surface, draft, busy, error,
                                 value={draft.modelValue}
                                 onChange={(modelValue) => onChange({ modelValue })}
                                 capability="image"
+                                requirements={
+                                    {
+                                        capability: "image",
+                                        input: { textCount: 1, imageCount: Math.max(1, 1 + draft.references.filter((item) => item.resourceId).length), videoCount: 0, audioCount: 0, characterCount: 0 },
+                                        options: modelRequestOptions(config, "image"),
+                                    } satisfies ModelRequirements
+                                }
+                                disabled={busy}
                                 variant="creation"
                                 fullWidth
                                 className="creation-model-picker itd-model-picker"
@@ -526,6 +535,11 @@ export function InteriorComposer({ catalog, config, surface, draft, busy, error,
                 ) : null}
             </div>
             <footer className="itd-composer-foot">
+                {mode ? (
+                    <p className="itd-muted-note">
+                        {[mode.name, mode.requiresStyle ? `已选 ${draft.styleKeys.length} 个风格` : "", `${total} 张`].filter(Boolean).join(" · ")}
+                    </p>
+                ) : null}
                 {estimate ? (
                     <p className="itd-muted-note" role="status">
                         {estimate}

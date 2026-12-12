@@ -37,6 +37,10 @@ func RegisterInteriorRoutes(r *gin.RouterGroup, svc *service.Service) {
 		policy, available := loadRuntimePolicy(c, svc)
 		return available && enforceRateLimit(c, "interior-write:"+actor.ID, policy.Request.CanvasWritePerMinute, time.Minute)
 	}
+	estimateLimited := func(c *gin.Context, actor *model.User) bool {
+		policy, available := loadRuntimePolicy(c, svc)
+		return available && enforceRateLimit(c, "interior-estimate:"+actor.ID, policy.Request.CanvasWritePerMinute, time.Minute)
+	}
 
 	r.GET("/interior/knowledge", func(c *gin.Context) {
 		actor, allowed := user(c)
@@ -86,7 +90,7 @@ func RegisterInteriorRoutes(r *gin.RouterGroup, svc *service.Service) {
 			fail(c, http.StatusBadRequest, err)
 			return
 		}
-		if !writeLimited(c, actor) {
+		if !estimateLimited(c, actor) {
 			return
 		}
 		value, err := svc.EstimateInterior(actor, req)
@@ -105,6 +109,10 @@ func RegisterInteriorRoutes(r *gin.RouterGroup, svc *service.Service) {
 		var req service.InteriorGenerateInput
 		if err := decodeInteriorJSON(c, &req); err != nil {
 			fail(c, http.StatusBadRequest, err)
+			return
+		}
+		if req.ModeID == "" {
+			fail(c, http.StatusBadRequest, errors.New("请先选择出图方式"))
 			return
 		}
 		policy, available := loadRuntimePolicy(c, svc)

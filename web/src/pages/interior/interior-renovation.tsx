@@ -1,6 +1,6 @@
 import { App, Button, Input, InputNumber, Select } from "antd";
 import { Download, ImagePlus, Layers, LoaderCircle, Sparkles, X } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { DEFAULT_RENOVATION, RENOVATION_OPTIONS, planStoneLayout, renovationProblem, stoneLayoutSvg, type RenovationSpec } from "@/lib/interior/renovation";
 import { getResourceBlob, resourceFileUrl, resourceStorageKey } from "@/services/api/resources";
 import { createZip } from "@/lib/zip";
@@ -12,8 +12,16 @@ export function InteriorRenovation({ value, disabled, onChange, onCreate, onRend
     const { message } = App.useApp();
     const [uploading, setUploading] = useState(false);
     const fileInputRef = useRef<HTMLInputElement>(null);
-    const spec = value || DEFAULT_RENOVATION;
-    const patch = (change: Partial<RenovationSpec>) => onChange({ ...spec, ...change });
+    const [draftSpec, setDraftSpec] = useState<RenovationSpec>(value || DEFAULT_RENOVATION);
+    useEffect(() => {
+        if (value) setDraftSpec(value);
+    }, [value]);
+    const spec = draftSpec;
+    const patch = (change: Partial<RenovationSpec>) => {
+        const next = { ...spec, ...change };
+        setDraftSpec(next);
+        if (!renovationProblem(next)) onChange(next);
+    };
     const layout = useMemo(() => {
         try {
             return { result: planStoneLayout(spec), error: "" };
@@ -151,7 +159,7 @@ export function InteriorRenovation({ value, disabled, onChange, onCreate, onRend
                     <p>实时计算对纹排板、含损耗采购面积与预估造价，完成后可直接带入效果图上墙渲染。</p>
                 </div>
                 <div className="itd-renovation-actions">
-                    <Button icon={<Download className="size-4" />} onClick={() => void download()}>
+                    <Button icon={<Download className="size-4" />} disabled={disabled || uploading || Boolean(layout.error)} onClick={() => void download()}>
                         导出排板与预算
                     </Button>
                     <Button type="primary" icon={<Sparkles className="size-4" />} disabled={disabled || uploading || Boolean(renovationProblem(spec))} onClick={() => onRender(spec)}>

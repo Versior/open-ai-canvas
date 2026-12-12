@@ -114,7 +114,7 @@ export function useInteriorProjects(userId: string) {
                     const local = currentRef.current;
                     if (!local || local.id !== snapshot.id) return;
                     const document = normalizeInteriorDocument(server.document);
-                    setLocal({ ...local, revision: server.revision, document: mergeInteriorDocuments(document, local.document, deletedRoundsRef.current, baseRef.current) });
+                    setLocal({ ...local, name: server.name, revision: server.revision, document: mergeInteriorDocuments(document, local.document, deletedRoundsRef.current, baseRef.current) });
                     baseRef.current = document;
                 }
             }
@@ -209,6 +209,14 @@ export function useInteriorProjects(userId: string) {
             try {
                 const project = withDocument(await getInteriorProject(projectId));
                 if (!isCurrent() || navigation !== navigationRef.current) return;
+                // 若读取目标项目期间旧项目刚好收到后台任务写回，先落盘旧项目再切换，避免任务结果静默丢失。
+                window.clearTimeout(timerRef.current);
+                timerRef.current = undefined;
+                if (!discardUnsaved && dirtyRef.current) {
+                    await flush();
+                    if (!isCurrent() || navigation !== navigationRef.current) return;
+                    if (saveFailedRef.current) throw new InteriorUnsavedError();
+                }
                 revisionRef.current = project.revision;
                 baseRef.current = project.document;
                 deletedRoundsRef.current = new Set();
@@ -235,6 +243,12 @@ export function useInteriorProjects(userId: string) {
             if (!isCurrent()) throw new DOMException("账号已切换", "AbortError");
             const project = withDocument(await createInteriorProject({ name, kind, document: emptyInteriorDocument() }));
             if (!isCurrent() || navigation !== navigationRef.current) throw new DOMException("项目已切换", "AbortError");
+            window.clearTimeout(timerRef.current);
+            timerRef.current = undefined;
+            if (!discardUnsaved && dirtyRef.current) {
+                await flush();
+                if (!isCurrent() || navigation !== navigationRef.current) throw new DOMException("项目已切换", "AbortError");
+            }
             revisionRef.current = project.revision;
             baseRef.current = project.document;
             deletedRoundsRef.current = new Set();
@@ -255,15 +269,34 @@ export function useInteriorProjects(userId: string) {
             const project = currentRef.current;
             if (!project) return;
             await ensureSaved();
-            if (!isCurrent()) return;
-            const latest = currentRef.current;
-            if (!latest || latest.id !== project.id) return;
-            const saved = await saveInteriorProject(latest.id, { name, kind: latest.kind, document: latest.document, expectedRevision: revisionRef.current });
-            if (!isCurrent() || currentRef.current?.id !== latest.id) return;
-            revisionRef.current = saved.revision;
-            baseRef.current = normalizeInteriorDocument(saved.document);
-            setLocal({ ...currentRef.current, name: saved.name, revision: saved.revision, updatedAt: saved.updatedAt });
-            setProjects((list) => list?.map((item) => (item.id === saved.id ? summaryOf(saved) : item)) ?? list);
+            const run = async () => {
+                if (!isCurrent()) return;
+                for (let attempt = 0; ; attempt++) {
+                    const latest = currentRef.current;
+                    if (!latest || latest.id !== project.id) return;
+                    try {
+                        const saved = await saveInteriorProject(latest.id, { name, kind: latest.kind, document: latest.document, expectedRevision: revisionRef.current });
+                        if (!isCurrent() || currentRef.current?.id !== latest.id) return;
+                        revisionRef.current = saved.revision;
+                        baseRef.current = normalizeInteriorDocument(saved.document);
+                        setLocal({ ...currentRef.current, name: saved.name, revision: saved.revision, updatedAt: saved.updatedAt });
+                        setProjects((list) => list?.map((item) => (item.id === saved.id ? summaryOf(saved) : item)) ?? list);
+                        return;
+                    } catch (error) {
+                        if (!isCurrent()) return;
+                        if (!(error instanceof ApiError && error.reason === INTERIOR_PROJECT_CONFLICT) || attempt >= 2) throw error;
+                        const server = await getInteriorProject(latest.id);
+                        if (!isCurrent() || currentRef.current?.id !== latest.id) return;
+                        revisionRef.current = server.revision;
+                        const document = normalizeInteriorDocument(server.document);
+                        setLocal({ ...currentRef.current, revision: server.revision, document: mergeInteriorDocuments(document, currentRef.current.document, deletedRoundsRef.current, baseRef.current) });
+                        baseRef.current = document;
+                    }
+                }
+            };
+            const pending = chainRef.current.then(run);
+            chainRef.current = pending.catch(() => undefined);
+            await pending;
         },
         [ensureSaved, isCurrent, setLocal],
     );
@@ -272,8 +305,10 @@ export function useInteriorProjects(userId: string) {
         async (projectId: string) => {
             if (!isCurrent()) return;
             const removingCurrent = currentRef.current?.id === projectId;
+            const navigation = removingCurrent ? ++navigationRef.current : navigationRef.current;
             if (removingCurrent) {
                 window.clearTimeout(timerRef.current);
+                timerRef.current = undefined;
                 await chainRef.current;
             }
             if (!isCurrent()) return;
@@ -284,17 +319,21 @@ export function useInteriorProjects(userId: string) {
                 if (!(error instanceof ApiError && error.status === 404)) throw error;
             }
             if (!isCurrent()) return;
-            const rest = (projects || []).filter((item) => item.id !== projectId);
-            setProjects(rest);
-            if (currentRef.current?.id === projectId) {
+            let nextProjectId: string | undefined;
+            setProjects((list) => {
+                const rest = (list || []).filter((item) => item.id !== projectId);
+                nextProjectId = rest[0]?.id;
+                return rest;
+            });
+            if (currentRef.current?.id === projectId && navigation === navigationRef.current) {
                 dirtyRef.current = false;
                 saveFailedRef.current = false;
                 setLocal(null);
                 window.localStorage.removeItem(lastProjectKey);
-                if (rest[0]) await open(rest[0].id);
+                if (nextProjectId) await open(nextProjectId);
             }
         },
-        [isCurrent, lastProjectKey, open, projects, setLocal],
+        [isCurrent, lastProjectKey, open, setLocal],
     );
 
     const retrySave = useCallback(() => {

@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"strings"
 
+	"gorm.io/gorm"
 	"yingce/backend/internal/interior"
 	"yingce/backend/internal/model"
 )
@@ -31,6 +33,9 @@ func (s *Service) InteriorDrawingBaseline(actor *model.User, referenceID string)
 	}
 	reference, err := s.repo.ResourceForUser(actor.ID, strings.TrimSpace(referenceID))
 	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, BadAuthRequest("请使用已上传完成的图纸图片")
+		}
 		return nil, err
 	}
 	if reference.Status != model.ResourceStatusReady || !strings.HasPrefix(reference.MimeType, "image/") {
@@ -77,7 +82,8 @@ func (s *Service) InteriorDrawingBaseline(actor *model.User, referenceID string)
 			} `json:"scenes"`
 		}
 		if json.Unmarshal([]byte(project.DocumentJSON), &doc) != nil {
-			return nil, errors.New("室内项目结构基准记录无效")
+			slog.Warn("skip invalid interior drawing baseline document", "project_id", project.ID, "user_id", actor.ID)
+			continue
 		}
 		for _, scene := range doc.Scenes {
 			if !scene.DrawingBaseline || scene.Status != "succeeded" || scene.Reference.ResourceID == "" || scene.SceneFile.ResourceID == "" {
@@ -85,7 +91,8 @@ func (s *Service) InteriorDrawingBaseline(actor *model.User, referenceID string)
 			}
 			candidate, err := s.repo.ResourceForUser(actor.ID, scene.Reference.ResourceID)
 			if err != nil {
-				return nil, err
+				slog.Warn("skip missing interior drawing baseline reference", "project_id", project.ID, "scene_id", scene.ID, "resource_id", scene.Reference.ResourceID, "err", err)
+				continue
 			}
 			if candidate.Status != model.ResourceStatusReady || candidate.Size != reference.Size || !strings.HasPrefix(candidate.MimeType, "image/") {
 				continue
@@ -93,7 +100,8 @@ func (s *Service) InteriorDrawingBaseline(actor *model.User, referenceID string)
 			if candidate.ID != reference.ID {
 				left, err := fingerprint(candidate.ID)
 				if err != nil {
-					return nil, err
+					slog.Warn("skip unreadable interior drawing baseline reference", "project_id", project.ID, "scene_id", scene.ID, "resource_id", candidate.ID, "err", err)
+					continue
 				}
 				right, err := fingerprint(reference.ID)
 				if err != nil {
@@ -104,11 +112,9 @@ func (s *Service) InteriorDrawingBaseline(actor *model.User, referenceID string)
 				}
 			}
 			file, err := s.repo.ResourceForUser(actor.ID, scene.SceneFile.ResourceID)
-			if err != nil {
-				return nil, err
-			}
-			if file.Status != model.ResourceStatusReady {
-				return nil, BadAuthRequest("已校准结构文件尚未就绪")
+			if err != nil || file.Status != model.ResourceStatusReady {
+				slog.Warn("skip unavailable interior drawing baseline scene file", "project_id", project.ID, "scene_id", scene.ID, "resource_id", scene.SceneFile.ResourceID, "err", err)
+				continue
 			}
 			return &InteriorDrawingBaselineView{ProjectID: project.ID, SceneID: scene.ID, Title: scene.Title, Notice: scene.Notice, SceneFile: scene.SceneFile}, nil
 		}

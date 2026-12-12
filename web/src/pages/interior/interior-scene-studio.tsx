@@ -138,6 +138,15 @@ export function InteriorSceneStudio({ catalog, config, project, header, ensurePr
         if (next && next !== model) setModel(next);
     }, [config, model, requirements, textModels]);
 
+    const projectId = project?.id || "";
+    useEffect(() => {
+        setSelectedId("");
+        setActiveFloor(0);
+        setError("");
+        setInstruction("");
+        setTargetKey("");
+    }, [projectId]);
+
     const scenes = project?.document.scenes || [];
     const selected = scenes.find((item) => item.id === selectedId) || scenes[0];
     const selectedFile = selected?.status === "succeeded" ? selected.sceneFile?.resourceId || "" : "";
@@ -236,6 +245,7 @@ export function InteriorSceneStudio({ catalog, config, project, header, ensurePr
             if (getActiveUserScope() !== account) throw new Error("账号已切换，未提交生成");
             const task = await submitSceneTask(config, model, prompt, item.stage || "plan", item.reference, { projectId: target.id, sceneId: id });
             update(target.id, (document) => patchInteriorScene(document, id, { taskId: task.id }));
+            await saveProject().catch(() => undefined);
             window.dispatchEvent(new CustomEvent("wallet:updated"));
             return true;
         } catch (cause) {
@@ -402,13 +412,15 @@ export function InteriorSceneStudio({ catalog, config, project, header, ensurePr
 
     /** 按当前视角截一张图存成素材，带去「效果图」用白模渲染出图。 */
     const render = async (blob: Blob) => {
-        if (!selected) return;
+        if (!selected || !requireLogin()) return;
+        const account = getActiveUserScope();
         setRendering(true);
         try {
             const image = await uploadInteriorImage(new File([blob], `${sceneTitle(selected)}-白模.png`, { type: "image/png" }));
+            if (getActiveUserScope() !== account) return;
             onRender({ image, roomKey: selected.roomKey, styleKey: selected.styleKey, notes: selected.brief?.renderNotes });
         } catch (cause) {
-            message.error(errorText(cause, "截图保存失败"));
+            if (getActiveUserScope() === account) message.error(errorText(cause, "截图保存失败"));
         } finally {
             setRendering(false);
         }
@@ -445,6 +457,9 @@ export function InteriorSceneStudio({ catalog, config, project, header, ensurePr
                 parentId: selected.id,
                 instruction: instruction.trim(),
                 knowledge: found.refs,
+                ...(selected.reference ? { reference: selected.reference } : {}),
+                ...(selected.brief ? { brief: selected.brief } : {}),
+                ...(editOption && selected.design ? { design: selected.design } : {}),
                 ...(editOption ? { editTarget: editOption.target } : {}),
                 ...(editOption && selected.structureSource ? { structureSource: selected.structureSource, notice: selected.structureSource.notice } : {}),
             },
@@ -460,9 +475,9 @@ export function InteriorSceneStudio({ catalog, config, project, header, ensurePr
         if (busy || !selected || !selectedScene || !target || !project) throw new Error("请先选择已完成的模型和调整目标");
         if (scenes.length >= MAX_SCENES) throw new Error(`一个项目最多保存 ${MAX_SCENES} 个模型，请先整理历史版本`);
         const scene = applySceneLocalEdit(selectedScene, target, patch);
-        if (explicitTarget && scene.version === 2) {
+        if (scene.version === 2 && target.kind === "furniture") {
             const { issues } = checkSceneCompletion(scene.spec, scene.spec.scope);
-            if (issues.length) throw new Error(`移动未通过空间校核：${issues.join("；")}`);
+            if (issues.length) throw new Error(`调整未通过空间校核：${issues.join("；")}`);
         }
         const account = getActiveUserScope();
         setSubmitting(true);
@@ -477,6 +492,7 @@ export function InteriorSceneStudio({ catalog, config, project, header, ensurePr
                 id,
                 createdAt: new Date().toISOString(),
                 parentId: selected.id,
+                drawingBaseline: undefined,
                 instruction: `手动调整：${editOptions.find((item) => JSON.stringify(item.target) === JSON.stringify(target))?.label || "平面家具"}`,
                 editTarget: target,
                 taskId: undefined,
@@ -780,6 +796,21 @@ export function InteriorSceneStudio({ catalog, config, project, header, ensurePr
                                         恢复已校准结构
                                     </Button>
                                 ) : null}
+                                <Button
+                                    type="primary"
+                                    disabled={busy}
+                                    onClick={() => {
+                                        setScope(selected.autoScope ? "auto" : selected.scope);
+                                        setDescription(selected.description || "");
+                                        setRoomKey(selected.roomKey || "");
+                                        setStyleKey(selected.styleKey || "");
+                                        setReference(selected.reference ? { ...selected.reference, name: "参考图" } : null);
+                                        setError("");
+                                        setComposerOpen(true);
+                                    }}
+                                >
+                                    按原设置重填 / 换模型
+                                </Button>
                                 <details>
                                     <summary>查看校核详情</summary>
                                     <span>{selected.error || "生成失败"}</span>

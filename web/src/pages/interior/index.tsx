@@ -319,6 +319,8 @@ export default function InteriorPage() {
                 })),
             };
             projects.update(project.id, (document) => ({ ...document, rounds: [round, ...document.rounds] }));
+            // 已扣费拿到 taskId 后立即落盘，避免 600ms 防抖窗口内刷新丢失在途任务。
+            await projects.ensureSaved().catch(() => undefined);
             window.dispatchEvent(new CustomEvent("wallet:updated"));
             const failed = result.items.filter((item) => item.error).length;
             if (failed) message.warning(`${failed} 个风格没有提交成功，原因见出图记录`);
@@ -430,8 +432,6 @@ export default function InteriorPage() {
             message.warning("这一轮用的出图方式已经下架");
             return;
         }
-        if (current && round.professional) projects.update(current.id, (document) => ({ ...document, professional: round.professional }));
-        setUseMaterials(Boolean(round.professional));
         // 优先回到这一轮当时用的交互模式，比例、画质和模型才和当时一致。
         const roundSurface = catalog.settings.allowSurfaceSwitch && (target.audience === "both" || target.audience === round.surface) ? round.surface : surface;
         const nextSurface = surfaceFor(target, roundSurface);
@@ -443,6 +443,8 @@ export default function InteriorPage() {
             setSurface(nextSurface);
             window.localStorage.setItem(SURFACE_KEY, nextSurface);
         }
+        if (current && round.professional) projects.update(current.id, (document) => ({ ...document, professional: round.professional }));
+        setUseMaterials(Boolean(round.professional));
         const enabledStyles = new Set(catalog.styles.map((item) => item.key));
         const previousStyles = styleKey ? [styleKey] : round.items.map((item) => item.styleKey || "");
         const styleKeys = target.requiresStyle ? previousStyles.filter((key) => enabledStyles.has(key)).slice(0, Math.max(1, catalog.settings.maxStylesPerRun)) : [];
@@ -656,6 +658,10 @@ export default function InteriorPage() {
             }
             if (!openDesignTask(next, true)) return;
             setUseMaterials(true);
+            if (next.notesRequired) {
+                const scopeLabel = professional.scope === "wall" ? "背景墙" : professional.scope === "floor" ? "地面" : "空间";
+                setDraft((value) => ({ ...value, notes: value.notes.trim() || `按当前装修与石材材料方案改造${scopeLabel}，保留原有结构与透视` }));
+            }
             if (current) projects.update(current.id, (document) => ({ ...document, professional }));
             changeWorkspace("images");
             message.info("材料参数与实板照片会随生成提交；请上传空间原图并确认出图设置");

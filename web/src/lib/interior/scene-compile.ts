@@ -724,8 +724,8 @@ function stairs(level: FloorLevel, nextTop: number, spec: SceneSpec, objects: Sc
     }
 }
 
-type Placement = { type: SpecFurnitureType; x: number; z: number; w: number; d: number; rotation: number; color?: string };
-type RoomFurniture = { type: SpecFurnitureType; at: SpecAnchor; rotate?: number; size?: [number, number]; color?: string; pos?: [number, number] };
+type Placement = { type: SpecFurnitureType; x: number; z: number; w: number; d: number; rotation: number; color?: string; sourceIndex?: number };
+type RoomFurniture = { type: SpecFurnitureType; at: SpecAnchor; rotate?: number; size?: [number, number]; color?: string; pos?: [number, number]; sourceIndex?: number };
 /** 一面墙的情况：free 是去掉门洞、落地窗、飘窗和柱子后能靠墙摆的区间；open 再去掉普通窗（高柜、床头不挡窗）。 */
 type SideInfo = { walled: boolean; length: number; depth: number; free: [number, number][]; open: [number, number][]; window: boolean; door: boolean };
 type RoomContext = { room: SpecRoom; clear: SpecRect; width: number; depth: number; area: number; sides: Record<SpecSide, SideInfo>; obstacles: SpecRect[] };
@@ -1042,7 +1042,7 @@ function layoutRoom(ctx: RoomContext, requested: RoomFurniture[], within: SpecRe
                 else x = area[2] - hw - 0.02;
             }
         }
-        const placement = { type: item.type, x, z, w, d, rotation, color: item.color };
+        const placement: Placement = { type: item.type, x, z, w, d, rotation, color: item.color, ...(item.sourceIndex !== undefined ? { sourceIndex: item.sourceIndex } : {}) };
         if (!flat(item.type) && !free(footprint(placement))) {
             onIssue?.(`${ctx.room.name}的${info.name}与家具、柱子或门前通道冲突，请修正 pos 和尺寸`);
             continue;
@@ -1089,7 +1089,7 @@ function layoutRoom(ctx: RoomContext, requested: RoomFurniture[], within: SpecRe
                 lanes.low = subtractIntervals(lanes.low, [[center - w / 2 - 0.03, center + w / 2 + 0.03]], 0.2);
             }
             const across = side === "n" ? cz1 + d / 2 + 0.02 : side === "s" ? cz2 - d / 2 - 0.02 : side === "w" ? cx1 + d / 2 + 0.02 : cx2 - d / 2 - 0.02;
-            let placement: Placement = { type: item.type, x: horizontal ? center : across, z: horizontal ? across : center, w, d, rotation: ANCHOR_ROTATION[side], color: item.color };
+            let placement: Placement = { type: item.type, x: horizontal ? center : across, z: horizontal ? across : center, w, d, rotation: ANCHOR_ROTATION[side], color: item.color, ...(item.sourceIndex !== undefined ? { sourceIndex: item.sourceIndex } : {}) };
             if (!free(footprint(placement))) {
                 // 和别的墙上的家具在墙角撞了：沿墙挪到最近的空位，挪不开就不摆。
                 const options: number[] = [];
@@ -1111,7 +1111,7 @@ function layoutRoom(ctx: RoomContext, requested: RoomFurniture[], within: SpecRe
         const [w, d] = sizeOf(item);
         const build = (anchor: Placement, lx: number, lz: number, rotation: number, size: [number, number] = [w, d]): Placement => {
             const [x, z] = localPoint(anchor, lx, lz);
-            return { type: item.type, x, z, w: size[0], d: size[1], rotation, color: item.color };
+            return { type: item.type, x, z, w: size[0], d: size[1], rotation, color: item.color, ...(item.sourceIndex !== undefined ? { sourceIndex: item.sourceIndex } : {}) };
         };
         if (seat && item.type === "coffee-table") return [build(seat, seatShift(seat), seatFront(seat) + 0.42 + d / 2, seat.rotation)];
         if (seat && item.type === "rug") {
@@ -1166,6 +1166,7 @@ function layoutRoom(ctx: RoomContext, requested: RoomFurniture[], within: SpecRe
                 d,
                 rotation,
                 color: item.color,
+                ...(item.sourceIndex !== undefined ? { sourceIndex: item.sourceIndex } : {}),
             };
             if (item.type === "pendant") {
                 const target = placements.find((other) => other.type === "dining-table" || other.type === "round-table" || other.type === "tea-table" || other.type === "kitchen-island");
@@ -1686,13 +1687,11 @@ export function compileSceneSpec(spec: SceneSpec, options: CompileOptions = {}):
             const members = family(floor, main.name);
             const ctx = roomContext(main, segs, floor.pillars);
             const within = members.map((room) => clearRect(room, segs));
-            const listed = floor.furniture.filter((item) => item.room === main.name);
+            const memberNames = new Set(members.map((room) => room.name));
+            const listed: RoomFurniture[] = floor.furniture.flatMap((item, sourceIndex) => (memberNames.has(item.room) ? [{ ...item, sourceIndex }] : []));
             const placements = layoutRoom(ctx, listed.length || spec.grid?.source === "drawing" ? listed : defaultFurniture(ctx), within, options.onLayoutIssue);
-            const used = new Set<number>();
-            for (const placement of placements) {
-                const original = floor.furniture.findIndex((item, i) => !used.has(i) && item.room === main.name && item.type === placement.type);
-                if (original >= 0) used.add(original);
-                plan.furniture.push({ ...placement, room: main.name, ...(original >= 0 ? { index: original } : {}) });
+            for (const { sourceIndex, ...placement } of placements) {
+                plan.furniture.push({ ...placement, room: main.name, ...(sourceIndex !== undefined ? { index: sourceIndex } : {}) });
             }
             const lampCeiling = capped ? Math.min(ceiling, CUT_HEIGHT + 1.4) : ceiling;
             placements.forEach((placement, order) => objects.push(...furnitureObjects(placement, spec, level.top + FINISH, lampCeiling, group, roomIndex * 7 + order, backFacade(level, segs, placement))));

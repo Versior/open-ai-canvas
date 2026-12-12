@@ -9,8 +9,9 @@ export type InteriorSceneReview = { code: string; message: string; floor?: strin
 const area = (rects: SpecRect[]) => Math.round(rects.reduce((sum, [x1, z1, x2, z2]) => sum + (x2 - x1) * (z2 - z1), 0) * 100) / 100;
 
 /** L 形房间按 part 归组，面积用并集减柱子；重叠部分不重复计数。单位沿用场景的米。 */
-export function interiorRoomSchedule(spec: SceneSpec): InteriorRoomSchedule[] {
-    return spec.floors.flatMap((floor) => {
+export function interiorRoomSchedule(spec: SceneSpec, compiledPlans = compileSceneSpec(spec).plans): InteriorRoomSchedule[] {
+    return spec.floors.flatMap((floor, floorIndex) => {
+        const planFurniture = compiledPlans[floorIndex]?.furniture || [];
         const groups = new Map<string, typeof floor.rooms>();
         for (const room of floor.rooms) {
             const key = room.part || room.name;
@@ -29,7 +30,7 @@ export function interiorRoomSchedule(spec: SceneSpec): InteriorRoomSchedule[] {
                     ),
                 ),
                 floorFinish: main.floor || "未指定",
-                furniture: floor.furniture.filter((item) => rooms.some((room) => room.name === item.room)).length,
+                furniture: planFurniture.filter((item) => item.room === name || rooms.some((room) => room.name === item.room)).length,
             };
         });
     });
@@ -97,16 +98,27 @@ export function interiorFloorSvg(floor: SpecFloor, schedule: InteriorRoomSchedul
 
 export function interiorDeliveryFiles(spec: SceneSpec, design: InteriorDesignPlan = emptyDesignPlan()) {
     validateDesignPlan(design, spec);
-    const rooms = interiorRoomSchedule(spec);
+    const compiled = compileSceneSpec(spec);
+    const rooms = interiorRoomSchedule(spec, compiled.plans);
     const issues = reviewInteriorScene(spec);
-    const furniture = spec.floors.flatMap((floor) =>
-        floor.furniture.map((item) => {
-            const size = item.size || furnitureInfo(item.type).size;
-            return [floor.name, item.room, furnitureInfo(item.type).name, size[0], size[1], item.color || "", item.pos ? item.pos.join(",") : `锚点 ${item.at}`, item.facing || item.rotate || 0];
-        }),
-    );
+    const furniture = compiled.plans.flatMap((plan, floorIndex) => {
+        const floor = spec.floors[floorIndex];
+        return plan.furniture.map((item) => {
+            const source = item.index !== undefined ? floor?.furniture[item.index] : undefined;
+            return [
+                plan.name,
+                item.room,
+                furnitureInfo(item.type).name,
+                Math.round(item.w * 100) / 100,
+                Math.round(item.d * 100) / 100,
+                source?.color || "",
+                source ? (source.pos ? source.pos.join(",") : `锚点 ${source.at}`) : `${Math.round(item.x * 100) / 100},${Math.round(item.z * 100) / 100}（自动配置）`,
+                source?.facing || source?.rotate || item.rotation || 0,
+            ];
+        });
+    });
     const quantities = designQuantities(spec, design);
-    const drawings = compileSceneSpec(spec).plans.flatMap((plan) =>
+    const drawings = compiled.plans.flatMap((plan) =>
         (Object.keys(DESIGN_LAYERS) as DesignLayer[])
             .filter((layer) => ["layout", "flooring", "ceiling"].includes(layer) || design.marks.some((mark) => mark.floor === plan.index && mark.layer === layer))
             .flatMap((layer) => {

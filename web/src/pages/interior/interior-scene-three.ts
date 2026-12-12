@@ -353,7 +353,10 @@ function mergeGroup(group: Group) {
     for (const [material, geometries] of buckets) {
         const geometry = mergeGeometries(geometries, false);
         for (const item of geometries) item.dispose();
-        if (!geometry) return { merged, ok: false };
+        if (!geometry) {
+            for (const item of merged) item.dispose();
+            return { merged: [], ok: false };
+        }
         merged.push(geometry);
         const mesh = new Mesh(geometry, material);
         const transparent = (material as MeshStandardMaterial).transparent;

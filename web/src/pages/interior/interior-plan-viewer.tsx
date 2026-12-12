@@ -44,7 +44,10 @@ export function InteriorPlanViewer({ spec, design, floor, onFloorChange, disable
     };
     const commit = (points: DesignPoint[], closed = false) => {
         try {
-            const next = { ...design, marks: [...design.marks, { id: newInteriorId(), floor: current.index, layer, label: label.trim() || DESIGN_LAYERS[layer].name, points, height, depth, closed }] };
+            const floorHeight = spec.floors[current.index]?.height ?? 3;
+            const effectiveHeight = closed ? height : Math.min(height, Math.max(0, snap(floorHeight - 0.01)));
+            const effectiveDepth = closed ? depth : Math.min(0.1, Math.max(0.01, snap(floorHeight - effectiveHeight)));
+            const next = { ...design, marks: [...design.marks, { id: newInteriorId(), floor: current.index, layer, label: label.trim() || DESIGN_LAYERS[layer].name, points, height: effectiveHeight, depth: effectiveDepth, closed }] };
             validateDesignPlan(next, spec);
             onChange(next);
             setDraft([]);
@@ -109,7 +112,16 @@ export function InteriorPlanViewer({ spec, design, floor, onFloorChange, disable
             {tool !== "select" ? (
                 <div className="itd-plan-controls">
                     <Input aria-label="点位或轮廓名称" placeholder="点位、回路或造型名称" value={label} maxLength={40} onChange={(event) => setLabel(event.target.value)} disabled={disabled} />
-                    <InputNumber aria-label="离地高度 m" addonBefore="离地 m" min={0} max={spec.floors[current.index].height} step={0.05} value={height} onChange={(v) => setHeight(v ?? 0)} disabled={disabled} />
+                    <InputNumber
+                        aria-label="离地高度 m"
+                        addonBefore="离地 m"
+                        min={0}
+                        max={tool === "outline" ? spec.floors[current.index].height : Math.max(0, snap(spec.floors[current.index].height - 0.01))}
+                        step={0.05}
+                        value={height}
+                        onChange={(v) => setHeight(v ?? 0)}
+                        disabled={disabled}
+                    />
                     {tool === "outline" ? <InputNumber aria-label="拉伸厚度 m" addonBefore="厚度 m" min={0.01} max={spec.floors[current.index].height} step={0.05} value={depth} onChange={(v) => setDepth(v ?? 0.1)} disabled={disabled} /> : null}
                     {tool === "line" || tool === "outline" ? (
                         <>

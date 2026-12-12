@@ -47,6 +47,7 @@ export function InteriorDrawingReview({ spec, referenceUrl, busy, onConfirm }: {
             <Checkbox checked={checked} disabled={busy} onChange={(e) => setChecked(e.target.checked)}>
                 已对照原图核对尺寸、门窗和空间；不确定项已知晓
             </Checkbox>
+            <p className="itd-plan-note">确认后将提交 1 次 3D 建模任务，按当前所选文本模型计费（如触发自动修正将另计）。</p>
             <Button type="primary" disabled={!checked || busy} loading={busy} onClick={() => void onConfirm(heights, furnishing)}>
                 确认结构并继续建模
             </Button>

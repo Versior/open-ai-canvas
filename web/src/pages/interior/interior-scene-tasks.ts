@@ -1,6 +1,7 @@
 import { buildGenerationConfig } from "@/lib/canvas/canvas-project-generation";
 import { normalizeInteriorScene, type InteriorSceneScope, type SceneKnowledge } from "@/lib/interior/scene-3d";
 import { normalizeSceneV2, type InteriorSceneData, type SpecPromptInput } from "@/lib/interior/scene-spec";
+import { getActiveUserScope } from "@/lib/user-scope";
 import { modelCompatibilityError, modelRequestOptions, type ModelRequirements } from "@/lib/model-selection";
 import { submitBackendGenerationTask } from "@/services/api/generation-task";
 import { getInteriorKnowledge, type InteriorCatalog, type InteriorImageRef, type InteriorKnowledgeEntry, type InteriorSceneItem } from "@/services/api/interior";
@@ -83,12 +84,18 @@ export async function saveSceneFile(scene: InteriorSceneData) {
     return { resourceId: resource.id };
 }
 
+const MAX_SCENE_CACHE = 24;
 const sceneCache = new Map<string, Promise<InteriorSceneData>>();
 
-/** 读一个场景文件（第一版几何体或第二版方案），再按同样的规则收紧一遍；同一个文件在这次打开页面期间只下载一次。 */
+/** 读一个场景文件（第一版几何体或第二版方案），按账号隔离缓存并限制容量上限。 */
 export function loadSceneFile(resourceId: string) {
-    let pending = sceneCache.get(resourceId);
+    const key = `${getActiveUserScope()}:${resourceId}`;
+    let pending = sceneCache.get(key);
     if (!pending) {
+        if (sceneCache.size >= MAX_SCENE_CACHE) {
+            const oldest = sceneCache.keys().next().value;
+            if (oldest) sceneCache.delete(oldest);
+        }
         pending = fetch(resourceFileUrl(resourceId), { credentials: "include" })
             .then(async (response) => {
                 if (!response.ok) throw new Error(response.status === 404 ? "这个 3D 模型的文件已经不在了" : `读取 3D 模型失败（${response.status}）`);
@@ -97,10 +104,10 @@ export function loadSceneFile(resourceId: string) {
                 return normalizeInteriorScene(value).scene;
             })
             .catch((error: unknown) => {
-                sceneCache.delete(resourceId);
+                sceneCache.delete(key);
                 throw error;
             });
-        sceneCache.set(resourceId, pending);
+        sceneCache.set(key, pending);
     }
     return pending;
 }

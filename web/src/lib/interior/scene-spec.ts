@@ -498,7 +498,7 @@ function specFloor(raw: unknown, index: number, snapX: AxisSnap, snapZ: AxisSnap
     const wallMaterial = oneOf(item.wallMaterial, ["wall", "stone", "brick", "wood", "concrete"] as const);
     return {
         name: text(item.name, 8) || `${["一", "二", "三", "四", "五"][index] || index + 1}层`,
-        height: snap(clamp(num(item.height) ?? 3, 2.4, 6)),
+        height: snap(clamp(num(item.height) ?? 3, 2, 8)),
         ...(wallColor ? { wallColor } : {}),
         ...(wallMaterial ? { wallMaterial } : {}),
         rooms,

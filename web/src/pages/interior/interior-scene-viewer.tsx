@@ -3,7 +3,7 @@ import { Html, OrbitControls } from "@react-three/drei";
 import { Canvas, useFrame, useThree, type RootState } from "@react-three/fiber";
 import { Box as BoxIcon, Building, ChevronDown, Download, Eye, EyeOff, Image as ImageIcon, ImagePlay, Layers, LoaderCircle, Maximize2, RotateCcw, Ruler, Sparkles, Square, Footprints } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Box3, DoubleSide, HalfFloatType, Matrix4, NeutralToneMapping, PMREMGenerator, Raycaster, SRGBColorSpace, TextureLoader, Vector3, WebGLRenderTarget, type Material, type Mesh, type Object3D, type Texture } from "three";
+import { Box3, DoubleSide, HalfFloatType, Matrix4, NeutralToneMapping, PMREMGenerator, Raycaster, SRGBColorSpace, TextureLoader, Vector3, WebGLRenderTarget, type Material, type Mesh, type Object3D, type PerspectiveCamera, type Texture } from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
@@ -127,12 +127,14 @@ export function SceneEnvironment() {
     const scene = useThree((state) => state.scene);
     useEffect(() => {
         const generator = new PMREMGenerator(gl);
-        const environment = generator.fromScene(new RoomEnvironment(), 0.04).texture;
-        scene.environment = environment;
+        const room = new RoomEnvironment();
+        const renderTarget = generator.fromScene(room, 0.04);
+        scene.environment = renderTarget.texture;
         scene.environmentIntensity = 0.6;
         return () => {
             scene.environment = null;
-            environment.dispose();
+            renderTarget.dispose();
+            room.dispose();
             generator.dispose();
         };
     }, [gl, scene]);
@@ -172,8 +174,12 @@ export function AmbientOcclusion({ enabled, box }: { enabled: boolean; box?: Box
     const scene = useThree((state) => state.scene);
     const camera = useThree((state) => state.camera);
     const size = useThree((state) => state.size);
-    const pipeline = useMemo(() => {
-        if (!enabled) return null;
+    const pipelineRef = useRef<{ composer: EffectComposer; ao: GTAOPass; output: OutputPass; target: WebGLRenderTarget } | null>(null);
+    useEffect(() => {
+        if (!enabled) {
+            pipelineRef.current = null;
+            return;
+        }
         try {
             const pixelRatio = gl.getPixelRatio();
             const target = new WebGLRenderTarget(Math.max(1, size.width * pixelRatio), Math.max(1, size.height * pixelRatio), { type: HalfFloatType, samples: 4 });
@@ -184,28 +190,64 @@ export function AmbientOcclusion({ enabled, box }: { enabled: boolean; box?: Box
             // 降噪半径放大一点：窗帘、栏杆这些细长的边缘上不留噪点。
             ao.updatePdMaterial({ radius: 10, rings: 3, samples: 16 });
             ao.blendIntensity = 0.85;
+            const output = new OutputPass();
             composer.addPass(ao);
-            composer.addPass(new OutputPass());
-            return { composer, ao };
+            composer.addPass(output);
+            composer.setSize(size.width, size.height);
+            if (box) ao.setSceneClipBox(box.clone().expandByScalar(0.5));
+            const current = { composer, ao, output, target };
+            pipelineRef.current = current;
+            return () => {
+                if (pipelineRef.current === current) pipelineRef.current = null;
+                ao.dispose();
+                output.dispose();
+                composer.dispose();
+                target.dispose();
+            };
         } catch {
-            return null;
+            pipelineRef.current = null;
+            return;
         }
-        // size 变化只调 setSize，不重建。
+        // size 与 box 在下方 effect 增量更新，避免重建 WebGLRenderTarget。
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [enabled, gl, scene, camera]);
     useEffect(() => {
-        pipeline?.composer.setSize(size.width, size.height);
-    }, [pipeline, size.width, size.height]);
+        pipelineRef.current?.composer.setSize(size.width, size.height);
+    }, [size.width, size.height]);
     // 只在模型的包围盒里算遮蔽，背景和远处地面不出噪点。
     useEffect(() => {
-        if (pipeline && box) pipeline.ao.setSceneClipBox(box.clone().expandByScalar(0.5));
-    }, [pipeline, box]);
-    useEffect(() => () => pipeline?.composer.dispose(), [pipeline]);
-    const composer = pipeline?.composer;
+        if (pipelineRef.current && box) pipelineRef.current.ao.setSceneClipBox(box.clone().expandByScalar(0.5));
+    }, [box]);
     useFrame((_, delta) => {
-        if (composer) composer.render(delta);
+        if (pipelineRef.current) pipelineRef.current.composer.render(delta);
         else gl.render(scene, camera);
     }, 1);
+    return null;
+}
+
+/** 视角切换或点击重置时平滑同步相机与 OrbitControls，不重建整个 WebGL Canvas 上下文。 */
+function CameraRig({ view, camera: preset, resetKey }: { view: ViewMode; camera: ReturnType<typeof cameraFor>; resetKey: number }) {
+    const threeCamera = useThree((state) => state.camera) as PerspectiveCamera;
+    const controls = useThree((state) => state.controls) as unknown as { target?: Vector3; update?: () => void } | null;
+    useEffect(() => {
+        if (view === "walk") {
+            threeCamera.fov = 65;
+            threeCamera.near = 0.03;
+            threeCamera.far = preset.far;
+            threeCamera.updateProjectionMatrix();
+            return;
+        }
+        threeCamera.fov = 40;
+        threeCamera.near = Math.max(0.05, preset.span / 400);
+        threeCamera.far = preset.far;
+        threeCamera.position.set(...preset.position);
+        threeCamera.lookAt(...preset.target);
+        threeCamera.updateProjectionMatrix();
+        if (controls?.target) {
+            controls.target.set(...preset.target);
+            controls.update?.();
+        }
+    }, [controls, preset, resetKey, threeCamera, view]);
     return null;
 }
 
@@ -369,16 +411,29 @@ export function InteriorSceneViewer({
         for (const [name, group] of built.groups) group.visible = name === DIMENSION_GROUP ? dimensions && view !== "walk" : !hidden.has(name);
     }, [built, hidden, dimensions, view]);
 
-    // 相机按整个模型的包围盒取景（剖切时沿用完整模型的取景，切楼层时画面不跳）。
-    // 尺寸线在平面外面，取景时先拿掉，不然画面会偏小。
-    const frameBox = useRef<{ scene: InteriorSceneData; box: Box3 } | null>(null);
-    if (!frameBox.current || frameBox.current.scene !== scene) {
-        const dims = built.groups.get(DIMENSION_GROUP);
-        if (dims) built.root.remove(dims);
-        frameBox.current = { scene, box: new Box3().setFromObject(built.root) };
-        if (dims) built.root.add(dims);
-    }
-    const box = frameBox.current.box;
+    // 相机、阴影与 AO 始终按未剖切的完整模型包围盒取景，避免默认剖切 1 层冻结包围盒导致高层截断。
+    const box = useMemo(() => {
+        const full = renderModel(scene);
+        const result = new Box3();
+        for (const item of full.objects) {
+            if (!item.position || !item.size) continue;
+            const [x, y, z] = item.position;
+            const [sx, sy, sz] = item.size;
+            const maxHoriz = Math.max(sx, sz) / 2;
+            const halfY = sy / 2;
+            result.expandByPoint(new Vector3(x - maxHoriz, y - halfY, z - maxHoriz));
+            result.expandByPoint(new Vector3(x + maxHoriz, y + halfY, z + maxHoriz));
+        }
+        if (result.isEmpty()) result.set(new Vector3(-3, 0, -3), new Vector3(3, 3, 3));
+        return result;
+    }, [scene]);
+    const mountedRef = useRef(true);
+    useEffect(() => {
+        mountedRef.current = true;
+        return () => {
+            mountedRef.current = false;
+        };
+    }, []);
     const camera = useMemo(() => cameraFor(box, view, interior, aspect), [box, view, interior, aspect, resetKey]); // eslint-disable-line react-hooks/exhaustive-deps
     const visibleLabels = labels && view !== "walk" ? model.labels : [];
     const walkPlan = model.plans[walkFloor];
@@ -428,15 +483,18 @@ export function InteriorSceneViewer({
         if (!canvas || !onSnapshot) return;
         const outline = outlineRef.current;
         if (outline) outline.visible = false;
-        requestAnimationFrame(() =>
-            requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+            if (!mountedRef.current) return;
+            requestAnimationFrame(() => {
+                if (!mountedRef.current) return;
                 canvas.toBlob((blob) => {
                     if (outline) outline.visible = true;
+                    if (!mountedRef.current) return;
                     if (blob) onSnapshot(blob);
                     else onError?.("截图失败，请再试一次");
-                }, "image/png"),
-            ),
-        );
+                }, "image/png");
+            });
+        });
     };
     const fullscreen = () => {
         const frame = frameRef.current;
@@ -448,7 +506,6 @@ export function InteriorSceneViewer({
     return (
         <div ref={frameRef} className={cn("itd-scene-frame", className)}>
             <Canvas
-                key={`${view}-${resetKey}`}
                 shadows
                 dpr={[1, 2]}
                 gl={{ antialias: true, alpha: true, logarithmicDepthBuffer: model.legacy, preserveDrawingBuffer: true, toneMapping: NeutralToneMapping, toneMappingExposure: 1.05 }}
@@ -456,6 +513,7 @@ export function InteriorSceneViewer({
                 aria-label={`${scene.title}，可以拖动旋转、滚轮缩放`}
                 onCreated={(state) => (glRef.current = state.gl)}
             >
+                <CameraRig view={view} camera={camera} resetKey={resetKey} />
                 <SceneEnvironment />
                 <SceneLights target={camera.target} span={camera.span} />
                 <primitive object={built.root} dispose={null} />
