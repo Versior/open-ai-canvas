@@ -99,7 +99,10 @@ export async function executeCreativeRun(id: string, config: AiConfig, signal: A
             const rejectedBeforeCreate = !latestRun?.taskId && isSubmissionRejectedWithoutTask(error);
             await deps.save(id, (value) =>
                 value.creative?.run?.id === run.id
-                    ? { ...value, creative: { ...value.creative, run: { ...value.creative.run, status: "failed", settled: settled || rejectedBeforeCreate || isGenerationTaskTerminalError(error), error: error instanceof Error ? error.message : "策划失败" } } }
+                    ? {
+                          ...value,
+                          creative: { ...value.creative, run: { ...value.creative.run, status: "failed", settled: settled || rejectedBeforeCreate || isGenerationTaskTerminalError(error), error: error instanceof Error ? error.message : "策划失败" } },
+                      }
                     : value,
             );
         }

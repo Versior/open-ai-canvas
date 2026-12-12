@@ -41,7 +41,15 @@ async function generatePersona(config: AiConfig, model: string, persona: RemakeP
         { ...DEFAULT_ECOMMERCE_BRIEF, ...(request.aspectRatio ? { aspectRatio: request.aspectRatio } : {}), imageSettings: request.imageSettings },
         { textCount: 0, imageCount: 0, videoCount: 0, audioCount: 0, characterCount: 0 },
     );
-    const task = await submitBackendGenerationTask({ expectedUserScope: getActiveUserScope(), mode: "image", prompt: buildRemakePersonaPrompt(persona), config: generation.config, signal, clientOperationId: `remake-persona-${nanoid(10)}`, metadata: { source: "video-remake-persona" } });
+    const task = await submitBackendGenerationTask({
+        expectedUserScope: getActiveUserScope(),
+        mode: "image",
+        prompt: buildRemakePersonaPrompt(persona),
+        config: generation.config,
+        signal,
+        clientOperationId: `remake-persona-${nanoid(10)}`,
+        metadata: { source: "video-remake-persona" },
+    });
     const done = await waitForGenerationTask(task.id, { initialTask: task, signal, timeoutMs: IMAGE_TIMEOUT_MS });
     const image = parseBackendGenerationResult(done).images?.[0];
     const resourceId = resourceIdFromStorageKey(image?.storageKey);

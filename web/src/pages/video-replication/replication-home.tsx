@@ -211,11 +211,7 @@ export function ReplicationHome({ composer, records, loading, error, activeRun, 
     const directionNote = edited.current.has("tone") ? `${note}\n画风要求：${CREATIVE_TONES[brief.tone].prompt}`.trim() : note;
     const subjectProblem = !product.images.length ? "先添加主体图片" : !product.name.trim() ? "先确认主体名称" : confirmedInput !== factsInput ? "请核对当前图片和主体资料" : "";
     const durationProblem = !Number.isInteger(brief.seconds) || brief.seconds < (intent === "style" ? 5 : 4) || brief.seconds > 60 ? `目标片长须为${intent === "style" ? 5 : 4}–60整数秒` : "";
-    const creativeReferenceCount = new Set([
-        ...product.images.map((image) => image.resourceId),
-        ...(cast.people === "model" ? cast.models.map((image) => image.resourceId) : []),
-        ...cast.backgrounds.map((image) => image.resourceId),
-    ]).size;
+    const creativeReferenceCount = new Set([...product.images.map((image) => image.resourceId), ...(cast.people === "model" ? cast.models.map((image) => image.resourceId) : []), ...cast.backgrounds.map((image) => image.resourceId)]).size;
     const creativeImageCapacity = replicaScriptImageCount(composer.config, composer.model, creativeReferenceCount);
     const planProblem =
         subjectProblem ||

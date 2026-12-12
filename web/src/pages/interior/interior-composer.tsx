@@ -535,11 +535,7 @@ export function InteriorComposer({ catalog, config, surface, draft, busy, error,
                 ) : null}
             </div>
             <footer className="itd-composer-foot">
-                {mode ? (
-                    <p className="itd-muted-note">
-                        {[mode.name, mode.requiresStyle ? `已选 ${draft.styleKeys.length} 个风格` : "", `${total} 张`].filter(Boolean).join(" · ")}
-                    </p>
-                ) : null}
+                {mode ? <p className="itd-muted-note">{[mode.name, mode.requiresStyle ? `已选 ${draft.styleKeys.length} 个风格` : "", `${total} 张`].filter(Boolean).join(" · ")}</p> : null}
                 {estimate ? (
                     <p className="itd-muted-note" role="status">
                         {estimate}

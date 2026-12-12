@@ -234,11 +234,8 @@ export default function VideoReplicationPage() {
             return;
         }
         const startingScope = getActiveUserScope();
-        const totalReferenceImages = new Set([
-            ...product.images.map((image) => image.resourceId),
-            ...(start.cast.people === "model" ? start.cast.models.map((image) => image.resourceId) : []),
-            ...start.cast.backgrounds.map((image) => image.resourceId),
-        ]).size;
+        const totalReferenceImages = new Set([...product.images.map((image) => image.resourceId), ...(start.cast.people === "model" ? start.cast.models.map((image) => image.resourceId) : []), ...start.cast.backgrounds.map((image) => image.resourceId)])
+            .size;
         const modelImageCapacity = replicaScriptImageCount(config, start.director.model, totalReferenceImages);
         const problem =
             (!Number.isInteger(start.brief.seconds) || start.brief.seconds < 4 || start.brief.seconds > 60 ? "目标片长须为4–60整数秒" : "") ||

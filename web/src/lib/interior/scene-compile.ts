@@ -1089,7 +1089,16 @@ function layoutRoom(ctx: RoomContext, requested: RoomFurniture[], within: SpecRe
                 lanes.low = subtractIntervals(lanes.low, [[center - w / 2 - 0.03, center + w / 2 + 0.03]], 0.2);
             }
             const across = side === "n" ? cz1 + d / 2 + 0.02 : side === "s" ? cz2 - d / 2 - 0.02 : side === "w" ? cx1 + d / 2 + 0.02 : cx2 - d / 2 - 0.02;
-            let placement: Placement = { type: item.type, x: horizontal ? center : across, z: horizontal ? across : center, w, d, rotation: ANCHOR_ROTATION[side], color: item.color, ...(item.sourceIndex !== undefined ? { sourceIndex: item.sourceIndex } : {}) };
+            let placement: Placement = {
+                type: item.type,
+                x: horizontal ? center : across,
+                z: horizontal ? across : center,
+                w,
+                d,
+                rotation: ANCHOR_ROTATION[side],
+                color: item.color,
+                ...(item.sourceIndex !== undefined ? { sourceIndex: item.sourceIndex } : {}),
+            };
             if (!free(footprint(placement))) {
                 // 和别的墙上的家具在墙角撞了：沿墙挪到最近的空位，挪不开就不摆。
                 const options: number[] = [];
