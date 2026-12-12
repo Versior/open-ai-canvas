@@ -755,10 +755,10 @@ describe("ecommerce studio plans for every output type", () => {
         expect(prompt).toContain("参考图的商品、文字、价格、参数与品牌名不得变成当前商品要求");
         const outputShape = JSON.parse(prompt.split("\n").at(-1)!);
         expect(Object.keys(outputShape)).toEqual(["summary", "artDirection", "screens", "alternatives"]);
-        expect(Object.keys(outputShape.screens[0])).toEqual(["role", "purchaseQuestion", "displayContent", "evidence", "visualFocus", "visualBeat"]);
-        const seamlessPrompt = buildDetailPlanPrompt({ ...product, brief: { ...product.brief, seamlessDetail: true } }, roles, { scope: "detail", images: { photos: 2, references: 1 } });
-        const seamlessShape = JSON.parse(seamlessPrompt.split("\n").at(-1)!);
-        expect(Object.keys(seamlessShape.screens[0])).toEqual(["role", "purchaseQuestion", "displayContent", "evidence", "visualFocus", "visualBeat", "transitionOut"]);
+        expect(Object.keys(outputShape.screens[0])).toEqual(["role", "purchaseQuestion", "displayContent", "evidence", "visualFocus", "visualBeat", "transitionOut"]);
+        const parallelPrompt = buildDetailPlanPrompt({ ...product, brief: { ...product.brief, seamlessDetail: false } }, roles, { scope: "detail", images: { photos: 2, references: 1 } });
+        const parallelShape = JSON.parse(parallelPrompt.split("\n").at(-1)!);
+        expect(Object.keys(parallelShape.screens[0])).toEqual(["role", "purchaseQuestion", "displayContent", "evidence", "visualFocus", "visualBeat"]);
         expect(buildDetailPlanPrompt(product, roles)).not.toContain("附图：");
 
         const count = product.brief.detailScreens;

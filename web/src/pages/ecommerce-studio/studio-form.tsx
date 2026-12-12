@@ -22,6 +22,7 @@ import {
     studioMarket,
     studioRunRatio,
     studioRatioValid,
+    studioSeamlessDetailEnabled,
     studioInfoPoints,
     studioSingleTypes,
     studioSuggestion,
@@ -801,8 +802,10 @@ export function StudioForm({
                                     {referenceSummary.notice || "商品真值锁定外观；风格参考只迁移构图、字阶和配色，不会把淘宝商品当成你的商品。"}
                                     {scope === "detail" && estimateSpec.complete && estimateSpec.inputs.length > 1
                                         ? continuityCount === estimateSpec.inputs.length - 1
-                                            ? " 后续屏参考上一屏的实际下缘。"
-                                            : ` ${continuityCount}/${estimateSpec.inputs.length - 1} 个后续屏附上一屏下缘。`
+                                            ? " 已开启整体长卷无缝衔接，后续屏自动承接上一屏真实底缘与色脉。"
+                                            : continuityCount > 0
+                                              ? ` ${continuityCount}/${estimateSpec.inputs.length - 1} 个后续屏自动承接上一屏真实底缘。`
+                                              : " 当前为独立并行模式；整页预览与导出时仍会自动执行像素级接缝平滑融合。"
                                         : referenceSummaryVaries
                                           ? " 后续画面会按本屏任务调整参考图。"
                                           : ""}
@@ -889,6 +892,26 @@ export function StudioForm({
                             />
                             {customRatio ? <CustomRatioInput ratio={brief.ratio} onChange={(ratio) => editBrief({ ratio })} /> : null}
                         </Field>
+                        {scope === "detail" ? (
+                            <Field
+                                label="长卷衔接"
+                                span={6}
+                                hint={studioSeamlessDetailEnabled(brief) ? "默认逐屏承接上一屏实测底色与下缘实景，并在预览与导出时做像素级无缝融合，整页一体无拼接感。" : "各屏同时并行生成速度更快；预览整页与导出长图时仍会自动执行像素级接缝平滑融合。"}
+                            >
+                                <Select
+                                    appearance="field"
+                                    size="large"
+                                    value={studioSeamlessDetailEnabled(brief) ? "seamless" : "parallel"}
+                                    disabled={Boolean(planning)}
+                                    options={[
+                                        { value: "seamless", label: "整体长卷（无缝衔接，推荐）" },
+                                        { value: "parallel", label: "单屏并行（极速出图 + 导出平滑）" },
+                                    ]}
+                                    ariaLabel="长卷衔接"
+                                    onChange={(value: "seamless" | "parallel") => editBrief({ seamlessDetail: value === "seamless" })}
+                                />
+                            </Field>
+                        ) : null}
                     </div>
                     <details className="es-input-details">
                         <summary>

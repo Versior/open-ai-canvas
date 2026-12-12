@@ -1,7 +1,7 @@
 import { checkEcommerceText, type EcommerceComplianceIssue } from "@/lib/ecommerce/ecommerce-compliance";
 import { ecommercePlatform, ecommerceRoleSpec } from "@/lib/ecommerce/ecommerce-platform-specs";
 import { commerceImageBriefContent } from "@/lib/ecommerce/image-brief-content";
-import { studioBrandOf, studioInfoPoints, studioInfoText, studioLanguage, studioMarket, studioOutputSpec, studioProductTypeOf, studioRunRatio, studioShooting, studioTitleOf } from "./brief";
+import { studioBrandOf, studioInfoPoints, studioInfoText, studioLanguage, studioMarket, studioOutputSpec, studioProductTypeOf, studioRunRatio, studioSeamlessDetailEnabled, studioShooting, studioTitleOf } from "./brief";
 import { isStudioMedicalProduct, isStudioPetCareProduct, isStudioSpecialCosmeticProduct, isStudioSupplementProduct } from "./design-knowledge";
 import {
     STUDIO_DETAIL_PLAN_LIMITS,
@@ -332,10 +332,11 @@ export function buildDetailPlanPrompt(product: StudioProduct, roles: StudioShotR
                   materialEffects: ["贴合品类的克制光影与材质层次"],
                   screenVariationPlan: "整套在大景别穿搭/场景、立体斜角、超近微距、俯拍/对比与留白收官间拉开清晰节奏",
               };
+    const seamless = request.scope === "detail" && studioSeamlessDetailEnabled(brief);
     const outputShape = {
         summary: "购买路径",
         ...(request.scope === "detail" ? { artDirection: exampleArtDirection } : {}),
-        screens: [{ ...exampleScreen, ...(request.scope === "detail" && brief.seamlessDetail ? { transitionOut: brief.sameLayout ? "与下一屏的阅读关系" : "跨两屏可见的线索怎样从本屏引出下一屏的新内容（可省略）" } : {}) }],
+        screens: [{ ...exampleScreen, ...(seamless ? { transitionOut: brief.sameLayout ? "与下一屏的阅读关系" : "跨两屏可见的底布色脉、光影或视角怎样自然滑入下一屏（可省略）" } : {}) }],
         ...(withAlternatives ? { alternatives: [{ ...exampleScreen, role: "detail-scene", purchaseQuestion: "尚未解答的购买问题", displayContent: "独立的实物证据或使用关系" }] } : {}),
     };
     const lines: (string | undefined)[] = [
@@ -380,7 +381,7 @@ export function buildDetailPlanPrompt(product: StudioProduct, roles: StudioShotR
         unsure.length ? `没有确认的信息（不能写进文案，也不能画成参数或数字）：${unsure.join("、")}` : undefined,
         "",
         "【出图条件】",
-        request.scope === "detail" ? "这是连续阅读的手机详情页，按本品提供证据，不按平台案例套图文编排。" : undefined,
+        request.scope === "detail" ? "这是自上而下无缝滑动阅读的一整条连续长卷详情页，不是多张独立海报拼图；全套共用统一色温与贯穿底布，禁止相邻屏突然换黑底、暗场或撞色硬切，按本品证据自然推进。" : undefined,
         `市场：${studioMarket(brief.market).label}。${language}`,
         brief.ratio !== "auto" ? `用户选择画幅：${brief.ratio}。` : "画幅按平台与实际模型规格。",
         brief.shooting !== "auto" ? `拍法偏好：${studioShooting(brief.shooting).prompt}按各屏职责落实，白底、参数与纯细节屏不强塞人物或场景。` : undefined,
@@ -416,7 +417,7 @@ export function buildDetailPlanPrompt(product: StudioProduct, roles: StudioShotR
             : request.scope === "single"
               ? []
               : [`可用 role（只标记用途，不规定画法）：${roles.join("、")}。`]),
-        `【逐张内容】purchaseQuestion 写${request.scope === "detail" ? "本屏负责的阅读任务，可以是简短陈述；有具体选购疑问时才写本屏补上的子问题。每屏必须是有购买吸引力的商业广告切面，严禁排「品牌字样清晰可见」「手柄底端拼接」「底部出线」「洗完头先擦干」「放台面」这类零件验收或常识废话屏；整品正面直立只在首屏出现一次，同一局部绝不连排两屏" : "本图要回答的购买问题"}，displayContent 写买家在这里才能看到的实物、材质质感或品类使用氛围（人物屏只写单人自然侧颜与单手轻持，不写镜中倒影或复杂双手交互）。visualFocus 写哪项证据或体验要成为主角；visualBeat 写与相邻屏拉开景别、视角与姿态的画面状态，不用三种说法再说一遍。`,
+        `【逐张内容】purchaseQuestion 写${request.scope === "detail" ? "本屏负责的阅读任务，可以是简短陈述；有具体选购疑问时才写本屏补上的子问题。每屏必须是有购买吸引力的商业广告切面，严禁排「品牌字样清晰可见」「手柄底端拼接」「底部出线」「洗完头先擦干」「放台面」这类零件验收或常识废话屏；整品正面直立只在首屏出现一次，同一局部绝不连排两屏。已确认的核心材质、成色、规格或调节/使用条件必须实质写入对应卖点屏或收尾规格屏的 displayContent，绝不全部写成空洞氛围词" : "本图要回答的购买问题"}，displayContent 写买家在这里才能看到的实物、材质质感或品类使用氛围（人物屏只写单人自然侧颜与单手轻持，不写镜中倒影或复杂双手交互）。visualFocus 写哪项证据或体验要成为主角；visualBeat 写与相邻屏拉开景别、视角与姿态的画面状态，不用三种说法再说一遍。`,
         request.scope === "detail"
             ? "图片模型直接看商品原图，由出图环节的大牌视觉导演统一掌舵舞台明暗、视觉特效与排版技法，一次完成成品文案、摄影、排版、艺术字和特效。策划字段只专注写清高含金量的画面内容与整套简短 artDirection，不写死单屏布光、构图坐标、装饰字母或成品文案，避免与视觉导演冲突。"
             : "图片模型直接看商品原图，一次完成成品文案、摄影、排版、艺术字和特效。策划字段只写买家该看到的实物和关系，不夹写短文案、品牌题字、图位、字体、配色、相机、图内语言或无字指令；也不输出核对备注。",

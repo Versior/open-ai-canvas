@@ -26,6 +26,58 @@ export function studioDetailEdgeColors(pixels: Uint8ClampedArray, width: number,
     });
 }
 
+function rgbHex(rgb: readonly number[]) {
+    return `#${rgb
+        .slice(0, 3)
+        .map((channel) =>
+            Math.max(0, Math.min(255, Math.round(channel)))
+                .toString(16)
+                .padStart(2, "0"),
+        )
+        .join("")
+        .toUpperCase()}`;
+}
+
+function rgbMaxDiff(a: readonly number[], b: readonly number[]) {
+    return Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]), Math.abs(a[2] - b[2]));
+}
+
+/**
+ * 从横跨全宽的底缘中位数色带中提取真正的主底布色，过滤掉正中局部压边的阴影/衣摆/商品底座。
+ */
+export function summarizeStudioEdgeColors(stops: readonly number[][]): string | undefined {
+    if (!stops.length) return undefined;
+    const count = stops.length;
+    let bestScore = -1;
+    let bestMembers: number[][] = [stops[0]];
+    for (let i = 0; i < count; i++) {
+        let score = 0;
+        const members: number[][] = [];
+        for (let j = 0; j < count; j++) {
+            if (rgbMaxDiff(stops[i], stops[j]) <= 26) {
+                const outerBonus = j <= 1 || j >= count - 2 ? 1.2 : 1;
+                score += outerBonus;
+                members.push(stops[j]);
+            }
+        }
+        if (score > bestScore) {
+            bestScore = score;
+            bestMembers = members;
+        }
+    }
+    const dominant = [0, 1, 2].map((c) => bestMembers.reduce((sum, item) => sum + item[c], 0) / bestMembers.length);
+    const dominantHex = rgbHex(dominant);
+    if (count < 4) return dominantHex;
+
+    // 仅当左右边缘本身各自平滑稳定（非孤立杂物）且存在明显水平渐变时，补充左右色值。
+    const leftClean = rgbMaxDiff(stops[0], stops[1]) <= 22;
+    const rightClean = rgbMaxDiff(stops[count - 1], stops[count - 2]) <= 22;
+    if (leftClean && rightClean && rgbMaxDiff(stops[0], stops[count - 1]) > 14 && (rgbMaxDiff(stops[0], dominant) > 12 || rgbMaxDiff(stops[count - 1], dominant) > 12)) {
+        return `${dominantHex}（左 ${rgbHex(stops[0])} / 右 ${rgbHex(stops[count - 1])}）`;
+    }
+    return dominantHex;
+}
+
 export function studioDetailJoinGuide(shot: StudioShot, resourceId: string, previousResourceId: string, previousScreen: number) {
     const continuity = studioAttemptForOutput(shot, resourceId)?.input?.compiled.continuity;
     if (continuity?.previousScreen !== previousScreen || continuity.anchor?.sourceResourceId !== previousResourceId || !continuity.reference?.resourceId) return undefined;

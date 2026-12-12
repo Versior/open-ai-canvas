@@ -3,7 +3,7 @@ import { commerceImageBriefContent, commerceVisibleObservation } from "@/lib/eco
 import { studioCleanNotes, studioLanguage, studioMarket, studioShooting } from "./brief";
 import { STUDIO_DETAIL_CONTRACT, STUDIO_DETAIL_LAYOUTS, STUDIO_DETAIL_SCREEN_GUIDE, studioForbidsEnglishHeading, studioScreenCopyIssue } from "./detail-plan";
 import { isStudioMedicalProduct, isStudioPetCareProduct, isStudioSolidBeautyProduct, isStudioSpecialCosmeticProduct, isStudioSupplementProduct } from "./design-knowledge";
-import { studioScreenArtCue } from "./detail-art-director";
+import { studioDetailCanvasGround, studioDetailTypographyLock, studioScreenArtCue, studioScreenFlowPlacement } from "./detail-art-director";
 import { studioArtworkFacts, studioClaimSources, studioShotClaimIssue, supportedStudioDescription, type StudioClaimSource } from "./claim-evidence";
 import { studioPickedDirection } from "./plan-prep";
 import { studioSetKind, studioStyleReferences } from "./runs";
@@ -107,7 +107,7 @@ export type StudioCompiledPrompt = {
     modelReferences: StudioPhoto[];
     /** 风格或版式参考，排在模特参考之后。 */
     styleReferences: StudioPhoto[];
-    continuity?: { previousScreen: number; reference?: StudioPhoto; overlap?: true; guide?: "context" | "positioned" | "background" | "edge"; anchor?: { sourceResourceId: string; height?: number }; repair?: true };
+    continuity?: { previousScreen: number; reference?: StudioPhoto; overlap?: true; guide?: "context" | "positioned" | "background" | "edge"; anchor?: { sourceResourceId: string; height?: number; edgeSummary?: string }; repair?: true };
     revisionReference?: StudioPhoto;
     /** 模型能接收的参考图不够时，没带上的参考图说明。 */
     referenceNotice?: string;
@@ -456,7 +456,16 @@ function negativePromptLayer(text: string | undefined): StudioPromptLayer | unde
     };
 }
 
-function continuityLayer(shot: StudioShot, sources: StudioClaimSource[], previousTransition?: string, referenceIndex?: number): StudioPromptLayer {
+function continuityLayer(
+    shot: StudioShot,
+    sources: StudioClaimSource[],
+    ground: { ground: string; groundHex: string },
+    typographyLock: string,
+    flowPlacement: string,
+    previousTransition?: string,
+    referenceIndex?: number,
+    edgeSummary?: string,
+): StudioPromptLayer {
     const follows = shot.screenIndex! > 1;
     const leads = shot.screenIndex! < shot.screenCount!;
     const hint = (value?: string) => supportedStudioDescription(commerceImageBriefContent(value, true), sources);
@@ -468,18 +477,40 @@ function continuityLayer(shot: StudioShot, sources: StudioClaimSource[], previou
         source: referenceIndex ? "上一屏成品与相邻屏策划" : "相邻屏策划",
         text: [
             referenceIndex
-                ? `图${referenceIndex}是上一屏已生成的下半幅，位于当前画幅正上方，不在成品里。从它的最底一行往下续画：看清左右各是什么、轮廓或影子往哪走，先在相同横向位置接住，再自然揭示本屏的新内容。不要重画参考图、粘贴横条，或在顶边突然换景。`
+                ? `图${referenceIndex}是上一屏已生成的下缘实景，位于当前画幅正上方，不在成品里。从它的最底一行往下续画：看清左右色温、光影与底布延伸，顶部约 15% 严格同色无缝承接，再自然揭示本屏的新内容；不要重画上一屏商品或文字、不要粘贴横条、暗角或水平分割线。`
                 : follows
-                  ? "本屏接着长页向下读，不另起一张封面。"
-                  : "这张图是长页的起笔，不是独立海报。",
+                  ? `本屏接着长卷向下无缝滑动，不另起一张独立海报；顶部约 15% 柔和汇入全套统一母版底布（${ground.ground}，参考色 ${ground.groundHex}），严禁顶边硬切色块、暗角或横栏。`
+                  : `这张图是一整条无缝长卷的起笔，不是四周闭合的独立海报；底部约 15% 必须自然淡出延展回全套统一母版底布（${ground.ground}，参考色 ${ground.groundHex}），严禁底边画硬色块横条、深色底座或暗角收口。`,
+            edgeSummary ? `上一屏底缘实测底色：${edgeSummary}（本屏最顶沿必须直接从该实测底色平滑起笔，零色阶断层）。` : "",
+            `${typographyLock}。`,
+            `${flowPlacement}。`,
             incoming ? `承上：${sentence(incoming)}` : "",
             outgoing ? `启下：${sentence(outgoing)}` : "",
-            leads ? "把这一幕通往下一幕的环境或光影自然画到下沿，下一屏会从这里接笔。" : "",
-            "承接线索不作标题。新问题有新的图文重心；字、人脸和关键商品细节完整落在各自画面里。不要用空白横带或统一页眉分段。",
+            leads
+                ? `底部约 10% 保持干净连贯的统一底布留白（自然衔接 ${ground.ground}）；画面主体保持清透锐利、立体光影与真实时尚大片质感（不要把整张画面涂成灰蒙蒙的白雾），若包含真人或实景摄影，请像一线画册一样在统一浅色底纸上自然留白呼吸或平滑收边，严禁在最顶/最底边缘出现突兀的硬切色条、暗角或截断杂物。`
+                : "画面保持清透锐利的高定商业摄影质感（不要灰蒙蒙发糊），顶部约 10% 自然承接上一屏统一底布色脉，整页如同一本一线旗舰店画册般一气呵成。",
+            "承接线索不作标题。严禁每屏都用「顶部居中大字+下方放图」的克隆模板；字、人脸和关键商品细节落在安全画面内，远离最顶/最底 10% 接缝过渡带。不要用空白横带、圆角白框卡片或统一页眉分段。",
         ]
             .filter(Boolean)
             .join("\n"),
     };
+}
+
+/** 运行时采样到上一屏真实底缘色值后，补写入已编译的衔接提示词层，并严格遵守模型的字数预算。 */
+export function applyStudioContinuityEdgeSummary(compiled: StudioCompiledPrompt, edgeSummary: string | undefined, maxChars?: number): StudioCompiledPrompt {
+    const clean = edgeSummary?.trim();
+    if (!clean || !compiled.continuity) return compiled;
+    const budget = maxChars && maxChars > 0 ? maxChars : DEFAULT_MAX_CHARS;
+    const candidates = [`上一屏底缘实测底色：${clean}（本屏最顶沿必须直接从该实测底色平滑起笔，零色阶断层）。`, `上一屏底缘实测底色：${clean}。`];
+    for (const note of candidates) {
+        const layers = compiled.layers.map((layer) => {
+            if (layer.id !== "continuity" || layer.text.includes("上一屏底缘实测底色：")) return layer;
+            return { ...layer, text: `${layer.text}\n${note}` };
+        });
+        const prompt = renderStudioPrompt(layers);
+        if (prompt.length <= budget) return { ...compiled, layers, prompt };
+    }
+    return compiled;
 }
 
 /** 详情页策划选定的内容版式：作为可执行的设计起点传给图片模型，不把目录骨架误当成固定模板。 */
@@ -709,8 +740,8 @@ function copyLayer(shot: StudioShot, brief: StudioBrief, policy: StudioCopyPolic
             title: "图文成品",
             source: "本屏问题、商品实拍与目标语言",
             text: [
-                `必须由图片模型看商品原图，依据本屏问题和真实证据，把清楚可读的${language}短文案实际画进图里，一次完成最终设计（商业广告摄影、排版、艺术字与视觉特效全部由你自由创作，字形与摄影共同构图，不是素材照加一行浮字）。`,
-                "独立于商品印字的短文案，用本屏部位、质感或使用体验写出答案，不照抄问句；简短有品牌感，不写空洞套话，也不在背景画孤立英文字母。",
+                `必须由图片模型看商品原图，依据本屏问题和真实证据，把清楚可读的${language}短文案实际画进图里，一次完成最终设计（一线旗舰店级商业广告摄影、错位杂志排版、艺术字与视觉特效全部由你自由创作，字形与摄影共同构图，不是素材照加一行浮字）。`,
+                "独立于商品印字的短文案，用本屏部位、已确认材质结构或使用收益写出答案，不照抄问句；主标题直击核心买点并配 1 行具体副标或 2–3 条极简对齐实证（成色/工艺/规格），让买家 3 秒看懂为什么买，严禁写「一抹亮色」「灵动优雅」「质感满满」「品质呈现」等空洞散文词，也不在背景画孤立英文字母。严格遵循移动端 750px 详情页字号标准：主标醒目、副标舒朗、规格参数与细线短注字号务必足够大且笔画清晰锐利，绝不画模糊蚂蚁小字或错别字。",
                 languageRule,
                 measuredCopy,
                 food ? "实拍能证明形态，不能证明鲜度、口感或已经处理。" : "可见特征不等于功能或效果；不编造未确认的速度、耗时、功率、工作端方向、材质名或夸大功效。",
@@ -878,14 +909,18 @@ function compileStudioPromptWithContinuity(input: StudioCompileInput, useContinu
     const wantedStyle = brief && !white ? studioStyleReferences({ ...product, brief }, maxReferences, ordinaryDetail ? shot.styleReferenceResourceId : undefined) : [];
     const extras = wantedModel.length + (wantedStyle.length ? 1 : 0);
     const preferredPhotos = studioScreenReferencePhotos(product.photos, ordinaryDetail ? shot.evidenceRefs : undefined);
-    const references = preferredPhotos.slice(0, Math.max(1, maxReferences - Math.min(extras, maxReferences - 1)));
+    const sameLayoutCandidate = Boolean(taskBrief.sameLayout && wantedStyle.length > 0 && !white);
+    const proofCandidate = Boolean(taskBrief.useProofLayout && shot.composition && planned && !noText && !sameLayoutCandidate && !revisionReference && (locked || (!ordinaryDetail && shot.copySource === undefined && studioShotHasCopy(shot, spec))));
+    const hasContinuity = Boolean(input.detailContinuity && ordinaryDetail && !white && !proofCandidate && !revisionReference && shot.screenCount! > 1);
+    const follows = hasContinuity && shot.screenIndex! > 1;
+    // 整体长卷后续屏在多商品图场景下优先为上一屏底缘衔接预留 1 个名额（始终至少保留 1 张商品主图和已选风格/模特参考）。
+    const continuityReserve = useContinuityReference && follows && maxReferences >= 2 && preferredPhotos.length > 1 ? 1 : 0;
+    const references = preferredPhotos.slice(0, Math.max(1, maxReferences - Math.min(extras + continuityReserve, maxReferences - 1)));
     const modelReferences = wantedModel.slice(0, Math.max(0, maxReferences - references.length));
     const styleReferences = wantedStyle.slice(0, Math.max(0, maxReferences - references.length - modelReferences.length));
     const referenceCount = references.length + modelReferences.length + styleReferences.length;
     const sameLayoutRequested = Boolean(taskBrief.sameLayout && styleReferences.length > 0 && !white);
     const proofRequested = Boolean(taskBrief.useProofLayout && shot.composition && planned && !noText && !sameLayoutRequested && !revisionReference && (locked || (!ordinaryDetail && shot.copySource === undefined && studioShotHasCopy(shot, spec))));
-    const hasContinuity = Boolean(input.detailContinuity && ordinaryDetail && !white && !sameLayoutRequested && !proofRequested && !revisionReference && shot.screenCount! > 1);
-    const follows = hasContinuity && shot.screenIndex! > 1;
     const locateSlot = Number(shot.detailSource?.framing === "locate" && references.some((photo) => studioPhotoEvidenceId(photo) === shot.detailSource!.photo));
     const continuity = useContinuityReference && follows && referenceCount + locateSlot < maxReferences ? { previousScreen: shot.screenIndex! - 1, guide: "context" as const } : undefined;
     const availableProduct = preferredPhotos.length;
@@ -918,13 +953,16 @@ function compileStudioPromptWithContinuity(input: StudioCompileInput, useContinu
     const observationOnly = ["detail-closeup", "detail-material", "detail-angles"].includes(shot.role) && !evidence?.some((item) => item.sellerConfirmed);
     const copy = copyLayer(artwork, taskBrief, policy, platformRole, sameLayoutRequested || Boolean(layoutGuide), family === "food", ordinaryDetail && independentArtwork, observationOnly);
     const leadWithArtwork = ordinaryDetail && policy === "required" && !revisionReference;
+    const ground = studioDetailCanvasGround(product);
+    const typographyLock = studioDetailTypographyLock(product);
+    const flowPlacement = studioScreenFlowPlacement(shot);
     const layers: StudioPromptLayer[] = [
         ...(leadWithArtwork ? [copy] : []),
         pageContextLayer(product, shot, pageKind, ordinaryDetail),
         truthLayer(product, references, styleReferences, sources, ordinaryDetail, evidence, brief, modelReferences),
         visualLayer(shot, pageKind, ordinaryDetail, independentArtwork, white, sources, evidence),
         ...(leadWithArtwork ? [] : [copy]),
-        ...(hasContinuity ? [continuityLayer(shot, sources, input.previousTransition, continuity ? referenceCount + 1 : undefined)] : []),
+        ...(hasContinuity ? [continuityLayer(shot, sources, ground, typographyLock, flowPlacement, input.previousTransition, continuity ? referenceCount + 1 : undefined)] : []),
         ...(rule ? [{ id: "goal" as const, title: "平台图位", source: "平台规则", text: rule }] : []),
     ];
     if (!white && !sameLayoutRequested && !revisionReference && !(ordinaryDetail && layoutGuide)) {
@@ -956,6 +994,8 @@ function compileStudioPromptWithContinuity(input: StudioCompileInput, useContinu
                 !(hasStyleReference && screenDirection) ? (plannedWorld ? `全套美学基调：${sentence(plannedWorld)}` : hasStyleReference ? "全套美学基调：以所附卖家参考图对应区段的背景色系、洁净度与留白节奏为准。" : `${cue.palette}。`) : "",
                 hasStyleReference ? "" : `${cue.mood}。`,
                 !noText && plannedType ? `字形排版基调：${sentence(plannedType)}` : "",
+                !noText && !hasContinuity ? `${typographyLock}。` : "",
+                !noText && !hasContinuity ? `${flowPlacement}。` : "",
                 noText
                     ? hasStyleReference
                         ? "以卖家参考图对应区段的色彩、背景洁净度与光影氛围为主基准，不把首屏渐变背景硬套给所有屏。通过尺度、光影与疏密层次突出商品证据，全画幅一体商业摄影，严禁角落贴圆形放大窗或边框贴片。"

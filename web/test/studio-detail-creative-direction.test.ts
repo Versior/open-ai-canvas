@@ -310,7 +310,7 @@ test("衔接图按真实参考图计数，没名额或字数时保留原图和�
     const model = "gpt-image-2";
     const { compiled, request: imageRequest } = studioImageInput(product, located, model, defaultConfig);
     expect(studioImageInputCount({ compiled, request: imageRequest })).toBe(3);
-    expect(compiled.prompt).toContain("图3是上一屏已生成的下半幅");
+    expect(compiled.prompt).toContain("图3是上一屏已生成的下缘实景");
     expect(compiled.prompt).toContain("从它的最底一行往下续画");
     expect(compiled.layers.find(({ id }) => id === "continuity")?.text).not.toContain("这款是什么样？");
     expect(compiled.continuity).toEqual({ previousScreen: 1, guide: "context" });
@@ -449,7 +449,7 @@ test("历史详情重跑使用已保存的商品资料，剔除旧屏和承接�
     expect(compiled.layers.find(({ id }) => id === "copy")?.text).toContain("独立于商品印字的短文案");
 });
 
-test("指定参考版式或基于已生成成品做修改时，不附上与之冲突的下缘底稿", () => {
+test("同款参考版式保留整体长卷衔接；基于已生成成品做修改时不附上与之冲突的下缘底稿", () => {
     const product = productFixture(scenarios[0]);
     product.brief.sameLayout = true;
     product.references = [{ ...product.photos[0], id: "layout", resourceId: "chosen-layout", truth: false }];
@@ -458,8 +458,8 @@ test("指定参考版式或基于已生成成品做修改时，不附上与之�
     const second = studioLocateRunShot(run, 1);
     const sameLayout = studioImageInput(product, second, "gpt-image-2", defaultConfig).compiled;
     expect(sameLayout.styleReferences[0].resourceId).toBe("chosen-layout");
-    expect(sameLayout.continuity).toBeUndefined();
-    expect(sameLayout.layers.some(({ id }) => id === "continuity")).toBe(false);
+    expect(sameLayout.continuity).toEqual({ previousScreen: 1, guide: "context" });
+    expect(sameLayout.layers.some(({ id }) => id === "continuity")).toBe(true);
 
     run.source!.brief.sameLayout = false;
     run.shots[1].attempts = [{ id: "done", status: "succeeded", textMode: "model", model: "gpt-image-2", createdAt: "", tweaks: [], outputs: [{ resourceId: "revision", url: "" }] }];

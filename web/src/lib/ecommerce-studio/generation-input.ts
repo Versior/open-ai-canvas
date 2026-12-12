@@ -4,7 +4,7 @@ import { imageSizePresets } from "@/lib/image-size-presets";
 import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
 import type { AiConfig } from "@/stores/use-config-store";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
-import { studioLanguage, studioRunRatio } from "./brief";
+import { studioLanguage, studioRunRatio, studioSeamlessDetailEnabled } from "./brief";
 import { studioArtworkMaterials } from "./claim-evidence";
 import { studioImageRequest } from "./image-options";
 import { compileStudioPrompt, compileStudioSeamRepair, renderStudioPrompt, type StudioCompiledPrompt, type StudioCompileInput } from "./prompt-compiler";
@@ -95,7 +95,7 @@ export function studioLocateRunShot(run: StudioRun, index: number): StudioLocate
         shot: pageKind === "single" ? shot : { ...shot, screenIndex: index + 1, screenCount: run.shots.length },
         pageKind,
         ...(run.type === "detail-set" && index > 0 ? { previousShot: run.shots[index - 1] } : {}),
-        ...(run.type === "detail-set" && run.source?.brief.seamlessDetail === true ? { detailContinuity: { previous: run.shots[index - 1] } } : {}),
+        ...(run.type === "detail-set" && studioSeamlessDetailEnabled(run.source?.brief) ? { detailContinuity: { previous: run.shots[index - 1] } } : {}),
         ...(candidates.length > 1 ? { candidate: { index: candidates.indexOf(shot) + 1, count: candidates.length } } : {}),
         textMode: run.textMode,
         quality: run.quality,
@@ -156,14 +156,15 @@ function addStyleWindow(
     const langLabel = options?.language && options.language !== "none" ? studioLanguage(options.language as Parameters<typeof studioLanguage>[0]).name : "目标语言";
     const copySnippet = noText ? "全画面无字纯视觉，不添加任何文字" : `并改写 1–2 行清晰${langLabel}短文案，不出现乱码、糊字或画中画圆窗`;
     const maxChars = limits.promptMaxChars > 0 ? limits.promptMaxChars : 4000;
+    const seamlessGuard = compiled.continuity ? "主构图与图文留白参考该局部，但顶底边缘仍服从长卷衔接，柔和融入上一屏底色与全套统一底布，不把异色实景顶死上下边。" : "";
     if (region && sources.length === 1) {
         const source = sources[0];
         const top = Math.max(0, Math.min(0.98, region[0] / 100));
         const bottom = Math.max(top + 0.02, Math.min(1, region[1] / 100));
         const imageIndex = compiled.references.length + compiled.modelReferences.length + source.sourceIndex + 1;
         const text = sameLayout
-            ? `图${attached + 1}是图${imageIndex}的设计局部（本屏对应区段）：以图${attached + 1}为最高视觉基准，严格复刻它的构图、背景色调与洁净度、${noText ? "" : "文字位置与"}留白比例（切勿受图${imageIndex}顶部首屏渐变干扰），只把商品换成当前实拍${noText ? "，" + copySnippet : copySnippet}，不复制其中的商品、品牌、文字或数字。`
-            : `图${attached + 1}是图${imageIndex}的设计局部（本屏对应区段）：以图${attached + 1}为本屏的背景色系、洁净度与留白基准（切勿照搬图${imageIndex}顶部首屏渐变背景），保持全画幅一体商业摄影，不贴画中画圆窗、白框卡片或密集小字，不复制其中的商品、品牌、文字或数字。`;
+            ? `图${attached + 1}是图${imageIndex}的设计局部（本屏对应区段）：以图${attached + 1}为构图基准，严格复刻它的主体构图、${noText ? "" : "文字位置与"}留白比例（切勿受图${imageIndex}顶部首屏渐变干扰），只把商品换成当前实拍${noText ? "，" + copySnippet : copySnippet}，不复制其中的商品、品牌、文字或数字。${seamlessGuard}`
+            : `图${attached + 1}是图${imageIndex}的设计局部（本屏对应区段）：以图${attached + 1}为本屏的背景色系、洁净度与留白基准（切勿照搬图${imageIndex}顶部首屏渐变背景），保持全画幅一体商业摄影，不贴画中画圆窗、白框卡片或密集小字，不复制其中的商品、品牌、文字或数字。${seamlessGuard}`;
         const layers = [...compiled.layers, { id: "style-region" as const, title: sameLayout ? "本屏同款版式参考" : "设计局部", source: "卖家上传的长图", text }];
         const prompt = renderStudioPrompt(layers);
         if (prompt.length > maxChars) return;
@@ -182,8 +183,8 @@ function addStyleWindow(
         const top = Math.min(1 - span, Math.max(0, offset / source.height - span / 2));
         const imageIndex = compiled.references.length + compiled.modelReferences.length + source.sourceIndex + 1;
         const text = sameLayout
-            ? `图${attached + 1}是图${imageIndex}的设计局部（本屏对应区段）：以图${attached + 1}为最高视觉基准，严格复刻它的构图、背景色调与洁净度、${noText ? "" : "文字位置与"}留白比例（切勿受图${imageIndex}顶部首屏渐变干扰），只把商品换成当前实拍${noText ? "，" + copySnippet : copySnippet}，不复制其中的商品、品牌、文字或数字。`
-            : `图${attached + 1}是图${imageIndex}的设计局部：以图${attached + 1}为本屏的背景色系、洁净度与图文留白基准（切勿照搬图${imageIndex}顶部首屏渐变背景），保持全画幅一体构图，不贴画中画圆窗或模糊小字，不复制其中的商品、品牌、文字或数字。`;
+            ? `图${attached + 1}是图${imageIndex}的设计局部（本屏对应区段）：以图${attached + 1}为构图基准，严格复刻它的主体构图、${noText ? "" : "文字位置与"}留白比例（切勿受图${imageIndex}顶部首屏渐变干扰），只把商品换成当前实拍${noText ? "，" + copySnippet : copySnippet}，不复制其中的商品、品牌、文字或数字。${seamlessGuard}`
+            : `图${attached + 1}是图${imageIndex}的设计局部：以图${attached + 1}为本屏的背景色系、洁净度与图文留白基准（切勿照搬图${imageIndex}顶部首屏渐变背景），保持全画幅一体构图，不贴画中画圆窗或模糊小字，不复制其中的商品、品牌、文字或数字。${seamlessGuard}`;
         const layers = [...compiled.layers, { id: "style-region" as const, title: sameLayout ? "本屏同款版式参考" : "设计局部", source: "卖家上传的长图", text }];
         const prompt = renderStudioPrompt(layers);
         if (prompt.length > maxChars) return;
@@ -305,7 +306,7 @@ export function studioImageReferenceSummary(input: NonNullable<StudioAttempt["in
     const references = [...compiled.references, ...compiled.modelReferences, ...compiled.styleReferences];
     const names = references.map((photo) => photo.name?.trim() || "未命名参考图");
     if (compiled.revisionReference) names.push(compiled.revisionReference.name?.trim() || "待修正成品");
-    if (compiled.continuity) names.push(`第 ${compiled.continuity.previousScreen} 屏${compiled.continuity.guide === "context" ? "下半幅" : compiled.continuity.guide === "background" ? "衔接色样" : "下缘"}`);
+    if (compiled.continuity) names.push(`第 ${compiled.continuity.previousScreen} 屏${compiled.continuity.guide === "context" ? "下缘实景" : compiled.continuity.guide === "background" ? "衔接色样" : "下缘"}`);
     if (compiled.layoutGuide) names.push(compiled.layoutGuide.proof ? "定稿排版蓝图" : "图文区域蓝图");
     if (input.detailSource) names.push("本屏实拍局部");
     if (input.styleWindow) names.push("参考长图局部");

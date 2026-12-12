@@ -143,7 +143,7 @@ spyOn(dom.HTMLCanvasElement.prototype, "getContext").mockImplementation(function
         drawImage(bitmap: ImageBitmap & { source: string }, ...args: number[]) {
             sample = bitmap.source;
             bottom = args[1] > 0;
-            if (args.at(-1) === 512 || args.at(-1) === 103) edgeDraws.push({ source: bitmap.source, args });
+            if (args.at(-1) === 287 || args.at(-1) === 103) edgeDraws.push({ source: bitmap.source, args });
         },
         createLinearGradient() {
             return { addColorStop() {} };
@@ -191,12 +191,12 @@ apiClient.request = (async (request) => {
             styleUploads.push(`style-${start}-${height}`);
             data = { resource: { id: styleUploads.at(-1), kind: "image", status: "ready" } };
         } else {
-            const [, version, source] = key.match(/^studio-detail-edge-(v5|v7):(.+)$/) || [];
+            const [, version, source] = key.match(/^studio-detail-edge-(v5|v8):(.+)$/) || [];
             expect(source).toBeTruthy();
-            expect([request.data.get("width"), request.data.get("height")]).toEqual(["768", version === "v7" ? "512" : "103"]);
+            expect([request.data.get("width"), request.data.get("height")]).toEqual(["768", version === "v8" ? "287" : "103"]);
             expect(edgeReads).toContain(source);
             edgeUploads.push(source);
-            data = { resource: { id: `${version === "v7" ? "context" : "edge"}-${source}`, kind: "image", status: "ready" } };
+            data = { resource: { id: `${version === "v8" ? "context" : "edge"}-${source}`, kind: "image", status: "ready" } };
         }
     } else if (path === "/tasks" && method === "POST") {
         const input = request.data as CreateTaskInput;
@@ -661,7 +661,7 @@ for (const firstOnly of [false, true]) {
             const previousOutputs = shots.slice(0, count - 1).map((shot) => shot.attempts[0].outputs[0].resourceId);
             expect(edgeReads.slice(readsBefore)).toEqual(previousOutputs);
             expect(edgeUploads.slice(uploadsBefore)).toEqual(previousOutputs);
-            expect(edgeDraws.slice(readsBefore)).toEqual(previousOutputs.map((source) => ({ source, args: [0, 512, 768, 512, 0, 0, 768, 512] })));
+            expect(edgeDraws.slice(readsBefore)).toEqual(previousOutputs.map((source) => ({ source, args: [0, 737, 768, 287, 0, 0, 768, 287] })));
             images.forEach((image, index) => {
                 const expectedReferences = ["resource:cup-resource", ...(index > 0 ? [`resource:context-${previousOutputs[index - 1]}`] : [])];
                 expect(image.operation).toBe("image");
@@ -676,7 +676,7 @@ for (const firstOnly of [false, true]) {
                 expect(image.prompt).toMatch(/必须.*(?:短文案|短标题)/);
                 expect(image.prompt).toMatch(/所有新增文字[^。]*尺寸标注[^。]*只用简体中文/);
                 expect(image.prompt).not.toContain(displayContents[(index + 1) % 6]);
-                if (index > 0) expect(image.prompt).toContain("图2是上一屏已生成的下半幅");
+                if (index > 0) expect(image.prompt).toContain("图2是上一屏已生成的下缘实景");
                 expect(image.prompt.includes(transitionOut)).toBe(index < 2);
             });
             expect(unexpected).toEqual([]);

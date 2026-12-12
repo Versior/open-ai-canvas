@@ -21,6 +21,7 @@ import { mergeStudioDossier } from "@/lib/ecommerce-studio/dossier-review";
 import { buildFillPrompt, parseFill, studioAnalysisMetadata, type StudioFillResult } from "@/lib/ecommerce-studio/dossier-tasks";
 import { buildAskPrompt, buildDirectionsPrompt, parseAsks, parseDirections } from "@/lib/ecommerce-studio/plan-prep-tasks";
 import { buildStudioImageGeneration, locateStudioShot, studioImageInput, studioImageTaskMetadata, studioLocateRunShot, type StudioImageEdit, type StudioShotRef, type StudioLocatedShot } from "@/lib/ecommerce-studio/generation-input";
+import { applyStudioContinuityEdgeSummary } from "@/lib/ecommerce-studio/prompt-compiler";
 import { studioArtworkMaterials } from "@/lib/ecommerce-studio/claim-evidence";
 import { studioPlanInputSignature } from "@/lib/ecommerce-studio/plan-input";
 import { createStudioPlanStreamReader } from "@/lib/ecommerce-studio/plan-stream";
@@ -802,14 +803,16 @@ export function useStudioRunner() {
                 const saved = savedShot?.shot.attempts.find((item) => item.id === attemptId);
                 if (!saved || !studioAttemptActive(saved)) throw new Error("这次生成已不在记录里");
                 if (continuity && !continuity.reference) {
-                    const previous = savedShot?.detailContinuity?.previous;
+                    const previous = savedShot?.detailContinuity?.previous || savedShot?.previousShot;
                     const output = previous && studioShotPreview(previous);
                     if (!output) throw new Error(`第 ${continuity.previousScreen} 屏成品不可用，请先补齐再继续生成`);
                     if (continuity.repair && (output.resourceId !== continuity.anchor?.sourceResourceId || studioShotPreview(savedShot.shot)?.resourceId !== input.compiled.revisionReference?.resourceId)) {
                         throw new Error("采用的相邻成品已变化，请重新在整页预览发起精修");
                     }
                     const prepared = await studioContinuityReference(output, continuity, scope, submission.signal);
-                    input = { ...input, compiled: { ...input.compiled, continuity: { ...continuity, ...prepared } } };
+                    const promptBudget = modelCapabilityConfigFor(current, imageModel).image?.references.promptMaxChars;
+                    const nextCompiled = applyStudioContinuityEdgeSummary({ ...input.compiled, continuity: { ...continuity, ...prepared } }, prepared.anchor?.edgeSummary, promptBudget);
+                    input = { ...input, compiled: nextCompiled };
                 }
                 const { compiled } = input;
                 // 布局草图排最后，不挤掉商品、模特或卖家参考的名额。

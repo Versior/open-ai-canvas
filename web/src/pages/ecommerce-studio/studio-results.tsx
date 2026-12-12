@@ -1,4 +1,4 @@
-import { App, Button, Dropdown, Spin, Tooltip } from "antd";
+import { App, Button, Dropdown, Modal, Spin, Tooltip } from "antd";
 import { saveAs } from "file-saver";
 import { CircleStop, Download, Ellipsis, ImageOff, ImagePlus, LocateFixed, Maximize2, RefreshCw, Rows3, Trash2 } from "lucide-react";
 import { Fragment, memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
@@ -168,8 +168,24 @@ function StudioResultArtwork({ product, group, shot, output, full = false, title
     );
 }
 
-function studioJoinLabel(afterScreen: number, join?: StudioDetailJoin) {
-    const status = !join ? "未检查" : join.status === "unmatched" ? "未检出像素衔接" : join.status === "compatible" ? "仅背景色接近" : join.removedRows ? "重叠区域已匹配" : "接边结构吻合";
+function studioJoinLabel(afterScreen: number, join?: StudioDetailJoin, blendedView = false) {
+    const status = !join
+        ? "未检查"
+        : join.status === "unmatched"
+          ? join.blend
+              ? blendedView
+                  ? "已自动无缝溶图"
+                  : "原图对照（可 AI 精修）"
+              : "未检出像素衔接"
+          : join.status === "compatible"
+            ? join.blend
+                ? blendedView
+                    ? "已无缝溶图（底色接近）"
+                    : "原图对照（底色接近）"
+                : "仅背景色接近"
+            : join.removedRows
+              ? "重叠区域已匹配"
+              : "接边结构吻合";
     return `${afterScreen}→${afterScreen + 1} 屏 · ${status}`;
 }
 
@@ -248,7 +264,18 @@ function StudioDetailReading({
     const [inspected, setInspected] = useState<number>();
     const boundaryId = useId();
     const boundaries = useRef(new Map<number, HTMLSpanElement>());
-    const [preview, setPreview] = useState<{ key: string; imageUrls: string[]; joins: StudioDetailJoin[] }>();
+    const [preview, setPreview] = useState<{
+        key: string;
+        imageUrls: string[];
+        rawImageUrls: string[];
+        blended: boolean;
+        singleLongImageUrl?: string;
+        seamRatios: number[];
+        screenRatios: number[];
+        joins: StudioDetailJoin[];
+    }>();
+    const [showRawSeams, setShowRawSeams] = useState(false);
+    const [zoomOpen, setZoomOpen] = useState(false);
     const [duplicateCheck, setDuplicateCheck] = useState<{ key: string; matches?: StudioFinishedDuplicate[]; failed?: true }>();
     const [error, setError] = useState<{ key: string; message: string }>();
     const previews = comparison ? group.shots.map((shot, index) => (index === comparison.index ? { ...shot, adopted: comparison.output } : shot)) : group.shots;
@@ -269,7 +296,16 @@ function StudioDetailReading({
                 controller.signal.throwIfAborted();
                 assembled = await prepareStudioDetailAssembly(original, controller.signal, group.plannedDetail);
                 controller.signal.throwIfAborted();
-                setPreview({ key, imageUrls: assembled.imageUrls, joins: assembled.joins });
+                setPreview({
+                    key,
+                    imageUrls: assembled.imageUrls,
+                    rawImageUrls: assembled.rawImageUrls,
+                    blended: assembled.blended,
+                    singleLongImageUrl: assembled.singleLongImageUrl,
+                    seamRatios: assembled.seamRatios,
+                    screenRatios: assembled.screenRatios,
+                    joins: assembled.joins,
+                });
                 if (group.plannedDetail) {
                     try {
                         const matches = await inspectStudioFinishedDuplicates(original, controller.signal);
@@ -340,7 +376,7 @@ function StudioDetailReading({
                             <select aria-label="选择接边" value={selected.afterScreen} onChange={(event) => locate(Number(event.currentTarget.value))}>
                                 {available.map((join) => (
                                     <option key={join.afterScreen} value={join.afterScreen}>
-                                        {studioJoinLabel(join.afterScreen, join)}
+                                        {studioJoinLabel(join.afterScreen, join, Boolean(currentPreview?.blended && !showRawSeams))}
                                     </option>
                                 ))}
                             </select>
@@ -352,6 +388,16 @@ function StudioDetailReading({
                                 aria-controls={`${boundaryId}-${selected.afterScreen}`}
                                 onClick={() => locate(selected.afterScreen)}
                             />
+                            {currentPreview?.blended && (
+                                <Button size="small" type={showRawSeams ? "primary" : "default"} ghost={showRawSeams} onClick={() => setShowRawSeams((value) => !value)}>
+                                    {showRawSeams ? "切回无缝溶图" : "已无缝溶图 · 看原图"}
+                                </Button>
+                            )}
+                            {currentPreview?.singleLongImageUrl && !showRawSeams && (
+                                <Button size="small" icon={<Maximize2 size={13} />} onClick={() => setZoomOpen(true)}>
+                                    750px 审图
+                                </Button>
+                            )}
                             {!comparison && selected.status === "unmatched" && (
                                 <StudioSeamAction
                                     group={group}
@@ -418,32 +464,81 @@ function StudioDetailReading({
                     )}
                 </div>
             ) : null}
-            {previews.map((shot, index) => {
-                const output = studioShotPreview(shot)!;
-                const title = studioDetailResultTitle(group, shot, index) || shot.title;
-                const url = currentPreview?.imageUrls[index];
-                const removed = joins.find(({ afterScreen }) => afterScreen === index)?.removedRows || 0;
-                return (
-                    <Fragment key={shot.id}>
-                        {index > 0 && (
+            {currentPreview?.singleLongImageUrl && !showRawSeams ? (
+                <div className="es-delivery-single-scroll">
+                    <img src={currentPreview.singleLongImageUrl} alt={`${product.name || "详情页"}无缝长卷`} className="es-delivery-single-image" />
+                    {currentPreview.screenRatios.map((ratio, index) => (
+                        <span key={`art-${previews[index]?.id || index}`} id={`${boundaryId}-art-${index}`} className="es-delivery-anchor" style={{ top: `${ratio * 100}%` }} aria-hidden="true" />
+                    ))}
+                    {currentPreview.seamRatios.map((ratio, seamIndex) => {
+                        const index = seamIndex + 1;
+                        return (
                             <span
+                                key={`seam-${index}`}
                                 id={`${boundaryId}-${index}`}
-                                className="es-delivery-boundary"
+                                className="es-delivery-boundary es-delivery-boundary-floating"
+                                style={{ top: `${ratio * 100}%` }}
                                 aria-hidden="true"
                                 ref={(node) => {
                                     if (node) boundaries.current.set(index, node);
                                     else boundaries.current.delete(index);
                                 }}
                             />
-                        )}
-                        {url ? (
-                            <img id={`${boundaryId}-art-${index}`} src={url} alt={title} loading="lazy" width={output.width} height={output.height ? output.height - removed : undefined} />
-                        ) : (
-                            <StudioResultArtwork product={product} group={group} shot={shot} output={output} title={title} full />
-                        )}
-                    </Fragment>
-                );
-            })}
+                        );
+                    })}
+                </div>
+            ) : (
+                previews.map((shot, index) => {
+                    const output = studioShotPreview(shot)!;
+                    const title = studioDetailResultTitle(group, shot, index) || shot.title;
+                    const url = currentPreview ? (showRawSeams ? currentPreview.rawImageUrls[index] : currentPreview.imageUrls[index]) : undefined;
+                    const removed = joins.find(({ afterScreen }) => afterScreen === index)?.removedRows || 0;
+                    const useBlendedImage = Boolean(currentPreview?.blended && !showRawSeams);
+                    return (
+                        <Fragment key={shot.id}>
+                            {index > 0 && (
+                                <span
+                                    id={`${boundaryId}-${index}`}
+                                    className="es-delivery-boundary"
+                                    aria-hidden="true"
+                                    ref={(node) => {
+                                        if (node) boundaries.current.set(index, node);
+                                        else boundaries.current.delete(index);
+                                    }}
+                                />
+                            )}
+                            {url ? (
+                                <img
+                                    id={`${boundaryId}-art-${index}`}
+                                    src={url}
+                                    alt={title}
+                                    loading="lazy"
+                                    className={useBlendedImage ? "es-delivery-seamless-part" : undefined}
+                                    width={useBlendedImage ? undefined : output.width}
+                                    height={useBlendedImage ? undefined : output.height ? output.height - removed : undefined}
+                                />
+                            ) : (
+                                <StudioResultArtwork product={product} group={group} shot={shot} output={output} title={title} full />
+                            )}
+                        </Fragment>
+                    );
+                })
+            )}
+            <Modal
+                open={Boolean(zoomOpen && currentPreview?.singleLongImageUrl)}
+                onCancel={() => setZoomOpen(false)}
+                footer={null}
+                width={836}
+                centered
+                title={`${product.name || "详情页"} · 750px 线上实宽无缝审图`}
+                styles={{ body: { maxHeight: "82vh", overflowY: "auto", padding: "12px 12px" } }}
+            >
+                {currentPreview?.singleLongImageUrl ? (
+                    <div className="es-delivery-zoom-canvas">
+                        <img src={currentPreview.singleLongImageUrl} alt={`${product.name || "详情页"} 750px 高清无缝长卷`} className="es-delivery-single-image" data-seamless-seams={currentPreview.seamRatios.length} />
+                    </div>
+                ) : null}
+            </Modal>
         </>
     );
 }

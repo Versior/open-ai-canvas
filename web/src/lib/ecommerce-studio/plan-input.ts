@@ -1,4 +1,5 @@
 import { canonicalize } from "json-canonicalize";
+import { studioSeamlessDetailEnabled } from "./brief";
 import { STUDIO_DETAIL_CONTRACT } from "./detail-plan";
 import { normalizeStudioPlanPrep } from "./plan-prep";
 import type { StudioGenerationSource, StudioModelPick, StudioPhoto } from "./types";
@@ -38,6 +39,7 @@ export function studioPlanInputSignature(product: StudioGenerationSource): strin
             positioning: brief.positioning,
             extra: brief.extra,
             sameLayout: brief.sameLayout,
+            ...(brief.outputType === "detail-set" && !studioSeamlessDetailEnabled(brief) ? { seamlessDetail: false } : {}),
             ratio: brief.ratio,
             planNote: brief.planNote?.trim() || "",
             answers: prep?.asks.map(({ question, picked, note }) => [question, picked, note]) || [],
