@@ -4,6 +4,7 @@ import { buildCreativeAnalysisPrompt, buildCreativePlanPrompt, creativeFactsInpu
 import { getActiveUserScope } from "@/lib/user-scope";
 import { parseBackendGenerationResult, submitBackendGenerationTask } from "@/services/api/generation-task";
 import { resourceStorageKey } from "@/services/api/resources";
+import { isSubmissionRejectedWithoutTask } from "@/lib/submission-errors";
 import { isGenerationTaskTerminalError, queryGenerationTask, waitForGenerationTask } from "@/services/api/task-center";
 import type { AiConfig } from "@/stores/use-config-store";
 import { readRemake, updateRemake } from "../replace/use-product-video-store";
@@ -94,9 +95,11 @@ export async function executeCreativeRun(id: string, config: AiConfig, signal: A
     } catch (error) {
         if (!signal.aborted && scope === getActiveUserScope() && operation) {
             const run = operation;
+            const latestRun = deps.read(id)?.creative?.run;
+            const rejectedBeforeCreate = !latestRun?.taskId && isSubmissionRejectedWithoutTask(error);
             await deps.save(id, (value) =>
                 value.creative?.run?.id === run.id
-                    ? { ...value, creative: { ...value.creative, run: { ...value.creative.run, status: "failed", settled: settled || isGenerationTaskTerminalError(error), error: error instanceof Error ? error.message : "策划失败" } } }
+                    ? { ...value, creative: { ...value.creative, run: { ...value.creative.run, status: "failed", settled: settled || rejectedBeforeCreate || isGenerationTaskTerminalError(error), error: error instanceof Error ? error.message : "策划失败" } } }
                     : value,
             );
         }

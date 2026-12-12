@@ -161,7 +161,7 @@ export function replicaDirectorReview(plan: VideoReplicaPlan, seconds: Map<numbe
     const findings: string[] = [];
     for (const shot of kept) {
         const duration = seconds.get(shot.shotNumber) || 0;
-        if (duration && [...shot.dialogue.replace(/\s/g, "")].length > Math.floor(duration * 5)) findings.push(`镜头 ${shot.shotNumber} 口播超出约 ${duration.toFixed(1)} 秒的承载量，请删句或在剪辑时延长。`);
+        if (duration && [...shot.dialogue.trim()].length > Math.floor(duration * 5)) findings.push(`镜头 ${shot.shotNumber} 口播超出约 ${duration.toFixed(1)} 秒的承载量，请删句或在剪辑时延长。`);
         if (shot.director && !shot.director.action.trim()) findings.push(`镜头 ${shot.shotNumber} 还没有具体动作。`);
         if (shot.director?.beat === "proof" && !shot.director.evidence.trim()) findings.push(`镜头 ${shot.shotNumber} 缺少证明依据，不能把概念演示当实测。`);
     }

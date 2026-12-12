@@ -230,6 +230,7 @@ func validateProductVideoCreative(raw json.RawMessage) error {
 				Prompt     string   `json:"prompt"`
 				Images     []string `json:"imageResourceIds"`
 				VideoID    string   `json:"videoResourceId"`
+				AudioID    string   `json:"audioResourceId"`
 			} `json:"input"`
 		} `json:"units"`
 	}
@@ -238,10 +239,11 @@ func validateProductVideoCreative(raw json.RawMessage) error {
 	}
 	for _, unit := range work.Units {
 		if input := unit.Input; input != nil {
-			if input.Model == "" || utf8.RuneCountInString(input.Model) > 200 || input.Seconds < 1 || input.Seconds > 120 || !slices.Contains([]string{"model", "mute"}, input.Audio) || input.Prompt == "" || utf8.RuneCountInString(input.Prompt) > 12000 || len(input.Images) < 1 || len(input.Images) > 10 {
+			// 最多 4 商品图 + 3 模特图 + 3 背景图 + 1 定妆/人物基准图 = 11 张。
+			if input.Model == "" || utf8.RuneCountInString(input.Model) > 200 || input.Seconds < 1 || input.Seconds > 120 || !slices.Contains([]string{"model", "mute"}, input.Audio) || input.Prompt == "" || utf8.RuneCountInString(input.Prompt) > 12000 || len(input.Images) < 1 || len(input.Images) > 11 {
 				return fmt.Errorf("视频生成输入快照无效")
 			}
-			for _, id := range append(append([]string{}, input.Images...), input.VideoID) {
+			for _, id := range append(append([]string{}, input.Images...), input.VideoID, input.AudioID) {
 				if id != "" && assets.ValidID(id) != id {
 					return fmt.Errorf("视频输入素材标识无效")
 				}
@@ -358,9 +360,9 @@ func (s *Service) validateCreativeWorkResources(userID string, raw json.RawMessa
 		}
 		expectedKind := ""
 		switch {
-		case strings.HasPrefix(path, "product.images["), strings.HasPrefix(path, "models["), strings.HasPrefix(path, "backgrounds["), strings.Contains(path, "imageResourceIds["), strings.Contains(path, "keyframeResourceId"), strings.HasPrefix(path, "subtitleImages."), strings.HasPrefix(path, "editSubtitleImages["):
+		case strings.HasPrefix(path, "product.images["), strings.HasPrefix(path, "models["), strings.HasPrefix(path, "backgrounds["), strings.HasPrefix(path, "continuity.image."), strings.Contains(path, "imageResourceIds["), strings.Contains(path, "keyframeResourceId"), strings.HasPrefix(path, "subtitleImages."), strings.HasPrefix(path, "editSubtitleImages["):
 			expectedKind = "image"
-		case strings.HasPrefix(path, "music."), strings.HasPrefix(path, "voiceLines["):
+		case strings.HasPrefix(path, "music."), strings.HasPrefix(path, "voiceReference."), strings.HasPrefix(path, "voiceLines["), strings.HasSuffix(path, ".audioResourceId"):
 			expectedKind = "audio"
 		case strings.HasPrefix(path, "source."), strings.HasPrefix(path, "render."), strings.HasPrefix(path, "editRender."), strings.HasPrefix(path, "comparisonRender."), strings.HasSuffix(path, ".videoResourceId"), strings.HasSuffix(path, ".clipResourceId"), strings.Contains(path, ".takes["):
 			expectedKind = "video"
@@ -388,7 +390,7 @@ func (s *Service) validateCreativeWorkResources(userID string, raw json.RawMessa
 	checkedTasks := map[string]bool{}
 	var checkReferences func(any, string) error
 	checkReferences = func(value any, field string) error {
-		if slices.Contains([]string{"resourceId", "resourceIds", "keyframeResourceId", "imageResourceIds", "videoResourceId", "clipResourceId"}, field) {
+		if slices.Contains([]string{"resourceId", "resourceIds", "keyframeResourceId", "imageResourceIds", "videoResourceId", "audioResourceId", "clipResourceId"}, field) {
 			switch item := value.(type) {
 			case string:
 				if item != "" && assets.ValidID(item) != item {

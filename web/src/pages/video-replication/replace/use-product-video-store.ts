@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { getActiveUserScope } from "@/lib/user-scope";
 import type { ProductVideoJob } from "@/lib/product-video/job";
 import { isRemakeJob, type RemakeJob } from "@/lib/remake/job";
+import { ApiError } from "@/services/api/request";
 import { deleteProductVideo, getProductVideo, listProductVideos, PRODUCT_VIDEO_CONFLICT, saveProductVideo, type StoredWork } from "@/services/api/product-video";
 
 /**
@@ -37,6 +38,7 @@ function reason(error: unknown) {
 
 /** 新作品还没保存过时的初始版本。 */
 const drafts = new Map<string, StoredWork>();
+const removed = new Set<string>();
 
 function fold(id: string, updaters = pending.get(id) || []): StoredWork | undefined {
     const base = confirmed.get(id) || drafts.get(id);
@@ -57,6 +59,7 @@ function resetIfScopeChanged() {
     if (useProductVideoStore.getState().scope === scope) return scope;
     confirmed.clear();
     drafts.clear();
+    removed.clear();
     pending.clear();
     saving.clear();
     itemRevisions.clear();
@@ -143,6 +146,12 @@ async function persist(id: string, scope: string, edit?: Updater) {
                 if (edit) publish(id);
                 continue;
             }
+            // 确定性 4xx（非 409/429/408）保存被拒时丢弃本次坏更新，避免滞留队列污染后续正常保存。
+            if (!edit && error instanceof ApiError && error.status !== undefined && error.status >= 400 && error.status < 500 && error.status !== 408 && error.status !== 409 && error.status !== 429) {
+                pending.set(id, (pending.get(id) || []).slice(updaters.length));
+                if (!confirmed.has(id)) drafts.delete(id);
+                publish(id);
+            }
             throw error;
         }
     }
@@ -174,6 +183,7 @@ export function saveEditedRecipe(id: string, edit: (job: RemakeJob) => RemakeJob
  */
 export function updateStoredWork(id: string, updater: Updater): Promise<void> {
     const scope = resetIfScopeChanged();
+    if (removed.has(id) || (!confirmed.has(id) && !drafts.has(id))) return Promise.reject(new Error("作品已删除或不存在"));
     const stamped: Updater = (job) => ({ ...updater(job), updatedAt: new Date().toISOString() });
     const updaters = [...(pending.get(id) || []), stamped];
     try {
@@ -201,19 +211,22 @@ export function updateRemake(id: string, updater: (job: RemakeJob) => RemakeJob)
 /** 新建作品：先记成草稿版本，保存时 expectedRevision 为 0。 */
 export function createProductVideo(job: StoredWork) {
     resetIfScopeChanged();
+    removed.delete(job.id);
     drafts.set(job.id, job);
     return updateStoredWork(job.id, (value) => value);
 }
 
-export async function removeProductVideo(id: string) {
+export function removeProductVideo(id: string) {
     const scope = resetIfScopeChanged();
-    await (saving.get(id) || Promise.resolve()).catch(() => undefined);
-    if (getActiveUserScope() !== scope) return;
-    const { revision } = await deleteProductVideo(id);
-    if (getActiveUserScope() !== scope) return;
-    acceptWork(id, revision);
-    drafts.delete(id);
-    pending.delete(id);
-    saving.delete(id);
-    publish(id);
+    removed.add(id);
+    return enqueueSave(id, async () => {
+        if (getActiveUserScope() !== scope) return;
+        const { revision } = await deleteProductVideo(id);
+        if (getActiveUserScope() !== scope) return;
+        acceptWork(id, revision);
+        drafts.delete(id);
+        pending.delete(id);
+        saving.delete(id);
+        publish(id);
+    });
 }

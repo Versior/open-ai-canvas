@@ -74,7 +74,7 @@ func RegisterProductVideoRoutes(r *gin.RouterGroup, svc *service.Service) {
 		decoder := json.NewDecoder(c.Request.Body)
 		decoder.DisallowUnknownFields()
 		if err := decoder.Decode(&req); err != nil {
-			fail(c, http.StatusBadRequest, errors.New("请求格式无效或超过 128KB"))
+			fail(c, http.StatusBadRequest, errors.New("请求格式无效或超过 2MB"))
 			return
 		}
 		value, err := svc.SaveProductVideo(actor, c.Param("videoId"), req.Item, req.ExpectedRevision)

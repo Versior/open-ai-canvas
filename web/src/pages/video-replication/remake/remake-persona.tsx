@@ -1,7 +1,7 @@
 import { App, Button, Input, Spin } from "antd";
 import { Sparkles } from "lucide-react";
 import { nanoid } from "nanoid";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ModelPicker } from "@/components/model-picker";
 import { SegmentedControl } from "@/components/ui/base/segmented-control";
 import { AppModal } from "@/components/ui/product/app-modal/app-modal";
@@ -41,7 +41,7 @@ async function generatePersona(config: AiConfig, model: string, persona: RemakeP
         { ...DEFAULT_ECOMMERCE_BRIEF, ...(request.aspectRatio ? { aspectRatio: request.aspectRatio } : {}), imageSettings: request.imageSettings },
         { textCount: 0, imageCount: 0, videoCount: 0, audioCount: 0, characterCount: 0 },
     );
-    const task = await submitBackendGenerationTask({ mode: "image", prompt: buildRemakePersonaPrompt(persona), config: generation.config, signal, clientOperationId: `remake-persona-${nanoid(10)}`, metadata: { source: "video-remake-persona" } });
+    const task = await submitBackendGenerationTask({ expectedUserScope: getActiveUserScope(), mode: "image", prompt: buildRemakePersonaPrompt(persona), config: generation.config, signal, clientOperationId: `remake-persona-${nanoid(10)}`, metadata: { source: "video-remake-persona" } });
     const done = await waitForGenerationTask(task.id, { initialTask: task, signal, timeoutMs: IMAGE_TIMEOUT_MS });
     const image = parseBackendGenerationResult(done).images?.[0];
     const resourceId = resourceIdFromStorageKey(image?.storageKey);
@@ -58,6 +58,18 @@ export function RemakePersonaModal({ config, left, onClose, onAdd }: { config: A
     const [running, setRunning] = useState(false);
     const [result, setResult] = useState<ProductVideoImage>();
     const controller = useRef<AbortController | undefined>(undefined);
+    useEffect(() => {
+        if (!model) {
+            const fallback = models.includes(config.imageModel) ? config.imageModel : models[0] || "";
+            if (fallback) setModel(fallback);
+        }
+    }, [config.imageModel, model, models]);
+    useEffect(
+        () => () => {
+            controller.current?.abort();
+        },
+        [],
+    );
     const run = async () => {
         if (!model) {
             message.warning("请先选择图片模型");

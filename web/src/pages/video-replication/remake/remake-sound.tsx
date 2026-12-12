@@ -77,15 +77,21 @@ async function audioDuration(file: File) {
     return new Promise<number | undefined>((resolve) => {
         const url = URL.createObjectURL(file);
         const audio = new Audio();
+        let settled = false;
+        const finish = (value: number | undefined) => {
+            if (settled) return;
+            settled = true;
+            window.clearTimeout(timer);
+            audio.onloadedmetadata = null;
+            audio.onerror = null;
+            audio.removeAttribute("src");
+            URL.revokeObjectURL(url);
+            resolve(value);
+        };
+        const timer = window.setTimeout(() => finish(undefined), 5000);
         audio.preload = "metadata";
-        audio.onloadedmetadata = () => {
-            resolve(Number.isFinite(audio.duration) ? Math.round(audio.duration * 1000) : undefined);
-            URL.revokeObjectURL(url);
-        };
-        audio.onerror = () => {
-            resolve(undefined);
-            URL.revokeObjectURL(url);
-        };
+        audio.onloadedmetadata = () => finish(Number.isFinite(audio.duration) ? Math.round(audio.duration * 1000) : undefined);
+        audio.onerror = () => finish(undefined);
         audio.src = url;
     });
 }

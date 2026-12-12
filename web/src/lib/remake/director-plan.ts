@@ -78,7 +78,7 @@ export function parseRemakeDirectorPlans(text: string, job: RemakeJob, meta: { m
                 if (!shot || seen.has(shot.index) || typeof line.dialogue !== "string" || [...line.dialogue].length > 300 || typeof line.onScreenText !== "string" || [...line.onScreenText].length > 120 || "treatment" in line) return [];
                 if ((job.audio === "mute" || job.audio === "original") && line.dialogue.trim()) return [];
                 seen.add(shot.index);
-                if (shot.treatment !== "keep" && [...line.dialogue.replace(/\s/g, "")].length > remakeDialogueBudget(shot, job.language)) return [];
+                if (shot.treatment !== "keep" && [...line.dialogue.trim()].length > remakeDialogueBudget(shot, job.language)) return [];
                 const director = readReplicaDirection(line.director);
                 if (shot.treatment !== "remake" && line.director != null && !(typeof line.director === "object" && !Array.isArray(line.director) && Object.keys(line.director).length === 0)) return [];
                 if (shot.treatment === "remake") {

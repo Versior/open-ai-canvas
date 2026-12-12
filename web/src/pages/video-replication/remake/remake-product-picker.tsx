@@ -49,7 +49,7 @@ export function RemakeProductPicker({
         let alive = true;
         setError("");
         getStudioWorkspace()
-            .then((value) => alive && setProducts(value.products.filter((item) => item.photos.length)))
+            .then((value) => alive && setProducts(value.products.filter((item) => item.photos.some((photo) => photo.view !== "tag"))))
             .catch((failure) => alive && setError(failure instanceof Error ? failure.message : "读取生图台商品失败"));
         return () => {
             alive = false;

@@ -12,9 +12,10 @@ import {
     setReferenceReplicationMode,
     type ReferenceReplicationMode,
 } from "@/lib/remake/reference-replication";
-import { getActiveUserScope } from "@/lib/user-scope";
+import { getActiveUserScope, subscribeUserSessionInvalidation } from "@/lib/user-scope";
 import { parseBackendGenerationResult, prepareBackendGenerationTask } from "@/services/api/generation-task";
 import { resourceStorageKey } from "@/services/api/resources";
+import { isSubmissionRejectedWithoutTask } from "@/lib/submission-errors";
 import { createGenerationTask, queryGenerationTask, waitForGenerationTask, type CreateTaskInput } from "@/services/api/task-center";
 import { getVideoReplication, parseVideoTeardownBundle } from "@/services/api/video-replication";
 import type { AiConfig } from "@/stores/use-config-store";
@@ -102,22 +103,27 @@ async function run(id: string, config: AiConfig, model: string) {
         return { ...value, replication: { ...value.replication, confirmed: false, run: state } };
     });
     assertScope();
-    let task = state.taskId ? await queryGenerationTask(state.taskId) : undefined;
-    assertScope();
-    if (!task) {
-        if (!request) throw new Error("原任务查询未返回记录，请重试查询");
-        task = await createGenerationTask(request);
-        assertScope();
-        await updateRemake(id, (value) => {
-            if (value.replication?.run?.key !== state.key) throw new Error("参考规划任务已在另一窗口修改");
-            return { ...value, replication: { ...value.replication, run: { ...state, taskId: task!.id } } };
-        });
-    }
-    if (task.type !== "canvas_text") throw new Error("参考规划记录不是文本任务，不能恢复");
-    let settled = task.status === "failed" || task.status === "cancelled";
+    const waitController = new AbortController();
+    const unsubscribe = subscribeUserSessionInvalidation(() => waitController.abort());
+    let task: Awaited<ReturnType<typeof queryGenerationTask>> | undefined;
+    let settled = false;
     try {
+        task = state.taskId ? await queryGenerationTask(state.taskId, { signal: waitController.signal }) : undefined;
+        assertScope();
+        if (!task) {
+            if (!request) throw new Error("原任务查询未返回记录，请重试查询");
+            task = await createGenerationTask(request);
+            assertScope();
+            await updateRemake(id, (value) => {
+                if (value.replication?.run?.key !== state.key) throw new Error("参考规划任务已在另一窗口修改");
+                return { ...value, replication: { ...value.replication, run: { ...state, taskId: task!.id } } };
+            });
+        }
+        if (task.type !== "canvas_text") throw new Error("参考规划记录不是文本任务，不能恢复");
+        settled = task.status === "failed" || task.status === "cancelled";
         const done = await waitForGenerationTask(task.id, {
             initialTask: task,
+            signal: waitController.signal,
             timeoutMs: 15 * 60_000,
             onTaskUpdate: (item) => {
                 if (["failed", "cancelled", "succeeded"].includes(item.status)) settled = true;
@@ -131,8 +137,14 @@ async function run(id: string, config: AiConfig, model: string) {
             return { ...value, replication: { ...value.replication, plan, confirmed: false, run: undefined } };
         });
     } catch (error) {
-        assertScope();
-        if (settled) await updateRemake(id, (value) => (value.replication?.run?.key === state.key ? { ...value, replication: { ...value.replication, run: undefined } } : value));
+        if (waitController.signal.aborted || getActiveUserScope() !== scope) throw error;
+        const rejectedBeforeCreate = !task && !state.taskId && isSubmissionRejectedWithoutTask(error);
+        const isTerminal = error instanceof Error && error.name === "GenerationTaskTerminalError";
+        if (settled || rejectedBeforeCreate || isTerminal) {
+            await updateRemake(id, (value) => (value.replication?.run?.key === state.key ? { ...value, replication: { ...value.replication, run: undefined } } : value)).catch(() => undefined);
+        }
         throw error;
+    } finally {
+        unsubscribe();
     }
 }

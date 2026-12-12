@@ -69,11 +69,16 @@ function intentIcon(id: string) {
             return <Palette size={14} aria-hidden />;
         case "elements":
             return <Package size={14} aria-hidden />;
+        case "face":
+        case "head":
         case "video-face-swap":
         case "video-head-swap":
             return <UserRound size={14} aria-hidden />;
+        case "tryon":
+        case "multi-outfit":
         case "video-outfit-swap":
             return <Shirt size={14} aria-hidden />;
+        case "multi-model":
         case "multi-model-video":
             return <Users size={14} aria-hidden />;
         default:
@@ -206,10 +211,19 @@ export function ReplicationHome({ composer, records, loading, error, activeRun, 
     const directionNote = edited.current.has("tone") ? `${note}\n画风要求：${CREATIVE_TONES[brief.tone].prompt}`.trim() : note;
     const subjectProblem = !product.images.length ? "先添加主体图片" : !product.name.trim() ? "先确认主体名称" : confirmedInput !== factsInput ? "请核对当前图片和主体资料" : "";
     const durationProblem = !Number.isInteger(brief.seconds) || brief.seconds < (intent === "style" ? 5 : 4) || brief.seconds > 60 ? `目标片长须为${intent === "style" ? 5 : 4}–60整数秒` : "";
+    const creativeReferenceCount = new Set([
+        ...product.images.map((image) => image.resourceId),
+        ...(cast.people === "model" ? cast.models.map((image) => image.resourceId) : []),
+        ...cast.backgrounds.map((image) => image.resourceId),
+    ]).size;
+    const creativeImageCapacity = replicaScriptImageCount(composer.config, composer.model, creativeReferenceCount);
     const planProblem =
         subjectProblem ||
         (intent === "creative"
-            ? durationProblem || creativeCastError(brief.scene, cast) || modelProblem || (!replicaScriptImageCount(composer.config, composer.model, product.images.length) ? "导演模型需要支持参考图片" : "")
+            ? durationProblem ||
+              creativeCastError(brief.scene, cast) ||
+              modelProblem ||
+              (!creativeImageCapacity ? "导演模型需要支持参考图片" : creativeImageCapacity < creativeReferenceCount ? "导演模型无法接收全部商品、人物与场景参考，请减少参考图或更换模型" : "")
             : !analysisResult
               ? "请先完成参考视频分析"
               : intent === "style"

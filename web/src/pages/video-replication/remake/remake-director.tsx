@@ -15,6 +15,9 @@ import type { RemakeEdit } from "./remake-recipe";
 
 export function RemakeDirectorPlanner({ job, config, edit, disabled, onBusyChange }: { job: RemakeJob; config: AiConfig; edit: RemakeEdit; disabled?: boolean; onBusyChange: (busy: boolean) => void }) {
     const [model, setModel] = useState(config.textModel);
+    useEffect(() => {
+        if (!model && config.textModel) setModel(config.textModel);
+    }, [config.textModel, model]);
     const [count, setCount] = useState(2);
     const [running, setRunning] = useState(false);
     const [error, setError] = useState("");

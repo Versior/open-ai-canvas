@@ -328,7 +328,7 @@ export function parseReplicaScripts(text: string, shotNumbers: number[], meta: {
             if (meta.directed && lines.some((line) => !line.director?.action || !line.imagePrompt || !line.videoPrompt)) return [];
             if (meta.requireStrategy && lines.some((line) => !line.director?.purpose || !line.director.start || !line.director.end || !line.director.lighting)) return [];
             if (meta.facts && lines.some((line) => (line.director?.beat === "proof" && !line.director.evidence) || (line.director?.evidence && !meta.facts?.includes(line.director.evidence)))) return [];
-            if (meta.seconds && lines.some((line) => [...line.dialogue.replace(/\s/g, "")].length > Math.floor((meta.seconds?.get(line.shotNumber) || 0) * CHARS_PER_SECOND))) return [];
+            if (meta.seconds && lines.some((line) => [...line.dialogue.trim()].length > Math.floor((meta.seconds?.get(line.shotNumber) || 0) * CHARS_PER_SECOND))) return [];
             return [{ id: `${meta.idPrefix}-${index + 1}`, angle: str(record.angle, 40) || `版本 ${index + 1}`, hook: str(record.hook, 120), lines, model: meta.model, createdAt: meta.createdAt, ...(strategy ? { strategy } : {}) }];
         });
         if (scripts.length) return scripts;

@@ -3,7 +3,7 @@ import { createClientId } from "@/lib/client-id";
 import { pendingProductVideoShots, productVideoTargetShots, PRODUCT_VIDEO_ACTIVE, type ProductVideoJob, type ProductVideoShot } from "@/lib/product-video/job";
 import { productVideoRenderSize, productVideoShotSeconds, productVideoTimeline } from "@/lib/product-video/media";
 import { buildProductVideoShotPrompt, productVideoReferenceImages } from "@/lib/product-video/prompt";
-import { getActiveUserScope } from "@/lib/user-scope";
+import { getActiveUserScope, subscribeUserSessionInvalidation } from "@/lib/user-scope";
 import { parseBackendGenerationResult, submitBackendGenerationTask } from "@/services/api/generation-task";
 import { createProductVideoSplit, parseProductVideoSplitResult } from "@/services/api/product-video";
 import { resourceIdFromStorageKey, resourceStorageKey } from "@/services/api/resources";
@@ -32,6 +32,17 @@ type Runtime = { active: Record<string, true>; progress: Record<string, Progress
 export const useProductVideoRuntime = create<Runtime>(() => ({ active: {}, progress: {} }));
 
 const controllers = new Map<string, AbortController>();
+const activeScopes = new Map<string, string>();
+
+subscribeUserSessionInvalidation(() => {
+    for (const [id, controller] of controllers) {
+        controller.abort();
+        controllers.delete(id);
+        activeScopes.delete(id);
+        setActive(id, false);
+        setProgress(id, undefined);
+    }
+});
 
 function setProgress(id: string, progress: Progress | undefined) {
     useProductVideoRuntime.setState((state) => {
@@ -141,6 +152,7 @@ async function shotStep(id: string, index: number, config: AiConfig, signal: Abo
         const prompt = buildProductVideoShotPrompt({ ...job, index, total, seconds, fix: shot.fix });
         await updateProductVideo(id, patchShot(index, { status: "running", error: undefined }));
         task = await submitBackendGenerationTask({
+            expectedUserScope: activeScopes.get(id),
             mode: "video",
             prompt,
             config: productVideoGenerationConfig(config, { model: job.model, ratio: job.ratio, resolution: job.resolution, seconds, audio: job.audio }),
@@ -223,6 +235,7 @@ export function runProductVideo(id: string, config: AiConfig) {
     if (controllers.has(id)) return;
     const controller = new AbortController();
     const scope = getActiveUserScope();
+    activeScopes.set(id, scope);
     controllers.set(id, controller);
     setActive(id, true);
     void (async () => {
@@ -250,9 +263,12 @@ export function runProductVideo(id: string, config: AiConfig) {
             if (controller.signal.aborted || getActiveUserScope() !== scope || !readProductVideo(id)) return;
             await updateProductVideo(id, (value) => ({ ...value, status: "failed", error: errorMessage(error, "生成失败") })).catch(() => undefined);
         } finally {
-            controllers.delete(id);
-            setActive(id, false);
-            setProgress(id, undefined);
+            if (controllers.get(id) === controller) {
+                controllers.delete(id);
+                activeScopes.delete(id);
+                setActive(id, false);
+                setProgress(id, undefined);
+            }
         }
     })();
 }
@@ -260,7 +276,13 @@ export function runProductVideo(id: string, config: AiConfig) {
 /** 停止：取消还在跑的后端任务，作品标成未完成，已生成好的段保留。 */
 export async function stopProductVideo(id: string) {
     const existingController = controllers.get(id);
-    existingController?.abort();
+    if (existingController) {
+        controllers.delete(id);
+        activeScopes.delete(id);
+        setActive(id, false);
+        setProgress(id, undefined);
+        existingController.abort();
+    }
     const scope = getActiveUserScope();
     const job = readProductVideo(id);
     if (!job) return;

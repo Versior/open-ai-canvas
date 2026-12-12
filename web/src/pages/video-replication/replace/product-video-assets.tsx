@@ -105,17 +105,23 @@ export function ProductVideoImageSlot({
         const accepted = files.slice(0, accept(files.length));
         if (!accepted.length) return;
         setPending((value) => value + accepted.length);
-        for (const file of accepted) {
-            try {
-                const size = await imageSize(file);
-                const resource = await uploadResourceFile(file, "image", { fileName: file.name, ...size });
-                if (getActiveUserScope() !== scope) return;
-                onAdd([{ id: nanoid(10), resourceId: resource.id, name: file.name, width: resource.width || size.width, height: resource.height || size.height }]);
-            } catch (error) {
-                message.error(`${file.name} 上传失败：${error instanceof Error ? error.message : "请重试"}`);
-            } finally {
-                setPending((value) => Math.max(0, value - 1));
+        let remaining = accepted.length;
+        try {
+            for (const file of accepted) {
+                try {
+                    const size = await imageSize(file);
+                    const resource = await uploadResourceFile(file, "image", { fileName: file.name, ...size }, undefined, { expectedScope: scope });
+                    if (getActiveUserScope() !== scope) return;
+                    onAdd([{ id: nanoid(10), resourceId: resource.id, name: file.name, width: resource.width || size.width, height: resource.height || size.height }]);
+                } catch (error) {
+                    if (getActiveUserScope() === scope) message.error(`${file.name} 上传失败：${error instanceof Error ? error.message : "请重试"}`);
+                } finally {
+                    remaining -= 1;
+                    setPending((value) => Math.max(0, value - 1));
+                }
             }
+        } finally {
+            if (remaining > 0) setPending((value) => Math.max(0, value - remaining));
         }
     };
 

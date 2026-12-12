@@ -8,10 +8,11 @@ import { buildRemakeUnitPrompt, remakeReferenceImages } from "@/lib/remake/promp
 import { remakeLines, remakePieces, remakeRenderSize, remakeSubtitleSignature, remakeTimeline, remakeVoicePlan } from "@/lib/remake/timeline";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
 import { applyRemakeCreativeSignature, planRemakeUnits, remakeClipSignature, remakeTakeError, remakeReviewError } from "@/lib/remake/units";
-import { getActiveUserScope } from "@/lib/user-scope";
+import { getActiveUserScope, subscribeUserSessionInvalidation } from "@/lib/user-scope";
 import { parseBackendGenerationResult, submitBackendGenerationTask } from "@/services/api/generation-task";
 import { createProductVideoSplit, parseProductVideoSplitResult } from "@/services/api/product-video";
 import { resourceIdFromStorageKey, resourceStorageKey, uploadResourceFile } from "@/services/api/resources";
+import { isSubmissionRejectedWithoutTask } from "@/lib/submission-errors";
 import { cancelGenerationTask, isGenerationTaskTerminalError, queryGenerationTask, waitForGenerationTask, type GenerationTask } from "@/services/api/task-center";
 import { createTimelineRenderTask, type TimelineRenderResult } from "@/services/api/timeline-tasks";
 import type { AiConfig } from "@/stores/use-config-store";
@@ -39,6 +40,16 @@ export const useRemakeRuntime = create<{ active: Record<string, true>; progress:
 
 const controllers = new Map<string, AbortController>();
 const activeScopes = new Map<string, string>();
+
+subscribeUserSessionInvalidation(() => {
+    for (const [id, controller] of controllers) {
+        controller.abort();
+        controllers.delete(id);
+        activeScopes.delete(id);
+        setActive(id, false);
+        setProgress(id, undefined);
+    }
+});
 
 function assertScope(id: string) {
     const expected = activeScopes.get(id);
@@ -190,12 +201,13 @@ async function unitStep(id: string, key: string, config: AiConfig, signal: Abort
                 ...(speaks && job.voiceReference ? { audioResourceId: job.voiceReference.resourceId, audioDurationMs: job.voiceReference.durationMs } : {}),
             };
         }
+        const generationConfig = productVideoGenerationConfig(config, input);
         await updateRemake(id, patchUnit(key, { status: "running", error: undefined, input }));
         task = await submitBackendGenerationTask({
             expectedUserScope: activeScopes.get(id),
             mode: "video",
             prompt: input.prompt,
-            config: productVideoGenerationConfig(config, input),
+            config: generationConfig,
             referenceImages: input.imageResourceIds.map((resourceId) => ({ id: resourceId, name: "参考图", type: "image/png", dataUrl: "", storageKey: resourceStorageKey(resourceId) })),
             referenceVideos: input.videoResourceId ? [{ id: `clip-${key}`, name: "参考片段", type: "video/mp4", url: "", storageKey: resourceStorageKey(input.videoResourceId), durationMs: input.videoDurationMs }] : [],
             referenceAudios: input.audioResourceId ? [{ id: `voice-${key}`, name: "全片音色参考", type: "audio/wav", url: "", storageKey: resourceStorageKey(input.audioResourceId), durationMs: input.audioDurationMs }] : [],
@@ -259,7 +271,9 @@ async function generateStep(id: string, config: AiConfig, signal: AbortSignal) {
                 await unitStep(id, key, config, signal);
             } catch (error) {
                 if (signal.aborted) throw error;
-                await updateRemake(id, patchUnit(key, { status: "failed", error: errorMessage(error, "提交失败") }));
+                const currentUnit = readRemake(id)?.units.find((item) => item.key === key);
+                const rejectedBeforeCreate = !currentUnit?.taskId && isSubmissionRejectedWithoutTask(error);
+                await updateRemake(id, patchUnit(key, { status: "failed", error: errorMessage(error, "提交失败"), ...(rejectedBeforeCreate ? { input: undefined } : {}) }));
             }
             report();
         }
@@ -366,7 +380,7 @@ async function subtitleStep(id: string, size: { width: number; height: number },
         const blob = await drawRemakeSubtitle(line.text, size);
         const file = new File([blob], `字幕-镜头${line.shotIndex}.png`, { type: "image/png" });
         assertScope(id);
-        const resource = await uploadResourceFile(file, "image", { fileName: file.name, width: size.width, height: size.height });
+        const resource = await uploadResourceFile(file, "image", { fileName: file.name, width: size.width, height: size.height }, undefined, { expectedScope: activeScopes.get(id), signal });
         items.push({ shotIndex: line.shotIndex, resourceId: resource.id });
     }
     await updateRemake(id, (value) => ({ ...value, subtitleImages: { signature, items } }));
@@ -430,10 +444,12 @@ export function runRemake(id: string, config: AiConfig) {
             if (controller.signal.aborted || getActiveUserScope() !== scope || !readRemake(id)) return;
             await updateRemake(id, (value) => ({ ...value, status: "failed", error: errorMessage(error, "生成失败") })).catch(() => undefined);
         } finally {
-            controllers.delete(id);
-            activeScopes.delete(id);
-            setActive(id, false);
-            setProgress(id, undefined);
+            if (controllers.get(id) === controller) {
+                controllers.delete(id);
+                activeScopes.delete(id);
+                setActive(id, false);
+                setProgress(id, undefined);
+            }
         }
     })();
 }
@@ -462,7 +478,13 @@ export async function startRemake(id: string, config: AiConfig, credits?: number
 
 export async function stopRemake(id: string) {
     const existingController = controllers.get(id);
-    existingController?.abort();
+    if (existingController) {
+        controllers.delete(id);
+        activeScopes.delete(id);
+        setActive(id, false);
+        setProgress(id, undefined);
+        existingController.abort();
+    }
     const scope = getActiveUserScope();
     const job = readRemake(id);
     if (!job) return;

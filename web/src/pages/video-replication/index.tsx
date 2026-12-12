@@ -234,11 +234,17 @@ export default function VideoReplicationPage() {
             return;
         }
         const startingScope = getActiveUserScope();
+        const totalReferenceImages = new Set([
+            ...product.images.map((image) => image.resourceId),
+            ...(start.cast.people === "model" ? start.cast.models.map((image) => image.resourceId) : []),
+            ...start.cast.backgrounds.map((image) => image.resourceId),
+        ]).size;
+        const modelImageCapacity = replicaScriptImageCount(config, start.director.model, totalReferenceImages);
         const problem =
             (!Number.isInteger(start.brief.seconds) || start.brief.seconds < 4 || start.brief.seconds > 60 ? "目标片长须为4–60整数秒" : "") ||
             creativeCastError(start.brief.scene, start.cast) ||
             replicaScriptModelError(config, start.director.model) ||
-            (!replicaScriptImageCount(config, start.director.model, product.images.length) ? "导演分析需要支持参考图片的文本模型" : "") ||
+            (!modelImageCapacity ? "导演分析需要支持参考图片的文本模型" : modelImageCapacity < totalReferenceImages ? "导演模型无法接收全部商品、人物与场景参考，请减少参考图或更换模型" : "") ||
             (start.director.confirmedInput !== creativeFactsInput({ product }) ? "主体资料已变化，请重新核对" : "");
         if (problem) {
             message.error(problem);
@@ -255,7 +261,7 @@ export default function VideoReplicationPage() {
             job.creative!.confirmedInput = start.director.confirmedInput;
             job.note = start.note;
             job.ratio = start.ratio;
-            job.title = `${CREATIVE_SCENES.find((scene) => scene.id === start.brief.scene)!.name} · ${product.name}`.slice(0, 60);
+            job.title = `${CREATIVE_SCENES.find((scene) => scene.id === start.brief.scene)?.name || "创意视频"} · ${product.name}`.slice(0, 60);
             if (!isCommercialCreativeScene(start.brief.scene)) {
                 job.campaign = { ...job.campaign!, goal: "engagement", continuity: "主体外观、人物身份、场景光线与动作衔接一致" };
             }
@@ -275,7 +281,7 @@ export default function VideoReplicationPage() {
     if (user && remakeId)
         return (
             <RemakeWorkbench
-                key={remakeId}
+                key={`${getActiveUserScope()}:${remakeId}`}
                 id={remakeId}
                 step={remakeStep}
                 onStep={(next) => setParams({ remake: remakeId, step: next })}

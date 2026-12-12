@@ -505,7 +505,7 @@ function validUnitInput(input: unknown): input is NonNullable<RemakeUnit["input"
         Array.from(text(raw.prompt)).length <= 12000 &&
         Array.isArray(raw.imageResourceIds) &&
         raw.imageResourceIds.length >= 1 &&
-        raw.imageResourceIds.length <= 10 &&
+        raw.imageResourceIds.length <= 11 &&
         raw.imageResourceIds.every((id) => typeof id === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(id)) &&
         (raw.videoResourceId === undefined || (typeof raw.videoResourceId === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(raw.videoResourceId))) &&
         (raw.audioResourceId === undefined || (typeof raw.audioResourceId === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(raw.audioResourceId) && positive(raw.audioDurationMs))),

@@ -89,7 +89,7 @@ export function HotTopicPicker({ topic, disabled = false, enabled = true, onChan
                 </div>
             ) : !query.error ? (
                 <p className="vc-topic-empty" role="status">
-                    {keyword ? "没有匹配的选题" : "选题正在准备中"}
+                    {keyword ? "没有匹配的选题" : board?.status === "unavailable" ? "当前来源选题正在准备中，可先切换其他来源" : "选题正在准备中"}
                 </p>
             ) : null}
             {topic ? (

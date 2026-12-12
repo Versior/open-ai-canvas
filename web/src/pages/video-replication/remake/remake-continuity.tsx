@@ -1,5 +1,5 @@
 import { App, Button } from "antd";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { GenerationCostNotice } from "@/components/generation-cost-notice";
 import { ModelPicker } from "@/components/model-picker";
 import { DEFAULT_ECOMMERCE_BRIEF } from "@/lib/ecommerce/ecommerce-capabilities";
@@ -8,10 +8,10 @@ import { studioImageRequest, STUDIO_PREFERRED_TIER } from "@/lib/ecommerce-studi
 import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
 import { remakeContinuityImage, remakeContinuityInput, remakeContinuityMaterials, remakeNeedsContinuity } from "@/lib/remake/continuity";
 import type { RemakeJob } from "@/lib/remake/job";
-import { getActiveUserScope } from "@/lib/user-scope";
+import { getActiveUserScope, subscribeUserSessionInvalidation } from "@/lib/user-scope";
 import { parseBackendGenerationResult, submitBackendGenerationTask } from "@/services/api/generation-task";
 import { resourceIdFromStorageKey, resourceStorageKey } from "@/services/api/resources";
-import { queryGenerationTask, waitForGenerationTask } from "@/services/api/task-center";
+import { isGenerationTaskTerminalError, queryGenerationTask, waitForGenerationTask } from "@/services/api/task-center";
 import { selectableModelsByCapability, type AiConfig } from "@/stores/use-config-store";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
 import { productVideoThumbUrl } from "../replace/product-video-assets";
@@ -64,18 +64,35 @@ export async function generateContinuity(id: string, config: AiConfig, model: st
         assertScope();
         await updateRemake(id, (value) => ({ ...value, continuity: { ...state, taskId: task!.id } }));
     }
-    const done = await waitForGenerationTask(task.id, { initialTask: task, timeoutMs: 10 * 60_000 });
-    assertScope();
-    const image = parseBackendGenerationResult(done).images?.[0];
-    const resourceId = resourceIdFromStorageKey(image?.storageKey);
-    if (!resourceId) throw new Error("定妆任务没有返回可用图片，请到任务中心核对");
-    await updateRemake(id, (value) => ({ ...value, continuity: { ...state, taskId: undefined, confirmed: false, image: { id: "target-continuity", resourceId, name: "全片目标定妆", width: image?.width, height: image?.height } } }));
+    const waitController = new AbortController();
+    const unsubscribe = subscribeUserSessionInvalidation(() => waitController.abort());
+    try {
+        const done = await waitForGenerationTask(task.id, { initialTask: task, signal: waitController.signal, timeoutMs: 10 * 60_000 });
+        assertScope();
+        const image = parseBackendGenerationResult(done).images?.[0];
+        const resourceId = resourceIdFromStorageKey(image?.storageKey);
+        if (!resourceId) throw new Error("定妆任务没有返回可用图片，请到任务中心核对");
+        await updateRemake(id, (value) => ({ ...value, continuity: { ...state, taskId: undefined, confirmed: false, image: { id: "target-continuity", resourceId, name: "全片目标定妆", width: image?.width, height: image?.height } } }));
+    } catch (error) {
+        if (!waitController.signal.aborted && getActiveUserScope() === scope && isGenerationTaskTerminalError(error)) {
+            await updateRemake(id, (value) => (value.continuity?.taskId === task!.id ? { ...value, continuity: { ...value.continuity, taskId: undefined, attempt: value.continuity.attempt + 1 } } : value)).catch(() => undefined);
+        }
+        throw error;
+    } finally {
+        unsubscribe();
+    }
 }
 
 export function RemakeContinuityCard({ job, config, disabled, flush, onBusyChange }: { job: RemakeJob; config: AiConfig; disabled?: boolean; flush: () => Promise<void>; onBusyChange: (busy: boolean) => void }) {
     const { message } = App.useApp();
     const models = useMemo(() => selectableModelsByCapability(config, "image"), [config]);
     const [model, setModel] = useState(() => job.continuity?.model || (models.includes(config.imageModel) ? config.imageModel : models[0] || ""));
+    useEffect(() => {
+        if (!model) {
+            const fallback = job.continuity?.model || (models.includes(config.imageModel) ? config.imageModel : models[0] || "");
+            if (fallback) setModel(fallback);
+        }
+    }, [config.imageModel, job.continuity?.model, model, models]);
     const [busy, setBusy] = useState(false);
     const generation = useMemo(() => {
         try {

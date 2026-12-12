@@ -1,5 +1,5 @@
 import { App, Button, Input, InputNumber } from "antd";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ModelPicker } from "@/components/model-picker";
 import { SegmentedControl } from "@/components/ui/base/segmented-control";
 import { videoTeardownTextRequirements, formatTeardownTime } from "@/lib/canvas/video-teardown";
@@ -15,6 +15,9 @@ export function ReferenceReplicationCard({ job, config, edit, disabled, flush, o
     const { message } = App.useApp();
     const [busy, setBusy] = useState(false);
     const [model, setModel] = useState(config.textModel);
+    useEffect(() => {
+        if (!model && config.textModel) setModel(config.textModel);
+    }, [config.textModel, model]);
     const r = job.replication;
     const mode = r?.mode || "elements";
     const stale = Boolean(r?.plan && r.plan.input !== referenceReplicationInput(job));

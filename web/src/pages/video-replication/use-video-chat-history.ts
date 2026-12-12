@@ -32,7 +32,7 @@ export function emptyVideoChatDraft(model: string): VideoChatDraft {
         text: "",
         referenceId: "",
         model,
-        transcribe: false,
+        transcribe: true,
         confirmedInput: "",
         edited: [],
     };

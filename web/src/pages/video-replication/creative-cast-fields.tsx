@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { SegmentedControl } from "@/components/ui/base/segmented-control";
 import { creativeNeedsPerson, creativeNeedsSpeech, createCreativeJob, type CreativeBrief, type CreativeCast } from "@/lib/remake/creative";
 import { addRemakeModels } from "@/lib/remake/job";
@@ -28,16 +28,15 @@ export function CreativeCastFields({
     onPendingChange: (pending: boolean) => void;
 }) {
     const [persona, setPersona] = useState(false);
-    const [pending, setPending] = useState({ models: false, backgrounds: false });
+    const pendingRef = useRef({ models: false, backgrounds: false });
     const job = { ...createCreativeJob("cast-preview"), ...value };
     const edit: RemakeEdit = (update) => {
         const next = update(job);
         onChange({ people: next.people, models: next.models, backgrounds: next.backgrounds, audio: next.audio, language: next.language, voice: next.voice });
     };
-    const upload = (slot: keyof typeof pending, active: boolean) => {
-        const next = { ...pending, [slot]: active };
-        setPending(next);
-        onPendingChange(next.models || next.backgrounds);
+    const upload = (slot: "models" | "backgrounds", active: boolean) => {
+        pendingRef.current = { ...pendingRef.current, [slot]: active };
+        onPendingChange(pendingRef.current.models || pendingRef.current.backgrounds);
     };
     return (
         <section className="vc-cast" aria-label="人物场景与声音">

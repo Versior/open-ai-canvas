@@ -198,7 +198,7 @@ export function parseRemakeDialogue(text: string, shots: readonly Pick<RemakeSho
             const shot = expected.get(index);
             if (!shot || result.has(index)) continue;
             const dialogue = typeof recordItem.dialogue === "string" ? recordItem.dialogue.trim() : "";
-            if (Array.from(dialogue.replace(/\s/g, "")).length > remakeDialogueBudget(shot, language)) {
+            if (Array.from(dialogue).length > remakeDialogueBudget(shot, language)) {
                 overBudget = true;
                 break;
             }

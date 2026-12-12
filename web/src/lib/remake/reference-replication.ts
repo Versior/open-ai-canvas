@@ -157,8 +157,13 @@ export function setReferenceReplicationMode(job: RemakeJob, mode: "elements" | R
     const duration = original.reduce((total, shot) => total + shot.endMs - shot.startMs, 0);
     return {
         ...job,
+        people: mode !== "elements" && job.people === "original" ? "model" : job.people,
+        audio: mode !== "elements" && job.audio === "original" ? "rewrite" : job.audio,
         replication: mode === "elements" ? undefined : { mode, sourceShots: structuredClone(original), targetDurationMs: mode === "style" ? Math.min(180000, Math.max(5000, duration)) : duration, brief: "", confirmed: false },
         shots: original.map((shot) => ({ ...shot, director: undefined, dialogue: "", treatment: mode === "elements" ? shot.recommended : "remake" })),
+        units: [],
+        clips: undefined,
+        voiceLines: [],
         directorPlans: undefined,
         activeDirectorPlanId: undefined,
         status: "draft",
@@ -275,6 +280,9 @@ export function applyReferenceReplicationPlan(job: RemakeJob): RemakeJob {
         ...job,
         replication: { ...r, confirmed: true },
         shots: structuredClone(r.plan.shots),
+        units: [],
+        clips: undefined,
+        voiceLines: [],
         continuity: undefined,
         status: "draft",
         error: undefined,

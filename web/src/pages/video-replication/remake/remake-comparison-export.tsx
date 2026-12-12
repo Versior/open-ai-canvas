@@ -69,17 +69,30 @@ export function RemakeComparisonExport({ job, disabled }: { job: RemakeJob; disa
                 return;
             }
             const latest = readRemake(job.id);
-            let task = latest?.comparisonRender?.taskId ? await queryGenerationTask(latest.comparisonRender.taskId) : undefined;
+            const matchingSaved = latest?.comparisonRender?.signature === request.signature ? latest.comparisonRender : undefined;
+            let task = matchingSaved?.taskId ? await queryGenerationTask(matchingSaved.taskId) : undefined;
+            if (getActiveUserScope() !== scope) return;
             if (task && (task.status === "queued" || task.status === "running")) {
                 await updateRemake(job.id, (value) => ({ ...value, comparisonRender: { ...value.comparisonRender!, error: undefined } }));
                 return;
             }
-            if (current?.taskId && task?.status === "succeeded") {
+            if (matchingSaved?.taskId && task?.status === "succeeded") {
                 const result = JSON.parse(task.resultJson || "{}") as TimelineRenderResult;
                 if (!result.resourceId) throw new Error("任务没有返回对比视频");
-                await updateRemake(job.id, (value) => ({ ...value, comparisonRender: { ...value.comparisonRender!, resourceId: result.resourceId, error: undefined } }));
+                await updateRemake(job.id, (value) => ({
+                    ...value,
+                    comparisonRender: {
+                        ...value.comparisonRender!,
+                        resourceId: result.resourceId,
+                        durationMs: result.durationMs,
+                        width: result.width,
+                        height: result.height,
+                        error: undefined,
+                    },
+                }));
                 return;
             }
+            if (getActiveUserScope() !== scope) return;
             task = await createTimelineRenderTask({ projectId: "", timeline: request.timeline });
             if (getActiveUserScope() !== scope) return;
             await updateRemake(job.id, (value) => ({ ...value, comparisonRender: { taskId: task.id, signature: request.signature, audio } }));
