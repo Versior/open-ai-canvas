@@ -18,14 +18,14 @@ export function subscribeCanvasRealtime(canvasId: string, listener: (state: Canv
         if (scope === getActiveUserScope()) listener(state, event);
         else {
             entry.client.close();
-            clients.delete(key);
+            if (clients.get(key) === entry) clients.delete(key);
         }
     });
     return () => {
         unsubscribe();
         if (--entry.consumers === 0) {
             entry.client.close();
-            clients.delete(key);
+            if (clients.get(key) === entry) clients.delete(key);
         }
     };
 }

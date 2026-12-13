@@ -43,6 +43,12 @@ type UseCanvasGenerationOptions = {
 const NODE_STATUS_LOADING = "loading" as const;
 const NODE_STATUS_SUCCESS = "success" as const;
 const NODE_STATUS_ERROR = "error" as const;
+const AUTO_SAVE_RETRY_COOLDOWN_MS = 60_000;
+const MAX_AUTO_SAVE_FAILURES = 2;
+
+function isAbortError(error: unknown) {
+    return (error instanceof Error || (typeof DOMException !== "undefined" && error instanceof DOMException)) && error.name === "AbortError";
+}
 
 export function subscribeCanvasGenerationRecoveryTasks(ids: readonly string[], listener: (task: GenerationTask) => void, subscribe: (ids: readonly string[], listener: (task: GenerationTask) => void) => () => void = subscribeGenerationTasks) {
     return subscribe(Array.from(new Set(ids)), listener);
@@ -209,7 +215,10 @@ export function useCanvasGeneration({ projectId, domainProjectId, projectLoaded,
     const generationRequestsRef = useRef(new Map<string, CanvasGenerationRequest>());
     const recoveringTaskIdsRef = useRef(new Set<string>());
     const autoSavedTaskIdsRef = useRef(new Set<string>());
+    const failedAutoSaveAtRef = useRef(new Map<string, { failedAt: number; attempts: number }>());
     const consumerControllerRef = useRef(new AbortController());
+    const taskDetailControllerRef = useRef<AbortController | null>(null);
+    const taskDetailReqIdRef = useRef(0);
     const recoveryCoordinatorRef = useRef<ReturnType<typeof createCanvasGenerationRecoveryCoordinator> | null>(null);
     if (!recoveryCoordinatorRef.current) recoveryCoordinatorRef.current = createCanvasGenerationRecoveryCoordinator();
     const [runningNodeId, setRunningNodeId] = useState<string | null>(null);
@@ -235,6 +244,10 @@ export function useCanvasGeneration({ projectId, domainProjectId, projectLoaded,
         async (node: CanvasNodeData) => {
             const taskId = node.metadata?.taskId;
             if (!taskId) return;
+            taskDetailControllerRef.current?.abort();
+            const controller = new AbortController();
+            taskDetailControllerRef.current = controller;
+            const reqId = ++taskDetailReqIdRef.current;
             setTaskDetailLoading(true);
             setTaskDetailLogs([]);
             setTaskDetail({
@@ -249,13 +262,16 @@ export function useCanvasGeneration({ projectId, domainProjectId, projectLoaded,
                 updatedAt: node.metadata?.taskUpdatedAt || new Date().toISOString(),
             });
             try {
-                const [task, logs] = await Promise.all([queryGenerationTask(taskId), listTaskLogs(taskId)]);
+                const [task, logs] = await Promise.all([queryGenerationTask(taskId, { signal: controller.signal }), listTaskLogs(taskId)]);
+                if (controller.signal.aborted || taskDetailReqIdRef.current !== reqId) return;
                 setTaskDetail(task);
                 setTaskDetailLogs(logs);
             } catch (error) {
+                if (controller.signal.aborted || taskDetailReqIdRef.current !== reqId || isAbortError(error)) return;
                 message.error(error instanceof Error ? error.message : translate("canvasPage.taskRecovery.detailFailed"));
             } finally {
-                setTaskDetailLoading(false);
+                if (taskDetailControllerRef.current === controller) taskDetailControllerRef.current = null;
+                if (!controller.signal.aborted && taskDetailReqIdRef.current === reqId) setTaskDetailLoading(false);
             }
         },
         [message],
@@ -632,6 +648,18 @@ export function useCanvasGeneration({ projectId, domainProjectId, projectLoaded,
 
     useEffect(
         () => () => {
+            taskDetailReqIdRef.current += 1;
+            taskDetailControllerRef.current?.abort();
+            taskDetailControllerRef.current = null;
+        },
+        [projectId],
+    );
+
+    useEffect(
+        () => () => {
+            taskDetailReqIdRef.current += 1;
+            taskDetailControllerRef.current?.abort();
+            taskDetailControllerRef.current = null;
             void recoveryCoordinatorRef.current?.abortAndDrain();
             consumerControllerRef.current.abort();
             generationRequestsRef.current.forEach((request) => request.controller.abort());
@@ -646,13 +674,21 @@ export function useCanvasGeneration({ projectId, domainProjectId, projectLoaded,
             const taskId = node.metadata?.taskId;
             if (!taskId || !node.metadata?.content || node.metadata.status !== NODE_STATUS_SUCCESS || (node.type !== CanvasNodeType.Image && node.type !== CanvasNodeType.Video && node.type !== CanvasNodeType.Audio)) return;
             const saveKey = `${taskId}:${node.id}:${domainProjectId || "personal"}${node.metadata.imageLayerGroup ? `:${node.metadata.storageKey}` : ""}`;
-            if (autoSavedTaskIdsRef.current.has(saveKey)) return;
+            const failed = failedAutoSaveAtRef.current.get(saveKey);
+            if (autoSavedTaskIdsRef.current.has(saveKey)) {
+                if (!failed || failed.attempts >= MAX_AUTO_SAVE_FAILURES || Date.now() - failed.failedAt < AUTO_SAVE_RETRY_COOLDOWN_MS) return;
+            }
+            const priorAttempts = failed?.attempts ?? 0;
+            failedAutoSaveAtRef.current.delete(saveKey);
             autoSavedTaskIdsRef.current.add(saveKey);
             void runGenerationConsumer(consumerControllerRef.current.signal, async (signal) => {
                 await saveGeneratedAsset(node, taskId, signal);
             }).catch((error) => {
-                autoSavedTaskIdsRef.current.delete(saveKey);
-                if (error instanceof Error && error.name === "AbortError") return;
+                if (isAbortError(error)) {
+                    autoSavedTaskIdsRef.current.delete(saveKey);
+                    return;
+                }
+                failedAutoSaveAtRef.current.set(saveKey, { failedAt: Date.now(), attempts: priorAttempts + 1 });
                 const detail = error instanceof Error ? error.message : translate("canvasPage.common.unknownError");
                 const content = hasRemoteUserDataSyncSession()
                     ? translate(domainProjectId ? "canvasPage.taskRecovery.keptProjectSyncFailed" : "canvasPage.taskRecovery.keptAssetSyncFailed", { error: detail })

@@ -15,6 +15,8 @@ import (
 	"yingce/backend/internal/service"
 )
 
+var ecommerceAgentSSEHeartbeatInterval = 15 * time.Second
+
 func ecommerceAgentFailure(c *gin.Context, err error) {
 	var ae *app.EcommerceAgentError
 	if errors.As(err, &ae) {
@@ -157,6 +159,7 @@ func RegisterEcommerceAgentRoutes(r *gin.RouterGroup, svc *service.Service) {
 		c.Status(http.StatusOK)
 		var mu sync.Mutex
 		started := false
+		closed := false
 		write := func(event ecommerceagent.Event) error {
 			data, err := json.Marshal(event)
 			if err != nil {
@@ -164,6 +167,9 @@ func RegisterEcommerceAgentRoutes(r *gin.RouterGroup, svc *service.Service) {
 			}
 			mu.Lock()
 			defer mu.Unlock()
+			if closed {
+				return errors.New("sse stream closed")
+			}
 			if event.Event == "workflow_started" {
 				started = true
 			}
@@ -174,18 +180,32 @@ func RegisterEcommerceAgentRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return nil
 		}
 		stop := make(chan struct{})
-		defer close(stop)
+		reqCtx := c.Request.Context()
+		var wg sync.WaitGroup
+		defer func() {
+			mu.Lock()
+			closed = true
+			mu.Unlock()
+			close(stop)
+			wg.Wait()
+		}()
+		wg.Add(1)
 		go func() {
-			ticker := time.NewTicker(15 * time.Second)
+			defer wg.Done()
+			ticker := time.NewTicker(ecommerceAgentSSEHeartbeatInterval)
 			defer ticker.Stop()
 			for {
 				select {
 				case <-stop:
 					return
-				case <-c.Request.Context().Done():
+				case <-reqCtx.Done():
 					return
 				case <-ticker.C:
 					mu.Lock()
+					if closed {
+						mu.Unlock()
+						return
+					}
 					ready := started
 					if !ready {
 						_, _ = fmt.Fprint(c.Writer, ": preparing\n\n")

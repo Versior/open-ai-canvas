@@ -201,6 +201,26 @@
     --itd-ink-2: var(--user-ink-muted);
     --itd-ink-3: var(--user-ink-soft);
     --itd-motion: var(--motion-dur-base) var(--motion-ease-out);
+    --itd-stage-bg: radial-gradient(circle at 50% 30%, #f4f5f7 0%, #dfe3e8 60%, #c9cfd6 100%);
+    --itd-card-action-bg: rgba(255, 255, 255, 0.92);
+    --itd-card-action-bg-hover: #ffffff;
+    --itd-card-action-fg: #1b1c1e;
+    --itd-card-action-border: transparent;
+    --itd-dimension-bg: rgba(255, 255, 255, 0.88);
+    --itd-dimension-fg: #33373c;
+}
+
+.dark .itd-page,
+.dark .itd-scene-viewer,
+.dark .itd-scene-frame,
+.dark .itd-build {
+    --itd-stage-bg: radial-gradient(circle at 50% 30%, #2b303a 0%, #20242c 60%, #161920 100%);
+    --itd-card-action-bg: rgba(24, 27, 34, 0.9);
+    --itd-card-action-bg-hover: rgba(36, 40, 50, 0.98);
+    --itd-card-action-fg: #f3f5f8;
+    --itd-card-action-border: rgba(255, 255, 255, 0.14);
+    --itd-dimension-bg: rgba(24, 27, 34, 0.88);
+    --itd-dimension-fg: #e5e8ee;
 }
 
 .itd-shell {
@@ -880,17 +900,17 @@
     min-width: 0;
     height: 28px;
     padding: 0 var(--space-1);
-    border: 0;
+    border: 1px solid var(--itd-card-action-border, transparent);
     border-radius: var(--r-md);
-    background: rgba(255, 255, 255, 0.92);
-    color: #1b1c1e;
+    background: var(--itd-card-action-bg, rgba(255, 255, 255, 0.92));
+    color: var(--itd-card-action-fg, #1b1c1e);
     font-size: var(--fs-caption);
     white-space: nowrap;
     cursor: pointer;
 }
 
 .itd-card-actions button:hover:not(:disabled) {
-    background: #ffffff;
+    background: var(--itd-card-action-bg-hover, #ffffff);
 }
 
 /* 触屏没有悬停：操作条一直显示。 */
@@ -1217,13 +1237,14 @@
     background: var(--itd-muted);
 }
 
-/* 模型画布用固定的浅灰渐变底：明暗主题下模型颜色一致，材质不会被深色背景吃掉。 */
+/* 模型画布舞台底色：浅色为柔和浅灰渐变，暗色通过 --itd-stage-bg 切换为柔和深灰渐变。 */
+.itd-scene-viewer,
 .itd-scene-frame {
     --itd-media-ink: #ffffff;
     --itd-media-scrim: rgba(8, 8, 10, 0.55);
     position: absolute;
     inset: 0;
-    background: radial-gradient(circle at 50% 30%, #f4f5f7 0%, #dfe3e8 60%, #c9cfd6 100%);
+    background: var(--itd-stage-bg, radial-gradient(circle at 50% 30%, #f4f5f7 0%, #dfe3e8 60%, #c9cfd6 100%));
 }
 
 .itd-scene-frame:fullscreen {
@@ -1598,8 +1619,8 @@
     display: inline-block;
     padding: 0 4px;
     border-radius: var(--r-md);
-    background: rgba(255, 255, 255, 0.88);
-    color: #33373c;
+    background: var(--itd-dimension-bg, rgba(255, 255, 255, 0.88));
+    color: var(--itd-dimension-fg, #33373c);
     font-size: 11px;
     font-variant-numeric: tabular-nums;
     line-height: 1.5;
@@ -1644,7 +1665,7 @@
     inset: 0;
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(240px, 300px);
-    background: radial-gradient(circle at 50% 30%, #f4f5f7 0%, #dfe3e8 60%, #c9cfd6 100%);
+    background: var(--itd-stage-bg, radial-gradient(circle at 50% 30%, #f4f5f7 0%, #dfe3e8 60%, #c9cfd6 100%));
 }
 
 .itd-build-canvas {

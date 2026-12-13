@@ -1,6 +1,7 @@
 package outbound
 
 import (
+	"container/list"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -12,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"yingce/backend/internal/kernel"
@@ -21,12 +23,13 @@ import (
 )
 
 const (
-	maxOutboundRedirects     = 5
-	maxOutboundHeaderCount   = 32
-	maxOutboundHeaderBytes   = 16 << 10
-	maxProxyURLBytes         = 512
-	CustomRelayHeadersHeader = "X-Canvas-Upstream-Headers"
-	DefaultOutboundUserAgent = "CanvasViewport/1.0 (+https://github.com/ddcat-ai/open-ai-canvas)"
+	maxOutboundRedirects          = 5
+	maxOutboundHeaderCount        = 32
+	maxOutboundHeaderBytes        = 16 << 10
+	maxProxyURLBytes              = 512
+	maxProxyTransportCacheEntries = 32
+	CustomRelayHeadersHeader      = "X-Canvas-Upstream-Headers"
+	DefaultOutboundUserAgent      = "CanvasViewport/1.0 (+https://github.com/ddcat-ai/open-ai-canvas)"
 )
 
 type OutboundHeader struct {
@@ -37,6 +40,7 @@ type OutboundHeader struct {
 var (
 	outboundTransport          = newOutboundTransport(resolveOutboundHost)
 	customRelayTransport       = newOutboundTransport(resolveCustomRelayHost)
+	proxyTransports            = newProxyTransportCache(maxProxyTransportCacheEntries)
 	blockedCustomRelayPrefixes = []netip.Prefix{
 		netip.MustParsePrefix("0.0.0.0/8"),
 		netip.MustParsePrefix("100.64.0.0/10"),
@@ -175,7 +179,7 @@ func OutboundHTTPClientWithProxy(timeout time.Duration, proxyURL string) *http.C
 	if proxyURL == "" {
 		return OutboundHTTPClient(timeout)
 	}
-	transport := newOutboundTransportWithProxy(proxyURL)
+	transport := proxyTransports.getOrCreate(proxyURL)
 	if transport == nil {
 		return &http.Client{Transport: rejectingTransport{err: errors.New("渠道代理地址无效")}, Timeout: timeout}
 	}
@@ -373,6 +377,81 @@ func outboundProxyFromEnvironment(req *http.Request) (*url.URL, error) {
 	return httpproxy.FromEnvironment().ProxyFunc()(req.URL)
 }
 
+type proxyTransportCacheEntry struct {
+	key       string
+	transport *http.Transport
+}
+
+// proxyTransportCache 按规范化 proxyURL 复用带代理的出站连接池，避免每次请求新建 Transport 泄漏连接与 goroutine。
+type proxyTransportCache struct {
+	mu         sync.Mutex
+	maxEntries int
+	order      *list.List
+	entries    map[string]*list.Element
+}
+
+func newProxyTransportCache(maxEntries int) *proxyTransportCache {
+	return &proxyTransportCache{
+		maxEntries: maxEntries,
+		order:      list.New(),
+		entries:    make(map[string]*list.Element, maxEntries),
+	}
+}
+
+func (c *proxyTransportCache) getOrCreate(proxyURL string) *http.Transport {
+	parsed, err := ValidateProxyURL(proxyURL)
+	if err != nil || parsed == nil {
+		return nil
+	}
+	key := parsed.String()
+
+	c.mu.Lock()
+	if elem, ok := c.entries[key]; ok {
+		c.order.MoveToFront(elem)
+		transport := elem.Value.(*proxyTransportCacheEntry).transport
+		c.mu.Unlock()
+		return transport
+	}
+	c.mu.Unlock()
+
+	created := newOutboundTransportWithParsedProxy(parsed)
+	if created == nil {
+		return nil
+	}
+
+	var evicted *http.Transport
+	c.mu.Lock()
+	if elem, ok := c.entries[key]; ok {
+		c.order.MoveToFront(elem)
+		transport := elem.Value.(*proxyTransportCacheEntry).transport
+		c.mu.Unlock()
+		created.CloseIdleConnections()
+		return transport
+	}
+	elem := c.order.PushFront(&proxyTransportCacheEntry{key: key, transport: created})
+	c.entries[key] = elem
+	if c.maxEntries > 0 && c.order.Len() > c.maxEntries {
+		if oldest := c.order.Back(); oldest != nil {
+			c.order.Remove(oldest)
+			entry := oldest.Value.(*proxyTransportCacheEntry)
+			delete(c.entries, entry.key)
+			evicted = entry.transport
+		}
+	}
+	c.mu.Unlock()
+
+	if evicted != nil {
+		evicted.CloseIdleConnections()
+	}
+	return created
+}
+
+func (c *proxyTransportCache) len() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.order.Len()
+}
+
 // newOutboundTransportWithProxy 创建使用指定代理的 Transport。
 // 支持 socks5://、socks5h://、http://、https://；返回 nil 表示代理 URL 无效。
 // 目标主机名不做本地解析，直接交给代理服务器远端解析（socks5 与 socks5h 同义）。
@@ -383,6 +462,10 @@ func newOutboundTransportWithProxy(proxyURL string) *http.Transport {
 	if err != nil || parsed == nil {
 		return nil
 	}
+	return newOutboundTransportWithParsedProxy(parsed)
+}
+
+func newOutboundTransportWithParsedProxy(parsed *url.URL) *http.Transport {
 	scheme := strings.ToLower(parsed.Scheme)
 	forwardDialer := &net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}
 

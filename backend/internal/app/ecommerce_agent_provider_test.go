@@ -80,3 +80,25 @@ func TestEcommerceConfigDefaultsToLiveMode(t *testing.T) {
 		t.Fatalf("explicit AI_MODE = %q, want disabled", mode)
 	}
 }
+
+func TestEcommerceRequestUsesOutboundHTTPClientSSRFPolicy(t *testing.T) {
+	for _, env := range []string{"HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"} {
+		t.Setenv(env, "")
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer server.Close()
+
+	t.Setenv("CANVAS_ALLOW_PRIVATE_UPSTREAMS", "false")
+	t.Setenv("CANVAS_ALLOWED_PRIVATE_UPSTREAM_HOSTS", "")
+	if _, _, err := ecommerceRequest(context.Background(), server.URL, "k", time.Second, []byte(`{}`), "application/json", 1); err == nil {
+		t.Fatal("ecommerceRequest should block loopback address when private upstreams are not allowlisted")
+	}
+
+	t.Setenv("CANVAS_ALLOWED_PRIVATE_UPSTREAM_HOSTS", "127.0.0.1")
+	data, status, err := ecommerceRequest(context.Background(), server.URL, "k", time.Second, []byte(`{}`), "application/json", 1)
+	if err != nil || status != http.StatusOK || string(data) != `{"ok":true}` {
+		t.Fatalf("allowlisted ecommerceRequest got status=%d data=%q err=%v", status, string(data), err)
+	}
+}

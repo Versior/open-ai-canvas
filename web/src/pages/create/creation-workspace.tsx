@@ -5,7 +5,7 @@ import { imageResolutionUsesQuality, imageSizePresets } from "@/lib/image-size-p
 import { createPortal } from "react-dom";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
-import { Button, Popover } from "antd";
+import { Button, Popconfirm, Popover } from "antd";
 import { useWorkspaceTopBarMount } from "@/components/layout/workspace-top-bar-extension";
 import { Tooltip } from "@/components/ui/base/tooltip";
 import { Reorder, LayoutGroup, motion, useReducedMotion } from "motion/react";
@@ -407,12 +407,16 @@ export function CreationComposer(props: ComposerProps) {
     const embedded = props.variant === "empty";
     const clearButton =
         props.prompt.trim() || props.attachments.length || props.references.some((reference) => reference.active) ? (
-            <Tooltip title="清空提示词和参考内容">
-                <button type="button" className="creation-chat-control is-clear" onClick={props.onClearComposer} disabled={interactionBusy} aria-label="清空提示词和参考内容">
-                    <Trash2 />
-                    <span>清空</span>
-                </button>
-            </Tooltip>
+            <Popconfirm title="清空当前创作内容？" description="将清空提示词和已选参考内容。" okText="清空" cancelText="取消" okButtonProps={{ danger: true }} placement="top" disabled={interactionBusy} onConfirm={props.onClearComposer}>
+                <span className="inline-flex">
+                    <Tooltip title="清空提示词和参考内容">
+                        <button type="button" className="creation-chat-control is-clear" disabled={interactionBusy} aria-label="清空提示词和参考内容">
+                            <Trash2 />
+                            <span>清空</span>
+                        </button>
+                    </Tooltip>
+                </span>
+            </Popconfirm>
         ) : null;
     const surface = (
         <SpotlightSurface
@@ -499,9 +503,20 @@ export function CreationComposer(props: ComposerProps) {
                                     </div>
                                     <div className="creation-reference-panel-actions">
                                         {props.attachments.length ? (
-                                            <button type="button" onClick={props.onClearAttachments} disabled={interactionBusy}>
-                                                清空全部素材
-                                            </button>
+                                            <Popconfirm
+                                                title="清空全部参考素材？"
+                                                description="将移除当前已添加的全部参考素材。"
+                                                okText="清空"
+                                                cancelText="取消"
+                                                okButtonProps={{ danger: true }}
+                                                placement="topRight"
+                                                disabled={interactionBusy}
+                                                onConfirm={props.onClearAttachments}
+                                            >
+                                                <button type="button" disabled={interactionBusy}>
+                                                    清空全部素材
+                                                </button>
+                                            </Popconfirm>
                                         ) : null}
                                         <Tooltip title="收起素材面板">
                                             <button type="button" className="creation-reference-panel-collapse" onClick={() => setReferencePanelExpanded(false)} aria-label="收起素材面板">

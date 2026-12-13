@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -73,7 +74,7 @@ func Run(ctx context.Context, request ProcessRequest, bridge Bridge) error {
 	if err != nil {
 		return err
 	}
-	server, err := StartBridge("127.0.0.1:0", "127.0.0.1", bridge)
+	server, err := StartBridgeWithContext(ctx, "127.0.0.1:0", "127.0.0.1", bridge)
 	if err != nil {
 		return err
 	}
@@ -163,6 +164,10 @@ func waitForOutput(ctx context.Context, cmd *exec.Cmd, stdout io.Reader) error {
 }
 
 func StartBridge(listenAddr, advertiseHost string, bridge Bridge) (*BridgeServer, error) {
+	return StartBridgeWithContext(context.Background(), listenAddr, advertiseHost, bridge)
+}
+
+func StartBridgeWithContext(parentCtx context.Context, listenAddr, advertiseHost string, bridge Bridge) (*BridgeServer, error) {
 	if bridge.Model == nil || bridge.Tool == nil || bridge.Event == nil {
 		return nil, errors.New("agent bridge handlers are incomplete")
 	}
@@ -184,16 +189,26 @@ func StartBridge(listenAddr, advertiseHost string, bridge Bridge) (*BridgeServer
 		_ = listener.Close()
 		return nil, errors.New("agent bridge did not receive a TCP port")
 	}
+	if parentCtx == nil {
+		parentCtx = context.Background()
+	}
+	bridgeCtx, cancelBridge := context.WithCancel(parentCtx)
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /model", func(w http.ResponseWriter, r *http.Request) { BridgeCall(w, r, token, bridge.Model) })
 	mux.HandleFunc("POST /tool", func(w http.ResponseWriter, r *http.Request) { BridgeCall(w, r, token, bridge.Tool) })
 	mux.HandleFunc("POST /event", func(w http.ResponseWriter, r *http.Request) { BridgeCall(w, r, token, bridge.Event) })
-	server := &http.Server{Handler: mux, ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 2 * time.Minute}
+	server := &http.Server{
+		Handler:           mux,
+		ReadHeaderTimeout: 3 * time.Second,
+		ReadTimeout:       2 * time.Minute,
+		BaseContext:       func(net.Listener) context.Context { return bridgeCtx },
+	}
 	go func() { _ = server.Serve(listener) }()
 	return &BridgeServer{
 		URL:   fmt.Sprintf("http://%s:%d", advertiseHost, tcpAddr.Port),
 		Token: token,
 		Close: func() {
+			cancelBridge()
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			if err := server.Shutdown(ctx); err != nil {
@@ -240,7 +255,9 @@ func ReadOutput(stdout io.Reader) error {
 }
 
 func BridgeCall(w http.ResponseWriter, r *http.Request, expectedToken string, handler func(context.Context, map[string]json.RawMessage) (any, error)) {
-	if r.Header.Get("Authorization") != "Bearer "+expectedToken {
+	got := r.Header.Get("Authorization")
+	expected := "Bearer " + expectedToken
+	if subtle.ConstantTimeCompare([]byte(got), []byte(expected)) != 1 {
 		http.Error(w, `{"error":"unauthorized bridge"}`, http.StatusUnauthorized)
 		return
 	}

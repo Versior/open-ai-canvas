@@ -98,3 +98,54 @@ func TestEcommerceAgentHTTPMockSSEAndTaskRecovery(t *testing.T) {
 		t.Fatalf("anonymous project task=%d", r.Code)
 	}
 }
+
+func TestEcommerceAgentSSEHeartbeatCloseRace(t *testing.T) {
+	t.Setenv("AI_MODE", "mock")
+	t.Setenv("TEXT_API_KEY", "")
+	t.Setenv("IMAGE_API_KEY", "")
+	origInterval := ecommerceAgentSSEHeartbeatInterval
+	ecommerceAgentSSEHeartbeatInterval = time.Millisecond
+	t.Cleanup(func() { ecommerceAgentSSEHeartbeatInterval = origInterval })
+
+	gin.SetMode(gin.TestMode)
+	db, err := gorm.Open(sqlite.Dialector{DriverName: "sqlite", DSN: "file:ecommerce-agent-sse-race?mode=memory&cache=shared"}, &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = db.AutoMigrate(&model.SystemSetting{}, &model.User{}, &model.AuthSession{}, &model.CreditAccount{}, &model.CreditLedgerEntry{}, &model.BillingOrder{}, &model.EcommerceProject{}, &model.EcommerceAgentAnalysis{}, &model.EcommerceAgentRun{}, &model.EcommerceAgentPage{}, &model.EcommerceAgentCanvasVersion{}); err != nil {
+		t.Fatal(err)
+	}
+	user := model.User{ID: "sse-race-user", Username: "sse-race-user", Role: model.UserRoleUser, Status: model.UserStatusActive}
+	if err = db.Create(&user).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Create(&model.AuthSession{ID: "sse-race-session", UserID: user.ID, TokenHash: auth.HashToken("race-token"), ExpiresAt: time.Now().Add(time.Hour)}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Create(&model.CreditAccount{UserID: user.ID, AvailableMicrocredits: 10_000_000}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&model.SystemSetting{Key: "feature_availability", ValueJSON: `{"ecommerceEnabled":true,"imageWorkbenchEnabled":true}`}).Error; err != nil {
+		t.Fatal(err)
+	}
+	svc := service.New(repository.New(db), t.TempDir())
+	t.Cleanup(func() { svc.Close(); sqlDB, _ := db.DB(); _ = sqlDB.Close() })
+	router := gin.New()
+	RegisterEcommerceAgentRoutes(router.Group("/api"), svc)
+
+	for i := 0; i < 6; i++ {
+		body := `{"fileInfoList":[{"url":"https://example.invalid/product.png"}],"query":"运动耳机","platform":"Amazon","language":"英语","generateType":200,"imageCount":2,"needText":false,"idempotencyKey":"sse-race-` + string(rune('a'+i)) + `"}`
+		req := httptest.NewRequest(http.MethodPost, "/api/agent/generate/stream", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.AddCookie(&http.Cookie{Name: service.SessionCookieName, Value: "sse-race-session.race-token"})
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("attempt %d: status=%d body=%s", i, rec.Code, rec.Body.String())
+		}
+		// Handler 返回后立刻读取 recorder.Body，若心跳 goroutine 仍在并发写会在 -race 下立即暴露。
+		if !strings.Contains(rec.Body.String(), `"event":"message"`) {
+			t.Fatalf("attempt %d: missing terminal SSE message: %s", i, rec.Body.String())
+		}
+	}
+}

@@ -141,6 +141,7 @@ export function useCanvasProjectLifecycle({
         const keepEditor = editorReadyRef.current;
         if (!keepEditor) {
             editorReadyRef.current = false;
+            deferredRemoteProjectRef.current = null;
             setProjectLoaded(false);
             setLoadError("");
             observedContentRef.current = null;
@@ -436,73 +437,57 @@ export function useCanvasProjectLifecycle({
         };
     }, [isDraft, projectId, projectLoaded, sessionHydrated, userId]);
 
-    useEffect(() => {
-        if (!projectLoaded || historyPausedRef.current) {
-            return;
-        }
-        if (deferredRemoteProjectRef.current) {
-            const remote = deferredRemoteProjectRef.current;
-            deferredRemoteProjectRef.current = null;
-            const base = cachedBaseProjectRef.current || remote;
-            const fallbackTheme = useThemeStore.getState().theme;
-            const currentEditor: CanvasProject = {
-                ...base,
-                nodes: persistentNodes,
-                connections,
-                chatSessions,
-                activeChatId,
-                appearance: canvasAppearance,
-                backgroundMode,
-                showImageInfo,
-            };
-            const merged = rebaseCanvasLocalEdits(base, remote, currentEditor);
-            const mergedAppearance = merged.appearance ? normalizeCanvasAppearance(merged.appearance, fallbackTheme) : canvasAppearanceForTheme(fallbackTheme);
-            const remoteAppearance = remote.appearance ? normalizeCanvasAppearance(remote.appearance, fallbackTheme) : canvasAppearanceForTheme(fallbackTheme);
-            observedContentRef.current = {
-                nodes: remote.nodes,
-                connections: remote.connections,
-                chatSessions: remote.chatSessions || [],
-                activeChatId: remote.activeChatId || null,
-                canvasAppearance: remoteAppearance,
-                backgroundMode: remote.backgroundMode || DEFAULT_CANVAS_BACKGROUND_MODE,
-                showImageInfo: remote.showImageInfo || false,
-            };
-            nodesRef.current = merged.nodes;
-            connectionsRef.current = merged.connections;
-            chatSessionsRef.current = merged.chatSessions || [];
-            activeChatIdRef.current = merged.activeChatId || null;
-            setNodes(merged.nodes);
-            setConnections(merged.connections);
-            setChatSessions(merged.chatSessions || []);
-            setActiveChatId(merged.activeChatId || null);
-            setCanvasAppearance(mergedAppearance);
-            setBackgroundMode(merged.backgroundMode || DEFAULT_CANVAS_BACKGROUND_MODE);
-            setShowImageInfo(merged.showImageInfo || false);
-            return;
-        }
-        const snapshot = { nodes: persistentNodes, connections, chatSessions, activeChatId, canvasAppearance, backgroundMode, showImageInfo };
-        if (!observedContentRef.current || sameCanvasHistorySnapshot(observedContentRef.current, snapshot)) return;
-        observedContentRef.current = snapshot;
-        const patch = { nodes: persistentNodes, connections, chatSessions, activeChatId, appearance: canvasAppearance, backgroundMode, showImageInfo };
-        const stored = useCanvasStore.getState().projects.find((project) => project.id === projectId);
-        // 远端结果投影到编辑器不是一次本地编辑，避免改写时间戳并触发反向保存。
-        if (stored && sameCanvasPatch(stored, patch)) return;
-        updateProject(projectId, patch);
+    const flushDeferredRemoteProject = useCallback(() => {
+        if (!projectLoaded || historyPausedRef.current || !deferredRemoteProjectRef.current) return false;
+        const remote = deferredRemoteProjectRef.current;
+        deferredRemoteProjectRef.current = null;
+        if (remote.id !== projectId) return false;
+        const base = cachedBaseProjectRef.current || remote;
+        const fallbackTheme = useThemeStore.getState().theme;
+        const durableNodes = canvasPersistentNodes(nodesRef.current, persistentNodesRef.current);
+        persistentNodesRef.current = durableNodes;
+        const currentEditor: CanvasProject = {
+            ...base,
+            nodes: durableNodes,
+            connections: connectionsRef.current,
+            chatSessions: chatSessionsRef.current,
+            activeChatId: activeChatIdRef.current,
+            appearance: canvasAppearance,
+            backgroundMode,
+            showImageInfo,
+        };
+        const merged = rebaseCanvasLocalEdits(base, remote, currentEditor);
+        const mergedAppearance = merged.appearance ? normalizeCanvasAppearance(merged.appearance, fallbackTheme) : canvasAppearanceForTheme(fallbackTheme);
+        const remoteAppearance = remote.appearance ? normalizeCanvasAppearance(remote.appearance, fallbackTheme) : canvasAppearanceForTheme(fallbackTheme);
+        observedContentRef.current = {
+            nodes: remote.nodes,
+            connections: remote.connections,
+            chatSessions: remote.chatSessions || [],
+            activeChatId: remote.activeChatId || null,
+            canvasAppearance: remoteAppearance,
+            backgroundMode: remote.backgroundMode || DEFAULT_CANVAS_BACKGROUND_MODE,
+            showImageInfo: remote.showImageInfo || false,
+        };
+        nodesRef.current = merged.nodes;
+        connectionsRef.current = merged.connections;
+        chatSessionsRef.current = merged.chatSessions || [];
+        activeChatIdRef.current = merged.activeChatId || null;
+        setNodes(merged.nodes);
+        setConnections(merged.connections);
+        setChatSessions(merged.chatSessions || []);
+        setActiveChatId(merged.activeChatId || null);
+        setCanvasAppearance(mergedAppearance);
+        setBackgroundMode(merged.backgroundMode || DEFAULT_CANVAS_BACKGROUND_MODE);
+        setShowImageInfo(merged.showImageInfo || false);
+        return true;
     }, [
-        activeChatId,
         activeChatIdRef,
         backgroundMode,
         canvasAppearance,
-        chatSessions,
         chatSessionsRef,
-        connections,
         connectionsRef,
         historyPausedRef,
-        isDraft,
-        nodes.length,
         nodesRef,
-        observedContentRef,
-        persistentNodes,
         projectId,
         projectLoaded,
         setActiveChatId,
@@ -513,8 +498,22 @@ export function useCanvasProjectLifecycle({
         setNodes,
         setShowImageInfo,
         showImageInfo,
-        updateProject,
     ]);
+
+    useEffect(() => {
+        if (!projectLoaded || historyPausedRef.current) {
+            return;
+        }
+        if (flushDeferredRemoteProject()) return;
+        const snapshot = { nodes: persistentNodes, connections, chatSessions, activeChatId, canvasAppearance, backgroundMode, showImageInfo };
+        if (!observedContentRef.current || sameCanvasHistorySnapshot(observedContentRef.current, snapshot)) return;
+        observedContentRef.current = snapshot;
+        const patch = { nodes: persistentNodes, connections, chatSessions, activeChatId, appearance: canvasAppearance, backgroundMode, showImageInfo };
+        const stored = useCanvasStore.getState().projects.find((project) => project.id === projectId);
+        // 远端结果投影到编辑器不是一次本地编辑，避免改写时间戳并触发反向保存。
+        if (stored && sameCanvasPatch(stored, patch)) return;
+        updateProject(projectId, patch);
+    }, [activeChatId, backgroundMode, canvasAppearance, chatSessions, connections, flushDeferredRemoteProject, historyPausedRef, isDraft, nodes.length, observedContentRef, persistentNodes, projectId, projectLoaded, showImageInfo, updateProject]);
 
     useEffect(() => {
         if (!projectLoaded) return;
@@ -648,6 +647,7 @@ export function useCanvasProjectLifecycle({
         createAndOpenProject,
         currentProject,
         deleteCurrentProject,
+        flushDeferredRemoteProject,
         renameCurrentProject,
         saveCanvasProject,
         saveForSharing,

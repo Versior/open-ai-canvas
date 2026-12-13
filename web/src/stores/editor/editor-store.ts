@@ -71,18 +71,31 @@ export function createEditorStore(options: EditorStoreOptions = {}): UseBoundSto
         let saveTimer: ReturnType<typeof setTimeout> | null = null;
         // 保存串行链：避免并行保存导致旧快照后落地覆盖新状态
         let saveChain: Promise<void> = Promise.resolve();
+        // 项目代数与当前代数在途保存计数：隔离切项目后的旧保存回写，并保证并发保存期间 saving 状态准确
+        let projectEpoch = 0;
+        let pendingSaveCount = 0;
 
         const setSaveError = (err: unknown) => set({ saveError: err instanceof Error ? err.message : String(err) });
 
         const performSave = (): Promise<void> => {
             const { project } = get();
-            if (!project) return Promise.resolve();
+            if (!project || !saveTimeline) return Promise.resolve();
+            const epoch = projectEpoch;
+            pendingSaveCount += 1;
             set({ saving: true });
             const chain = saveChain
-                .then(() => saveTimeline!(project))
+                .then(() => saveTimeline(project))
                 .then(
-                    () => set({ saving: false, isDirty: get().project !== project, saveError: null, lastSavedAt: Date.now() }),
-                    (err: unknown) => set({ saving: false, saveError: err instanceof Error ? err.message : String(err), isDirty: true }),
+                    () => {
+                        if (epoch !== projectEpoch) return;
+                        pendingSaveCount = Math.max(0, pendingSaveCount - 1);
+                        set({ saving: pendingSaveCount > 0, isDirty: get().project !== project, saveError: null, lastSavedAt: Date.now() });
+                    },
+                    (err: unknown) => {
+                        if (epoch !== projectEpoch) return;
+                        pendingSaveCount = Math.max(0, pendingSaveCount - 1);
+                        set({ saving: pendingSaveCount > 0, saveError: err instanceof Error ? err.message : String(err), isDirty: true });
+                    },
                 );
             saveChain = chain;
             return chain;
@@ -123,6 +136,8 @@ export function createEditorStore(options: EditorStoreOptions = {}): UseBoundSto
                     clearTimeout(saveTimer);
                     saveTimer = null;
                 }
+                projectEpoch += 1;
+                pendingSaveCount = 0;
                 set({ project, history: createEditorHistory(project), inPreview: false, isDirty: false, saving: false, saveError: null, lastSavedAt: null, selectedClipId: null, transportMs: 0, seekRequest: { timeMs: 0 } });
             },
 

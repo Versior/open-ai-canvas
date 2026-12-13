@@ -1,7 +1,7 @@
 import { App, Input } from "antd";
 import { CanvasAnchoredDropdown as Dropdown } from "./canvas-anchored-dropdown";
 import { Clock3, Download, FolderKanban, Layers3, LoaderCircle, MoreHorizontal, Pencil, Shapes, Trash2 } from "lucide-react";
-import type { KeyboardEvent } from "react";
+import { useRef, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 
 import { ProjectPreview } from "@/components/canvas/canvas-project-card";
@@ -40,10 +40,12 @@ export function CanvasFolderCard({ project, projectName, onClick, onPrefetch, op
     const setDeleteIds = useCanvasUiStore((state) => state.setDeleteProjectIds);
     const editing = editingId === project.id;
     const selected = selectedIds.includes(project.id);
+    const savingRef = useRef(false);
     const updatedTitle = t("canvasB.folderCard.updatedTitle", { updated: formatAbsoluteDateTime(project.updatedAt), created: formatAbsoluteDateTime(project.createdAt) });
 
     const saveTitle = async () => {
-        if (!editing) return;
+        if (!editing || savingRef.current) return;
+        savingRef.current = true;
         stopEditing();
         try {
             await loadCanvasProjectForEditing(project.id);
@@ -51,6 +53,8 @@ export function CanvasFolderCard({ project, projectName, onClick, onPrefetch, op
             await saveRemoteUserDataNow(project.id);
         } catch (error) {
             message.error(error instanceof Error ? error.message : t("canvasB.common.renameFailed"));
+        } finally {
+            savingRef.current = false;
         }
     };
     const exportProject = async () => {
@@ -103,7 +107,10 @@ export function CanvasFolderCard({ project, projectName, onClick, onPrefetch, op
                                 onClick={(event) => event.stopPropagation()}
                                 onBlur={saveTitle}
                                 onKeyDown={(event) => {
-                                    if (event.key === "Enter") saveTitle();
+                                    if (event.key === "Enter") {
+                                        event.preventDefault();
+                                        event.currentTarget.blur();
+                                    }
                                     if (event.key === "Escape") stopEditing();
                                 }}
                                 autoFocus

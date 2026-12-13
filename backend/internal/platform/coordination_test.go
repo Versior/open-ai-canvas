@@ -2,6 +2,7 @@ package platform
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 )
@@ -94,6 +95,100 @@ func TestChannelSlotRetryDelayStaysWithinBackoffWindow(t *testing.T) {
 			if got := channelSlotRetryDelay(base); got < base/2 || got > base {
 				t.Fatalf("delay %s outside [%s, %s]", got, base/2, base)
 			}
+		}
+	}
+}
+
+func TestLocalRateEvictsExpiredByWindowAndThreshold(t *testing.T) {
+	c := &Coordinator{instanceID: "test", localRate: map[string]localRateEntry{}, localSlots: map[string]map[string]time.Time{}}
+
+	// 1. 超过窗口后惰性清扫过期条目，同时保留更长窗口的未过期条目。
+	if ok, err := c.Allow(context.Background(), "long-window", 5, time.Hour); err != nil || !ok {
+		t.Fatalf("long-window allow = (%v, %v)", ok, err)
+	}
+	if ok, err := c.Allow(context.Background(), "short-1", 5, 20*time.Millisecond); err != nil || !ok {
+		t.Fatalf("short-1 allow = (%v, %v)", ok, err)
+	}
+	if ok, err := c.Allow(context.Background(), "short-2", 5, 20*time.Millisecond); err != nil || !ok {
+		t.Fatalf("short-2 allow = (%v, %v)", ok, err)
+	}
+	time.Sleep(30 * time.Millisecond)
+	if ok, err := c.Allow(context.Background(), "short-3", 5, 20*time.Millisecond); err != nil || !ok {
+		t.Fatalf("short-3 allow = (%v, %v)", ok, err)
+	}
+	c.localMu.Lock()
+	if _, exists := c.localRate["short-1"]; exists {
+		c.localMu.Unlock()
+		t.Fatal("expired key short-1 was not evicted after window")
+	}
+	if _, exists := c.localRate["short-2"]; exists {
+		c.localMu.Unlock()
+		t.Fatal("expired key short-2 was not evicted after window")
+	}
+	if _, exists := c.localRate["long-window"]; !exists {
+		c.localMu.Unlock()
+		t.Fatal("unexpired long-window key was erroneously evicted")
+	}
+	c.localMu.Unlock()
+
+	// 2. 条目数超过清理阈值（2048）时，触发清扫回收全部过期条目。
+	expiredAt := time.Now().Add(-time.Minute)
+	c.localMu.Lock()
+	c.localRateLastSweep = time.Now()
+	c.localRateNextSweep = localRateCleanupThreshold
+	for i := 0; i < localRateCleanupThreshold+50; i++ {
+		c.localRate[fmt.Sprintf("stale-%d", i)] = localRateEntry{
+			started:   expiredAt.Add(-time.Minute),
+			expiresAt: expiredAt,
+			count:     1,
+		}
+	}
+	c.localMu.Unlock()
+
+	if ok, err := c.Allow(context.Background(), "fresh-after-threshold", 5, time.Minute); err != nil || !ok {
+		t.Fatalf("fresh-after-threshold allow = (%v, %v)", ok, err)
+	}
+	c.localMu.Lock()
+	gotLen := len(c.localRate)
+	c.localMu.Unlock()
+	if gotLen > 5 {
+		t.Fatalf("expired entries not cleaned above threshold: len=%d", gotLen)
+	}
+}
+
+func TestLocalRateEnforcesHardLimitDeterministicEviction(t *testing.T) {
+	c := &Coordinator{instanceID: "test", localRate: map[string]localRateEntry{}, localSlots: map[string]map[string]time.Time{}}
+	base := time.Now()
+	c.localMu.Lock()
+	c.localRateLastSweep = base
+	c.localRateNextSweep = localRateHardLimit
+	for i := 0; i < localRateHardLimit; i++ {
+		started := base.Add(time.Duration(i) * time.Microsecond)
+		c.localRate[fmt.Sprintf("active-%05d", i)] = localRateEntry{
+			started:   started,
+			expiresAt: started.Add(time.Hour),
+			count:     1,
+		}
+	}
+	c.localMu.Unlock()
+
+	for i := 0; i < 10; i++ {
+		if ok, err := c.Allow(context.Background(), fmt.Sprintf("overflow-%02d", i), 5, time.Hour); err != nil || !ok {
+			t.Fatalf("overflow-%02d allow = (%v, %v)", i, ok, err)
+		}
+	}
+
+	c.localMu.Lock()
+	defer c.localMu.Unlock()
+	if len(c.localRate) != localRateHardLimit {
+		t.Fatalf("localRate len = %d, want %d", len(c.localRate), localRateHardLimit)
+	}
+	for i := 0; i < 10; i++ {
+		if _, exists := c.localRate[fmt.Sprintf("active-%05d", i)]; exists {
+			t.Fatalf("oldest entry active-%05d should have been evicted", i)
+		}
+		if _, exists := c.localRate[fmt.Sprintf("overflow-%02d", i)]; !exists {
+			t.Fatalf("new entry overflow-%02d missing", i)
 		}
 	}
 }

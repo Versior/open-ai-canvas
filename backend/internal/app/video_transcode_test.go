@@ -1,14 +1,14 @@
 package app
 
 import (
+	"context"
 	"encoding/binary"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
-
-	"errors"
 
 	"yingce/backend/internal/model"
 )
@@ -109,7 +109,7 @@ func TestBackfillRejudgesLegacyNoneVideos(t *testing.T) {
 	seedLegacy("legacy-h264", "avc1")
 	seedLegacy("legacy-mpeg4", "mp4v")
 
-	service.BackfillPlaybackTranscodes()
+	service.BackfillPlaybackTranscodes(context.Background())
 
 	var h264 model.Resource
 	if err := db.First(&h264, "id = ?", "legacy-h264").Error; err != nil {
@@ -174,5 +174,66 @@ func TestPersistPlaybackResourceReturnsAfterExhaustedRetries(t *testing.T) {
 	}
 	if saver.calls != playbackPersistAttempts {
 		t.Fatalf("calls = %d, want %d", saver.calls, playbackPersistAttempts)
+	}
+}
+
+func TestBackfillPlaybackTranscodesHonorsContextCancel(t *testing.T) {
+	service, db := newProjectAssetLinkTestService(t)
+	service.dataDir = t.TempDir()
+
+	res := model.Resource{
+		ID: "pending-canceled", UserID: "user-1", Kind: "video", Status: model.ResourceStatusReady,
+		Provider: "local", ObjectKey: "clips/pending.mp4", PlaybackStatus: "",
+	}
+	if err := db.Create(&res).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	service.BackfillPlaybackTranscodes(ctx)
+
+	var got model.Resource
+	if err := db.First(&got, "id = ?", res.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if got.PlaybackStatus != "" {
+		t.Fatalf("canceled backfill should not mutate pending row, got %q", got.PlaybackStatus)
+	}
+}
+
+func TestBackfillPlaybackTranscodesStopsHotLoopOnUnchangedRows(t *testing.T) {
+	service, db := newProjectAssetLinkTestService(t)
+	service.dataDir = t.TempDir()
+
+	res := model.Resource{
+		ID: "stuck-pending-row", UserID: "user-1", Kind: "video", Status: model.ResourceStatusReady,
+		Provider: "local", ObjectKey: "clips/missing.mp4", PlaybackStatus: "",
+	}
+	if err := db.Create(&res).Error; err != nil {
+		t.Fatal(err)
+	}
+	// 阻止 playback_status 更新，模拟持久化失败导致记录无法离队的坏行场景。
+	if err := db.Exec(`
+		CREATE TRIGGER block_playback_update
+		BEFORE UPDATE ON resources
+		WHEN NEW.id = 'stuck-pending-row'
+		BEGIN
+			SELECT RAISE(ABORT, 'simulated db failure');
+		END;
+	`).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	done := make(chan struct{})
+	go func() {
+		service.BackfillPlaybackTranscodes(context.Background())
+		close(done)
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("BackfillPlaybackTranscodes entered hot loop on row that failed to leave pending queue")
 	}
 }

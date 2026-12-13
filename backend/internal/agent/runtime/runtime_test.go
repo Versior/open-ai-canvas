@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -221,5 +223,132 @@ if (process.env.DATABASE_URL) {
 			t.Fatal("backend environment leaked into the Agent runtime")
 		}
 		t.Fatal(err)
+	}
+}
+
+func TestStartBridgePropagatesParentCancelAndClosesPromptly(t *testing.T) {
+	parentCtx, cancelParent := context.WithCancel(context.Background())
+	defer cancelParent()
+
+	modelEntered := make(chan struct{})
+	modelCancelled := make(chan struct{})
+	toolEntered := make(chan struct{})
+	toolCancelled := make(chan struct{})
+
+	server, err := StartBridgeWithContext(parentCtx, "127.0.0.1:0", "127.0.0.1", Bridge{
+		Model: func(ctx context.Context, _ map[string]json.RawMessage) (any, error) {
+			close(modelEntered)
+			<-ctx.Done()
+			close(modelCancelled)
+			return nil, ctx.Err()
+		},
+		Tool: func(ctx context.Context, _ map[string]json.RawMessage) (any, error) {
+			close(toolEntered)
+			<-ctx.Done()
+			close(toolCancelled)
+			return nil, ctx.Err()
+		},
+		Event: func(context.Context, map[string]json.RawMessage) (any, error) {
+			return map[string]any{"ok": true}, nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer server.Close()
+
+	// 1. 校验父 ctx 取消穿透到在途 /model 请求。
+	reqDone := make(chan struct{})
+	go func() {
+		defer close(reqDone)
+		req, _ := http.NewRequest(http.MethodPost, server.URL+"/model", strings.NewReader(`{}`))
+		req.Header.Set("Authorization", "Bearer "+server.Token)
+		resp, reqErr := http.DefaultClient.Do(req)
+		if reqErr == nil {
+			_ = resp.Body.Close()
+		}
+	}()
+	select {
+	case <-modelEntered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("/model handler did not start")
+	}
+	cancelParent()
+	select {
+	case <-modelCancelled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("parent context cancellation did not propagate to bridge handler")
+	}
+	<-reqDone
+
+	// 2. 校验 Close() 会先取消 bridgeCtx 再 Shutdown，不会等 5 秒超时挂死。
+	server2, err := StartBridge("127.0.0.1:0", "127.0.0.1", Bridge{
+		Model: func(context.Context, map[string]json.RawMessage) (any, error) { return map[string]any{"ok": true}, nil },
+		Tool: func(ctx context.Context, _ map[string]json.RawMessage) (any, error) {
+			close(toolEntered)
+			<-ctx.Done()
+			close(toolCancelled)
+			return nil, ctx.Err()
+		},
+		Event: func(context.Context, map[string]json.RawMessage) (any, error) { return map[string]any{"ok": true}, nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	toolDone := make(chan struct{})
+	go func() {
+		defer close(toolDone)
+		req, _ := http.NewRequest(http.MethodPost, server2.URL+"/tool", strings.NewReader(`{}`))
+		req.Header.Set("Authorization", "Bearer "+server2.Token)
+		resp, reqErr := http.DefaultClient.Do(req)
+		if reqErr == nil {
+			_ = resp.Body.Close()
+		}
+	}()
+	select {
+	case <-toolEntered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("/tool handler did not start")
+	}
+	start := time.Now()
+	server2.Close()
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("bridge Close blocked too long: %s", elapsed)
+	}
+	select {
+	case <-toolCancelled:
+	case <-time.After(time.Second):
+		t.Fatal("bridge Close did not cancel active handler context")
+	}
+	<-toolDone
+}
+
+func TestBridgeCallConstantTimeTokenAuth(t *testing.T) {
+	expected := "0123456789abcdef0123456789abcdef"
+	cases := []struct {
+		name   string
+		header string
+		status int
+	}{
+		{name: "valid", header: "Bearer " + expected, status: http.StatusOK},
+		{name: "missing", header: "", status: http.StatusUnauthorized},
+		{name: "wrong_same_len", header: "Bearer 0123456789abcdef0123456789abcdee", status: http.StatusUnauthorized},
+		{name: "wrong_short", header: "Bearer short", status: http.StatusUnauthorized},
+		{name: "wrong_scheme", header: "Basic " + expected, status: http.StatusUnauthorized},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/event", strings.NewReader(`{"ok":true}`))
+			if tc.header != "" {
+				req.Header.Set("Authorization", tc.header)
+			}
+			rec := httptest.NewRecorder()
+			BridgeCall(rec, req, expected, func(context.Context, map[string]json.RawMessage) (any, error) {
+				return map[string]any{"ok": true}, nil
+			})
+			if rec.Code != tc.status {
+				t.Fatalf("status=%d, want %d (body=%s)", rec.Code, tc.status, rec.Body.String())
+			}
+		})
 	}
 }

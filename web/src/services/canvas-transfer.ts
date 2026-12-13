@@ -3,6 +3,7 @@ import { saveAs } from "file-saver";
 import { listZipEntries, readZipEntry, type ZipEntry } from "@/lib/zip-entries";
 import { createZip } from "@/lib/zip";
 import { downloadName } from "@/lib/media-package";
+import { sha256Hex } from "@/lib/sha256";
 import { captureUserSession, assertCurrentUserSession, getActiveUserScope } from "@/lib/user-scope";
 import { useCanvasStore, type CanvasProject } from "@/stores/canvas/use-canvas-store";
 import { useCanvasTransferStore } from "@/stores/canvas/use-canvas-transfer-store";
@@ -128,7 +129,7 @@ export async function readCanvasTransferArchive(file: Blob, onProgress?: (label:
 }
 
 async function digest(blob: Blob) {
-    return [...new Uint8Array(await crypto.subtle.digest("SHA-256", await blob.arrayBuffer()))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+    return sha256Hex(await blob.arrayBuffer());
 }
 
 async function convertLegacyArchive(raw: CanvasExportFile, file: Blob, entries: Map<string, ZipEntry>, onProgress?: (label: string) => void): Promise<{ manifest: TransferManifest; sidecars: Map<string, Blob> }> {

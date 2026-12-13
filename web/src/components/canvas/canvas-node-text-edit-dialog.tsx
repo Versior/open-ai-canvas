@@ -13,19 +13,7 @@ export function buildCanvasTextEditPrompt(lines: CanvasImageTextLine[]) {
     return `编辑提供的原图，仅修改指定位置的文字。保持原图构图、字体风格、字号、颜色、排版、材质和其他画面细节不变，不要新增水印或其他文字。${changed.map((line) => `在“${line.location}”位置，将“${line.original}”改为“${line.text}”。`).join("\n")}`;
 }
 
-export function CanvasNodeTextEditDialog({
-    dataUrl,
-    open,
-    onClose,
-    onDetect,
-    onConfirm,
-}: {
-    dataUrl: string;
-    open: boolean;
-    onClose: () => void;
-    onDetect: () => Promise<CanvasImageTextLine[]>;
-    onConfirm: (payload: CanvasImageTextEditPayload) => void;
-}) {
+export function CanvasNodeTextEditDialog({ dataUrl, open, onClose, onDetect, onConfirm }: { dataUrl: string; open: boolean; onClose: () => void; onDetect: () => Promise<CanvasImageTextLine[]>; onConfirm: (payload: CanvasImageTextEditPayload) => void }) {
     const config = useEffectiveConfig();
     const [lines, setLines] = useState<CanvasImageTextLine[]>([]);
     const [loading, setLoading] = useState(false);
@@ -100,11 +88,11 @@ export function CanvasNodeTextEditDialog({
 
     return (
         <Modal open={open && Boolean(dataUrl)} onCancel={onClose} footer={null} centered destroyOnHidden width={980} title="图片文字编辑">
-            <div className="grid gap-5 md:grid-cols-[minmax(0,1fr)_390px]">
-                <div className="grid min-h-[360px] place-items-center overflow-hidden rounded-xl bg-black/5 p-3 dark:bg-white/[0.04]">
-                    <img src={dataUrl} alt="待编辑图片" className="max-h-[64vh] max-w-full object-contain" draggable={false} />
+            <div className="grid max-h-[76dvh] grid-rows-[auto_minmax(0,1fr)] gap-5 overflow-hidden md:grid-cols-[minmax(0,1fr)_390px] md:grid-rows-[minmax(0,1fr)]">
+                <div className="grid min-h-[240px] place-items-center overflow-hidden rounded-xl bg-black/5 p-3 md:min-h-[360px] dark:bg-white/[0.04]">
+                    <img src={dataUrl} alt="待编辑图片" className="max-h-[64dvh] max-w-full object-contain" draggable={false} />
                 </div>
-                <div className="flex min-h-[360px] flex-col gap-3">
+                <div className="flex min-h-0 flex-col gap-3 overflow-hidden">
                     <div className="flex items-start justify-between gap-3">
                         <div>
                             <h3 className="text-lg font-semibold">识别图片文字</h3>

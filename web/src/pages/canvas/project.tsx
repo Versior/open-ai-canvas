@@ -520,37 +520,51 @@ function CanvasViewportPage() {
         [cleanupAssetImages, getHistoryCleanupContext],
     );
 
-    const { loadError, retryLoad, addedSkills, agentFocus, clearCanvasFiles, createAndOpenProject, currentProject, deleteCurrentProject, renameCurrentProject, saveCanvasProject, saveForSharing, persistLocalEdits, updateProject } =
-        useCanvasProjectLifecycle({
-            projectId,
-            projectLoaded,
-            nodes,
-            connections,
-            chatSessions,
-            activeChatId,
-            canvasAppearance,
-            backgroundMode,
-            showImageInfo,
-            viewport,
-            nodesRef,
-            connectionsRef,
-            chatSessionsRef,
-            activeChatIdRef,
-            viewportRef,
-            historyPausedRef,
-            setNodes,
-            setConnections,
-            setChatSessions,
-            setActiveChatId,
-            setCanvasAppearance,
-            setBackgroundMode,
-            setShowImageInfo,
-            setViewport,
-            setProjectLoaded,
-            resetHistory,
-            cleanupAssetImages,
-            cleanupCanvasFiles,
-        });
+    const {
+        loadError,
+        retryLoad,
+        addedSkills,
+        agentFocus,
+        clearCanvasFiles,
+        createAndOpenProject,
+        currentProject,
+        deleteCurrentProject,
+        flushDeferredRemoteProject,
+        renameCurrentProject,
+        saveCanvasProject,
+        saveForSharing,
+        persistLocalEdits,
+        updateProject,
+    } = useCanvasProjectLifecycle({
+        projectId,
+        projectLoaded,
+        nodes,
+        connections,
+        chatSessions,
+        activeChatId,
+        canvasAppearance,
+        backgroundMode,
+        showImageInfo,
+        viewport,
+        nodesRef,
+        connectionsRef,
+        chatSessionsRef,
+        activeChatIdRef,
+        viewportRef,
+        historyPausedRef,
+        setNodes,
+        setConnections,
+        setChatSessions,
+        setActiveChatId,
+        setCanvasAppearance,
+        setBackgroundMode,
+        setShowImageInfo,
+        setViewport,
+        setProjectLoaded,
+        resetHistory,
+        cleanupAssetImages,
+        cleanupCanvasFiles,
+    });
 
     const openAgent = useCallback(() => {
         if (workspaceTeamId) {
@@ -1449,6 +1463,10 @@ function CanvasViewportPage() {
         onDeselect: handleCanvasDeselect,
     });
 
+    useEffect(() => {
+        if (!isNodeDragging) flushDeferredRemoteProject();
+    }, [flushDeferredRemoteProject, isNodeDragging]);
+
     const keepNodeToolbar = useCallback(
         (nodeId: string) => {
             if (nodeDraggingRef.current || nodeImageSettingsOpen) return;
@@ -2191,16 +2209,22 @@ function CanvasViewportPage() {
                         return;
                     } catch (imageErr) {
                         const fallbackUrl = new URL(copySource, window.location.href).toString();
+                        let copiedFallback = false;
                         if (navigator.clipboard?.writeText) {
-                            await navigator.clipboard.writeText(fallbackUrl).catch(() => undefined);
+                            try {
+                                await navigator.clipboard.writeText(fallbackUrl);
+                                copiedFallback = true;
+                            } catch {
+                                copiedFallback = await copyToClipboard(fallbackUrl);
+                            }
+                        } else {
+                            copiedFallback = await copyToClipboard(fallbackUrl);
+                        }
+                        if (copiedFallback) {
                             message.info("由于浏览器未获得焦点，已为您复制图片地址");
                             return;
                         }
-                        if (await copyToClipboard(fallbackUrl)) {
-                            message.info("由于浏览器未获得焦点，已为您复制图片地址");
-                            return;
-                        }
-                        throw imageErr;
+                        throw imageErr instanceof Error ? imageErr : new Error("复制失败，请检查浏览器剪贴板权限");
                     }
                 }
 

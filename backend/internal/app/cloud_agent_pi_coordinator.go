@@ -53,6 +53,7 @@ func (s *Service) startCloudAgentPi(userID, runID string) {
 	s.piRunnerMu.Unlock()
 
 	go func() {
+		defer cancel()
 		defer func() {
 			s.piRunnerMu.Lock()
 			delete(s.piRunners, runID)
@@ -394,7 +395,9 @@ func (s *Service) runCloudAgentPiSession(ctx context.Context, userID, runID stri
 	var pausedForApproval atomic.Bool
 	err = runCloudAgentPi(ctx, request, cloudAgentPiBridge{
 		Model: func(callCtx context.Context, payload map[string]json.RawMessage) (any, error) {
-			result, err := s.cloudAgentPiModel(callCtx, userID, runID, payload)
+			mergedCtx, cancel := joinCancelContext(ctx, callCtx)
+			defer cancel()
+			result, err := s.cloudAgentPiModel(mergedCtx, userID, runID, payload)
 			// A model request can encounter durable approval state before the runtime
 			// receives a /tool pause. Keep the admission guard and pause this session.
 			if errors.Is(err, errCloudAgentAwaitingApproval) {
@@ -404,14 +407,18 @@ func (s *Service) runCloudAgentPiSession(ctx context.Context, userID, runID stri
 			return result, err
 		},
 		Tool: func(callCtx context.Context, payload map[string]json.RawMessage) (any, error) {
-			result, err := s.cloudAgentPiTool(callCtx, userID, runID, payload)
+			mergedCtx, cancel := joinCancelContext(ctx, callCtx)
+			defer cancel()
+			result, err := s.cloudAgentPiTool(mergedCtx, userID, runID, payload)
 			if paused, ok := result.(map[string]any); ok && paused["pause"] == true {
 				pausedForApproval.Store(true)
 			}
 			return result, err
 		},
 		Event: func(callCtx context.Context, payload map[string]json.RawMessage) (any, error) {
-			return s.cloudAgentPiEvent(callCtx, userID, runID, payload)
+			mergedCtx, cancel := joinCancelContext(ctx, callCtx)
+			defer cancel()
+			return s.cloudAgentPiEvent(mergedCtx, userID, runID, payload)
 		},
 	})
 	if err != nil {
@@ -442,6 +449,25 @@ func (s *Service) runCloudAgentPiSession(ctx context.Context, userID, runID stri
 
 	// 9. 完成运行
 	return s.completeCloudAgentPiRun(userID, runID)
+}
+
+func joinCancelContext(parent, callCtx context.Context) (context.Context, context.CancelFunc) {
+	if callCtx == nil {
+		callCtx = context.Background()
+	}
+	if parent == nil {
+		return callCtx, func() {}
+	}
+	merged, cancel := context.WithCancel(callCtx)
+	if parent.Err() != nil {
+		cancel()
+		return merged, cancel
+	}
+	stop := context.AfterFunc(parent, cancel)
+	return merged, func() {
+		stop()
+		cancel()
+	}
 }
 
 func (s *Service) cloudAgentRunPausedForInput(userID, runID string) bool {

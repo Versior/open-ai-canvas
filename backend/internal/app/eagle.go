@@ -16,7 +16,23 @@ import (
 	"time"
 )
 
-const eagleDefaultBaseURL = "http://127.0.0.1:41595"
+const (
+	eagleDefaultBaseURL   = "http://127.0.0.1:41595"
+	eagleMaxResponseBytes = 8 << 20
+)
+
+// Eagle 只允许连接回环地址；本机 API 必须绕过代理，否则代理可能把本机请求改写成 404。
+// 复用单例直连 Transport，避免每次请求 Clone() 泄漏空闲连接池与 goroutine。
+var (
+	eagleDirectTransport = newEagleDirectTransport()
+	eagleHTTPClient      = &http.Client{Timeout: 2 * time.Minute, Transport: eagleDirectTransport}
+)
+
+func newEagleDirectTransport() *http.Transport {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.Proxy = nil
+	return transport
+}
 
 type EagleFolder struct {
 	ID       string        `json:"id"`
@@ -129,7 +145,7 @@ func (s *Service) EagleLibrary(rawBaseURL string) (*EagleLibrary, error) {
 			} `json:"library"`
 		} `json:"data"`
 	}
-	if err := eagleJSONRequest(http.MethodGet, baseURL, "/api/library/info", nil, &response); err != nil {
+	if err := eagleJSONRequestWithContext(context.Background(), http.MethodGet, baseURL, "/api/library/info", nil, &response); err != nil {
 		return nil, err
 	}
 	if response.Status != "success" {
@@ -170,7 +186,7 @@ func (s *Service) EagleItems(rawBaseURL string, query EagleItemQuery) ([]EagleIt
 		Status string      `json:"status"`
 		Data   []EagleItem `json:"data"`
 	}
-	if err := eagleJSONRequest(http.MethodGet, baseURL, "/api/item/list?"+params.Encode(), nil, &response); err != nil {
+	if err := eagleJSONRequestWithContext(context.Background(), http.MethodGet, baseURL, "/api/item/list?"+params.Encode(), nil, &response); err != nil {
 		return nil, err
 	}
 	if response.Status != "success" {
@@ -201,7 +217,7 @@ func (s *Service) OpenEagleItemFile(rawBaseURL string, itemID string) (*EagleFil
 		Data   string `json:"data"`
 	}
 	pathQuery := "/api/item/thumbnail?id=" + url.QueryEscape(itemID)
-	if err := eagleJSONRequest(http.MethodGet, baseURL, pathQuery, nil, &response); err != nil {
+	if err := eagleJSONRequestWithContext(context.Background(), http.MethodGet, baseURL, pathQuery, nil, &response); err != nil {
 		return nil, err
 	}
 	if response.Status != "success" || strings.TrimSpace(response.Data) == "" {
@@ -246,7 +262,7 @@ func (s *Service) AddEagleItem(rawBaseURL string, request EagleAddItemRequest) (
 		Status string           `json:"status"`
 		Data   EagleCreatedItem `json:"data"`
 	}
-	if err := eagleJSONRequest(http.MethodPost, baseURL, "/api/item/addFromURL", request, &response); err != nil {
+	if err := eagleJSONRequestWithContext(context.Background(), http.MethodPost, baseURL, "/api/item/addFromURL", request, &response); err != nil {
 		return nil, err
 	}
 	if response.Status != "success" {
@@ -286,7 +302,7 @@ func (s *Service) CreateEagleFolder(rawBaseURL string, name string, parentID str
 	var response struct {
 		Status string `json:"status"`
 	}
-	if err := eagleJSONRequest(http.MethodPost, baseURL, "/api/folder/create", payload, &response); err != nil {
+	if err := eagleJSONRequestWithContext(context.Background(), http.MethodPost, baseURL, "/api/folder/create", payload, &response); err != nil {
 		return err
 	}
 	if response.Status != "success" {
@@ -316,6 +332,13 @@ func validateEagleBaseURL(raw string) (*url.URL, error) {
 }
 
 func eagleJSONRequest(method string, baseURL *url.URL, endpoint string, payload any, target any) error {
+	return eagleJSONRequestWithContext(context.Background(), method, baseURL, endpoint, payload, target)
+}
+
+func eagleJSONRequestWithContext(ctx context.Context, method string, baseURL *url.URL, endpoint string, payload any, target any) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	requestURL := *baseURL
 	endpointURL, err := url.Parse(endpoint)
 	if err != nil || endpointURL.IsAbs() || endpointURL.Host != "" || endpointURL.Path == "" {
@@ -331,19 +354,18 @@ func eagleJSONRequest(method string, baseURL *url.URL, endpoint string, payload 
 		}
 		body = strings.NewReader(string(encoded))
 	}
-	request, err := http.NewRequestWithContext(context.Background(), method, requestURL.String(), body)
+	request, err := http.NewRequestWithContext(ctx, method, requestURL.String(), body)
 	if err != nil {
 		return err
 	}
 	if payload != nil {
 		request.Header.Set("Content-Type", "application/json")
 	}
-	// Eagle 只允许连接回环地址；本机 API 必须绕过 Clash，否则代理可能把本机请求改写成 404。
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	transport.Proxy = nil
-	client := &http.Client{Timeout: 2 * time.Minute, Transport: transport}
-	response, err := client.Do(request)
+	response, err := eagleHTTPClient.Do(request)
 	if err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		return errors.New("无法连接 Eagle，请确认 Eagle 已启动并打开素材库")
 	}
 	defer response.Body.Close()
@@ -353,7 +375,7 @@ func eagleJSONRequest(method string, baseURL *url.URL, endpoint string, payload 
 		}
 		return fmt.Errorf("Eagle API 返回 HTTP %d", response.StatusCode)
 	}
-	if err := json.NewDecoder(response.Body).Decode(target); err != nil {
+	if err := json.NewDecoder(io.LimitReader(response.Body, eagleMaxResponseBytes)).Decode(target); err != nil {
 		return errors.New("Eagle API 返回了无法解析的数据")
 	}
 	return nil

@@ -223,7 +223,10 @@ export function PanoramaNodeContent({ node, theme, disableMediaEffects }: Panora
                 {previewContent}
                 {createPortal(
                     <div
-                        className="fixed inset-0 z-[1200] flex items-center justify-center bg-black/[0.88] p-5 backdrop-blur-sm"
+                        role="dialog"
+                        aria-modal="true"
+                        aria-label={node.title || "全景环视"}
+                        className="fixed inset-0 z-[var(--z-dialog)] flex items-center justify-center bg-black/[0.88] p-5 backdrop-blur-sm"
                         // portal 挂在 body，React 合成事件仍沿 React 树冒泡回画布容器；不标记
                         // data-canvas-no-zoom 会被 handlePointerDown 判为画布空白并 setPointerCapture，
                         // click 被重定向到 body，覆盖层内所有按钮（含关闭）都收不到点击。

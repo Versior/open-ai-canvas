@@ -16,9 +16,25 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
+const (
+	localRateCleanupThreshold = 2048
+	localRateHardLimit        = 16384
+)
+
 type localRateEntry struct {
-	started time.Time
-	count   int
+	started   time.Time
+	expiresAt time.Time
+	count     int
+}
+
+func (e localRateEntry) expired(now time.Time, fallbackWindow time.Duration) bool {
+	if e.started.IsZero() {
+		return true
+	}
+	if !e.expiresAt.IsZero() {
+		return !now.Before(e.expiresAt)
+	}
+	return fallbackWindow > 0 && now.Sub(e.started) >= fallbackWindow
 }
 
 const (
@@ -60,11 +76,13 @@ func ChannelSlotFailureDetails(err error) (string, string) {
 }
 
 type Coordinator struct {
-	redis      *redis.Client
-	instanceID string
-	localMu    sync.Mutex
-	localRate  map[string]localRateEntry
-	localSlots map[string]map[string]time.Time
+	redis              *redis.Client
+	instanceID         string
+	localMu            sync.Mutex
+	localRate          map[string]localRateEntry
+	localRateLastSweep time.Time
+	localRateNextSweep int
+	localSlots         map[string]map[string]time.Time
 }
 
 var fixedWindowScript = redis.NewScript(`
@@ -132,10 +150,29 @@ func (c *Coordinator) Allow(ctx context.Context, key string, limit int, window t
 	}
 	c.localMu.Lock()
 	defer c.localMu.Unlock()
+	if c.localRate == nil {
+		c.localRate = map[string]localRateEntry{}
+	}
 	now := time.Now()
-	entry := c.localRate[key]
-	if entry.started.IsZero() || now.Sub(entry.started) >= window {
-		c.localRate[key] = localRateEntry{started: now, count: 1}
+	if c.shouldSweepLocalRateLocked(now, window) {
+		c.sweepExpiredLocalRateLocked(now, window)
+	}
+	entry, exists := c.localRate[key]
+	if !exists || entry.expired(now, window) {
+		if !exists && len(c.localRate) >= localRateHardLimit {
+			c.sweepExpiredLocalRateLocked(now, window)
+			for len(c.localRate) >= localRateHardLimit {
+				c.evictOldestLocalRateLocked()
+			}
+		}
+		if limit <= 0 {
+			delete(c.localRate, key)
+			return false, nil
+		}
+		if c.localRateLastSweep.IsZero() {
+			c.localRateLastSweep = now
+		}
+		c.localRate[key] = localRateEntry{started: now, expiresAt: now.Add(window), count: 1}
 		return true, nil
 	}
 	if entry.count >= limit {
@@ -144,6 +181,70 @@ func (c *Coordinator) Allow(ctx context.Context, key string, limit int, window t
 	entry.count++
 	c.localRate[key] = entry
 	return true, nil
+}
+
+func (c *Coordinator) shouldSweepLocalRateLocked(now time.Time, window time.Duration) bool {
+	if len(c.localRate) == 0 {
+		return false
+	}
+	nextSweep := c.localRateNextSweep
+	if nextSweep < localRateCleanupThreshold {
+		nextSweep = localRateCleanupThreshold
+	}
+	if len(c.localRate) >= nextSweep {
+		return true
+	}
+	return window > 0 && !c.localRateLastSweep.IsZero() && now.Sub(c.localRateLastSweep) >= window
+}
+
+func (c *Coordinator) sweepExpiredLocalRateLocked(now time.Time, fallbackWindow time.Duration) {
+	for k, entry := range c.localRate {
+		if entry.expired(now, fallbackWindow) {
+			delete(c.localRate, k)
+		}
+	}
+	c.localRateLastSweep = now
+	nextSweep := len(c.localRate) + localRateCleanupThreshold/2
+	if nextSweep < localRateCleanupThreshold {
+		nextSweep = localRateCleanupThreshold
+	}
+	if nextSweep > localRateHardLimit {
+		nextSweep = localRateHardLimit
+	}
+	c.localRateNextSweep = nextSweep
+}
+
+func (c *Coordinator) evictOldestLocalRateLocked() {
+	var oldestKey string
+	var oldestEntry localRateEntry
+	hasOldest := false
+	for k, entry := range c.localRate {
+		if !hasOldest || localRateEntryOlder(k, entry, oldestKey, oldestEntry) {
+			oldestKey = k
+			oldestEntry = entry
+			hasOldest = true
+		}
+	}
+	if hasOldest {
+		delete(c.localRate, oldestKey)
+	}
+}
+
+func localRateEntryOlder(keyA string, a localRateEntry, keyB string, b localRateEntry) bool {
+	expA, expB := a.expiresAt, b.expiresAt
+	if expA.IsZero() {
+		expA = a.started
+	}
+	if expB.IsZero() {
+		expB = b.started
+	}
+	if !expA.Equal(expB) {
+		return expA.Before(expB)
+	}
+	if !a.started.Equal(b.started) {
+		return a.started.Before(b.started)
+	}
+	return keyA < keyB
 }
 
 func (c *Coordinator) Acquire(ctx context.Context, scope string, limit int, ttl time.Duration) (func(), bool, error) {

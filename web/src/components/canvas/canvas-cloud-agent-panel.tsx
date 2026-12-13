@@ -218,7 +218,10 @@ function finishPageActivityAfterVisible(id: string, status: "success" | "failed"
 function waitForPageNavigation(route: string, onReached: () => void, onTimeout: () => void) {
     const deadline = Date.now() + PAGE_NAVIGATION_TIMEOUT;
     const currentRoute = () => `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    let timer: number | null = null;
+    let cancelled = false;
     const check = () => {
+        if (cancelled) return;
         if (currentRoute() === route) {
             onReached();
             return;
@@ -227,9 +230,16 @@ function waitForPageNavigation(route: string, onReached: () => void, onTimeout: 
             onTimeout();
             return;
         }
-        window.setTimeout(check, PAGE_NAVIGATION_POLL_INTERVAL);
+        timer = window.setTimeout(check, PAGE_NAVIGATION_POLL_INTERVAL);
     };
     check();
+    return () => {
+        cancelled = true;
+        if (timer !== null) {
+            window.clearTimeout(timer);
+            timer = null;
+        }
+    };
 }
 
 function invalidateDramaQueriesAfterAgentMutation(projectId: string, episodeId?: string) {
@@ -402,8 +412,10 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
     const historyRestoreScope = useRef("");
     const hydratedAccount = useRef("");
     const conversationAutosaveRef = useRef<{ timer: ReturnType<typeof setTimeout>; save: () => void; since: number } | null>(null);
+    const conversationAutosaveSinceRef = useRef<number | null>(null);
     // 显式保存的快照总是更新；先丢掉还没写的旧快照，避免它晚到时覆盖（例如把刚删除的对话写回去）。
     const cancelConversationAutosave = () => {
+        conversationAutosaveSinceRef.current = null;
         const pending = conversationAutosaveRef.current;
         if (!pending) return;
         clearTimeout(pending.timer);
@@ -996,33 +1008,6 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
         });
     }, [activeConversationId, historyHydrated, pendingHydrated, messages, permissionMode, prompt, outboxEdit, run, selectedModel, restoredModel, userId, accountScope]);
 
-    // 本机对话缓存只用于界面恢复。输入和流式事件会高频改动对话，每次都把全部对话序列化写入
-    // IndexedDB 会占满主线程；这里合并后再写，连续变化时最长 3 秒也会落一次。显式保存（发送前、删除）
-    // 先取消待写的旧快照，页面隐藏或面板卸载时立即补写。
-    useEffect(() => {
-        if (!historyHydrated || !pendingHydrated || hydratedAccount.current !== `${userId}:${accountScope}`) return;
-        const previous = conversationAutosaveRef.current;
-        if (previous) clearTimeout(previous.timer);
-        const since = previous?.since ?? Date.now();
-        const save = () => {
-            if (conversationAutosaveRef.current?.save === save) conversationAutosaveRef.current = null;
-            void saveCloudAgentConversations(
-                activeConversationId,
-                conversations.find((item) => item.id === activeConversationId),
-                accountScope,
-            ).then(
-                () => {
-                    if (accountIsCurrent() && currentScope.current === activeConversationId) setDraftSaveError(null);
-                },
-                (cause) => {
-                    if (accountIsCurrent() && currentScope.current === activeConversationId) setDraftSaveError({ id: activeConversationId, message: cause instanceof Error ? cause.message : "本机对话缓存保存失败" });
-                },
-            );
-        };
-        const delay = Math.max(0, Math.min(CONVERSATION_AUTOSAVE_DELAY_MS, since + CONVERSATION_AUTOSAVE_MAX_WAIT_MS - Date.now()));
-        conversationAutosaveRef.current = { timer: setTimeout(save, delay), save, since };
-    }, [activeConversationId, conversations, historyHydrated, pendingHydrated, userId, accountScope]);
-
     useEffect(() => {
         const flush = () => {
             flushConversationAutosave();
@@ -1038,6 +1023,43 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
             flush();
         };
     }, []);
+
+    // 本机对话缓存只用于界面恢复。输入和流式事件会高频改动对话，每次都把全部对话序列化写入
+    // IndexedDB 会占满主线程；这里合并后再写，连续变化时最长 3 秒也会落一次。显式保存（发送前、删除）
+    // 先取消待写的旧快照，页面隐藏或面板卸载时立即补写。
+    useEffect(() => {
+        if (!historyHydrated || !pendingHydrated || hydratedAccount.current !== `${userId}:${accountScope}`) {
+            cancelConversationAutosave();
+            return;
+        }
+        const previous = conversationAutosaveRef.current;
+        if (previous) clearTimeout(previous.timer);
+        const since = previous?.since ?? conversationAutosaveSinceRef.current ?? Date.now();
+        conversationAutosaveSinceRef.current = since;
+        const save = () => {
+            conversationAutosaveSinceRef.current = null;
+            if (conversationAutosaveRef.current?.save === save) conversationAutosaveRef.current = null;
+            void saveCloudAgentConversations(
+                activeConversationId,
+                conversations.find((item) => item.id === activeConversationId),
+                accountScope,
+            ).then(
+                () => {
+                    if (accountIsCurrent() && currentScope.current === activeConversationId) setDraftSaveError(null);
+                },
+                (cause) => {
+                    if (accountIsCurrent() && currentScope.current === activeConversationId) setDraftSaveError({ id: activeConversationId, message: cause instanceof Error ? cause.message : "本机对话缓存保存失败" });
+                },
+            );
+        };
+        const delay = Math.max(0, Math.min(CONVERSATION_AUTOSAVE_DELAY_MS, since + CONVERSATION_AUTOSAVE_MAX_WAIT_MS - Date.now()));
+        const entry = { timer: setTimeout(save, delay), save, since };
+        conversationAutosaveRef.current = entry;
+        return () => {
+            clearTimeout(entry.timer);
+            if (conversationAutosaveRef.current === entry) conversationAutosaveRef.current = null;
+        };
+    }, [activeConversationId, conversations, historyHydrated, pendingHydrated, userId, accountScope]);
 
     // 读出当前对话的本机队列。读出的非空队列处于暂停（刷新不自动发起计费）；读失败时提示，不当成空队列静默吞掉。
     useEffect(() => {
@@ -1097,6 +1119,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
         lastSeqRef.current = after;
         // 续接已有轮次（刷新、切回对话）时补齐游标前的统计事件，不重放消息，也不触发画布写回。
         const statsPrefix = new AbortController();
+        const pendingNavigations = new Set<() => void>();
         if (after > 0 && !agentRunStatsCovers(runStatsRef.current, conversationScope, run.id, after)) {
             void loadAgentRunEventPrefix(run.id, after, statsPrefix.signal)
                 .then((events) => {
@@ -1240,19 +1263,28 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                             if (submittedPageRun.current?.runId === run.id) submittedPageRun.current.epoch = -1;
                             try {
                                 navigate(route, { state: { agentNavigation: true } });
-                                waitForPageNavigation(
+                                let settled = false;
+                                let cancelNavigationWait: (() => void) | null = null;
+                                const finishNavigationWait = () => {
+                                    settled = true;
+                                    if (cancelNavigationWait) pendingNavigations.delete(cancelNavigationWait);
+                                };
+                                cancelNavigationWait = waitForPageNavigation(
                                     route,
                                     () => {
+                                        finishNavigationWait();
                                         recordNavigation("已到达");
                                         if (needsBrowserReceipt) reportPageObservation({ action: "navigate", message: "已到达目标页面" });
                                         useGlobalAgentStore.getState().finishPageActivity(activityId, "success");
                                     },
                                     () => {
+                                        finishNavigationWait();
                                         recordNavigation("页面没有完成跳转");
                                         if (needsBrowserReceipt) reportPageObservation({ action: "navigate", message: "页面没有完成跳转，请在当前页面重新发起" });
                                         useGlobalAgentStore.getState().finishPageActivity(activityId, "failed");
                                     },
                                 );
+                                if (!settled) pendingNavigations.add(cancelNavigationWait);
                             } catch {
                                 recordNavigation("跳转失败");
                                 if (needsBrowserReceipt) reportPageObservation({ action: "navigate", message: "页面跳转失败，请在当前页面重新发起" });
@@ -1281,6 +1313,8 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
             },
         );
         return () => {
+            for (const cancel of pendingNavigations) cancel();
+            pendingNavigations.clear();
             statsPrefix.abort();
             unsubscribe();
         };

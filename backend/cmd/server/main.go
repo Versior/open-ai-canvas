@@ -161,8 +161,8 @@ func run(ctx context.Context) error {
 	}
 	httpServer := &http.Server{Handler: r, ReadHeaderTimeout: 10 * time.Second}
 	svc.StartWorker()
-	// 启动后回填存量视频的播放副本转码（幂等，无待处理项即退出）。
-	go svc.BackfillPlaybackTranscodes()
+	// 启动后回填存量视频的播放副本转码（幂等，无待处理项或进程取消即退出）。
+	go svc.BackfillPlaybackTranscodes(ctx)
 	// 启动后为本地存储中尺寸未知的存量视频补探测宽高（有界、幂等；对象存储视频在短剧投送时按需修复）。
 	go svc.BackfillVideoResourceDimensions(ctx)
 	status.markStarted()

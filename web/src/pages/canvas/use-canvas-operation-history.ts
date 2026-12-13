@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type 
 import type { CanvasNodeGenerationMode } from "@/components/canvas/canvas-node-prompt-panel";
 import { applyCanvasOperations, summarizeCanvasOperations, type CanvasOperation, type CanvasSnapshot } from "@/lib/canvas/canvas-operation-contract";
 import { createGenerationRetryContext } from "@/lib/canvas/canvas-project-generation";
+import { sha256Hex } from "@/lib/sha256";
 import { subscribeGenerationTasks, type GenerationTask } from "@/services/api/task-center";
 import { persistCanvasOperationContinuationEffect } from "@/services/canvas-generation-consumer";
 import { consumeGenerationTaskAgent } from "@/services/project-asset-sync";
@@ -59,6 +60,7 @@ type RunCanvasGenerationOpsInput = {
     generationOps: Array<Extract<CanvasOperation, { type: "run_generation" }>>;
     nodes: CanvasNodeData[];
     context?: CanvasGenerationContext;
+    signal?: AbortSignal;
     generate: (nodeId: string, mode: CanvasNodeGenerationMode, prompt: string, options: CanvasGenerationOptions) => Promise<void>;
     subscribeTasks?: (ids: readonly string[], listener: (task: GenerationTask) => void) => () => void;
     consumeTask?: typeof consumeGenerationTaskAgent;
@@ -66,33 +68,60 @@ type RunCanvasGenerationOpsInput = {
     onContinuation?: (nodeId: string, continuation: CanvasGenerationContinuation) => Promise<void> | void;
 };
 
+function createAbortError(reason?: unknown) {
+    if (reason instanceof Error && reason.name === "AbortError") return reason;
+    if (typeof DOMException !== "undefined") return new DOMException("The operation was aborted.", "AbortError");
+    const error = new Error("The operation was aborted.");
+    error.name = "AbortError";
+    return error;
+}
+
 export async function runCanvasGenerationOps({
     generationOps,
     nodes,
     context,
+    signal,
     generate,
     subscribeTasks = subscribeGenerationTasks,
     consumeTask = consumeGenerationTaskAgent,
     resumeAgent = async () => undefined,
     onContinuation,
 }: RunCanvasGenerationOpsInput) {
+    if (signal?.aborted) throw createAbortError(signal.reason);
     const observations = new Map<string, Promise<void>>();
     const observe = (taskId: string, nodeId: string, continuationIdPromise?: Promise<string>) => {
+        if (signal?.aborted) return Promise.reject(createAbortError(signal.reason));
         const existing = observations.get(taskId);
         if (existing) return existing;
         const observation = new Promise<void>((resolve, reject) => {
             let unsubscribe: (() => void) | undefined;
             let settled = false;
+            let cleanedUp = false;
+            const cleanup = () => {
+                if (cleanedUp) return;
+                cleanedUp = true;
+                signal?.removeEventListener("abort", onAbort);
+                unsubscribe?.();
+            };
+            const onAbort = () => {
+                if (settled) return;
+                settled = true;
+                cleanup();
+                reject(createAbortError(signal?.reason));
+            };
+            signal?.addEventListener("abort", onAbort, { once: true });
             unsubscribe = subscribeTasks([taskId], (task) => {
-                if (settled || (task.status !== "succeeded" && task.status !== "failed" && task.status !== "cancelled")) return;
+                if (settled || signal?.aborted || (task.status !== "succeeded" && task.status !== "failed" && task.status !== "cancelled")) return;
                 settled = true;
                 queueMicrotask(() => {
                     void (async () => {
+                        if (signal?.aborted) throw createAbortError(signal.reason);
                         const taskContext = {
                             conversationId: task.clientContext?.conversationId || context?.conversationId,
                             messageId: task.clientContext?.messageId || context?.messageId,
                         };
                         const continuationId = await (continuationIdPromise ?? canvasGenerationContinuationId(task.clientContext?.nodeId || nodeId, taskContext));
+                        if (signal?.aborted) throw createAbortError(signal.reason);
                         const continuation: CanvasGenerationContinuation = {
                             id: continuationId,
                             taskId: task.id,
@@ -103,22 +132,32 @@ export async function runCanvasGenerationOps({
                         };
                         if (task.status !== "succeeded") {
                             await onContinuation?.(nodeId, continuation);
+                            if (signal?.aborted) throw createAbortError(signal.reason);
                             await resumeAgent(task);
                             return;
                         }
-                        await consumeTask(task, continuationId, async (effect?: { effectKey?: string }) => {
-                            await onContinuation?.(nodeId, {
-                                ...continuation,
-                                status: "completed",
-                                ...(effect?.effectKey ? { effectKey: effect.effectKey } : {}),
-                            });
-                            await resumeAgent(task);
-                        });
+                        await consumeTask(
+                            task,
+                            continuationId,
+                            async (effect?: { effectKey?: string }) => {
+                                if (signal?.aborted) throw createAbortError(signal.reason);
+                                await onContinuation?.(nodeId, {
+                                    ...continuation,
+                                    status: "completed",
+                                    ...(effect?.effectKey ? { effectKey: effect.effectKey } : {}),
+                                });
+                                if (signal?.aborted) throw createAbortError(signal.reason);
+                                await resumeAgent(task);
+                            },
+                            signal ? { signal } : undefined,
+                        );
                     })()
                         .then(resolve, reject)
-                        .finally(() => unsubscribe?.());
+                        .finally(() => cleanup());
                 });
             });
+            if (signal?.aborted) onAbort();
+            else if (cleanedUp) unsubscribe?.();
         });
         observations.set(taskId, observation);
         return observation;
@@ -137,11 +176,13 @@ export async function runCanvasGenerationOps({
 
     await Promise.all(
         generationOps.map(async (op) => {
+            if (signal?.aborted) throw createAbortError(signal.reason);
             const target = nodes.find((node) => node.id === op.nodeId);
             const prompt = op.prompt?.trim() ? op.prompt : (target?.metadata?.composerContent ?? target?.metadata?.prompt ?? "");
             const retryOf = op.retry ? target?.metadata?.taskId : undefined;
             if (op.retry && !retryOf) throw new Error(translate("canvasPage.operationHistory.noRetryTask"));
             const retryContext = retryOf ? await createGenerationRetryContext(retryOf, target?.metadata?.attemptGroupId) : undefined;
+            if (signal?.aborted) throw createAbortError(signal.reason);
             const continuationIdPromise = canvasGenerationContinuationId(op.nodeId, context);
             let observation: Promise<void> | undefined;
             let continuationTaskId = "";
@@ -150,22 +191,29 @@ export async function runCanvasGenerationOps({
                 skipDuplicateConfirmation: true,
                 ...(retryContext ? { retryContext } : {}),
                 onTaskUpdate: (task) => {
-                    if (continuationTaskId) return;
+                    if (continuationTaskId || signal?.aborted) return;
                     continuationTaskId = task.id;
                     observation = observe(task.id, op.nodeId, continuationIdPromise);
-                    void continuationIdPromise.then((continuationId) => {
-                        onContinuation?.(op.nodeId, {
-                            id: continuationId,
-                            taskId: task.id,
-                            ...(context?.conversationId ? { conversationId: context.conversationId } : {}),
-                            ...(context?.messageId ? { messageId: context.messageId } : {}),
-                            ...(context?.source ? { source: context.source } : {}),
-                            status: "pending",
+                    void continuationIdPromise
+                        .then((continuationId) => {
+                            if (signal?.aborted) return;
+                            return onContinuation?.(op.nodeId, {
+                                id: continuationId,
+                                taskId: task.id,
+                                ...(context?.conversationId ? { conversationId: context.conversationId } : {}),
+                                ...(context?.messageId ? { messageId: context.messageId } : {}),
+                                ...(context?.source ? { source: context.source } : {}),
+                                status: "pending",
+                            });
+                        })
+                        .catch((error) => {
+                            if (signal?.aborted || (error instanceof Error && error.name === "AbortError")) return;
+                            console.warn("记录画布生成续传状态失败", error);
                         });
-                    });
                 },
             });
             await generationPromise;
+            if (signal?.aborted) throw createAbortError(signal.reason);
             if (observation) await observation;
         }),
     );
@@ -204,9 +252,8 @@ export async function consumeCanvasGenerationContinuation(
 }
 
 async function canvasGenerationContinuationId(nodeId: string, context?: CanvasGenerationContext) {
-    const seed = new TextEncoder().encode(`canvas-operation-generation\0${context?.source || ""}\0${context?.conversationId || ""}\0${context?.messageId || ""}\0${nodeId}`);
-    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", seed));
-    return `agent:${Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
+    const seed = `canvas-operation-generation\0${context?.source || ""}\0${context?.conversationId || ""}\0${context?.messageId || ""}\0${nodeId}`;
+    return `agent:${await sha256Hex(seed)}`;
 }
 
 export function useCanvasOperationHistory({
@@ -231,6 +278,7 @@ export function useCanvasOperationHistory({
     focusSelection,
 }: UseCanvasOperationHistoryOptions) {
     const undoStackRef = useRef<CanvasOperationUndoBatch[]>([]);
+    const generationOpsControllerRef = useRef<AbortController | null>(null);
     const [undoOpsCount, setUndoOpsCount] = useState(0);
     const [lastAgentChange, setLastAgentChange] = useState<CanvasOperationChange | null>(null);
     const snapshot = useMemo<CanvasSnapshot>(
@@ -239,9 +287,16 @@ export function useCanvasOperationHistory({
     );
 
     useEffect(() => {
+        const controller = new AbortController();
+        generationOpsControllerRef.current?.abort();
+        generationOpsControllerRef.current = controller;
         undoStackRef.current = [];
         setUndoOpsCount(0);
         setLastAgentChange(null);
+        return () => {
+            controller.abort();
+            if (generationOpsControllerRef.current === controller) generationOpsControllerRef.current = null;
+        };
     }, [projectId]);
 
     useEffect(() => {
@@ -288,19 +343,23 @@ export function useCanvasOperationHistory({
             if (focusNodeIds.length) queueMicrotask(() => focusSelection());
             if (generationOps.length) {
                 const generate = generateNodeRef.current;
-                if (generate)
+                if (generate) {
+                    const controller = generationOpsControllerRef.current ?? (generationOpsControllerRef.current = new AbortController());
                     await runCanvasGenerationOps({
                         generationOps,
                         nodes: nodesRef.current,
                         generate,
                         context: generationContext,
+                        signal: controller.signal,
                         onContinuation: async (nodeId, continuation) => {
+                            if (controller.signal.aborted) return;
                             if (continuation.status === "completed" && continuation.effectKey) {
                                 await persistCanvasOperationContinuationEffect({
                                     projectId,
                                     nodeId,
                                     continuation,
                                     effectKey: continuation.effectKey,
+                                    signal: controller.signal,
                                     nodesRef,
                                     setNodes,
                                 });
@@ -323,6 +382,7 @@ export function useCanvasOperationHistory({
                             });
                         },
                     });
+                }
             }
             return { ...next, nodes: nodesRef.current, connections: connectionsRef.current, projectId, title: projectTitle, selectedNodeIds: nextSelectedNodeIds };
         },

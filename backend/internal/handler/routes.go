@@ -15,6 +15,90 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+const DefaultAPIBodyLimit int64 = 4 << 20
+
+var defaultBodyLimitExemptPrefixes = []string{
+	"/resources/upload",
+	"/ai/custom",
+	"/ai/system",
+	"/canvas-projects",
+	"/canvas-transfers",
+	"/timeline/renders",
+	"/dramas",
+	"/workbench/tasks",
+	"/admin/channels/import",
+	"/plugins",
+}
+
+var defaultBodyLimitExemptRoutes = map[string]struct{}{
+	"/tasks":                     {},
+	"/tasks/quote":               {},
+	"/assets/:id":                {},
+	"/projects/:id/units/import": {},
+	"/creation-runs/:id/commit":  {},
+}
+
+func hasRoutePrefix(route, prefix string) bool {
+	return route == prefix || strings.HasPrefix(route, prefix+"/")
+}
+
+func shouldSkipDefaultBodyLimit(c *gin.Context) bool {
+	if c == nil || c.Request == nil {
+		return true
+	}
+	contentType := strings.ToLower(strings.TrimSpace(c.GetHeader("Content-Type")))
+	if strings.HasPrefix(contentType, "multipart/form-data") {
+		return true
+	}
+	path := c.FullPath()
+	if path == "" && c.Request.URL != nil {
+		path = c.Request.URL.Path
+	}
+	route := strings.TrimPrefix(path, "/api")
+	if idx := strings.Index(route, "/workspace/"); idx >= 0 && strings.HasPrefix(route, "/teams/") {
+		route = route[idx+len("/workspace"):]
+	}
+	if strings.Contains(route, "/upload") {
+		return true
+	}
+	if _, ok := defaultBodyLimitExemptRoutes[route]; ok {
+		return true
+	}
+	for _, prefix := range defaultBodyLimitExemptPrefixes {
+		if hasRoutePrefix(route, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// DefaultBodyLimitMiddleware 为常规业务写路由提供默认请求体上限保护，避免单次大包导致 OOM；
+// multipart 上传、上传/中继/大画布等大载荷路由跳过，交由各自 handler 维护的上限处理。
+func DefaultBodyLimitMiddleware(limit int64) gin.HandlerFunc {
+	if limit <= 0 {
+		limit = DefaultAPIBodyLimit
+	}
+	return func(c *gin.Context) {
+		switch c.Request.Method {
+		case http.MethodPost, http.MethodPut, http.MethodPatch:
+		default:
+			c.Next()
+			return
+		}
+		if shouldSkipDefaultBodyLimit(c) {
+			c.Next()
+			return
+		}
+		if c.Request.ContentLength > limit {
+			fail(c, http.StatusRequestEntityTooLarge, errors.New("请求体过大"))
+			c.Abort()
+			return
+		}
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, limit)
+		c.Next()
+	}
+}
+
 func RegisterTaskRoutes(r *gin.RouterGroup, svc *service.Service) {
 	r.GET("/admin/text-replay-stats", func(c *gin.Context) {
 		user, err := currentUser(c, svc)

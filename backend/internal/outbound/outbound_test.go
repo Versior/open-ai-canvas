@@ -2,6 +2,7 @@ package outbound
 
 import (
 	"encoding/base64"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -62,6 +63,54 @@ func TestOutboundHTTPClientWithProxyFallsBackForEmptyURL(t *testing.T) {
 	client := OutboundHTTPClientWithProxy(time.Second, " \t")
 	if client.Transport != outboundTransport {
 		t.Fatal("empty proxy URL should use the global outbound transport")
+	}
+}
+
+func TestOutboundHTTPClientWithProxyReusesTransportPerProxyURL(t *testing.T) {
+	first := OutboundHTTPClientWithProxy(time.Second, "http://127.0.0.1:18080")
+	second := OutboundHTTPClientWithProxy(2*time.Second, "  http://127.0.0.1:18080  ")
+	other := OutboundHTTPClientWithProxy(time.Second, "socks5://127.0.0.1:18081")
+
+	if first.Transport != second.Transport {
+		t.Fatal("same proxy URL should reuse cached transport")
+	}
+	if first.Transport == other.Transport {
+		t.Fatal("different proxy URLs should use distinct transports")
+	}
+}
+
+func TestProxyTransportCacheEvictsOldestWhenOverCapacity(t *testing.T) {
+	cache := newProxyTransportCache(3)
+	t1 := cache.getOrCreate("http://127.0.0.1:19001")
+	t2 := cache.getOrCreate("http://127.0.0.1:19002")
+	t3 := cache.getOrCreate("http://127.0.0.1:19003")
+	if t1 == nil || t2 == nil || t3 == nil {
+		t.Fatal("expected non-nil proxy transports")
+	}
+	// 访问 t1 使其变为最近使用，最旧条目变为 t2。
+	if got := cache.getOrCreate("http://127.0.0.1:19001"); got != t1 {
+		t.Fatal("expected t1 cache hit")
+	}
+	t4 := cache.getOrCreate("http://127.0.0.1:19004")
+	if t4 == nil {
+		t.Fatal("expected non-nil t4 transport")
+	}
+	if cache.len() != 3 {
+		t.Fatalf("cache len = %d, want 3", cache.len())
+	}
+	if got := cache.getOrCreate("http://127.0.0.1:19001"); got != t1 {
+		t.Fatal("recently used t1 should remain cached")
+	}
+	if got := cache.getOrCreate("http://127.0.0.1:19002"); got == t2 {
+		t.Fatal("oldest t2 should have been evicted")
+	}
+	for i := 0; i < maxProxyTransportCacheEntries+8; i++ {
+		if got := proxyTransports.getOrCreate(fmt.Sprintf("http://127.0.0.1:%d", 20000+i)); got == nil {
+			t.Fatalf("proxy %d returned nil transport", i)
+		}
+	}
+	if proxyTransports.len() > maxProxyTransportCacheEntries {
+		t.Fatalf("global proxy transport cache len = %d, exceeds limit %d", proxyTransports.len(), maxProxyTransportCacheEntries)
 	}
 }
 

@@ -31,14 +31,16 @@ var playbackTranscodeSem = make(chan struct{}, 2)
 var ErrPlaybackNotReady = errors.New("播放副本尚未就绪")
 
 const (
-	playbackDirName         = "playback"
-	videoCodecH264          = "h264"
-	videoCodecH265          = "h265"
-	videoCodecAV1           = "av1"
-	videoCodecVP9           = "vp9"
-	videoCodecMPEG4         = "mpeg4"
-	probeMaxMoovSize        = 128 << 20
-	playbackPersistAttempts = 3
+	playbackDirName            = "playback"
+	videoCodecH264             = "h264"
+	videoCodecH265             = "h265"
+	videoCodecAV1              = "av1"
+	videoCodecVP9              = "vp9"
+	videoCodecMPEG4            = "mpeg4"
+	probeMaxMoovSize           = 128 << 20
+	playbackPersistAttempts    = 3
+	playbackBackfillBatchSize  = 20
+	playbackBackfillMaxBatches = 50
 )
 
 // probeVideoCodec 解析本地 mp4 的 stsd 首个视频 sample entry fourcc，返回 h264/h265 等。
@@ -164,6 +166,16 @@ func boxBodies(data []byte, want string) []int {
 // maybeStartPlaybackTranscode 由上传就绪路径调用；H.265 且 ffmpeg 可用时置
 // processing 并异步转码。H.264 直接标记 none，避免每次上传重复探测。
 func (s *Service) maybeStartPlaybackTranscode(resource *model.Resource) {
+	s.maybeStartPlaybackTranscodeWithContext(context.Background(), resource)
+}
+
+func (s *Service) maybeStartPlaybackTranscodeWithContext(ctx context.Context, resource *model.Resource) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if ctx.Err() != nil {
+		return
+	}
 	if resource == nil || resource.Kind != "video" {
 		return
 	}
@@ -197,7 +209,7 @@ func (s *Service) maybeStartPlaybackTranscode(resource *model.Resource) {
 			return
 		}
 		resource.PlaybackStatus = model.PlaybackStatusProcessing
-		go s.runPlaybackTranscode(resource.UserID, resource.ID, src)
+		go s.runPlaybackTranscode(ctx, resource.UserID, resource.ID, src)
 	case videoCodecH264, videoCodecAV1, videoCodecVP9, "":
 		// H.264 浏览器可直接解码；AV1/VP9 现代浏览器可直接解码，均不需转码；
 		// 探针读不出编码（非 mp4 / moov 在尾部 / 加密容器）也无法处理 —— 均标 none，
@@ -219,9 +231,19 @@ func markPlaybackNone(s *Service, resource *model.Resource) {
 }
 
 // runPlaybackTranscode 转码本地原件到 playback/<id>.mp4 并回写状态（幂等按 id 重载）。
-func (s *Service) runPlaybackTranscode(userID string, resourceID string, src string) {
-	playbackTranscodeSem <- struct{}{}
+func (s *Service) runPlaybackTranscode(ctx context.Context, userID string, resourceID string, src string) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	select {
+	case playbackTranscodeSem <- struct{}{}:
+	case <-ctx.Done():
+		return
+	}
 	defer func() { <-playbackTranscodeSem }()
+	if ctx.Err() != nil {
+		return
+	}
 	// 转码 goroutine 意外 panic 时把状态落 failed，避免 processing 卡死到下次重启。
 	defer func() {
 		if r := recover(); r != nil {
@@ -240,7 +262,11 @@ func (s *Service) runPlaybackTranscode(userID string, resourceID string, src str
 	if probeVideoCodec(dst) == videoCodecH264 {
 		status = model.PlaybackStatusReady
 		objectKey = resourceID + ".mp4"
-	} else if err := runH264Transcode(src, dst); err != nil {
+	} else if err := runH264Transcode(ctx, src, dst); err != nil {
+		// 进程退出导致的取消不落 failed，保留 processing 让下次启动 ResetStuckPlaybackTranscodes 重新处理。
+		if ctx.Err() != nil {
+			return
+		}
 		errText = clipText(err.Error(), 1000)
 	} else {
 		status = model.PlaybackStatusReady
@@ -274,13 +300,16 @@ func persistPlaybackResource(saver resourcePersister, resource *model.Resource, 
 }
 
 // runH264Transcode 用 ffmpeg 将任意输入转为 H.264/AAC mp4（faststart、yuv420p、偶数尺寸），写临时文件后原子重命名。
-func runH264Transcode(src string, dst string) error {
+func runH264Transcode(parentCtx context.Context, src string, dst string) error {
+	if parentCtx == nil {
+		parentCtx = context.Background()
+	}
 	if err := os.MkdirAll(filepath.Dir(dst), 0o750); err != nil {
 		return err
 	}
 	tmp := dst + ".tmp.mp4"
 	_ = os.Remove(tmp)
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	ctx, cancel := context.WithTimeout(parentCtx, 15*time.Minute)
 	defer cancel()
 	ffmpegBin, err := renderFfmpegBinary()
 	if err != nil {
@@ -346,28 +375,58 @@ func (s *Service) OpenResourcePlaybackRange(userID string, resourceID string) (*
 
 // BackfillPlaybackTranscodes 在服务启动后扫描存量本地视频：未判定 codec 的补判定，
 // H.265/MPEG-4 Part 2 触发转码、H.264 标记 none；再对旧规则遗留的 none 行做一次
-// 有界重判（见 PlaybackNoneVideos）。幂等：maybeStartPlaybackTranscode 先置
-// processing/none 再入库，重复扫描不会重复转码。
-func (s *Service) BackfillPlaybackTranscodes() {
+// 有界重判（见 PlaybackNoneVideos）。响应 ctx 取消，并通过 seenIDs 与最大批次上限
+// 杜绝单条异常记录无法离队时的无限热循环。
+func (s *Service) BackfillPlaybackTranscodes(ctx context.Context) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if ctx.Err() != nil {
+		return
+	}
 	// 上次进程可能崩溃在转码中途（状态卡 processing），先重置为待判定。
 	_ = s.repo.ResetStuckPlaybackTranscodes()
-	for {
-		resources, err := s.repo.PlaybackPendingVideos(20)
+	seenIDs := make(map[string]struct{})
+	for batch := 0; batch < playbackBackfillMaxBatches && ctx.Err() == nil; batch++ {
+		resources, err := s.repo.PlaybackPendingVideos(playbackBackfillBatchSize)
 		if err != nil || len(resources) == 0 {
 			break
 		}
+		progressed := false
 		for i := range resources {
-			s.maybeStartPlaybackTranscode(&resources[i])
+			if ctx.Err() != nil {
+				return
+			}
+			id := resources[i].ID
+			if _, seen := seenIDs[id]; seen {
+				continue
+			}
+			seenIDs[id] = struct{}{}
+			progressed = true
+			s.maybeStartPlaybackTranscodeWithContext(ctx, &resources[i])
 		}
+		if !progressed {
+			break
+		}
+	}
+	if ctx.Err() != nil {
+		return
 	}
 	// 旧版本曾把 H.265/MPEG-4 Part 2 误判为浏览器可播并落 none；对存量 none 行
 	// 做一次有界重判（H.264 保持 none，H.265/MPEG-4 Part 2 触发转码），使 codec
 	// 判定规则的变更覆盖规则变更前已导入的文件。每次启动最多重判 20 条最旧行，
 	// 天然收敛且不会重复转码（claim 原子地把 none → processing）。
-	legacy, err := s.repo.PlaybackNoneVideos(20)
+	legacy, err := s.repo.PlaybackNoneVideos(playbackBackfillBatchSize)
 	if err == nil {
 		for i := range legacy {
-			s.maybeStartPlaybackTranscode(&legacy[i])
+			if ctx.Err() != nil {
+				return
+			}
+			if _, seen := seenIDs[legacy[i].ID]; seen {
+				continue
+			}
+			seenIDs[legacy[i].ID] = struct{}{}
+			s.maybeStartPlaybackTranscodeWithContext(ctx, &legacy[i])
 		}
 	}
 }

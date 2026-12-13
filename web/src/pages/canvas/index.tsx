@@ -97,6 +97,7 @@ export default function CanvasPage() {
     const [historyOpen, setHistoryOpen] = useState(false);
     const [associationOpen, setAssociationOpen] = useState(false);
     const [associationProjectId, setAssociationProjectId] = useState("");
+    const [associating, setAssociating] = useState(false);
     const projectQuery = useQuery({ queryKey: ["projects", userId], queryFn: () => listProjects(), enabled: Boolean(userId) && !workspaceTeamId });
 
     const mode = searchParams.get("mode");
@@ -162,7 +163,9 @@ export default function CanvasPage() {
         return () => observer.disconnect();
     }, [filteredProjects.length, visibleProjects.length, hasMore, userId, libraryQuery.fetchNextPage, libraryQuery.isFetchingNextPage, libraryQuery.isFetchNextPageError]);
     const associateSelected = async (nextProjectId = associationProjectId) => {
+        if (associating) return;
         const projectId = nextProjectId || undefined;
+        setAssociating(true);
         try {
             for (const id of selectedIds) await loadCanvasProjectForEditing(id);
             selectedIds.forEach((id) => updateProject(id, { projectId }));
@@ -171,6 +174,8 @@ export default function CanvasPage() {
             setAssociationOpen(false);
         } catch (error) {
             message.error(error instanceof Error ? `画布关系保存失败：${error.message}` : "画布关系保存失败");
+        } finally {
+            setAssociating(false);
         }
     };
     const exportSelected = async () => {
@@ -277,7 +282,8 @@ export default function CanvasPage() {
                         {selectedProjects.some((project) => project.projectId) ? (
                             <Button
                                 size="small"
-                                disabled={!hydrated}
+                                loading={associating}
+                                disabled={!hydrated || associating}
                                 onClick={() => {
                                     setAssociationProjectId("");
                                     void associateSelected("");
@@ -358,8 +364,11 @@ export default function CanvasPage() {
                 open={associationOpen}
                 okText="保存关联"
                 cancelText="取消"
-                okButtonProps={{ disabled: !associationProjectId, loading: projectQuery.isFetching }}
-                onCancel={() => setAssociationOpen(false)}
+                confirmLoading={associating || projectQuery.isFetching}
+                okButtonProps={{ disabled: !associationProjectId || associating }}
+                onCancel={() => {
+                    if (!associating) setAssociationOpen(false);
+                }}
                 onOk={() => void associateSelected()}
             >
                 <p className="mb-3 text-sm text-foreground/60">选中的画布会保留原有节点和本地媒体，只增加项目关联。</p>
