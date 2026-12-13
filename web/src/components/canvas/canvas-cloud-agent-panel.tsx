@@ -545,6 +545,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
         };
     }, [runCanvasId]);
     const skillPageRequestRef = useRef(false);
+    const pendingSkillIdsRef = useRef(new Set<string>());
     const approvalRequestRef = useRef<string | null>(null);
     const pendingSubmission = useRef<CloudAgentPendingSubmission | null>(null);
     const submissionRequestRef = useRef(false);
@@ -795,6 +796,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
         setApproval(null);
         setApprovalSubmitting(false);
         approvalRequestRef.current = null;
+        pendingSkillIdsRef.current = new Set();
         // 队列按账号隔离：换账号时丢掉内存里的旧队列，重新从新账号的本机存储读。
         outboxStoreRef.current = null;
         setOutboxStore(null);
@@ -2047,23 +2049,38 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
 
     // 安装只进技能库，不再自动固定：已安装且允许自动使用的技能，Agent 会按任务自己查找。
     const installSkill = async (skill: Skill) => {
-        if (skill.isAdded) return;
+        if (skill.isAdded || !accountIsCurrent()) return;
+        const pendingSet = pendingSkillIdsRef.current;
+        if (pendingSet.has(skill.skillId)) return;
+        pendingSet.add(skill.skillId);
         try {
             const result = await addSkill(skill.skillId);
+            if (!accountIsCurrent()) return;
             setSkills((current) => [...current.filter((item) => item.skillId !== skill.skillId), result.skill]);
             setMarketSkills((current) => current.map((item) => (item.skillId === skill.skillId ? result.skill : item)));
         } catch (cause) {
+            if (!accountIsCurrent()) return;
             setMessages((current) => appendAgentError(current, `skill-error-${Date.now()}`, cause, "添加 Skill 失败"));
+        } finally {
+            pendingSet.delete(skill.skillId);
         }
     };
 
     const changeSkillAgentMode = async (skill: Skill, mode: SkillAgentMode) => {
+        if (!accountIsCurrent()) return;
+        const pendingSet = pendingSkillIdsRef.current;
+        if (pendingSet.has(skill.skillId)) return;
+        pendingSet.add(skill.skillId);
         try {
             const result = await setSkillAgentMode(skill.skillId, mode);
+            if (!accountIsCurrent()) return;
             const nextMode = result.skill.agentMode || mode;
             setSkills((current) => current.map((item) => (item.skillId === skill.skillId ? { ...item, agentMode: nextMode } : item)));
         } catch (cause) {
+            if (!accountIsCurrent()) return;
             void appMessage.error(cause instanceof Error ? cause.message : "技能使用方式保存失败");
+        } finally {
+            pendingSet.delete(skill.skillId);
         }
     };
 

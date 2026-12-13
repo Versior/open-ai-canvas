@@ -7,19 +7,25 @@ import (
 	"bytes"
 	"crypto/hmac"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
 const (
 	maxCallbackBytes = 1 << 20
 	maxFeedbackRunes = 10000
+	maxCallbackSkew  = 5 * time.Minute
 )
+
+var callbackNow = time.Now
 
 // Config contains the credentials required by a Feishu app. Secrets should be
 // loaded by the app layer from encrypted settings; this package never persists
@@ -116,6 +122,10 @@ func ParseCallback(body []byte, headers http.Header, cfg Config) (CallbackResult
 		if !verifySignature(body, headers, cfg.EncryptKey) {
 			return CallbackResult{}, errors.New("飞书回调签名无效")
 		}
+	} else if rawTimestamp := strings.TrimSpace(headers.Get("X-Lark-Request-Timestamp")); rawTimestamp != "" {
+		if !verifyTimestampWindow(rawTimestamp, callbackNow()) {
+			return CallbackResult{}, errors.New("飞书回调时间戳无效或已过期")
+		}
 	}
 
 	var envelope callbackEnvelope
@@ -129,7 +139,8 @@ func ParseCallback(body []byte, headers http.Header, cfg Config) (CallbackResult
 	if token == "" {
 		token = strings.TrimSpace(envelope.Header.Token)
 	}
-	if token != strings.TrimSpace(cfg.VerificationToken) {
+	expectedToken := strings.TrimSpace(cfg.VerificationToken)
+	if subtle.ConstantTimeCompare([]byte(token), []byte(expectedToken)) != 1 {
 		return CallbackResult{}, errors.New("飞书回调 token 无效")
 	}
 	if envelope.Type == "url_verification" || envelope.Challenge != "" {
@@ -178,6 +189,9 @@ func verifySignature(body []byte, headers http.Header, encryptKey string) bool {
 	if timestamp == "" || nonce == "" || provided == "" {
 		return false
 	}
+	if !verifyTimestampWindow(timestamp, callbackNow()) {
+		return false
+	}
 	h := sha256.New()
 	_, _ = h.Write([]byte(timestamp))
 	_, _ = h.Write([]byte(nonce))
@@ -185,6 +199,18 @@ func verifySignature(body []byte, headers http.Header, encryptKey string) bool {
 	_, _ = h.Write(body)
 	computed := hex.EncodeToString(h.Sum(nil))
 	return hmac.Equal([]byte(strings.ToLower(provided)), []byte(computed))
+}
+
+func verifyTimestampWindow(raw string, now time.Time) bool {
+	unixSeconds, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
+	if err != nil || unixSeconds <= 0 {
+		return false
+	}
+	skew := now.Sub(time.Unix(unixSeconds, 0))
+	if skew < 0 {
+		skew = -skew
+	}
+	return skew <= maxCallbackSkew
 }
 
 func messageText(content string) (string, error) {

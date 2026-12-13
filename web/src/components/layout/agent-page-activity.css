@@ -1,7 +1,7 @@
 .agent-page-activity {
     --agent-page-activity-color: var(--workspace-accent, #8b5cf6);
     position: fixed;
-    z-index: 1200;
+    z-index: var(--z-panel-floating);
     inset: 0;
     pointer-events: none;
     color: var(--agent-page-activity-color);

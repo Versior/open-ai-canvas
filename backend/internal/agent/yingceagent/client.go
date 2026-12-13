@@ -22,16 +22,20 @@ type Status struct {
 	Queued     int  `json:"queued"`
 }
 
+const controlRequestTimeout = 10 * time.Second
+
 func Inspect(ctx context.Context, endpoint string) (Status, error) {
 	endpoint = strings.TrimRight(strings.TrimSpace(endpoint), "/")
 	if endpoint == "" {
 		return Status{}, fmt.Errorf("YINGCE_AGENT_URL is empty")
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint+"/healthz", nil)
+	reqCtx, cancel := context.WithTimeout(ctx, controlRequestTimeout)
+	defer cancel()
+	request, err := http.NewRequestWithContext(reqCtx, http.MethodGet, endpoint+"/healthz", nil)
 	if err != nil {
 		return Status{}, err
 	}
-	response, err := remoteClient.Do(request)
+	response, err := controlClient.Do(request)
 	if err != nil {
 		return Status{}, err
 	}
@@ -59,13 +63,15 @@ func SetLimit(ctx context.Context, endpoint, serviceToken string, limit int) err
 	if err != nil {
 		return err
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodPut, endpoint+"/v1/limit", bytes.NewReader(payload))
+	reqCtx, cancel := context.WithTimeout(ctx, controlRequestTimeout)
+	defer cancel()
+	request, err := http.NewRequestWithContext(reqCtx, http.MethodPut, endpoint+"/v1/limit", bytes.NewReader(payload))
 	if err != nil {
 		return err
 	}
 	request.Header.Set("Authorization", "Bearer "+serviceToken)
 	request.Header.Set("Content-Type", "application/json")
-	response, err := remoteClient.Do(request)
+	response, err := controlClient.Do(request)
 	if err != nil {
 		return err
 	}
@@ -90,7 +96,7 @@ func Run(ctx context.Context, endpoint, serviceToken, bridgeHost string, request
 	if len(serviceToken) < 32 {
 		return fmt.Errorf("YINGCE_AGENT_TOKEN must contain at least 32 characters")
 	}
-	server, err := agentruntime.StartBridge("0.0.0.0:0", bridgeHost, bridge)
+	server, err := agentruntime.StartBridgeWithContext(ctx, "0.0.0.0:0", bridgeHost, bridge)
 	if err != nil {
 		return err
 	}
@@ -119,8 +125,8 @@ func Run(ctx context.Context, endpoint, serviceToken, bridgeHost string, request
 	return agentruntime.ReadOutput(response.Body)
 }
 
-var remoteClient = &http.Client{
-	Transport: &http.Transport{
+func newHTTPTransport() *http.Transport {
+	return &http.Transport{
 		Proxy: http.ProxyFromEnvironment,
 		DialContext: (&net.Dialer{
 			Timeout:   10 * time.Second,
@@ -128,5 +134,14 @@ var remoteClient = &http.Client{
 		}).DialContext,
 		ForceAttemptHTTP2: true,
 		IdleConnTimeout:   90 * time.Second,
-	},
+	}
+}
+
+var controlClient = &http.Client{
+	Timeout:   controlRequestTimeout,
+	Transport: newHTTPTransport(),
+}
+
+var remoteClient = &http.Client{
+	Transport: newHTTPTransport(),
 }

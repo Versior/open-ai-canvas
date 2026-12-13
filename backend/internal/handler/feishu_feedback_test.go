@@ -188,3 +188,19 @@ func TestFeishuFeedbackHTTPAdminPermissionsAndSettings(t *testing.T) {
 		t.Fatalf("admin read response = %d %s", w.Code, w.Body.String())
 	}
 }
+
+func TestFeishuFeedbackCallbackRateLimited(t *testing.T) {
+	fixture, _ := newFeishuHTTPFixture(t)
+	var lastCode int
+	for i := 0; i <= feishuCallbackPerMinutePerIP; i++ {
+		r := httptest.NewRequest(http.MethodPost, "/api/integrations/feishu/events", strings.NewReader(`{"type":"url_verification","challenge":"x","token":"verify"}`))
+		r.RemoteAddr = "203.0.113.77:12345"
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		fixture.router.ServeHTTP(w, r)
+		lastCode = w.Code
+	}
+	if lastCode != http.StatusTooManyRequests {
+		t.Fatalf("expected final request to be rate limited with 429, got %d", lastCode)
+	}
+}

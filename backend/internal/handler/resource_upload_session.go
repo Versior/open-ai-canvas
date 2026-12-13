@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -22,16 +23,19 @@ import (
 // 整体文件仍遵守资源单文件上限；收片前在数据库预留日额度和存储容量。
 // 分片路由需要粘性路由，内存会话失效后重传；配额预留跨实例共享并按时间到期。
 const (
-	chunkUploadChunkSize   = 8 << 20
-	chunkUploadSlackBytes  = 64 << 10 // MaxBytesReader 允许的超片余量
-	chunkUploadTTL         = 90 * time.Minute
-	chunkUploadMaxPerUser  = 32
-	chunkUploadBodyCapJSON = 16 << 10
+	chunkUploadChunkSize        = 8 << 20
+	chunkUploadSlackBytes       = 64 << 10 // MaxBytesReader 允许的超片余量
+	chunkUploadTTL              = 90 * time.Minute
+	chunkUploadMaxPerUser       = 32
+	chunkUploadBodyCapJSON      = 16 << 10
+	chunkUploadPutPerMinute     = 240
+	chunkUploadTempDirPrefix    = "canvas-chunk-upload-"
 )
 
 type chunkedUploadSession struct {
 	mu             sync.Mutex
 	closed         bool
+	inFlight       int
 	release        func() error
 	ID             string
 	UserID         string
@@ -51,6 +55,44 @@ var chunkUploadSessions = struct {
 	sync.Mutex
 	m map[string]*chunkedUploadSession
 }{m: make(map[string]*chunkedUploadSession)}
+
+var sweepOrphanChunkUploadDirsOnce sync.Once
+
+func ensureOrphanChunkUploadDirsSwept() {
+	sweepOrphanChunkUploadDirsOnce.Do(func() {
+		sweepExpiredChunkUploadDirs(os.TempDir(), chunkUploadTTL, time.Now())
+	})
+}
+
+func sweepExpiredChunkUploadDirs(tempDir string, ttl time.Duration, now time.Time) {
+	entries, err := os.ReadDir(tempDir)
+	if err != nil {
+		return
+	}
+	activeDirs := make(map[string]struct{})
+	chunkUploadSessions.Lock()
+	for _, sess := range chunkUploadSessions.m {
+		if sess != nil && sess.Dir != "" {
+			activeDirs[filepath.Clean(sess.Dir)] = struct{}{}
+		}
+	}
+	chunkUploadSessions.Unlock()
+
+	for _, entry := range entries {
+		if !entry.IsDir() || !strings.HasPrefix(entry.Name(), chunkUploadTempDirPrefix) {
+			continue
+		}
+		fullPath := filepath.Clean(filepath.Join(tempDir, entry.Name()))
+		if _, active := activeDirs[fullPath]; active {
+			continue
+		}
+		info, infoErr := entry.Info()
+		if infoErr != nil || now.Sub(info.ModTime()) <= ttl {
+			continue
+		}
+		_ = os.RemoveAll(fullPath)
+	}
+}
 
 func newUploadSessionID() string {
 	raw := make([]byte, 12)
@@ -87,19 +129,22 @@ func (s *chunkedUploadSession) chunkSizeAt(index int) int64 {
 }
 
 func removeExpiredChunkSessions() {
+	ensureOrphanChunkUploadDirsSwept()
 	now := time.Now()
 	chunkUploadSessions.Lock()
 	defer chunkUploadSessions.Unlock()
 	for id, sess := range chunkUploadSessions.m {
 		if now.Sub(sess.CreatedAt) > chunkUploadTTL && sess.mu.TryLock() {
-			sess.closed = true
-			if sess.release != nil {
-				if err := sess.release(); err != nil {
-					log.Printf("release expired upload session failed: %v", err)
+			if sess.inFlight == 0 {
+				sess.closed = true
+				if sess.release != nil {
+					if err := sess.release(); err != nil {
+						log.Printf("release expired upload session failed: %v", err)
+					}
 				}
+				_ = os.RemoveAll(sess.Dir)
+				delete(chunkUploadSessions.m, id)
 			}
-			_ = os.RemoveAll(sess.Dir)
-			delete(chunkUploadSessions.m, id)
 			sess.mu.Unlock()
 		}
 	}
@@ -130,6 +175,7 @@ func dropChunkSession(id string) {
 
 // RegisterChunkedUploadRoutes 注册本地媒体分片上传三条接口（POST 开始 / PUT 上传片 / POST 合并）。
 func RegisterChunkedUploadRoutes(r *gin.RouterGroup, svc *service.Service) {
+	ensureOrphanChunkUploadDirsSwept()
 	r.POST("/resources/uploads", func(c *gin.Context) {
 		ownerKey, err := currentContentKey(c, svc)
 		if err != nil {
@@ -169,7 +215,7 @@ func RegisterChunkedUploadRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		release := func() error { return svc.ReleaseChunkUploadSession(ownerKey, id) }
-		dir, err := os.MkdirTemp("", "canvas-chunk-upload-*")
+		dir, err := os.MkdirTemp("", chunkUploadTempDirPrefix+"*")
 		if err != nil {
 			if releaseErr := release(); releaseErr != nil {
 				log.Printf("release upload session failed: %v", releaseErr)
@@ -199,9 +245,17 @@ func RegisterChunkedUploadRoutes(r *gin.RouterGroup, svc *service.Service) {
 	})
 
 	r.PUT("/resources/uploads/:id/chunks/:index", func(c *gin.Context) {
-		ownerKey, err := currentContentKey(c, svc)
+		actor, err := currentUser(c, svc)
 		if err != nil {
 			failService(c, err)
+			return
+		}
+		ownerKey, err := svc.WorkspaceContentKey(actor.ID, c.Param("teamId"))
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		if !enforceRateLimit(c, "resources-upload-chunk:"+actor.ID, chunkUploadPutPerMinute, time.Minute) {
 			return
 		}
 		session := takeChunkSession(c.Param("id"))
@@ -209,44 +263,83 @@ func RegisterChunkedUploadRoutes(r *gin.RouterGroup, svc *service.Service) {
 			fail(c, http.StatusNotFound, fmt.Errorf("上传会话不存在或已过期，请重新导入"))
 			return
 		}
-		index, err := strconv.Atoi(c.Param("index"))
+		index, indexErr := strconv.Atoi(c.Param("index"))
+
 		session.mu.Lock()
-		defer session.mu.Unlock()
 		if session.closed || time.Since(session.CreatedAt) >= chunkUploadTTL {
+			session.mu.Unlock()
 			fail(c, http.StatusNotFound, fmt.Errorf("上传会话不存在或已过期，请重新导入"))
 			return
 		}
-		if err != nil || index < 0 || index >= session.ChunkCount {
+		if indexErr != nil || index < 0 || index >= session.ChunkCount {
+			session.mu.Unlock()
 			fail(c, http.StatusBadRequest, fmt.Errorf("非法的分片序号"))
 			return
 		}
 		expected := session.chunkSizeAt(index)
 		if expected <= 0 {
+			session.mu.Unlock()
 			fail(c, http.StatusBadRequest, fmt.Errorf("非法的分片序号"))
 			return
 		}
+		sessionDir := session.Dir
+		chunkPath := session.chunkPath(index)
+		session.inFlight++
+		session.mu.Unlock()
+
+		inFlightReleased := false
+		defer func() {
+			if !inFlightReleased {
+				session.mu.Lock()
+				session.inFlight--
+				session.mu.Unlock()
+			}
+		}()
+
 		// 单片限长（期望长度 + 少量余量），超长直接中断，避免内存/磁盘被恶意占用。
+		// 读取网络流与落盘期间不持有 session.mu，允许同会话多分片并发上传。
 		body := http.MaxBytesReader(c.Writer, c.Request.Body, expected+chunkUploadSlackBytes)
-		dst, err := os.OpenFile(session.chunkPath(index), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+		dst, err := os.CreateTemp(sessionDir, fmt.Sprintf("chunk-%d-*.tmp", index))
 		if err != nil {
 			failService(c, err)
 			return
 		}
+		tmpPath := dst.Name()
+		cleanupTmp := true
+		defer func() {
+			if cleanupTmp {
+				_ = os.Remove(tmpPath)
+			}
+		}()
 		written, copyErr := io.CopyN(dst, body, expected)
 		closeErr := dst.Close()
 		var probe [1]byte
 		extra, readErr := body.Read(probe[:])
 		if copyErr != nil || closeErr != nil {
-			_ = os.Remove(session.chunkPath(index))
 			fail(c, http.StatusBadRequest, fmt.Errorf("分片 %d 上传不完整，请重试", index))
 			return
 		}
 		if readErr != io.EOF || extra > 0 {
-			_ = os.Remove(session.chunkPath(index))
 			fail(c, http.StatusBadRequest, fmt.Errorf("分片 %d 超过大小限制", index))
 			return
 		}
 		_ = written
+
+		session.mu.Lock()
+		session.inFlight--
+		inFlightReleased = true
+		if session.closed || time.Since(session.CreatedAt) >= chunkUploadTTL {
+			session.mu.Unlock()
+			fail(c, http.StatusNotFound, fmt.Errorf("上传会话不存在或已过期，请重新导入"))
+			return
+		}
+		if renameErr := os.Rename(tmpPath, chunkPath); renameErr != nil {
+			session.mu.Unlock()
+			failService(c, renameErr)
+			return
+		}
+		cleanupTmp = false
+		session.mu.Unlock()
 		ok(c, gin.H{"index": index})
 	})
 
@@ -268,6 +361,10 @@ func RegisterChunkedUploadRoutes(r *gin.RouterGroup, svc *service.Service) {
 			fail(c, http.StatusNotFound, fmt.Errorf("上传会话不存在或已过期，请重新导入"))
 			return
 		}
+		if session.inFlight > 0 {
+			fail(c, http.StatusBadRequest, fmt.Errorf("仍有分片正在上传，请稍后重试"))
+			return
+		}
 		if !session.hasAllChunks() {
 			fail(c, http.StatusBadRequest, fmt.Errorf("上传文件不完整，请重新导入"))
 			return
@@ -278,24 +375,30 @@ func RegisterChunkedUploadRoutes(r *gin.RouterGroup, svc *service.Service) {
 			failService(c, err)
 			return
 		}
+		defer func() {
+			if merged != nil {
+				_ = merged.Close()
+			}
+			_ = os.Remove(mergedPath)
+		}()
 		total := int64(0)
 		for i := 0; i < session.ChunkCount; i++ {
 			part, openErr := os.Open(session.chunkPath(i))
 			if openErr != nil {
-				_ = merged.Close()
 				failService(c, openErr)
 				return
 			}
 			n, copyErr := io.Copy(merged, part)
 			_ = part.Close()
 			if copyErr != nil {
-				_ = merged.Close()
 				failService(c, copyErr)
 				return
 			}
 			total += n
 		}
-		if closeErr := merged.Close(); closeErr != nil {
+		closeErr := merged.Close()
+		merged = nil
+		if closeErr != nil {
 			failService(c, closeErr)
 			return
 		}

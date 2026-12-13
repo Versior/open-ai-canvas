@@ -1,4 +1,4 @@
-import { App, Button, Spin } from "antd";
+import { App, Button, Spin, Tooltip } from "antd";
 import { Check, ChevronLeft, ChevronRight, Download, ImagePlus } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { AppModal } from "@/components/ui/product/app-modal/app-modal";
@@ -189,12 +189,16 @@ export function StudioViewer({
                             />
                         ) : null}
                         <div className="es-viewer-nav">
-                            <Button block icon={<ChevronLeft size={14} />} disabled={viewable.length < 2} onClick={() => move(-1)}>
-                                上一张
-                            </Button>
-                            <Button block icon={<ChevronRight size={14} />} iconPlacement="end" disabled={viewable.length < 2} onClick={() => move(1)}>
-                                下一张
-                            </Button>
+                            <Tooltip title="上一张（←）">
+                                <Button block icon={<ChevronLeft size={14} />} disabled={viewable.length < 2} aria-keyshortcuts="ArrowLeft" onClick={() => move(-1)}>
+                                    上一张
+                                </Button>
+                            </Tooltip>
+                            <Tooltip title="下一张（→）">
+                                <Button block icon={<ChevronRight size={14} />} iconPlacement="end" disabled={viewable.length < 2} aria-keyshortcuts="ArrowRight" onClick={() => move(1)}>
+                                    下一张
+                                </Button>
+                            </Tooltip>
                         </div>
                     </aside>
                 </div>

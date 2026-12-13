@@ -250,11 +250,12 @@ func linuxDOCallbackHandler(svc *service.Service) gin.HandlerFunc {
 		c.Set("login_audit_handled", true)
 		result, err := svc.CompleteLinuxDOLogin(c.Query("state"), c.Query("code"), sessionCookie(c), loginRequestContext(c))
 		if err != nil {
+			log.Printf("Linux.do OAuth login failed: reauthentication=%v error=%v", reauthentication, err)
 			if reauthentication {
 				c.Redirect(http.StatusFound, "/settings?section=profile&reauth=error")
 				return
 			}
-			c.Redirect(http.StatusFound, "/login?oauth_error="+url.QueryEscape(err.Error()))
+			c.Redirect(http.StatusFound, "/login?oauth_error="+url.QueryEscape("Linux.do 登录失败，请重试"))
 			return
 		}
 		if !result.Reauthenticated {

@@ -146,3 +146,75 @@ if (!response.ok) {
 		t.Fatalf("limit = %d, want 16", status.Limit)
 	}
 }
+
+func TestControlClientIsolatedWithShortTimeout(t *testing.T) {
+	if controlClient == remoteClient {
+		t.Fatal("controlClient must not alias remoteClient")
+	}
+	if controlClient.Timeout != controlRequestTimeout || controlRequestTimeout != 10*time.Second {
+		t.Fatalf("controlClient timeout = %v (const %v), want 10s", controlClient.Timeout, controlRequestTimeout)
+	}
+	if remoteClient.Timeout != 0 {
+		t.Fatalf("remoteClient timeout = %v, want 0 for streaming runs", remoteClient.Timeout)
+	}
+}
+
+func TestRemoteRunPropagatesContextCancellationToBridge(t *testing.T) {
+	bridgeStarted := make(chan struct{})
+	bridgeCanceled := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req agentruntime.ProcessRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		callReq, err := http.NewRequestWithContext(r.Context(), http.MethodPost, req.BridgeURL+"/tool", strings.NewReader(`{"name":"slow"}`))
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		callReq.Header.Set("Authorization", "Bearer "+req.BridgeToken)
+		callReq.Header.Set("Content-Type", "application/json")
+		resp, err := (&http.Client{}).Do(callReq)
+		if err == nil {
+			_ = resp.Body.Close()
+		}
+	}))
+	defer server.Close()
+
+	runCtx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	errCh := make(chan error, 1)
+	go func() {
+		noop := func(context.Context, map[string]json.RawMessage) (any, error) {
+			return map[string]any{"ok": true}, nil
+		}
+		errCh <- Run(runCtx, server.URL, strings.Repeat("t", 32), "127.0.0.1", agentruntime.ProcessRequest{}, agentruntime.Bridge{
+			Model: noop,
+			Event: noop,
+			Tool: func(ctx context.Context, _ map[string]json.RawMessage) (any, error) {
+				close(bridgeStarted)
+				<-ctx.Done()
+				close(bridgeCanceled)
+				return nil, ctx.Err()
+			},
+		})
+	}()
+
+	select {
+	case <-bridgeStarted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("bridge tool handler did not start")
+	}
+	cancel()
+
+	select {
+	case <-bridgeCanceled:
+	case <-time.After(5 * time.Second):
+		t.Fatal("bridge tool handler context was not canceled when Run ctx canceled")
+	}
+	if err := <-errCh; err == nil {
+		t.Fatal("expected error after Run context cancellation")
+	}
+}

@@ -279,7 +279,7 @@ html:not(.dark) .commerce-platform-logo[data-monochrome="true"] {
 .commerce-market-layer {
     position: fixed;
     inset: 0;
-    z-index: 1050;
+    z-index: var(--z-dialog-popover);
     color: var(--user-ink);
 }
 .commerce-market-dismiss {
@@ -616,7 +616,7 @@ html:not(.dark) .commerce-platform-logo[data-monochrome="true"] {
 }
 .flylep-popover {
     position: fixed;
-    z-index: 1100;
+    z-index: var(--z-dialog-popover);
     max-height: min(590px, 72dvh);
     padding: 12px;
     border-radius: 14px;

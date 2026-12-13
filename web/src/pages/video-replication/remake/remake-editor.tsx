@@ -1,4 +1,4 @@
-import { App, Button, Checkbox } from "antd";
+import { App, Button, Checkbox, Tooltip } from "antd";
 import { Download, Redo2, Save, Undo2, Upload, Library } from "lucide-react";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { EditorStoreProvider } from "@/components/editor/editor-context";
@@ -226,8 +226,12 @@ export function RemakeEditor({ job, onReady, onUploadingChange, initialPanel = "
                     <strong>剪辑台</strong>
                     <span>拖动片段排序，拖两端裁剪；选中后可改属性、分割或删除。</span>
                     <span role="status">{state.saveError ? `未保存：${state.saveError}` : state.saving ? "保存中…" : state.isDirty ? "有未保存修改" : "已保存"}</span>
-                    <Button size="small" aria-label="撤销剪辑" icon={<Undo2 size={14} />} onClick={state.undo} disabled={!state.history?.undoStack.length || state.inPreview} />
-                    <Button size="small" aria-label="重做剪辑" icon={<Redo2 size={14} />} onClick={state.redo} disabled={!state.history?.redoStack.length || state.inPreview} />
+                    <Tooltip title="撤销（Ctrl / ⌘ + Z）">
+                        <Button size="small" aria-label="撤销剪辑" aria-keyshortcuts="Control+Z Meta+Z" icon={<Undo2 size={14} />} onClick={state.undo} disabled={!state.history?.undoStack.length || state.inPreview} />
+                    </Tooltip>
+                    <Tooltip title="重做（Ctrl / ⌘ + Shift + Z）">
+                        <Button size="small" aria-label="重做剪辑" aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z" icon={<Redo2 size={14} />} onClick={state.redo} disabled={!state.history?.redoStack.length || state.inPreview} />
+                    </Tooltip>
                     <Button size="small" icon={<Save size={14} />} onClick={() => void save().catch((error) => message.error(error.message))}>
                         保存
                     </Button>

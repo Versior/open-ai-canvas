@@ -55,7 +55,6 @@ export default function CanvasPage() {
     const [openingProjectId, setOpeningProjectId] = useState("");
     const openingProjectIdRef = useRef("");
     const canvasHydrated = useCanvasStore((state) => state.hydrated);
-    const localProjects = useCanvasStore((state) => state.projects);
     const userId = useUserStore((state) => state.user?.id);
     const hydrated = !userId || canvasHydrated;
     const sessionHydrated = useUserStore((state) => state.hydrated);
@@ -75,20 +74,11 @@ export default function CanvasPage() {
         refetchOnWindowFocus: false,
         enabled: Boolean(userId) && sessionHydrated,
     });
-    const localSummaries = useMemo<CanvasLibrarySummary[]>(() => {
-        const list = localProjects.map((project) => ({
-            ...project,
-            nodeCount: project.nodes.length,
-            previewNodes: project.nodes.filter((node) => node.type === CanvasNodeType.Image || node.type === CanvasNodeType.Video).slice(0, 4),
-        }));
-        list.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
-        return list;
-    }, [localProjects]);
     const projects = useMemo<CanvasLibrarySummary[]>(() => {
         // 登录后的列表由服务端筛选和分页，本机缓存不能冒充查询结果。
         if (userId) return sessionHydrated ? (libraryQuery.data?.pages.flatMap((page) => page.projects) ?? []) : [];
         return [];
-    }, [libraryQuery.data, localSummaries, userId, sessionHydrated, hydrated]);
+    }, [libraryQuery.data, userId, sessionHydrated]);
     const totalProjects = userId ? (libraryQuery.data?.pages[0]?.total ?? 0) : projects.length;
     const importProject = useCanvasStore((state) => state.importProject);
     const selectedIds = useCanvasUiStore((state) => state.selectedProjectIds);

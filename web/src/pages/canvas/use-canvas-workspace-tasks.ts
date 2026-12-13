@@ -19,7 +19,7 @@ export function useCanvasWorkspaceTasks(projectId: string, enabled: boolean) {
     const queryKey = canvasWorkspaceTasksKey(userId, projectId);
     const query = useQuery<GenerationTask[]>({
         queryKey,
-        queryFn: () => listGenerationTasks(30, { projectId }),
+        queryFn: ({ signal }) => listGenerationTasks(30, { projectId }, undefined, signal),
         enabled: enabled && Boolean(projectId) && Boolean(userId),
         refetchInterval: (current) => {
             const data = current.state.data;
@@ -27,16 +27,25 @@ export function useCanvasWorkspaceTasks(projectId: string, enabled: boolean) {
             const hasActive = data.some((task) => (task.status === "queued" || task.status === "running") && !isInternalAgentTask(task));
             return hasActive ? 3_000 : 10_000;
         },
+        refetchIntervalInBackground: false,
         refetchOnWindowFocus: true,
     });
 
     useEffect(() => {
         if (!enabled || !userId) return;
+        let refetchTimer: ReturnType<typeof setTimeout> | null = null;
+        const scheduleRefetch = () => {
+            if (refetchTimer !== null) clearTimeout(refetchTimer);
+            refetchTimer = setTimeout(() => {
+                refetchTimer = null;
+                void query.refetch();
+            }, 200);
+        };
         const handleTaskCreated = (event: Event) => {
             const task = (event as CustomEvent<{ task?: GenerationTask }>).detail?.task;
             if (!task?.id || task.projectId !== projectId) return;
             queryClient.setQueryData<GenerationTask[]>(canvasWorkspaceTasksKey(userId, projectId), (previous) => insertCreatedWorkspaceTask(previous, task));
-            void query.refetch();
+            scheduleRefetch();
         };
         const handleTaskCancelled = (event: Event) => {
             const task = (event as CustomEvent<{ task?: GenerationTask }>).detail?.task;
@@ -45,6 +54,7 @@ export function useCanvasWorkspaceTasks(projectId: string, enabled: boolean) {
         window.addEventListener("canvas:task-created", handleTaskCreated);
         window.addEventListener("canvas:task-cancelled", handleTaskCancelled);
         return () => {
+            if (refetchTimer !== null) clearTimeout(refetchTimer);
             window.removeEventListener("canvas:task-created", handleTaskCreated);
             window.removeEventListener("canvas:task-cancelled", handleTaskCancelled);
         };

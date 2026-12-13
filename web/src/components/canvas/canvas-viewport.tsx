@@ -381,13 +381,15 @@ export function CanvasViewport({
         if (isTouch) {
             if (!isBackgroundClick) return;
             event.preventDefault();
-            event.currentTarget.setPointerCapture(event.pointerId);
+            const captureTarget = event.currentTarget;
+            const pointerId = event.pointerId;
+            captureTarget.setPointerCapture(pointerId);
             if (!event.isPrimary) return;
             const current = viewportRef.current;
             interactingRef.current = true;
             panState.current = {
                 isPanning: true,
-                pointerId: event.pointerId,
+                pointerId,
                 button: event.button,
                 startX: event.clientX,
                 startY: event.clientY,
@@ -397,13 +399,71 @@ export function CanvasViewport({
             };
             setIsPanning(true);
             if (onCanvasDoubleClick && !target?.closest("[data-node-id],[data-connection-id],input,textarea,select,button,a[href],[contenteditable='true']")) {
+                cancelLongPress();
+                const snapshot = { clientX: event.clientX, clientY: event.clientY };
+                const eventTarget = event.target;
                 longPressTimerRef.current = setTimeout(() => {
                     longPressTimerRef.current = null;
                     panState.current.isPanning = false;
+                    panState.current.pointerId = -1;
+                    panState.current.button = -1;
                     interactingRef.current = false;
-                    setCanvasGestureActive(containerRef.current, "canvasViewportInteracting", false);
+                    try {
+                        if (!captureTarget.hasPointerCapture || captureTarget.hasPointerCapture(pointerId)) {
+                            captureTarget.releasePointerCapture?.(pointerId);
+                        }
+                    } catch {
+                        // 指针捕获可能已被浏览器释放或容器已卸载。
+                    }
+                    setCanvasGestureActive(containerRef.current ?? captureTarget, "canvasViewportInteracting", false);
                     setIsPanning(false);
-                    onCanvasDoubleClick(event);
+                    const MouseEventCtor = captureTarget.ownerDocument?.defaultView?.MouseEvent ?? globalThis.MouseEvent;
+                    let defaultPrevented = false;
+                    const nativeEvent =
+                        typeof MouseEventCtor === "function"
+                            ? new MouseEventCtor("dblclick", {
+                                  bubbles: true,
+                                  cancelable: true,
+                                  clientX: snapshot.clientX,
+                                  clientY: snapshot.clientY,
+                              })
+                            : ({
+                                  type: "dblclick",
+                                  bubbles: true,
+                                  cancelable: true,
+                                  clientX: snapshot.clientX,
+                                  clientY: snapshot.clientY,
+                                  get defaultPrevented() {
+                                      return defaultPrevented;
+                                  },
+                                  preventDefault: () => {
+                                      defaultPrevented = true;
+                                  },
+                                  stopPropagation: () => undefined,
+                              } as unknown as MouseEvent);
+                    const syntheticEvent = {
+                        nativeEvent,
+                        currentTarget: captureTarget,
+                        target: eventTarget ?? captureTarget,
+                        clientX: snapshot.clientX,
+                        clientY: snapshot.clientY,
+                        bubbles: true,
+                        cancelable: true,
+                        defaultPrevented: false,
+                        eventPhase: 2,
+                        isTrusted: false,
+                        timeStamp: Date.now(),
+                        type: "dblclick",
+                        preventDefault: () => {
+                            defaultPrevented = true;
+                            nativeEvent.preventDefault();
+                        },
+                        isDefaultPrevented: () => defaultPrevented || nativeEvent.defaultPrevented,
+                        stopPropagation: () => nativeEvent.stopPropagation(),
+                        isPropagationStopped: () => false,
+                        persist: () => undefined,
+                    } as unknown as React.MouseEvent<HTMLDivElement>;
+                    onCanvasDoubleClick(syntheticEvent);
                 }, 500);
             }
             return;

@@ -662,8 +662,17 @@ function omittedImageQuality(value: string | undefined) {
 
 export function parseBackendGenerationResult(task: GenerationTask): BackendGenerationResult {
     if (!task.resultJson) throw new Error("后端任务没有返回结果");
-    const result = JSON.parse(task.resultJson) as BackendGenerationResult & { text?: unknown };
-    if (!result || typeof result !== "object") throw new Error("后端任务结果格式错误");
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(task.resultJson);
+    } catch (error) {
+        const detail = error instanceof Error && error.message ? `：${error.message}` : "";
+        throw new Error(`后端任务结果 JSON 解析失败${detail}`);
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new Error("后端任务结果格式错误");
+    }
+    const result = parsed as BackendGenerationResult & { text?: unknown };
     return { ...result, text: normalizeBackendText(result.text) };
 }
 

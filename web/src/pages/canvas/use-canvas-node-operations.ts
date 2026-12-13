@@ -273,10 +273,11 @@ export function useCanvasNodeOperations({
 
     const arrangeSelectedNodes = useCallback(
         (mode: "row" | "column" | "grid" | "flow") => {
-            const selected = nodesRef.current.filter((node) => selectedNodeIdsRef.current.has(node.id) && !node.metadata?.locked && !isFrameNode(node));
+            const currentNodes = nodesRef.current;
+            const selected = currentNodes.filter((node) => selectedNodeIdsRef.current.has(node.id) && !node.metadata?.locked && !isFrameNode(node) && !isHiddenBatchChild(node, currentNodes));
             if (selected.length < 2) return;
             const positions = mode === "flow" ? layoutCanvasFlow(selected, connectionsRef.current) : layoutCanvasNodes(selected, mode);
-            commitNodes(nodesRef.current.map((node) => (positions.has(node.id) ? { ...node, position: positions.get(node.id)! } : node)));
+            commitNodes(currentNodes.map((node) => (positions.has(node.id) ? { ...node, position: positions.get(node.id)! } : node)));
             message.success(mode === "flow" ? translate("canvasPage.nodeOps.arrangedByFlow") : translate("canvasPage.nodeOps.arrangedSelection"));
         },
         [commitNodes, connectionsRef, message, nodesRef, selectedNodeIdsRef],
@@ -325,10 +326,11 @@ export function useCanvasNodeOperations({
 
     const alignSelectedNodes = useCallback(
         (mode: CanvasAlignmentMode) => {
-            const selected = nodesRef.current.filter((node) => selectedNodeIdsRef.current.has(node.id) && !node.metadata?.locked && !isFrameNode(node));
+            const currentNodes = nodesRef.current;
+            const selected = currentNodes.filter((node) => selectedNodeIdsRef.current.has(node.id) && !node.metadata?.locked && !isFrameNode(node) && !isHiddenBatchChild(node, currentNodes));
             if (selected.length < 2 || ((mode === "distributeX" || mode === "distributeY") && selected.length < 3)) return;
             const positions = alignCanvasNodes(selected, mode);
-            commitNodes(nodesRef.current.map((node) => (positions.has(node.id) ? { ...node, position: positions.get(node.id)! } : node)));
+            commitNodes(currentNodes.map((node) => (positions.has(node.id) ? { ...node, position: positions.get(node.id)! } : node)));
             message.success(mode === "distributeX" || mode === "distributeY" ? translate("canvasPage.nodeOps.distributed") : translate("canvasPage.nodeOps.aligned"));
         },
         [commitNodes, message, nodesRef, selectedNodeIdsRef],

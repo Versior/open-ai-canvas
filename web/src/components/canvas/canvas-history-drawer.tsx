@@ -100,7 +100,7 @@ export function CanvasHistoryDrawer({ open, onClose }: { open: boolean; onClose:
             onClose={onClose}
             className="workspace-drawer canvas-history-drawer"
             styles={{
-                header: { borderBottom: "1px solid var(--border-color, rgba(255,255,255,0.08))" },
+                header: { borderBottom: "1px solid var(--workspace-border)" },
                 body: { padding: "16px 20px" },
             }}
         >
@@ -215,11 +215,22 @@ export function CanvasHistoryDrawer({ open, onClose }: { open: boolean; onClose:
                                                         icon={<ExternalLink className="size-4 text-stone-500 hover:text-stone-800 dark:text-stone-400 dark:hover:text-stone-100" />}
                                                         onClick={() => openProject(item.id)}
                                                         title={t("canvasB.historyDrawer.openCanvas")}
+                                                        aria-label={t("canvasB.historyDrawer.openCanvas")}
                                                     />
                                                 ) : (
-                                                    <Tooltip title={t("canvasB.historyDrawer.removeRecord")}>
-                                                        <Button type="text" size="small" danger icon={<X className="size-4" />} onClick={() => removeDeletedItem(item.id)} />
-                                                    </Tooltip>
+                                                    <Popconfirm
+                                                        title={t("canvasB.historyDrawer.removeRecord")}
+                                                        onConfirm={() => removeDeletedItem(item.id)}
+                                                        okText={t("canvasB.common.remove")}
+                                                        okButtonProps={{ danger: true }}
+                                                        cancelText={t("common.cancel")}
+                                                    >
+                                                        <span className="inline-flex">
+                                                            <Tooltip title={t("canvasB.historyDrawer.removeRecord")}>
+                                                                <Button type="text" size="small" danger icon={<X className="size-4" />} aria-label={t("canvasB.historyDrawer.removeRecord")} />
+                                                            </Tooltip>
+                                                        </span>
+                                                    </Popconfirm>
                                                 )}
                                             </div>
                                         </div>

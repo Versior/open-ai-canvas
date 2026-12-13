@@ -39,16 +39,14 @@ export function CanvasProjectCard({ project, projectName, variant = "library", r
     const navigate = useNavigate();
     const [searchParams] = useSearchParams();
     const renameProject = useCanvasStore((state) => state.renameProject);
-    const selectedIds = useCanvasUiStore((state) => state.selectedProjectIds);
-    const editingId = useCanvasUiStore((state) => state.editingProjectId);
-    const editingTitle = useCanvasUiStore((state) => state.editingProjectTitle);
+    const selected = useCanvasUiStore((state) => state.selectedProjectIds.includes(project.id));
+    const editing = useCanvasUiStore((state) => state.editingProjectId === project.id);
+    const editingTitle = useCanvasUiStore((state) => (state.editingProjectId === project.id ? state.editingProjectTitle : ""));
     const startEditing = useCanvasUiStore((state) => state.startEditingProject);
     const setEditingTitle = useCanvasUiStore((state) => state.setEditingProjectTitle);
     const stopEditing = useCanvasUiStore((state) => state.stopEditingProject);
     const toggleSelected = useCanvasUiStore((state) => state.toggleSelectedProjectId);
     const setDeleteIds = useCanvasUiStore((state) => state.setDeleteProjectIds);
-    const editing = editingId === project.id;
-    const selected = selectedIds.includes(project.id);
     const open = () => navigate(workspacePath(`/canvas/${project.id}${searchParams.size ? `?${searchParams}` : ""}`));
     const saveTitle = async () => {
         stopEditing();
