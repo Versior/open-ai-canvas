@@ -1,27 +1,40 @@
 @import "../../styles/brand-tokens.css";
 
-body:has(.welcome-page) {
-    margin: 0;
-    background: var(--brand-paper);
+/* ==========================================================================
+   STAGE 欢迎页 — 100% 源自 stage-film-v1.mp4 的舞台聚光灯与悬浮光学画框语言
+   核心视觉元素：
+   1. 剧场深曜石暗幕 (#090808) + 穹顶倾泻的柔雾暖白锥形聚光灯
+   2. 黑暗舞台地板上的椭圆聚光光池与同心纤细光环
+   3. 悬浮在光束里、带顶边光学溢光与 3D 舞台透视景深的通透画框
+   4. 品牌极简朱红舞台定位点 (--brand-cue) 与纯净象牙白排版
+   ========================================================================== */
+
+:root {
+    --welcome-bg: #080707;
+    --welcome-stage-floor: #100e0d;
+    --welcome-ink: #f7f3ec;
+    --welcome-muted: rgba(247, 243, 236, 0.66);
+    --welcome-subtle: rgba(247, 243, 236, 0.44);
+    --welcome-ivory: #fff8ec;
+    --welcome-champagne: #e8d5b8;
+    --welcome-line: rgba(255, 248, 236, 0.12);
+    --welcome-line-lit: rgba(255, 248, 236, 0.42);
+    --welcome-frame-width: 1220px;
+    --welcome-gutter: clamp(20px, 4.5vw, 56px);
+    --welcome-header-height: 72px;
+    --welcome-display: "Iowan Old Style", "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", Georgia, serif;
+    --welcome-sans: "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", system-ui, -apple-system, sans-serif;
+    --welcome-mono: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
 }
 
 .welcome-page {
-    --welcome-stage: var(--palette-neutral-950, #0a0a0a);
-    --welcome-stage-line: rgba(244, 239, 230, 0.26);
-    --welcome-muted: rgba(22, 19, 16, 0.72);
-    --welcome-line: rgba(22, 19, 16, 0.17);
-    --welcome-gutter: clamp(22px, 6vw, 94px);
-    --welcome-frame-width: 1320px;
-    --welcome-header-height: 76px;
-    --welcome-display: "Iowan Old Style", Georgia, "Songti SC", "Noto Serif CJK SC", SimSun, serif;
     position: relative;
-    height: 100vh;
-    height: 100dvh;
-    overflow: auto;
-    color-scheme: light;
-    background: var(--brand-paper);
-    color: var(--brand-ink);
-    font: 1rem / 1.6 var(--font-sans, system-ui, sans-serif);
+    min-height: 100svh;
+    overflow-x: clip;
+    background-color: var(--welcome-bg);
+    color: var(--welcome-ink);
+    font-family: var(--welcome-sans);
+    -webkit-font-smoothing: antialiased;
 }
 
 .welcome-page *,
@@ -30,7 +43,7 @@ body:has(.welcome-page) {
     box-sizing: border-box;
 }
 
-.welcome-page :is(h1, h2, h3, p, ul) {
+.welcome-page :is(h1, h2, h3, p, ul, ol) {
     margin: 0;
 }
 
@@ -40,86 +53,117 @@ body:has(.welcome-page) {
 }
 
 .welcome-page :is(a, button):focus-visible {
-    outline: 2px solid var(--brand-cue);
-    outline-offset: 4px;
+    outline: 2px solid var(--welcome-ivory);
+    outline-offset: 3px;
 }
 
 .welcome-frame {
-    width: min(calc(100% - 2 * var(--welcome-gutter)), var(--welcome-frame-width));
+    width: min(var(--welcome-frame-width), calc(100% - var(--welcome-gutter) * 2));
     margin-inline: auto;
 }
 
-.welcome-page .welcome-skip {
+.welcome-skip {
     position: fixed;
-    z-index: 4;
-    inset: 12px auto auto 12px;
-    padding: var(--space-2, 8px) var(--space-4, 16px);
-    transform: translateY(-160%);
-    background: var(--welcome-stage);
-    color: var(--brand-paper);
+    z-index: 60;
+    inset-block-start: -120px;
+    inset-inline-start: var(--welcome-gutter);
+    padding: 10px 16px;
+    border-radius: 999px;
+    background: var(--welcome-ivory);
+    color: var(--brand-ink);
+    font-size: 0.875rem;
+    font-weight: 600;
 }
 
 .welcome-skip:focus {
-    transform: none;
+    inset-block-start: 16px;
 }
 
+/* 顶部隐形剧场顶棚导航 */
 .welcome-header {
-    position: absolute;
-    z-index: 3;
-    inset: 0 0 auto;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: var(--space-3, 12px);
+    position: fixed;
+    z-index: 40;
+    inset-block-start: 0;
+    inset-inline: 0;
     min-height: var(--welcome-header-height);
-    border-bottom: 1px solid var(--welcome-stage-line);
-    color: var(--brand-paper);
+    background: linear-gradient(180deg, rgba(8, 7, 7, 0.72) 0%, rgba(8, 7, 7, 0.18) 72%, transparent 100%);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+}
+
+.welcome-header-inner {
+    display: flex;
+    min-height: var(--welcome-header-height);
+    align-items: center;
+    justify-content: space-between;
+    gap: 24px;
 }
 
 .welcome-brand {
     display: inline-flex;
     align-items: center;
-    min-height: 44px;
+    min-height: 40px;
 }
 
 .welcome-brand-wordmark {
-    width: 104px;
-    height: 26px;
+    display: block;
+    width: auto;
+    height: 1.45rem;
 }
 
 .welcome-header nav {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
-    justify-content: flex-end;
-    gap: clamp(8px, 2.2vw, 28px);
-    font-size: var(--fs-caption, 0.875rem);
+    gap: clamp(16px, 2.5vw, 34px);
+    font-size: 0.86rem;
+    letter-spacing: 0.04em;
+    color: rgba(247, 243, 236, 0.76);
 }
 
-.welcome-header nav a {
+.welcome-header nav a:not(.welcome-nav-login) {
+    position: relative;
+    padding-block: 8px;
+    transition: color 0.25s ease;
+}
+
+.welcome-header nav a:not(.welcome-nav-login):hover {
+    color: var(--welcome-ivory);
+}
+
+.welcome-nav-login {
     display: inline-flex;
-    min-width: 44px;
-    min-height: 44px;
     align-items: center;
     justify-content: center;
+    min-height: 36px;
+    padding: 0 20px;
+    border: 1px solid rgba(255, 248, 236, 0.28);
+    border-radius: 999px;
+    background: rgba(255, 248, 236, 0.06);
+    color: var(--welcome-ivory);
+    font-size: 0.84rem;
+    font-weight: 500;
+    transition:
+        border-color 0.25s ease,
+        background-color 0.25s ease,
+        box-shadow 0.25s ease;
 }
 
-.welcome-header nav a:hover {
-    text-decoration: underline;
-    text-underline-offset: 4px;
+.welcome-nav-login:hover {
+    border-color: rgba(255, 248, 236, 0.65);
+    background: rgba(255, 248, 236, 0.14);
+    box-shadow: 0 0 24px rgba(255, 248, 236, 0.16);
 }
 
+/* ==========================================================================
+   HERO：完整 100svh 聚光舞台银幕，上方敞开展示视频光束与浮框，下方居中舞台落款
+   ========================================================================== */
 .welcome-hero {
-    --welcome-film-width: 76%;
-    --welcome-hero-bottom: clamp(62px, 13vh, 126px);
     position: relative;
-    isolation: isolate;
     display: grid;
+    min-height: 100svh;
     align-items: end;
-    min-height: clamp(520px, 57vw, 90vh);
-    min-height: clamp(520px, 57vw, 90svh);
-    background: var(--welcome-stage);
-    color: var(--brand-paper);
+    overflow: hidden;
+    background: #060505;
 }
 
 .welcome-page .welcome-home-film {
@@ -129,275 +173,961 @@ body:has(.welcome-page) {
     height: 100%;
     aspect-ratio: auto;
     border-radius: 0;
-    background: var(--welcome-stage);
+    background: #060505;
 }
 
 .welcome-page .welcome-home-film > video {
     position: absolute;
-    inset: 0 auto 0 0;
-    width: var(--welcome-film-width);
-    object-position: 45% center;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center 44%;
+    opacity: 0.96;
 }
 
+/* 保留正中央 100% 通透的视频光束与漂浮画框，只做顶沿与底沿丝滑羽化 */
 .welcome-home-film::after {
     position: absolute;
     z-index: 1;
-    inset: 0 auto 0 0;
-    width: var(--welcome-film-width);
-    background: linear-gradient(90deg, transparent 58%, var(--welcome-stage) 100%), linear-gradient(180deg, rgba(10, 10, 10, 0.62), transparent 22%);
+    inset: 0;
+    background: linear-gradient(180deg, rgba(8, 7, 7, 0.56) 0%, transparent 18%, transparent 52%, rgba(8, 7, 7, 0.68) 80%, var(--welcome-bg) 100%), radial-gradient(ellipse 68% 42% at 50% 96%, rgba(8, 7, 7, 0.72), transparent 72%);
     pointer-events: none;
     content: "";
 }
 
 .welcome-home-film .brand-film-toggle {
     position: absolute;
-    z-index: 2;
-    inset-block-end: calc(var(--welcome-hero-bottom) + 2px);
-    inset-inline-end: max(var(--welcome-gutter), calc((100% - var(--welcome-frame-width)) / 2));
+    z-index: 6;
+    inset-block-end: 28px;
+    inset-inline-end: var(--welcome-gutter);
     display: grid;
-    width: 44px;
-    height: 44px;
+    width: 42px;
+    height: 42px;
     place-items: center;
-    border: 1px solid var(--welcome-stage-line);
+    border: 1px solid rgba(255, 248, 236, 0.24);
     border-radius: 50%;
-    background: rgba(10, 10, 10, 0.55);
-    color: var(--brand-paper);
+    background: rgba(12, 10, 9, 0.48);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    color: var(--welcome-ivory);
     cursor: pointer;
+    transition:
+        border-color 0.25s ease,
+        background-color 0.25s ease,
+        transform 0.25s ease;
 }
 
 .welcome-home-film .brand-film-toggle:hover {
-    border-color: var(--brand-paper);
+    border-color: rgba(255, 248, 236, 0.65);
+    background: rgba(255, 248, 236, 0.14);
+    transform: scale(1.06);
 }
 
 .welcome-home-film .brand-film-status {
-    z-index: 2;
-    inset-inline-end: calc(100% - var(--welcome-film-width));
+    z-index: 6;
 }
 
 .welcome-hero-copy {
     position: relative;
-    z-index: 2;
-    display: grid;
-    grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
-    gap: clamp(14px, 3vw, 42px);
-    padding-block: calc(var(--welcome-header-height) + 24px) var(--welcome-hero-bottom);
+    z-index: 3;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding-top: calc(var(--welcome-header-height) + 28vh);
+    padding-bottom: 0;
+    text-align: center;
     pointer-events: none;
 }
 
 .welcome-hero-lockup {
-    grid-column: 2;
+    display: flex;
+    max-width: 680px;
+    flex-direction: column;
+    align-items: center;
+}
+
+.welcome-stage-cue {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 18px;
+    color: rgba(255, 248, 236, 0.78);
+    font-family: var(--welcome-mono);
+    font-size: 0.72rem;
+    letter-spacing: 0.28em;
+    text-shadow: 0 2px 14px rgba(0, 0, 0, 0.7);
+}
+
+.welcome-cue-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: var(--brand-cue-radius, 9999px);
+    background: var(--brand-cue);
+    box-shadow: 0 0 12px var(--brand-cue);
+    flex-shrink: 0;
+}
+
+.welcome-cue-dot.is-ivory {
+    background: var(--welcome-ivory);
+    box-shadow: 0 0 12px rgba(255, 248, 236, 0.72);
 }
 
 .welcome-hero h1 {
     font-family: var(--welcome-display);
-    font-size: clamp(2.9rem, 5.8vw, 6.55rem);
+    font-size: clamp(2.85rem, 5.4vw, 4.9rem);
     font-weight: 500;
-    letter-spacing: -0.035em;
-    line-height: 1.07;
-    overflow-wrap: anywhere;
+    letter-spacing: 0.04em;
+    line-height: 1.12;
     white-space: pre-line;
+    color: var(--welcome-ivory);
+    text-shadow:
+        0 2px 24px rgba(0, 0, 0, 0.65),
+        0 0 42px rgba(255, 248, 236, 0.18);
+}
+
+.welcome-hero-subtitle {
+    margin-top: 18px;
+    max-width: 520px;
+    color: rgba(247, 243, 236, 0.78);
+    font-size: clamp(0.95rem, 1.15vw, 1.05rem);
+    line-height: 1.7;
+    letter-spacing: 0.02em;
+    text-shadow: 0 2px 16px rgba(0, 0, 0, 0.72);
 }
 
 .welcome-hero-actions {
-    margin-top: clamp(24px, 3vw, 46px);
-    padding-top: var(--space-5, 20px);
-    border-top: 1px solid var(--welcome-stage-line);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    margin-top: 28px;
 }
 
 .welcome-page .welcome-action {
     display: inline-flex;
-    min-height: 48px;
+    min-height: 46px;
     align-items: center;
     justify-content: center;
-    gap: clamp(16px, 2vw, 26px);
-    padding: var(--space-2, 8px) var(--space-4, 16px);
-    border-radius: var(--r-sm, 4px);
-    background: var(--brand-paper);
+    gap: 10px;
+    padding: 0 28px;
+    border: 1px solid rgba(255, 252, 245, 0.92);
+    border-radius: 999px;
+    background: var(--welcome-ivory);
     color: var(--brand-ink);
+    font-size: 0.94rem;
     font-weight: 600;
+    letter-spacing: 0.03em;
+    box-shadow:
+        0 0 36px rgba(255, 248, 236, 0.28),
+        0 14px 32px rgba(0, 0, 0, 0.45);
     pointer-events: auto;
+    transition:
+        transform 0.25s ease,
+        box-shadow 0.25s ease,
+        background-color 0.25s ease;
 }
 
-.welcome-action:hover {
-    opacity: 0.9;
+.welcome-page .welcome-action:hover {
+    background: #ffffff;
+    box-shadow:
+        0 0 48px rgba(255, 248, 236, 0.44),
+        0 18px 36px rgba(0, 0, 0, 0.55);
+    transform: translateY(-2px);
+}
+
+.welcome-action-arrow {
+    transition: transform 0.25s ease;
+}
+
+.welcome-page .welcome-action:hover .welcome-action-arrow {
+    transform: translate(2px, -2px);
+}
+
+.welcome-action-secondary {
+    display: inline-flex;
+    min-height: 46px;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 0 24px;
+    border: 1px solid rgba(255, 248, 236, 0.28);
+    border-radius: 999px;
+    background: rgba(14, 12, 11, 0.42);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    color: var(--welcome-ivory);
+    font-size: 0.9rem;
+    font-weight: 500;
+    letter-spacing: 0.03em;
+    pointer-events: auto;
+    transition:
+        border-color 0.25s ease,
+        background-color 0.25s ease,
+        transform 0.25s ease;
+}
+
+.welcome-action-secondary:hover {
+    border-color: rgba(255, 248, 236, 0.62);
+    background: rgba(255, 248, 236, 0.12);
+    transform: translateY(-1px);
+}
+
+/* 首屏中心垂落到下方聚光灯穹顶的极细光丝 */
+.welcome-light-thread {
+    width: 1px;
+    height: 52px;
+    margin-top: 26px;
+    background: linear-gradient(180deg, rgba(255, 248, 236, 0.55) 0%, rgba(255, 248, 236, 0.08) 100%);
+    box-shadow: 0 0 14px rgba(255, 248, 236, 0.35);
+}
+
+/* ==========================================================================
+   核心舞台区 #workbench：复刻视频里的锥形聚光灯、漂浮微尘、3D 悬浮画框与椭圆光环
+   ========================================================================== */
+.welcome-stage-section {
+    position: relative;
+    scroll-margin-top: calc(var(--welcome-header-height) + 12px);
+    padding-block: clamp(52px, 6vw, 88px);
 }
 
 .welcome-workbench {
-    scroll-margin-top: var(--space-6, 24px);
-    padding-block: clamp(42px, 6.2vw, 96px);
+    overflow: hidden;
+    background: radial-gradient(ellipse 64% 48% at 50% 82%, rgba(255, 246, 232, 0.065), transparent 70%), linear-gradient(180deg, var(--welcome-bg) 0%, #0d0b0a 56%, var(--welcome-bg) 100%);
 }
 
-.welcome-workbench .welcome-workbench-heading {
+/* 穹顶倾泻而下的体积聚光灯锥（精确复刻 stage-film-v1.mp4 标志性光束） */
+.welcome-spotlight-cone {
+    position: absolute;
+    z-index: 0;
+    inset-block-start: -4%;
+    inset-inline-start: 50%;
+    width: min(1120px, 98vw);
+    height: 92%;
+    transform: translateX(-50%);
+    clip-path: polygon(39% 0%, 61% 0%, 96% 100%, 4% 100%);
+    background: linear-gradient(180deg, rgba(255, 249, 238, 0.2) 0%, rgba(255, 246, 232, 0.1) 28%, rgba(232, 213, 184, 0.05) 64%, transparent 100%);
+    filter: blur(22px);
+    pointer-events: none;
+}
+
+/* 光锥里的细腻飘浮微光星尘 */
+.welcome-dust-field {
+    position: absolute;
+    z-index: 0;
+    inset: 0;
+    background-image:
+        radial-gradient(1.5px 1.5px at 42% 24%, rgba(255, 248, 236, 0.55), transparent), radial-gradient(1px 1px at 56% 19%, rgba(255, 248, 236, 0.45), transparent), radial-gradient(1.5px 1.5px at 48% 36%, rgba(232, 213, 184, 0.42), transparent),
+        radial-gradient(1px 1px at 61% 31%, rgba(255, 248, 236, 0.38), transparent), radial-gradient(1.5px 1.5px at 36% 42%, rgba(255, 248, 236, 0.36), transparent), radial-gradient(1px 1px at 53% 47%, rgba(255, 248, 236, 0.5), transparent),
+        radial-gradient(1.5px 1.5px at 64% 52%, rgba(232, 213, 184, 0.32), transparent), radial-gradient(1px 1px at 39% 58%, rgba(255, 248, 236, 0.32), transparent);
+    opacity: 0.72;
+    pointer-events: none;
+}
+
+.welcome-stage-inner {
+    position: relative;
+    z-index: 2;
+}
+
+.welcome-centered-head {
     display: flex;
+    max-width: 620px;
+    margin-inline: auto;
+    margin-bottom: clamp(44px, 5.5vw, 72px);
+    flex-direction: column;
     align-items: center;
-    gap: clamp(20px, 3vw, 40px);
-    margin-bottom: clamp(24px, 3.8vw, 48px);
-    font-family: var(--welcome-display);
-    font-size: clamp(1.85rem, 3.4vw, 3.25rem);
-    font-weight: 500;
-    letter-spacing: -0.025em;
-    line-height: 1.2;
+    text-align: center;
 }
 
-.welcome-workbench-heading::after {
-    height: 1px;
-    flex: 1;
-    background: var(--welcome-line);
-    content: "";
+.welcome-eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    margin-bottom: 14px;
+    color: rgba(255, 248, 236, 0.62);
+    font-family: var(--welcome-mono);
+    font-size: 0.7rem;
+    letter-spacing: 0.24em;
+}
+
+.welcome-workbench .welcome-workbench-heading,
+.welcome-section-title {
+    font-family: var(--welcome-display);
+    font-size: clamp(2rem, 3.3vw, 2.9rem);
+    font-weight: 500;
+    letter-spacing: 0.02em;
+    line-height: 1.18;
+    color: var(--welcome-ivory);
+    text-shadow: 0 0 36px rgba(255, 248, 236, 0.14);
+}
+
+.welcome-centered-desc {
+    margin-top: 14px;
+    color: var(--welcome-muted);
+    font-size: 0.94rem;
+    line-height: 1.7;
+}
+
+/* 三联悬浮舞台展框 + 舞台地面椭圆同心光环 */
+.welcome-stage-floor-wrap {
+    position: relative;
+    padding-bottom: clamp(42px, 5.5vw, 68px);
 }
 
 .welcome-cards {
+    position: relative;
+    z-index: 2;
     display: grid;
-    grid-template-columns: minmax(0, 1.22fr) minmax(0, 1fr);
-    gap: clamp(20px, 2.7vw, 34px) clamp(24px, 3.6vw, 50px);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: clamp(20px, 2.6vw, 34px);
+    align-items: stretch;
     padding: 0;
     list-style: none;
+    perspective: 1600px;
 }
 
-.welcome-cards > li {
+.welcome-card-slot {
     min-width: 0;
+    transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.welcome-cards > li:first-child {
-    grid-row: span 2;
+.welcome-card-slot.is-left {
+    transform: translateY(14px) rotateY(7deg);
+}
+
+.welcome-card-slot.is-center {
+    z-index: 3;
+    transform: translateY(-18px) scale(1.03);
+}
+
+.welcome-card-slot.is-right {
+    transform: translateY(14px) rotateY(-7deg);
+}
+
+.welcome-card-slot:hover {
+    z-index: 5;
+    transform: translateY(-24px) rotateY(0deg) scale(1.035);
 }
 
 .welcome-card {
-    display: grid;
-    height: 100%;
-    grid-template-rows: auto 1fr;
-    gap: clamp(12px, 1.5vw, 22px);
-    padding-bottom: var(--space-4, 16px);
-    border-bottom: 1px solid var(--welcome-line);
-}
-
-.welcome-cards > li:not(:first-child) .welcome-card {
-    grid-template-columns: minmax(0, 0.92fr) minmax(0, 1fr);
-    grid-template-rows: auto;
-    align-items: center;
-}
-
-.welcome-card-preview {
+    position: relative;
+    display: block;
     overflow: hidden;
-    aspect-ratio: 16 / 10;
-    border-radius: var(--r-sm, 4px);
-    background: var(--welcome-line);
+    aspect-ratio: 4 / 5;
+    border: 1px solid rgba(255, 248, 236, 0.18);
+    border-top-color: rgba(255, 250, 240, 0.5);
+    border-radius: 6px;
+    background: #12100f;
+    box-shadow:
+        0 34px 70px rgba(0, 0, 0, 0.72),
+        0 0 0 1px rgba(255, 248, 236, 0.05) inset;
+    transition:
+        border-color 0.35s ease,
+        box-shadow 0.35s ease;
 }
 
-.welcome-card-preview img {
+/* 顶边纯净的聚光灯反射高光边（复刻视频里发光透明边框） */
+.welcome-card::before {
+    position: absolute;
+    z-index: 4;
+    inset: 0 10% auto;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(255, 252, 245, 0.9), transparent);
+    opacity: 0.78;
+    pointer-events: none;
+    content: "";
+    transition: opacity 0.35s ease;
+}
+
+.welcome-card-slot.is-center .welcome-card {
+    border-color: rgba(255, 248, 236, 0.28);
+    border-top-color: rgba(255, 252, 245, 0.76);
+    box-shadow:
+        0 40px 84px rgba(0, 0, 0, 0.8),
+        0 0 54px rgba(255, 248, 236, 0.12);
+}
+
+.welcome-card:hover {
+    border-color: rgba(255, 248, 236, 0.52);
+    border-top-color: rgba(255, 252, 245, 0.92);
+    box-shadow:
+        0 44px 90px rgba(0, 0, 0, 0.86),
+        0 0 64px rgba(255, 248, 236, 0.18);
+}
+
+.welcome-card:hover::before {
+    opacity: 1;
+}
+
+.welcome-card-media {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #0d0b0a;
+}
+
+.welcome-card-media img {
     display: block;
     width: 100%;
     height: 100%;
     object-fit: cover;
+    transition:
+        transform 0.75s cubic-bezier(0.22, 1, 0.36, 1),
+        filter 0.45s ease;
 }
 
-.welcome-card-body {
+.welcome-card:hover .welcome-card-media img {
+    transform: scale(1.06);
+    filter: brightness(1.07);
+}
+
+/* 光学透片斜向高光折射 */
+.welcome-card-sheen {
+    position: absolute;
+    z-index: 2;
+    inset: 0;
+    background: linear-gradient(132deg, rgba(255, 250, 240, 0.16) 0%, rgba(255, 248, 236, 0.03) 26%, transparent 52%, rgba(8, 7, 7, 0.35) 100%);
+    pointer-events: none;
+}
+
+.welcome-card-index {
+    position: absolute;
+    z-index: 3;
+    inset-block-start: 16px;
+    inset-inline-start: 18px;
+    color: rgba(255, 248, 236, 0.76);
+    font-family: var(--welcome-mono);
+    font-size: 0.7rem;
+    letter-spacing: 0.18em;
+    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.75);
+}
+
+/* 画面底部轻雾托底，保持 80% 以上画面纯净通透 */
+.welcome-card-overlay {
+    position: absolute;
+    z-index: 3;
+    inset: auto 0 0;
     display: flex;
-    align-items: flex-start;
+    align-items: flex-end;
     justify-content: space-between;
-    gap: var(--space-2, 8px);
+    gap: 14px;
+    padding: 64px 22px 22px;
+    background: linear-gradient(180deg, transparent 0%, rgba(8, 7, 7, 0.74) 48%, rgba(8, 7, 7, 0.94) 100%);
 }
 
-.welcome-card h3 {
-    font-size: clamp(1rem, 1.4vw, 1.2rem);
-    font-weight: 650;
-    line-height: 1.25;
+.welcome-card-text {
+    min-width: 0;
 }
 
-.welcome-cards > li:first-child h3 {
-    font-size: clamp(1.15rem, 1.7vw, 1.45rem);
+.welcome-card-overlay h3 {
+    font-family: var(--welcome-display);
+    font-size: 1.32rem;
+    font-weight: 500;
+    letter-spacing: 0.02em;
+    color: var(--welcome-ivory);
 }
 
-.welcome-card:hover h3 {
-    text-decoration: underline;
-    text-underline-offset: 0.22em;
-}
-
-.welcome-card p {
-    margin-top: var(--space-1, 4px);
-    color: var(--welcome-muted);
-    font-size: var(--fs-caption, 0.875rem);
+.welcome-card-overlay p {
+    margin-top: 7px;
+    color: rgba(247, 243, 236, 0.72);
+    font-size: 0.84rem;
     line-height: 1.55;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+}
+
+.welcome-card-arrow-wrap {
+    display: grid;
+    width: 34px;
+    height: 34px;
+    flex-shrink: 0;
+    place-items: center;
+    border: 1px solid rgba(255, 248, 236, 0.24);
+    border-radius: 50%;
+    background: rgba(255, 248, 236, 0.06);
+    color: var(--welcome-ivory);
+    transition:
+        border-color 0.25s ease,
+        background-color 0.25s ease,
+        transform 0.25s ease;
+}
+
+.welcome-card:hover .welcome-card-arrow-wrap {
+    border-color: var(--welcome-ivory);
+    background: var(--welcome-ivory);
+    color: var(--brand-ink);
+    transform: translate(2px, -2px);
 }
 
 .welcome-card-arrow {
-    margin-top: 3px;
-    flex: none;
+    transition: transform 0.25s ease;
 }
 
-.welcome-footer {
-    padding-block: var(--space-5, 20px);
-    border-top: 1px solid var(--welcome-line);
+/* 舞台地板上的椭圆聚光光池与同心纤细光轨（直接还原视频底座视觉） */
+.welcome-stage-rings {
+    position: absolute;
+    z-index: 1;
+    inset-block-end: -10px;
+    inset-inline-start: 50%;
+    width: min(1160px, 100%);
+    height: 148px;
+    transform: translateX(-50%);
+    pointer-events: none;
+}
+
+.welcome-orbit-pool {
+    position: absolute;
+    inset: 20px 14% 12px;
+    border-radius: 50%;
+    background: radial-gradient(ellipse at center, rgba(255, 248, 236, 0.16) 0%, rgba(232, 213, 184, 0.06) 46%, transparent 74%);
+    filter: blur(10px);
+}
+
+.welcome-orbit-ring {
+    position: absolute;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 248, 236, 0.18);
+}
+
+.welcome-orbit-ring.is-inner {
+    inset: 30px 12% 16px;
+    border-color: rgba(255, 248, 236, 0.24);
+    box-shadow: 0 0 28px rgba(255, 248, 236, 0.08);
+}
+
+.welcome-orbit-ring.is-outer {
+    inset: 6px 2% 0;
+    border-color: rgba(255, 248, 236, 0.1);
+}
+
+/* ==========================================================================
+   延展区 #capabilities：环幕弧形悬浮画廊（复刻视频外环次级悬浮画框）
+   ========================================================================== */
+.welcome-orbit-gallery {
+    background: radial-gradient(ellipse 68% 55% at 50% 0%, rgba(255, 248, 236, 0.045), transparent 68%);
+}
+
+.welcome-arc-wrap {
+    position: relative;
+    padding-top: 12px;
+}
+
+.welcome-arc-line {
+    position: absolute;
+    z-index: 0;
+    inset-block-start: 42%;
+    inset-inline-start: 50%;
+    width: min(1240px, 108%);
+    height: 180px;
+    transform: translateX(-50%);
+    border-top: 1px solid rgba(255, 248, 236, 0.16);
+    border-radius: 50% 50% 0 0 / 100% 100% 0 0;
+    pointer-events: none;
+}
+
+.welcome-orbital-grid {
+    position: relative;
+    z-index: 2;
+    isolation: isolate;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: clamp(18px, 2.4vw, 28px);
+    padding: 0;
+    list-style: none;
+}
+
+.welcome-orbital-slot {
+    position: relative;
+    z-index: 2;
+    min-width: 0;
+    transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.welcome-orbital-slot.is-pos-1 {
+    z-index: 3;
+    transform: translateY(-16px);
+}
+
+.welcome-orbital-slot:hover {
+    transform: translateY(-22px);
+}
+
+.welcome-orbital-card {
+    position: relative;
+    display: flex;
+    height: 100%;
+    flex-direction: column;
+    overflow: hidden;
+    border: 1px solid rgba(255, 248, 236, 0.14);
+    border-top-color: rgba(255, 250, 240, 0.34);
+    border-radius: 6px;
+    background: linear-gradient(180deg, rgba(255, 248, 236, 0.04) 0%, rgba(14, 12, 11, 0.94) 100%);
+    box-shadow: 0 24px 52px rgba(0, 0, 0, 0.56);
+    transition:
+        border-color 0.3s ease,
+        box-shadow 0.3s ease;
+}
+
+.welcome-orbital-card:hover {
+    border-color: rgba(255, 248, 236, 0.42);
+    border-top-color: rgba(255, 252, 245, 0.8);
+    box-shadow:
+        0 32px 64px rgba(0, 0, 0, 0.72),
+        0 0 40px rgba(255, 248, 236, 0.1);
+}
+
+.welcome-orbital-media {
+    position: relative;
+    overflow: hidden;
+    aspect-ratio: 16 / 10;
+    background: #090808;
+}
+
+.welcome-orbital-media img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.welcome-orbital-card:hover .welcome-orbital-media img {
+    transform: scale(1.05);
+}
+
+.welcome-orbital-index {
+    position: absolute;
+    z-index: 3;
+    inset-block-start: 12px;
+    inset-inline-start: 14px;
+    color: rgba(255, 248, 236, 0.72);
+    font-family: var(--welcome-mono);
+    font-size: 0.68rem;
+    letter-spacing: 0.16em;
+    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.8);
+}
+
+.welcome-orbital-body {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    padding: 18px 20px 22px;
+}
+
+.welcome-orbital-title-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    color: var(--welcome-ivory);
+}
+
+.welcome-orbital-body h3 {
+    font-family: var(--welcome-display);
+    font-size: 1.12rem;
+    font-weight: 500;
+    letter-spacing: 0.02em;
+}
+
+.welcome-orbital-card:hover .welcome-card-arrow {
+    transform: translate(2px, -2px);
+}
+
+.welcome-orbital-body p {
+    margin-top: 8px;
     color: var(--welcome-muted);
-    font-size: var(--fs-caption, 0.875rem);
-    overflow-wrap: anywhere;
+    font-size: 0.85rem;
+    line-height: 1.62;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    min-height: 2.75em;
 }
 
-@media (max-width: 820px) {
-    .welcome-page {
-        --welcome-header-height: 62px;
+/* ==========================================================================
+   光影三幕 #workflow：复刻视频 10 秒内「暗场 → 聚光 → 登场」三段光束递增
+   ========================================================================== */
+.welcome-beats-section {
+    padding-bottom: clamp(78px, 9vw, 128px);
+}
+
+.welcome-horizon-wrap {
+    position: relative;
+}
+
+.welcome-horizon-line {
+    position: absolute;
+    inset-block-start: 28px;
+    inset-inline: 0;
+    height: 1px;
+    background: linear-gradient(90deg, transparent 0%, rgba(255, 248, 236, 0.16) 16%, rgba(255, 248, 236, 0.36) 50%, rgba(255, 248, 236, 0.56) 84%, transparent 100%);
+    pointer-events: none;
+}
+
+.welcome-beats {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: clamp(22px, 3vw, 44px);
+    padding: 0;
+    list-style: none;
+}
+
+.welcome-beat {
+    position: relative;
+    padding: 58px 20px 28px;
+    text-align: center;
+}
+
+/* 每一步上方落下的小聚光锥，亮度从 01 到 03 逐级点亮 */
+.welcome-beat-beam {
+    position: absolute;
+    z-index: 0;
+    inset-block-start: 28px;
+    inset-inline-start: 50%;
+    width: 190px;
+    height: 170px;
+    transform: translateX(-50%);
+    clip-path: polygon(44% 0%, 56% 0%, 100% 100%, 0% 100%);
+    filter: blur(16px);
+    pointer-events: none;
+}
+
+.welcome-beat.is-intensity-1 .welcome-beat-beam {
+    background: linear-gradient(180deg, rgba(255, 248, 236, 0.08), transparent 100%);
+}
+
+.welcome-beat.is-intensity-2 .welcome-beat-beam {
+    background: linear-gradient(180deg, rgba(255, 248, 236, 0.15), transparent 100%);
+}
+
+.welcome-beat.is-intensity-3 .welcome-beat-beam {
+    background: linear-gradient(180deg, rgba(255, 248, 236, 0.24), transparent 100%);
+}
+
+.welcome-beat-node {
+    position: absolute;
+    z-index: 2;
+    inset-block-start: 23px;
+    inset-inline-start: 50%;
+    width: 10px;
+    height: 10px;
+    transform: translateX(-50%);
+    border: 1px solid rgba(255, 248, 236, 0.55);
+    border-radius: 50%;
+    background: var(--welcome-bg);
+    box-shadow: 0 0 14px rgba(255, 248, 236, 0.35);
+}
+
+.welcome-beat-node.is-lit {
+    border-color: var(--brand-cue);
+    background: var(--brand-cue);
+    box-shadow:
+        0 0 18px var(--brand-cue),
+        0 0 32px rgba(255, 248, 236, 0.32);
+}
+
+.welcome-beat-kicker {
+    position: relative;
+    z-index: 1;
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 12px;
+    color: rgba(255, 248, 236, 0.58);
+    font-family: var(--welcome-mono);
+    font-size: 0.72rem;
+    letter-spacing: 0.2em;
+}
+
+.welcome-beat-sep {
+    width: 14px;
+    height: 1px;
+    background: rgba(255, 248, 236, 0.28);
+}
+
+.welcome-beat h3 {
+    position: relative;
+    z-index: 1;
+    font-family: var(--welcome-display);
+    font-size: 1.24rem;
+    font-weight: 500;
+    color: var(--welcome-ivory);
+}
+
+.welcome-beat-desc {
+    position: relative;
+    z-index: 1;
+    margin-top: 10px;
+    color: var(--welcome-muted);
+    font-size: 0.88rem;
+    line-height: 1.7;
+}
+
+/* ==========================================================================
+   片尾谢幕 Footer
+   ========================================================================== */
+.welcome-footer {
+    position: relative;
+    overflow: hidden;
+    border-top: 1px solid var(--welcome-line);
+    padding-block: 30px;
+    background: #060505;
+}
+
+.welcome-footer-glow {
+    position: absolute;
+    inset-block-start: -40px;
+    inset-inline-start: 50%;
+    width: 480px;
+    height: 80px;
+    transform: translateX(-50%);
+    background: radial-gradient(ellipse at center, rgba(255, 248, 236, 0.14), transparent 70%);
+    pointer-events: none;
+}
+
+.welcome-footer-inner {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px 24px;
+    color: var(--welcome-subtle);
+    font-size: 0.82rem;
+}
+
+.welcome-footer-brand {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+}
+
+.welcome-footer-wordmark {
+    display: block;
+    width: auto;
+    height: 1.05rem;
+    opacity: 0.86;
+}
+
+.welcome-footer-sep {
+    width: 1px;
+    height: 12px;
+    background: rgba(255, 248, 236, 0.22);
+}
+
+.welcome-footer-copy {
+    color: var(--welcome-subtle);
+    font-family: var(--welcome-mono);
+    font-size: 0.75rem;
+    letter-spacing: 0.05em;
+}
+
+/* 失重慢呼吸悬浮（使用 GPU 合成 translate，避免布局重排；严格受 reduced-motion 控制） */
+@keyframes welcome-float-gentle {
+    0%,
+    100% {
+        translate: 0 0;
+    }
+    50% {
+        translate: 0 -7px;
+    }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .welcome-card-slot.is-left .welcome-card {
+        animation: welcome-float-gentle 8.5s ease-in-out infinite;
     }
 
-    .welcome-brand-wordmark {
-        height: 23px;
+    .welcome-card-slot.is-center .welcome-card {
+        animation: welcome-float-gentle 7.2s ease-in-out -2.4s infinite;
     }
 
-    .welcome-hero {
-        --welcome-film-width: 100%;
-        display: flex;
-        min-height: 0;
-        flex-direction: column;
-        align-items: stretch;
-        padding-top: var(--welcome-header-height);
+    .welcome-card-slot.is-right .welcome-card {
+        animation: welcome-float-gentle 9.2s ease-in-out -4.8s infinite;
+    }
+}
+
+/* ==========================================================================
+   响应式适配
+   ========================================================================== */
+@media (max-width: 1024px) {
+    .welcome-cards,
+    .welcome-orbital-grid,
+    .welcome-beats {
+        grid-template-columns: 1fr;
+        max-width: 540px;
+        margin-inline: auto;
     }
 
-    .welcome-page .welcome-home-film {
-        position: relative;
-        inset: auto;
-        order: -1;
-        height: auto;
-        aspect-ratio: 16 / 9;
+    .welcome-card-slot.is-left,
+    .welcome-card-slot.is-center,
+    .welcome-card-slot.is-right,
+    .welcome-orbital-slot.is-pos-1 {
+        transform: none;
     }
 
-    .welcome-page .welcome-home-film > video {
-        object-fit: contain;
-        object-position: center;
+    .welcome-card-slot:hover,
+    .welcome-orbital-slot:hover {
+        transform: translateY(-6px);
     }
 
-    .welcome-home-film::after {
+    .welcome-card {
+        aspect-ratio: 16 / 10;
+    }
+
+    .welcome-stage-rings,
+    .welcome-arc-line,
+    .welcome-horizon-line {
         display: none;
     }
 
-    .welcome-home-film .brand-film-toggle {
-        inset-block-end: var(--space-3, 12px);
+    .welcome-beat {
+        padding: 36px 12px 16px;
+        border-top: 1px solid var(--welcome-line);
+    }
+
+    .welcome-beat-node {
+        inset-block-start: -5px;
+    }
+}
+
+@media (max-width: 720px) {
+    .welcome-header nav a:not(.welcome-nav-login) {
+        display: none;
     }
 
     .welcome-hero-copy {
-        display: block;
-        padding-block: clamp(24px, 4.4vw, 36px) var(--space-8, 32px);
-    }
-
-    .welcome-hero h1 {
-        font-size: clamp(2.35rem, 6.6vw, 4.1rem);
-        white-space: normal;
-        text-wrap: balance;
+        padding-top: calc(var(--welcome-header-height) + 22vh);
     }
 
     .welcome-hero-actions {
-        margin-top: var(--space-4, 16px);
-        padding-top: 0;
-        border-top: 0;
+        width: 100%;
     }
 
-    .welcome-cards {
-        grid-template-columns: minmax(0, 1fr);
+    .welcome-page .welcome-action,
+    .welcome-action-secondary {
+        width: 100%;
     }
 
-    .welcome-cards > li:first-child {
-        grid-row: auto;
+    .welcome-home-film .brand-film-toggle {
+        inset-block-end: 16px;
+        inset-inline-end: 16px;
+        width: 38px;
+        height: 38px;
     }
+}
 
-    .welcome-cards > li:not(:first-child) .welcome-card {
-        grid-template-columns: minmax(0, 0.75fr) minmax(0, 1fr);
+@media (prefers-reduced-motion: reduce) {
+    .welcome-page *,
+    .welcome-page *::before,
+    .welcome-page *::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
     }
 }
