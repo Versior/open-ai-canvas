@@ -395,8 +395,8 @@ function OutputCard({
                     </Button>
                 ) : null}
                 {assetId && resourceId ? <Button size="small" type="text" icon={<ArrowDownToLine size={14} />} aria-label={`下载第 ${index + 1} 张`} onClick={() => onDownload({ image, index, assetId, resourceId })} /> : null}
-                <Popconfirm title="从本轮移除这张作品？" description="原图片仍保留在资产库与任务历史中。" okText="移除" cancelText="取消" okButtonProps={{ danger: true }} disabled={working || removing} onConfirm={onRemove}>
-                    <Button size="small" type="text" icon={<Trash2 size={14} />} aria-label={`从本轮移除第 ${index + 1} 张`} disabled={working || removing} loading={removing} />
+                <Popconfirm title="从本轮移除这张作品？" description="原图片仍保留在资产库与任务历史中。" okText="移除" cancelText="取消" okButtonProps={{ danger: true }} disabled={removing} onConfirm={onRemove}>
+                    <Button size="small" type="text" icon={<Trash2 size={14} />} aria-label={`从本轮移除第 ${index + 1} 张`} disabled={removing} loading={removing} />
                 </Popconfirm>
             </footer>
         </article>

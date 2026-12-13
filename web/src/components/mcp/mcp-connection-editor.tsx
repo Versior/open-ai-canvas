@@ -139,7 +139,7 @@ export function MCPConnectionEditor({
             onCancel={onClose}
             cancelButtonProps={{ disabled: busy }}
             closable={!busy}
-            maskClosable={!busy}
+            mask={{ closable: !busy }}
             keyboard={!busy}
         >
             <div className="mcp-connection-editor">

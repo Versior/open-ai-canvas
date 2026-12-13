@@ -76,7 +76,7 @@ export function MCPTemplateEditor({ template, onClose, onSaved }: { template?: M
             onCancel={onClose}
             cancelButtonProps={{ disabled: saving }}
             closable={!saving}
-            maskClosable={!saving}
+            mask={{ closable: !saving }}
         >
             <div className="space-y-4 pt-2">
                 {error ? (

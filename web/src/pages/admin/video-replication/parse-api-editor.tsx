@@ -111,7 +111,7 @@ export function ParseAPIEditor({ open, api, platforms, sampleLinks, onClose, onS
             width={920}
             className="admin-video-parse-editor"
             onCancel={close}
-            maskClosable={!saving}
+            mask={{ closable: !saving }}
             footer={[
                 <Button key="cancel" onClick={close} disabled={saving}>
                     取消

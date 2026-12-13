@@ -2528,7 +2528,14 @@ describe("真实电商页面生命周期", () => {
         const removed = { ...historical };
         await act(async () => {
             previous.querySelector<HTMLButtonElement>('[aria-label="从本轮移除第 1 张"]')!.click();
-            await new Promise((resolve) => setTimeout(resolve, 20));
+            await new Promise((resolve) => setTimeout(resolve, 100));
+        });
+        expect(rounds.get(saved.id)![0].version).toBe(1);
+        await act(async () => {
+            const confirmButton = [...document.querySelectorAll<HTMLButtonElement>(".ant-popconfirm-buttons button, .ant-popover button")].find((button) => button.textContent?.replace(/\s+/g, "") === "移除");
+            expect(confirmButton).toBeTruthy();
+            confirmButton!.click();
+            await new Promise((resolve) => setTimeout(resolve, 40));
         });
         const round = rounds.get(saved.id)![0];
         expect(round.version).toBe(2);

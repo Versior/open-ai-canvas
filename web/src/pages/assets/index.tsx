@@ -1178,7 +1178,7 @@ export default function AssetsPage() {
                 confirmLoading={imageUploading || assetSaving}
                 cancelButtonProps={{ disabled: imageUploading || assetSaving }}
                 closable={!(imageUploading || assetSaving)}
-                maskClosable={!(imageUploading || assetSaving)}
+                mask={{ closable: !(imageUploading || assetSaving) }}
                 destroyOnHidden
             >
                 <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
@@ -1436,7 +1436,7 @@ export default function AssetsPage() {
                 confirmLoading={deleting}
                 cancelButtonProps={{ disabled: deleting }}
                 closable={!deleting}
-                maskClosable={!deleting}
+                mask={{ closable: !deleting }}
                 okText={t("library.picker.deletePermanently")}
                 okButtonProps={{ danger: true }}
                 cancelText={t("common.cancel")}

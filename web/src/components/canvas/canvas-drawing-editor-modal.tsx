@@ -116,7 +116,20 @@ export function CanvasDrawingEditorModal({ open, projectId, node, onClose, onSav
     // Excalidraw 挂载时用屏幕上的绘图区尺寸定位笔迹，需要等弹窗缩放结束。
     const canMountEditor = loaded && (engine !== "excalidraw" || entered);
     return (
-        <AppModal flush open={open} afterOpenChange={setEntered} maskClosable={!saving} keyboard={!saving} onCancel={() => void handleClose()} footer={null} closable={false} destroyOnHidden width="100vw" centered className="canvas-drawing-editor-modal">
+        <AppModal
+            flush
+            open={open}
+            afterOpenChange={setEntered}
+            mask={{ closable: !saving }}
+            keyboard={!saving}
+            onCancel={() => void handleClose()}
+            footer={null}
+            closable={false}
+            destroyOnHidden
+            width="100vw"
+            centered
+            className="canvas-drawing-editor-modal"
+        >
             <div className="flex h-[min(92dvh,980px)] flex-col">
                 <div className="flex h-12 shrink-0 items-center justify-between border-b px-4" style={{ background: "var(--background)", borderColor: "var(--border)" }}>
                     <div className="flex min-w-0 items-center gap-2">

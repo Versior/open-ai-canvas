@@ -105,7 +105,7 @@ export function ArkCertifyModal({ asset, onClose }: { asset: ImageAsset | null; 
                 if (!working) onClose();
             }}
             closable={!working}
-            maskClosable={!working}
+            mask={{ closable: !working }}
             footer={
                 <div className="flex flex-wrap items-center justify-between gap-2">
                     <Button type="link" className="px-0" onClick={manage}>

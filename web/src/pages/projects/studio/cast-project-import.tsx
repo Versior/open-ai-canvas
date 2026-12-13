@@ -68,7 +68,7 @@ export function CastProjectImport({ projectId, currentCast, onClose, onImported 
             confirmLoading={importAssets.isPending}
             okButtonProps={{ disabled: !picked.length || source.isFetching || source.isError }}
             cancelButtonProps={{ disabled: importAssets.isPending }}
-            maskClosable={!importAssets.isPending}
+            mask={{ closable: !importAssets.isPending }}
             closable={!importAssets.isPending}
         >
             <div className="drama-cast-form">

@@ -51,7 +51,7 @@ export function CastCreateDialog({
             confirmLoading={create.isPending}
             okButtonProps={{ disabled: !name.trim() || !appearance.trim() }}
             cancelButtonProps={{ disabled: create.isPending }}
-            maskClosable={!create.isPending}
+            mask={{ closable: !create.isPending }}
             closable={!create.isPending}
         >
             <div className="drama-cast-form">

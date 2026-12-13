@@ -107,7 +107,7 @@ export function CanvasCharacterLibraryModal({
             okButtonProps={{ style: { display: "none" } }}
             cancelButtonProps={{ disabled: submitting }}
             cancelText={t("common.close")}
-            maskClosable={!submitting}
+            mask={{ closable: !submitting }}
             keyboard={!submitting}
             onCancel={() => !submittingRef.current && onClose()}
             destroyOnHidden

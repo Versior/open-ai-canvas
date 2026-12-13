@@ -296,7 +296,7 @@ export default function CanvasTransferDialogs() {
                 title="导入画布"
                 open={!!request}
                 closable={!cancelling}
-                maskClosable={!busy && !cancelling}
+                mask={{ closable: !busy && !cancelling }}
                 keyboard={!busy && !cancelling}
                 onCancel={() => void cancel()}
                 footer={

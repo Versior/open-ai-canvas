@@ -238,7 +238,7 @@ export function InteriorPresetsPanel({ type, onTypeChange }: { type: InteriorPre
                 onCancel={() => !coverUploading && setEditing(null)}
                 cancelButtonProps={{ disabled: coverUploading }}
                 closable={!coverUploading}
-                maskClosable={!coverUploading}
+                mask={{ closable: !coverUploading }}
                 keyboard={!coverUploading}
                 forceRender
                 destroyOnHidden={false}

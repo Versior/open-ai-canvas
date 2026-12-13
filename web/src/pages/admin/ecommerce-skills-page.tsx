@@ -233,7 +233,7 @@ export default function EcommerceSkillsPage() {
                     ],
                 }}
             />
-            <AppModal title="安装电商 Skills" open={installOpen} onCancel={() => !installing && setInstallOpen(false)} closable={!installing} maskClosable={!installing} footer={null}>
+            <AppModal title="安装电商 Skills" open={installOpen} onCancel={() => !installing && setInstallOpen(false)} closable={!installing} mask={{ closable: !installing }} footer={null}>
                 <Space orientation="vertical" size={16} style={{ width: "100%" }}>
                     <Alert
                         type="info"
