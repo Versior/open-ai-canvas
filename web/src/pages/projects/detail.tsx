@@ -284,15 +284,26 @@ export default function DramaStudioPage() {
         },
         onError: (error) => errorMessage(error, "删除失败"),
     });
-    const shownDeletions = useRef(new Map<string, string>());
+    const shownDeletions = useRef(new Map<string, { deadline: string; key: string }>());
+    const undoingShots = useRef(new Set<string>());
     useEffect(() => {
-        const shown = new Map<string, string>();
+        const active = shownDeletions.current;
+        return () => {
+            for (const { key } of active.values()) notification.destroy(key);
+            active.clear();
+        };
+    }, [projectId, episodeId, notification]);
+    useEffect(() => {
+        const active = shownDeletions.current;
+        const currentIds = new Set<string>();
         for (const shot of rawDetail?.shots || []) {
             const deadline = shot.deleteAfter;
             if (!deadline || Date.parse(deadline) <= Date.now()) continue;
-            shown.set(shot.id, deadline);
-            if (shownDeletions.current.get(shot.id) === deadline) continue;
+            currentIds.add(shot.id);
+            if (active.get(shot.id)?.deadline === deadline) continue;
             const key = `delete-shot-${shot.id}`;
+            active.set(shot.id, { deadline, key });
+            let undone = false;
             notification.open({
                 key,
                 title: `已移除镜头 ${shot.sourceNumber || shot.position + 1}`,
@@ -303,12 +314,17 @@ export default function DramaStudioPage() {
                     <Button
                         size="small"
                         onClick={async () => {
+                            if (undone || undoingShots.current.has(shot.id)) return;
+                            undoingShots.current.add(shot.id);
                             try {
                                 await undoDramaShotDeletion(projectId, shot.id);
+                                undone = true;
                                 notification.destroy(key);
                                 await invalidate(shot.episodeId);
                             } catch (error) {
                                 message.error(error instanceof Error ? error.message : "撤销失败");
+                            } finally {
+                                undoingShots.current.delete(shot.id);
                             }
                         }}
                     >
@@ -317,8 +333,13 @@ export default function DramaStudioPage() {
                 ),
             });
         }
-        shownDeletions.current = shown;
-    }, [rawDetail?.shots, projectId, notification, invalidate, message]);
+        for (const [id, entry] of active) {
+            if (!currentIds.has(id)) {
+                notification.destroy(entry.key);
+                active.delete(id);
+            }
+        }
+    }, [rawDetail?.shots, projectId, episodeId, notification, invalidate, message]);
     const deleteShot = (shot: DramaShot) => {
         if (!summary?.production.settings.confirmDelete) return removeShot.mutate(shot);
         modal.confirm({ title: `删除镜头 ${shot.sourceNumber || shot.position + 1}？`, okText: "删除", cancelText: "取消", okButtonProps: { danger: true }, onOk: () => removeShot.mutateAsync(shot) });

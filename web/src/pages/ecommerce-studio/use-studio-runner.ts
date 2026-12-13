@@ -183,7 +183,8 @@ function serializeSubmit<T>(run: () => Promise<T>): Promise<T> {
 }
 
 function pump() {
-    while (jobs.length && watching.size + submitting.size + uncertain.size < concurrency()) {
+    // uncertain 仅标记待核对的同一次 attemptId，不计入全局并发槽，避免断网后跨商品生图永久卡死。
+    while (jobs.length && watching.size + submitting.size < concurrency()) {
         const index = jobs.findIndex((job) => !job.ready || job.ready());
         if (index < 0) return;
         const [job] = jobs.splice(index, 1);

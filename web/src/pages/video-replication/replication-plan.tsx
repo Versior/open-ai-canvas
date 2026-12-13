@@ -1,4 +1,4 @@
-import { App, Button, Checkbox, Input, Select } from "antd";
+import { App, Button, Checkbox, Input, Popconfirm, Select } from "antd";
 import { ArrowRight, Check, Clapperboard, ExternalLink, ImagePlus, LoaderCircle, RotateCcw, Sparkles, Trash2, TriangleAlert, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
@@ -283,19 +283,31 @@ function ScriptSection({ bundle, analysis, plan, update, config, model, onModelC
                 <ul className="vr-plan-scripts">
                     {plan.scripts.map((script) => {
                         const active = script.id === plan.activeScriptId;
+                        const versionLabel = script.angle.trim() || "未命名版本";
                         return (
                             <li key={script.id} className="vr-plan-script" data-active={active || undefined}>
                                 <div className="vr-plan-script-head">
                                     <strong>{script.angle}</strong>
                                     {active ? <span className="vr-plan-pill">正在用</span> : null}
-                                    <button
-                                        type="button"
-                                        className="vr-plan-icon"
-                                        aria-label={`删除版本「${script.angle}」`}
-                                        onClick={() => update((current) => ({ ...current, scripts: current.scripts.filter((item) => item.id !== script.id), activeScriptId: current.activeScriptId === script.id ? "" : current.activeScriptId }))}
+                                    <Popconfirm
+                                        title={`删除版本「${versionLabel}」？`}
+                                        description={active ? "当前正在使用这个版本，删除后逐镜计划里已填入的台词会保留，但该改写版本无法恢复。" : "删除后该改写版本无法恢复。"}
+                                        okText="删除"
+                                        cancelText="取消"
+                                        okButtonProps={{ danger: true }}
+                                        placement="topRight"
+                                        onConfirm={() =>
+                                            update((current) => ({
+                                                ...current,
+                                                scripts: current.scripts.filter((item) => item.id !== script.id),
+                                                activeScriptId: current.activeScriptId === script.id ? "" : current.activeScriptId,
+                                            }))
+                                        }
                                     >
-                                        <Trash2 aria-hidden />
-                                    </button>
+                                        <button type="button" className="vr-plan-icon" aria-label={`删除版本「${versionLabel}」`}>
+                                            <Trash2 aria-hidden />
+                                        </button>
+                                    </Popconfirm>
                                 </div>
                                 {script.hook ? <p className="vr-plan-script-hook">{script.hook}</p> : null}
                                 {script.strategy ? (

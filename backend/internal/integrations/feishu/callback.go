@@ -29,13 +29,16 @@ var callbackNow = time.Now
 
 // Config contains the credentials required by a Feishu app. Secrets should be
 // loaded by the app layer from encrypted settings; this package never persists
-// or logs them.
+// or logs them. When RequireTimestamp is true and EncryptKey is empty, real
+// event callbacks (excluding url_verification) must carry a valid
+// X-Lark-Request-Timestamp header within the replay window.
 type Config struct {
 	AppID             string
 	AppSecret         string
 	VerificationToken string
 	EncryptKey        string
 	BaseURL           string
+	RequireTimestamp  bool
 }
 
 // IncomingFeedback is the normalized subset of a Feishu message used by the
@@ -69,6 +72,7 @@ func DeduplicationKey(feedback IncomingFeedback) string {
 }
 
 type callbackEnvelope struct {
+	Schema    string         `json:"schema"`
 	Challenge string         `json:"challenge"`
 	Encrypt   string         `json:"encrypt"`
 	Token     string         `json:"token"`
@@ -78,10 +82,11 @@ type callbackEnvelope struct {
 }
 
 type callbackHeader struct {
-	EventID   string `json:"event_id"`
-	EventType string `json:"event_type"`
-	TenantKey string `json:"tenant_key"`
-	Token     string `json:"token"`
+	EventID    string `json:"event_id"`
+	EventType  string `json:"event_type"`
+	CreateTime string `json:"create_time"`
+	TenantKey  string `json:"tenant_key"`
+	Token      string `json:"token"`
 }
 
 type callbackEvent struct {
@@ -118,12 +123,28 @@ func ParseCallback(body []byte, headers http.Header, cfg Config) (CallbackResult
 	if strings.TrimSpace(cfg.VerificationToken) == "" {
 		return CallbackResult{}, errors.New("飞书回调未配置 verification token")
 	}
-	if cfg.EncryptKey != "" {
-		if !verifySignature(body, headers, cfg.EncryptKey) {
+	now := callbackNow()
+	encryptKey := strings.TrimSpace(cfg.EncryptKey)
+	hasHeaderTimestamp := false
+	if encryptKey != "" {
+		if !verifySignature(body, headers, encryptKey, now) {
 			return CallbackResult{}, errors.New("飞书回调签名无效")
 		}
-	} else if rawTimestamp := strings.TrimSpace(headers.Get("X-Lark-Request-Timestamp")); rawTimestamp != "" {
-		if !verifyTimestampWindow(rawTimestamp, callbackNow()) {
+		hasHeaderTimestamp = true
+	} else {
+		tsValues := headers.Values("X-Lark-Request-Timestamp")
+		switch len(tsValues) {
+		case 0:
+			// 若请求带有飞书签名或随机串头却剥离了时间戳头，直接拒绝以防绕过抗重放窗。
+			if len(headers.Values("X-Lark-Signature")) > 0 || len(headers.Values("X-Lark-Request-Nonce")) > 0 {
+				return CallbackResult{}, errors.New("飞书回调缺少时间戳请求头")
+			}
+		case 1:
+			if !verifyTimestampWindow(tsValues[0], now) {
+				return CallbackResult{}, errors.New("飞书回调时间戳无效或已过期")
+			}
+			hasHeaderTimestamp = true
+		default:
 			return CallbackResult{}, errors.New("飞书回调时间戳无效或已过期")
 		}
 	}
@@ -148,6 +169,27 @@ func ParseCallback(body []byte, headers http.Header, cfg Config) (CallbackResult
 			return CallbackResult{}, errors.New("飞书回调 challenge 为空")
 		}
 		return CallbackResult{Challenge: envelope.Challenge}, nil
+	}
+
+	// 无 EncryptKey 时对真实事件回调进行抗重放时间窗加固：
+	// 1) 配置要求时间头时必须提供有效 X-Lark-Request-Timestamp；
+	// 2) 载荷携带 header.create_time 或 message.create_time 时强制校验其位于时间窗内；
+	// 3) 飞书 2.0 协议事件（声明 schema）若同时缺少时间头与载荷时间戳则拒绝。
+	if encryptKey == "" {
+		if cfg.RequireTimestamp && !hasHeaderTimestamp {
+			return CallbackResult{}, errors.New("飞书回调缺少时间戳请求头")
+		}
+		headerCreateTime := strings.TrimSpace(envelope.Header.CreateTime)
+		messageCreateTime := strings.TrimSpace(envelope.Event.Message.CreateTime)
+		if headerCreateTime != "" && !verifyEventTimestampWindow(headerCreateTime, now) {
+			return CallbackResult{}, errors.New("飞书回调事件时间戳无效或已过期")
+		}
+		if messageCreateTime != "" && !verifyEventTimestampWindow(messageCreateTime, now) {
+			return CallbackResult{}, errors.New("飞书回调事件时间戳无效或已过期")
+		}
+		if strings.TrimSpace(envelope.Schema) != "" && !hasHeaderTimestamp && headerCreateTime == "" && messageCreateTime == "" {
+			return CallbackResult{}, errors.New("飞书回调缺少事件时间戳")
+		}
 	}
 
 	message := envelope.Event.Message
@@ -182,14 +224,20 @@ func ParseCallback(body []byte, headers http.Header, cfg Config) (CallbackResult
 	}}, nil
 }
 
-func verifySignature(body []byte, headers http.Header, encryptKey string) bool {
-	timestamp := strings.TrimSpace(headers.Get("X-Lark-Request-Timestamp"))
-	nonce := strings.TrimSpace(headers.Get("X-Lark-Request-Nonce"))
-	provided := strings.TrimSpace(headers.Get("X-Lark-Signature"))
+func verifySignature(body []byte, headers http.Header, encryptKey string, now time.Time) bool {
+	tsValues := headers.Values("X-Lark-Request-Timestamp")
+	nonceValues := headers.Values("X-Lark-Request-Nonce")
+	sigValues := headers.Values("X-Lark-Signature")
+	if len(tsValues) != 1 || len(nonceValues) != 1 || len(sigValues) != 1 {
+		return false
+	}
+	timestamp := strings.TrimSpace(tsValues[0])
+	nonce := strings.TrimSpace(nonceValues[0])
+	provided := strings.TrimSpace(sigValues[0])
 	if timestamp == "" || nonce == "" || provided == "" {
 		return false
 	}
-	if !verifyTimestampWindow(timestamp, callbackNow()) {
+	if !verifyTimestampWindow(timestamp, now) {
 		return false
 	}
 	h := sha256.New()
@@ -207,6 +255,24 @@ func verifyTimestampWindow(raw string, now time.Time) bool {
 		return false
 	}
 	skew := now.Sub(time.Unix(unixSeconds, 0))
+	if skew < 0 {
+		skew = -skew
+	}
+	return skew <= maxCallbackSkew
+}
+
+func verifyEventTimestampWindow(raw string, now time.Time) bool {
+	value, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
+	if err != nil || value <= 0 {
+		return false
+	}
+	var eventTime time.Time
+	if value >= 1_000_000_000_000 {
+		eventTime = time.UnixMilli(value)
+	} else {
+		eventTime = time.Unix(value, 0)
+	}
+	skew := now.Sub(eventTime)
 	if skew < 0 {
 		skew = -skew
 	}

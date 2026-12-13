@@ -16,7 +16,7 @@ import { useGenerationBatchLimit } from "@/lib/generation-batch-limit";
 import { isGenerationCostUncertainError } from "@/lib/canvas/canvas-generation-batch";
 import { imageParameterRequest } from "@/lib/image-parameters";
 import { creationResultAssetIds, creationResultStorageKeysForMessage } from "@/lib/canvas/canvas-asset-handoff";
-import { getActiveUserScope } from "@/lib/user-scope";
+import { getActiveUserScope, isUserSessionInvalidated, subscribeUserSessionInvalidation } from "@/lib/user-scope";
 import { audioUploadTitleFromFileName } from "@/lib/audio-upload-title";
 import { continueCreationConversationOnCanvas } from "@/services/creation-canvas-conversation";
 import { useAuthEntry } from "@/hooks/use-auth-entry";
@@ -193,6 +193,12 @@ export default function CreatePage() {
     const { t } = useTranslation();
     const { message: toast, modal, notification } = App.useApp();
     const undoToastRef = useRef<UndoableToastHandle | null>(null);
+    const composerUndoEpochRef = useRef(0);
+    const invalidateComposerUndo = useCallback(() => {
+        composerUndoEpochRef.current += 1;
+        undoToastRef.current?.close();
+        undoToastRef.current = null;
+    }, []);
     const navigate = useNavigate();
     const location = useLocation();
     const [openingCanvas, setOpeningCanvas] = useState(false);
@@ -441,6 +447,7 @@ export default function CreatePage() {
         if (workspaceTeamId || !composerPreferencesInitialized || !location.state) return;
         const state = location.state as { mode?: CreationMode; ratio?: string; prompt?: string };
         if (state.mode !== "image" && state.mode !== "video") return;
+        invalidateComposerUndo();
         setMode(state.mode);
         rememberMode(state.mode);
         if (typeof state.ratio === "string" && state.ratio) {
@@ -450,7 +457,7 @@ export default function CreatePage() {
         }
         if (typeof state.prompt === "string") setPrompt(state.prompt);
         navigate(location.pathname, { replace: true, state: null });
-    }, [composerPreferencesInitialized, location.state, location.pathname, navigate, rememberMode, rememberImageSettings, rememberVideoSettings]);
+    }, [composerPreferencesInitialized, invalidateComposerUndo, location.state, location.pathname, navigate, rememberMode, rememberImageSettings, rememberVideoSettings]);
 
     useEffect(() => {
         if (!composerPreferencesHydrated || !composerPreferencesInitialized || mode !== "image") return;
@@ -488,9 +495,10 @@ export default function CreatePage() {
     useEffect(() => {
         const reconciled = mode === "video" && videoReferenceLimits ? reconcileCreationAttachmentLimits(attachments, mentionReferences, videoReferenceLimits) : reconcileCreationAttachmentLimit(attachments, mentionReferences, maxReferences);
         if (reconciled.attachments === attachments) return;
+        invalidateComposerUndo();
         setAttachments(reconciled.attachments);
         if (reconciled.removedReferences.length) setPrompt((current) => removeCreationReferenceTokens(current, reconciled.removedReferences));
-    }, [attachments, maxReferences, mentionReferences, mode, videoReferenceLimits]);
+    }, [attachments, invalidateComposerUndo, maxReferences, mentionReferences, mode, videoReferenceLimits]);
 
     useEffect(() => {
         if (!userSessionHydrated) return;
@@ -837,6 +845,7 @@ export default function CreatePage() {
 
     const selectMode = (next: CreationMode) => {
         if (workspaceTeamId && next !== "text") return;
+        if (next !== mode) invalidateComposerUndo();
         setMode(next);
         rememberMode(next);
         const nextModels = selectableModelsByCapability(config, next);
@@ -852,6 +861,7 @@ export default function CreatePage() {
     useEffect(() => {
         const handoffPrompt = inspirationHandoff?.inspirationPrompt;
         if (!handoffPrompt) return;
+        invalidateComposerUndo();
         if (inspirationHandoff?.inspirationMode) selectMode(inspirationHandoff.inspirationMode);
         setPrompt(handoffPrompt);
         navigate(".", { replace: true, state: null });
@@ -975,6 +985,7 @@ export default function CreatePage() {
                 if (asset?.kind !== "text" || asset.status === "archived") throw new Error("请选择当前空间中未归档的文本素材");
                 return asset.data.content;
             });
+            invalidateComposerUndo();
             setPrompt((current) => [current, ...passages].filter(Boolean).join("\n\n"));
             setLibraryOpen(false);
             return;
@@ -985,6 +996,7 @@ export default function CreatePage() {
         const cachedIds = new Set(useAssetStore.getState().assets.map((asset) => asset.id));
         const uncachedAssetIds = pickedItems.filter((item) => item.asset && selected.has(item.id) && !cachedIds.has(item.id)).map((item) => item.id);
         if (uncachedAssetIds.length) await loadAssetsForUse(uncachedAssetIds);
+        invalidateComposerUndo();
         setAttachments((current) => {
             const candidates = [...current.filter((item) => !next.some((candidate) => candidate.id === item.id)), ...next];
             const reconciled = mode === "video" && videoReferenceLimits ? reconcileCreationAttachmentLimits(candidates, [], videoReferenceLimits) : reconcileCreationAttachmentLimit(candidates, [], maxReferences);
@@ -1015,6 +1027,7 @@ export default function CreatePage() {
                     useAssetStore.getState().assets,
                 );
                 if (!active()) return;
+                invalidateComposerUndo();
                 const next = appendCreationReference(attachmentsRef.current, attachment, maxImages, maxAttachments);
                 attachmentsRef.current = next;
                 setAttachments(next);
@@ -1036,6 +1049,7 @@ export default function CreatePage() {
                     const { asset, attachment } = await uploadCreationAsset(file);
                     if (!active()) break;
                     if (asset) addAsset(asset);
+                    invalidateComposerUndo();
                     const next = appendCreationReference(attachmentsRef.current, attachment, maxImages, maxAttachments);
                     attachmentsRef.current = next;
                     setAttachments(next);
@@ -1051,23 +1065,42 @@ export default function CreatePage() {
         }
     };
 
+    const handlePromptChange = useCallback(
+        (value: string) => {
+            if (value !== promptRef.current) invalidateComposerUndo();
+            promptRef.current = value;
+            setPrompt(value);
+        },
+        [invalidateComposerUndo],
+    );
+
     const removeAttachment = (id: string) => {
+        invalidateComposerUndo();
         const reference = mentionReferences.find((item) => item.attachmentId === id);
         setAttachments((current) => removeCreationAttachment(current, id));
         if (reference) setPrompt((current) => removeCreationReferenceTokens(current, [reference]));
     };
 
     useEffect(() => {
+        const unsubscribe = subscribeUserSessionInvalidation(invalidateComposerUndo);
         return () => {
-            undoToastRef.current?.close();
-            undoToastRef.current = null;
+            unsubscribe();
+            invalidateComposerUndo();
         };
-    }, []);
+    }, [invalidateComposerUndo]);
+
+    useEffect(() => {
+        invalidateComposerUndo();
+    }, [activeConversationScope, activeId, invalidateComposerUndo, mode, userId]);
 
     const clearAttachments = () => {
         const previousAttachments = attachmentsRef.current;
         const previousPrompt = promptRef.current;
         if (!previousAttachments.length) return;
+
+        invalidateComposerUndo();
+        const capturedEpoch = composerUndoEpochRef.current;
+        const capturedScope = getActiveUserScope();
 
         const attachmentIds = new Set(previousAttachments.map((item) => item.id));
         const references = mentionReferences.filter((item) => item.attachmentId && attachmentIds.has(item.attachmentId));
@@ -1080,13 +1113,14 @@ export default function CreatePage() {
             setPrompt(nextPrompt);
         }
 
-        undoToastRef.current?.close();
         undoToastRef.current = showUndoableToast({
             notificationApi: notification,
             title: `已清空 ${previousAttachments.length} 个参考素材`,
             description: "5 秒内点击撤销可无损还原刚刚移除的素材与引用。",
             durationSeconds: 5,
             onUndo: () => {
+                if (capturedEpoch !== composerUndoEpochRef.current || getActiveUserScope() !== capturedScope || isUserSessionInvalidated()) return;
+                composerUndoEpochRef.current += 1;
                 attachmentsRef.current = previousAttachments;
                 promptRef.current = previousPrompt;
                 setAttachments(previousAttachments);
@@ -1103,6 +1137,10 @@ export default function CreatePage() {
         const previousDraftReferences = draftReferences;
         const hasSnapshot = Boolean(previousPrompt || previousAttachments.length || previousDraftReferences.length);
 
+        if (hasSnapshot) invalidateComposerUndo();
+        const capturedEpoch = composerUndoEpochRef.current;
+        const capturedScope = getActiveUserScope();
+
         promptRef.current = "";
         attachmentsRef.current = [];
         setPrompt("");
@@ -1117,13 +1155,14 @@ export default function CreatePage() {
         if (previousAttachments.length) summaryParts.push(`${previousAttachments.length} 个参考素材`);
         if (previousDraftReferences.length) summaryParts.push(`${previousDraftReferences.length} 项草稿引用`);
 
-        undoToastRef.current?.close();
         undoToastRef.current = showUndoableToast({
             notificationApi: notification,
             title: "已清空当前创作内容",
             description: summaryParts.length ? `已移除${summaryParts.join("、")}，5 秒内可撤销还原。` : "5 秒内可撤销还原。",
             durationSeconds: 5,
             onUndo: () => {
+                if (capturedEpoch !== composerUndoEpochRef.current || getActiveUserScope() !== capturedScope || isUserSessionInvalidated()) return;
+                composerUndoEpochRef.current += 1;
                 promptRef.current = previousPrompt;
                 attachmentsRef.current = previousAttachments;
                 setPrompt(previousPrompt);
@@ -1136,25 +1175,33 @@ export default function CreatePage() {
         });
     };
 
-    const reorderAttachments = useCallback((next: CreationAttachment[]) => {
-        attachmentsRef.current = next;
-        setAttachments(next);
-    }, []);
+    const reorderAttachments = useCallback(
+        (next: CreationAttachment[]) => {
+            invalidateComposerUndo();
+            attachmentsRef.current = next;
+            setAttachments(next);
+        },
+        [invalidateComposerUndo],
+    );
 
-    const replaceAttachmentReference = useCallback((targetAttachmentId: string, replacement: CreationAttachment) => {
-        const currentAttachments = attachmentsRef.current;
-        const target = currentAttachments.find((attachment) => attachment.id === targetAttachmentId);
-        if (!target) throw new Error(t("create.page.replaceTargetMissing"));
-        if (creationAttachmentKind(target) !== "image" || creationAttachmentKind(replacement) !== "image") throw new Error(t("create.page.replaceImageOnly"));
-        if (target.id === replacement.id) return false;
+    const replaceAttachmentReference = useCallback(
+        (targetAttachmentId: string, replacement: CreationAttachment) => {
+            const currentAttachments = attachmentsRef.current;
+            const target = currentAttachments.find((attachment) => attachment.id === targetAttachmentId);
+            if (!target) throw new Error(t("create.page.replaceTargetMissing"));
+            if (creationAttachmentKind(target) !== "image" || creationAttachmentKind(replacement) !== "image") throw new Error(t("create.page.replaceImageOnly"));
+            if (target.id === replacement.id) return false;
 
-        const result = replaceCreationAttachmentReference(promptRef.current, currentAttachments, targetAttachmentId, replacement);
-        promptRef.current = result.prompt;
-        attachmentsRef.current = result.attachments;
-        setPrompt(result.prompt);
-        setAttachments(result.attachments);
-        return true;
-    }, []);
+            invalidateComposerUndo();
+            const result = replaceCreationAttachmentReference(promptRef.current, currentAttachments, targetAttachmentId, replacement);
+            promptRef.current = result.prompt;
+            attachmentsRef.current = result.attachments;
+            setPrompt(result.prompt);
+            setAttachments(result.attachments);
+            return true;
+        },
+        [invalidateComposerUndo],
+    );
 
     const replaceReferenceFromTrack = useCallback(
         (targetAttachmentId: string, replacement: CreationAttachment) => {
@@ -1244,6 +1291,7 @@ export default function CreatePage() {
             releaseSubmitGate();
             return;
         }
+        invalidateComposerUndo();
         const settings = { ratio, seconds, quality, videoQuality, count };
         const references = selectedCreationReferences(text, mentionReferences);
         // 后端对图片和视频使用不同的参考字段；这里先拆分，避免媒体类型在写入任务时被误判。
@@ -1541,6 +1589,7 @@ export default function CreatePage() {
 
     const startNewConversation = () => {
         if (busy || openingCanvas || !conversationStorageReady) return activeId;
+        invalidateComposerUndo();
         const next = newConversation();
         followLatestMessageRef.current = true;
         setConversations((current) => [next, ...current]);
@@ -1598,6 +1647,7 @@ export default function CreatePage() {
 
     const selectConversation = (conversation: CreationConversation) => {
         if (busy || openingCanvas || !conversationStorageReady) return;
+        invalidateComposerUndo();
         followLatestMessageRef.current = true;
         setActiveId(conversation.id);
         setPrompt("");
@@ -1650,6 +1700,7 @@ export default function CreatePage() {
                     conversationsRef.current = next;
                     setConversations(next);
                     if (activeIdRef.current === conversation.id) {
+                        invalidateComposerUndo();
                         followLatestMessageRef.current = true;
                         activeIdRef.current = fallback.id;
                         setActiveId(fallback.id);
@@ -1677,6 +1728,7 @@ export default function CreatePage() {
     };
 
     const restoreMessageDraft = (item: CreationMessage) => {
+        invalidateComposerUndo();
         const nextMode = item.mode || "text";
         const nextSettings = item.settings;
         selectMode(nextMode);
@@ -1804,6 +1856,7 @@ export default function CreatePage() {
         !attachments.some((attachment) => creationAttachmentKind(attachment) === "image") &&
         activeConversation.messages.some((message) => message.mode === "image" && message.status === "done" && (message.resultStorageKeys?.length || message.resultUrls?.length));
     const startPrompt = (nextMode: CreationMode, nextPrompt: string) => {
+        invalidateComposerUndo();
         selectMode(nextMode);
         setPrompt(nextPrompt);
         threadScrollRef.current?.scrollTo({ top: 0, behavior: reducedMotion ? "auto" : "smooth" });
@@ -1818,7 +1871,7 @@ export default function CreatePage() {
     const composerProps = {
         mode,
         prompt,
-        setPrompt,
+        setPrompt: handlePromptChange,
         busy,
         generationActive,
         referenceReplacementBusy,
@@ -1930,7 +1983,7 @@ export default function CreatePage() {
                                         placeholder="写下提示词…"
                                         value={prompt}
                                         disabled={busy || referenceReplacementBusy}
-                                        onChange={(event) => setPrompt(event.target.value)}
+                                        onChange={(event) => handlePromptChange(event.target.value)}
                                         onKeyDown={(event) => {
                                             // 浮条看不到模型和报价，回车只带回完整创作区，不直接提交生成。
                                             if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
@@ -2043,7 +2096,7 @@ export default function CreatePage() {
                                                 onContinueCanvas={(ids) => void continueOnCanvas(ids)}
                                                 openingCanvas={openingCanvas}
                                                 onEditUserMessage={(text) => {
-                                                    setPrompt(text);
+                                                    handlePromptChange(text);
                                                     window.requestAnimationFrame(() => composerFocusRef.current?.focus());
                                                 }}
                                             />

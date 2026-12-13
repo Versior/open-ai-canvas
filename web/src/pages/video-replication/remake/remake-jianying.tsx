@@ -1,5 +1,5 @@
 import { App, Input } from "antd";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AppModal } from "@/components/ui/product/app-modal/app-modal";
 import type { RemakeJob } from "@/lib/remake/job";
 import { remakeRenderSize, remakeTimeline } from "@/lib/remake/timeline";
@@ -12,9 +12,16 @@ import { defaultJianyingDraftRoot, exportTimelineJianyingDraft, jianyingDraftRoo
 export function RemakeJianyingModal({ job, onClose }: { job: RemakeJob; onClose: () => void }) {
     const { message } = App.useApp();
     const [root, setRoot] = useState(() => savedJianyingDraftRoot() || defaultJianyingDraftRoot());
+    const [exporting, setExporting] = useState(false);
+    const controllerRef = useRef<AbortController | null>(null);
+    useEffect(() => () => controllerRef.current?.abort(), []);
     const problem = jianyingDraftRootProblem(root);
-    const submit = () => {
-        if (problem) return;
+    const handleClose = () => {
+        controllerRef.current?.abort();
+        onClose();
+    };
+    const submit = async () => {
+        if (problem || exporting) return;
         let timeline;
         try {
             const size = job.render?.width && job.render.height ? { width: job.render.width, height: job.render.height } : remakeRenderSize(job);
@@ -24,16 +31,28 @@ export function RemakeJianyingModal({ job, onClose }: { job: RemakeJob; onClose:
             return;
         }
         saveJianyingDraftRoot(root);
-        exportTimelineJianyingDraft(timeline, { draftRoot: root, name: job.title }, (text) => message.error(text));
-        message.info("正在生成剪映草稿，浏览器会开始下载");
-        onClose();
+        const controller = new AbortController();
+        controllerRef.current = controller;
+        setExporting(true);
+        try {
+            await exportTimelineJianyingDraft(timeline, { draftRoot: root, name: job.title, signal: controller.signal });
+            if (controller.signal.aborted) return;
+            message.success("剪映草稿已开始下载");
+            onClose();
+        } catch (error) {
+            if (controller.signal.aborted) return;
+            message.error(error instanceof Error ? error.message : "导出剪映草稿失败，请重试");
+        } finally {
+            if (controllerRef.current === controller) controllerRef.current = null;
+            setExporting(false);
+        }
     };
     return (
-        <AppModal open onCancel={onClose} width={600} centered title="导出剪映草稿" okText="导出草稿" cancelText="取消" onOk={submit} okButtonProps={{ disabled: Boolean(problem) }}>
+        <AppModal open onCancel={handleClose} width={600} centered title="导出剪映草稿" okText={exporting ? "正在导出…" : "导出草稿"} cancelText="取消" onOk={() => void submit()} confirmLoading={exporting} okButtonProps={{ disabled: Boolean(problem) }}>
             <div className="rw-jianying">
                 <label className="rw-jianying-field">
                     <span>剪映草稿目录</span>
-                    <Input value={root} onChange={(event) => setRoot(event.target.value)} status={problem ? "warning" : undefined} spellCheck={false} aria-label="剪映草稿目录" />
+                    <Input value={root} disabled={exporting} onChange={(event) => setRoot(event.target.value)} status={problem ? "warning" : undefined} spellCheck={false} aria-label="剪映草稿目录" />
                     <small data-problem={problem ? true : undefined}>{problem || "在剪映专业版「全局设置 → 草稿位置」查看。素材路径按这个目录写入草稿，只保存在本机浏览器。"}</small>
                 </label>
                 <ol>

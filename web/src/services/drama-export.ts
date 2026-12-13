@@ -1,12 +1,66 @@
 import { createClientUUID } from "@/lib/client-id";
-import { scopedLocalStorage } from "@/lib/user-scope";
+import { assertCurrentUserSession, captureUserSession, scopedLocalStorage } from "@/lib/user-scope";
 import { apiBaseURL } from "@/services/api/request";
 import type { JianyingDraftOptions } from "@/services/api/drama-export";
 
-// 短剧导出由后端校验后流式返回 ZIP。用隐藏表单提交到 iframe：大文件交给浏览器下载管理器，
-// 不在页面内存里拼包；校验失败时 iframe 收到 JSON 信封，读出 msg 交给调用方提示。
+// 短剧整集与资产包由后端校验后流式返回大体积 ZIP，用隐藏表单提交到 iframe 交给浏览器下载管理器；
+// 复刻时间线草稿体积可控，使用 fetch 明确校验 HTTP 状态与错误信封再以 Blob 触发下载。
 
 const JIANYING_ROOT_KEY = "yingce.drama.jianyingDraftRoot";
+const ARCHIVE_FRAME_TTL_MS = 2 * 60_000;
+
+function archiveEndpoint(path: string) {
+    return `${String(apiBaseURL).replace(/\/+$/, "")}${path}`;
+}
+
+function archiveFileName(disposition: string | null, fallback: string) {
+    if (disposition) {
+        const extended = /filename\*\s*=\s*(?:UTF-8|utf-8)''([^;]+)/i.exec(disposition);
+        if (extended?.[1]) {
+            try {
+                const decoded = decodeURIComponent(extended[1].trim());
+                if (decoded) return decoded;
+            } catch {
+                // 回退到普通 filename 参数或默认文件名
+            }
+        }
+        const quoted = /filename\s*=\s*"([^"]+)"/i.exec(disposition);
+        if (quoted?.[1]?.trim()) return quoted[1].trim();
+        const plain = /filename\s*=\s*([^;\s]+)/i.exec(disposition);
+        if (plain?.[1]?.trim()) return plain[1].trim();
+    }
+    const base = fallback.trim().replace(/[\\/:*?"<>|]+/g, "_") || "STAGE复刻草稿";
+    return base.endsWith(".zip") ? base : `${base}.zip`;
+}
+
+async function readArchiveError(response: Response): Promise<string> {
+    const raw = (await response.text().catch(() => "")).trim();
+    if (raw) {
+        try {
+            const payload = JSON.parse(raw) as { code?: unknown; msg?: unknown; error?: unknown; message?: unknown };
+            const text = [payload.msg, payload.error, payload.message].find((value): value is string => typeof value === "string" && value.trim().length > 0);
+            if (text) return text.trim();
+        } catch {
+            // 非 JSON 错误体走状态码兜底
+        }
+    }
+    return response.ok ? "没有收到 ZIP 附件，请重新检查后重试" : `导出失败（HTTP ${response.status}），请重试`;
+}
+
+function triggerBlobDownload(blob: Blob, fileName: string) {
+    const objectUrl = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = objectUrl;
+    link.download = fileName;
+    link.hidden = true;
+    document.body.append(link);
+    try {
+        link.click();
+    } finally {
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    }
+}
 
 function submitArchiveForm(path: string, fields: Array<[string, string]>, onError: (message: string) => void) {
     const frame = document.createElement("iframe");
@@ -20,6 +74,25 @@ function submitArchiveForm(path: string, fields: Array<[string, string]>, onErro
         responseFrame.name = `drama-export-response-${createClientUUID()}`;
         responseFrame.hidden = true;
     }
+    const timerWindow = frame.ownerDocument.defaultView ?? window;
+    let cleanupTimer: number | undefined;
+    const cleanupFrames = () => {
+        if (cleanupTimer !== undefined) {
+            timerWindow.clearTimeout(cleanupTimer);
+            cleanupTimer = undefined;
+        }
+        responseFrame.onload = null;
+        responseFrame.onerror = null;
+        frame.remove();
+        if (responseFrame !== frame) responseFrame.remove();
+    };
+    document.body.append(frame);
+    if (responseFrame !== frame) document.body.append(responseFrame);
+    // 挂入 DOM 之后再监听 load/error，避开空白 iframe 初始化触发的空载事件。
+    responseFrame.onerror = () => {
+        onError("导出请求失败，请检查网络或浏览器下载列表后重试");
+        cleanupFrames();
+    };
     responseFrame.onload = () => {
         try {
             const raw = responseFrame.contentDocument?.body?.textContent;
@@ -29,17 +102,16 @@ function submitArchiveForm(path: string, fields: Array<[string, string]>, onErro
                 failure = JSON.parse(raw);
             } catch {
                 onError("下载收到无法识别的响应，请检查浏览器下载列表后重试");
-                responseFrame.remove();
+                cleanupFrames();
                 return;
             }
             onError(failure.code ? failure.msg || "导出失败，请重试" : "没有收到 ZIP 附件，请重新检查后重试");
-            responseFrame.remove();
+            cleanupFrames();
         } catch {
-            // 跨域附件响应无法从 iframe 读取；页面不能因此断言下载完成或失败。
+            onError("导出响应无法读取，请检查浏览器下载列表后重试");
+            cleanupFrames();
         }
     };
-    document.body.append(frame);
-    if (responseFrame !== frame) document.body.append(responseFrame);
     const downloadDocument = originPreserving ? frame.contentDocument : null;
     if (downloadDocument) {
         const referrer = downloadDocument.createElement("meta");
@@ -49,7 +121,7 @@ function submitArchiveForm(path: string, fields: Array<[string, string]>, onErro
     }
     const form = (downloadDocument || document).createElement("form");
     form.method = "post";
-    const action = `${String(apiBaseURL).replace(/\/+$/, "")}${path}`;
+    const action = archiveEndpoint(path);
     form.action = action;
     form.setAttribute("action", action);
     if (originPreserving && !form.action) Object.defineProperty(form, "action", { configurable: true, value: new URL(action, document.baseURI).href });
@@ -67,13 +139,13 @@ function submitArchiveForm(path: string, fields: Array<[string, string]>, onErro
     try {
         form.submit();
     } catch (error) {
-        frame.remove();
-        if (responseFrame !== frame) responseFrame.remove();
+        cleanupFrames();
         throw error;
     } finally {
         form.remove();
     }
-    // 关闭弹窗只停止回调，不能移除仍在传输附件的 iframe。
+    cleanupTimer = timerWindow.setTimeout(cleanupFrames, ARCHIVE_FRAME_TTL_MS);
+    // 关闭弹窗只停止回调，不能同步移除仍在传输附件的 iframe；由超时兜底回收 DOM。
     return {
         stopObserving: () => {
             responseFrame.onload = null;
@@ -97,16 +169,47 @@ export function exportDramaJianyingDraft(projectId: string, episodeId: string, o
 }
 
 /** 把一份时间线快照（与时间线渲染同结构）导出成剪映草稿；复刻工作台用。 */
-export function exportTimelineJianyingDraft(timeline: object, options: { draftRoot: string; name: string }, onError: (message: string) => void) {
-    submitArchiveForm(
-        "/timeline/jianying-draft",
-        [
-            ["draftRoot", options.draftRoot.trim()],
-            ["name", options.name.trim()],
-            ["timeline", JSON.stringify(timeline)],
-        ],
-        onError,
-    );
+export async function exportTimelineJianyingDraft(timeline: object, options: { draftRoot: string; name: string; signal?: AbortSignal }, onError?: (message: string) => void): Promise<void> {
+    const session = captureUserSession();
+    const controller = new AbortController();
+    const abortRequest = () => controller.abort();
+    if (session.signal.aborted || options.signal?.aborted) {
+        controller.abort();
+    } else {
+        session.signal.addEventListener("abort", abortRequest, { once: true });
+        options.signal?.addEventListener("abort", abortRequest, { once: true });
+    }
+    const body = new URLSearchParams([
+        ["draftRoot", options.draftRoot.trim()],
+        ["name", options.name.trim()],
+        ["timeline", JSON.stringify(timeline)],
+    ]);
+    try {
+        const response = await fetch(archiveEndpoint("/timeline/jianying-draft"), {
+            method: "POST",
+            credentials: "include",
+            headers: { "X-Canvas-Expected-User": session.userId },
+            body,
+            signal: controller.signal,
+        });
+        assertCurrentUserSession(session);
+        const contentType = (response.headers.get("content-type") || "").toLowerCase();
+        if (!response.ok || contentType.includes("application/json")) {
+            throw new Error(await readArchiveError(response));
+        }
+        const blob = await response.blob();
+        assertCurrentUserSession(session);
+        if (!blob.size) throw new Error("没有收到 ZIP 附件，请重新检查后重试");
+        triggerBlobDownload(blob, archiveFileName(response.headers.get("content-disposition"), options.name));
+    } catch (error) {
+        if (options.signal?.aborted) throw error;
+        const message = error instanceof Error && error.message ? error.message : "导出失败，请重试";
+        onError?.(message);
+        throw error instanceof Error ? error : new Error(message);
+    } finally {
+        session.signal.removeEventListener("abort", abortRequest);
+        options.signal?.removeEventListener("abort", abortRequest);
+    }
 }
 
 export function exportDramaAssetPackage(projectId: string, options: { episodeIds: string[]; media: boolean; prompts: boolean }, onError: (message: string) => void) {

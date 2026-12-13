@@ -22,9 +22,19 @@ import (
 )
 
 const (
-	protocolPluginMaxBytes  = protocol.PluginManifestMaxBytes
-	paymentRuntimeReadyFile = ".ready"
+	protocolPluginMaxBytes     = protocol.PluginManifestMaxBytes
+	paymentRuntimeReadyFile    = ".ready"
+	allowUploadedPaymentRPCEnv = "CANVAS_ALLOW_UPLOADED_PAYMENT_RPC"
 )
+
+func allowUploadedPaymentRPC() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(allowUploadedPaymentRPCEnv))) {
+	case "1", "true", "yes":
+		return true
+	default:
+		return false
+	}
+}
 
 // PluginView is the backend representation consumed by the single frontend
 // plugin center. Protocol-specific runtime data is nested under Protocol so
@@ -495,6 +505,13 @@ func (c *pluginRuntime) reload() error {
 				plugins[id] = record
 				continue
 			}
+			if backend == "rpc" && !allowUploadedPaymentRPC() {
+				record.Metadata.Enabled = false
+				record.Status = "invalid"
+				record.Error = "出于安全策略，已禁止上传的原生 RPC 支付插件运行"
+				plugins[id] = record
+				continue
+			}
 			if backend != "rpc" && backend != "wasm" {
 				record.Metadata.Enabled = false
 				record.Status = "invalid"
@@ -560,6 +577,21 @@ func (c *pluginRuntime) reload() error {
 		return registryErr
 	}
 	dynamicPayments := make([]payment.Provider, 0)
+	builtInPaymentProviderIDs := make(map[string]struct{})
+	for _, record := range plugins {
+		if !isBuiltInPluginSource(record.Source) {
+			continue
+		}
+		var manifest protocol.Manifest
+		if err := json.Unmarshal(record.Raw, &manifest); err != nil {
+			continue
+		}
+		for _, contribution := range manifest.Contributes.PaymentProviders {
+			if providerID := strings.TrimSpace(contribution.ID); providerID != "" {
+				builtInPaymentProviderIDs[providerID] = struct{}{}
+			}
+		}
+	}
 	for id, record := range plugins {
 		if (record.Source != PluginOriginUploaded && record.Source != PluginOriginOfficial && record.Source != PluginOriginSystem) || !record.Metadata.Enabled || record.Status != "enabled" {
 			continue
@@ -567,6 +599,29 @@ func (c *pluginRuntime) reload() error {
 		var manifest protocol.Manifest
 		if err := json.Unmarshal(record.Raw, &manifest); err != nil || len(manifest.Contributes.PaymentProviders) == 0 {
 			continue
+		}
+		if record.Source == PluginOriginUploaded && !allowUploadedPaymentRPC() {
+			record.Metadata.Enabled = false
+			record.Status = "invalid"
+			record.Error = "出于安全策略，已禁止上传的原生 RPC 支付插件运行"
+			plugins[id] = record
+			continue
+		}
+		if record.Source == PluginOriginUploaded {
+			conflictBuiltIn := false
+			for _, contribution := range manifest.Contributes.PaymentProviders {
+				if _, reserved := builtInPaymentProviderIDs[strings.TrimSpace(contribution.ID)]; reserved {
+					conflictBuiltIn = true
+					break
+				}
+			}
+			if conflictBuiltIn {
+				record.Metadata.Enabled = false
+				record.Status = "invalid"
+				record.Error = "上传支付插件不能覆盖内置支付渠道"
+				plugins[id] = record
+				continue
+			}
 		}
 		if strings.TrimSpace(manifest.Runtime.Backend) != "rpc" {
 			record.Status = "invalid"
@@ -878,8 +933,12 @@ func (c *pluginRuntime) installLocked(data []byte, fileName string, checks ...fu
 		return pluginInstallResult{}, WrapAppError(CodeInvalidArgument, "插件包校验失败，请检查根目录的 manifest.json 和所需文件。若使用 videoReferences，请确认当前影策后端支持该参考图布局。", err)
 	}
 	manifest := pkg.Manifest
-	if strings.HasPrefix(strings.TrimSpace(manifest.Runtime.Backend), "host:") {
+	backend := strings.TrimSpace(manifest.Runtime.Backend)
+	if strings.HasPrefix(backend, "host:") {
 		return pluginInstallResult{}, BadAuthRequest("上传插件不能使用宿主内置执行器")
+	}
+	if backend == "rpc" && !allowUploadedPaymentRPC() {
+		return pluginInstallResult{}, BadAuthRequest("出于安全策略，默认禁止通过上传安装原生 RPC 支付插件")
 	}
 	if len(manifest.Contributes.PaymentProviders) == 0 {
 		if _, err := protocol.LoadInstalledProviders(pkg.ManifestRaw, nil); err != nil {
@@ -888,7 +947,37 @@ func (c *pluginRuntime) installLocked(data []byte, fileName string, checks ...fu
 	}
 	c.mu.RLock()
 	existing, exists := c.plugins[manifest.Metadata.ID]
+	builtInPaymentConflict := false
+	if len(manifest.Contributes.PaymentProviders) > 0 {
+		requestedProviders := make(map[string]struct{}, len(manifest.Contributes.PaymentProviders))
+		for _, contribution := range manifest.Contributes.PaymentProviders {
+			if providerID := strings.TrimSpace(contribution.ID); providerID != "" {
+				requestedProviders[providerID] = struct{}{}
+			}
+		}
+		for _, record := range c.plugins {
+			if !isBuiltInPluginSource(record.Source) {
+				continue
+			}
+			var existingManifest protocol.Manifest
+			if err := json.Unmarshal(record.Raw, &existingManifest); err != nil {
+				continue
+			}
+			for _, contribution := range existingManifest.Contributes.PaymentProviders {
+				if _, matched := requestedProviders[strings.TrimSpace(contribution.ID)]; matched {
+					builtInPaymentConflict = true
+					break
+				}
+			}
+			if builtInPaymentConflict {
+				break
+			}
+		}
+	}
 	c.mu.RUnlock()
+	if builtInPaymentConflict {
+		return pluginInstallResult{}, NewAppError(CodeConflict, "内置支付插件不能通过上传覆盖，请随影策版本更新。")
+	}
 	hash := pluginHash(data)
 	if exists && len(manifest.Contributes.Providers) != 0 && existing.Metadata.Version == manifest.Metadata.Version {
 		if existing.PackageSHA256 != hash {
@@ -980,15 +1069,6 @@ func checkBuiltInPluginReplacement(source string, previousRaw []byte, next proto
 	if !isBuiltInPluginSource(source) {
 		return nil
 	}
-	if isPaymentPluginManifest(next) {
-		var previous protocol.Manifest
-		if err := json.Unmarshal(previousRaw, &previous); err != nil {
-			return err
-		}
-		if len(previous.Contributes.PaymentProviders) > 0 {
-			return nil
-		}
-	}
 	return NewAppError(CodeConflict, "内置插件不能通过上传覆盖，请随影策版本更新。")
 }
 
@@ -1004,6 +1084,9 @@ func (c *pluginRuntime) setEnabled(id string, enabled bool) (PluginView, error) 
 	var manifest protocol.Manifest
 	if err := json.Unmarshal(record.Raw, &manifest); err != nil {
 		return PluginView{}, err
+	}
+	if enabled && record.Source == PluginOriginUploaded && strings.TrimSpace(manifest.Runtime.Backend) == "rpc" && !allowUploadedPaymentRPC() {
+		return PluginView{}, BadAuthRequest("出于安全策略，默认禁止启用上传的原生 RPC 支付插件")
 	}
 	manifest.Metadata.Enabled = enabled
 	data, err := json.Marshal(manifest)

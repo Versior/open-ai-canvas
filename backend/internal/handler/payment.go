@@ -14,7 +14,11 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-const paymentNotificationMaxBytes = 1 << 20
+const (
+	paymentNotificationMaxBytes         = 1 << 20
+	paymentNotificationIPRateLimit      = 120
+	paymentNotificationChannelRateLimit = 300
+)
 
 var paymentOrderIDPattern = regexp.MustCompile(`^[a-f0-9]{32}$`)
 
@@ -163,6 +167,14 @@ func RegisterPaymentRoutes(r *gin.RouterGroup, svc *service.Service) {
 	// layer. Authenticity is established by the pinned provider config and raw
 	// request signature before any durable event is accepted.
 	notifyHandler := func(c *gin.Context) {
+		providerID := strings.TrimSpace(c.Param("providerId"))
+		configID := strings.TrimSpace(c.Param("configId"))
+		if !enforceRateLimit(c, "payment-notify-ip:"+c.ClientIP(), paymentNotificationIPRateLimit, time.Minute) {
+			return
+		}
+		if !enforceRateLimit(c, "payment-notify-channel:"+providerID+":"+configID, paymentNotificationChannelRateLimit, time.Minute) {
+			return
+		}
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, paymentNotificationMaxBytes)
 		rawBody, err := io.ReadAll(c.Request.Body)
 		if err != nil {

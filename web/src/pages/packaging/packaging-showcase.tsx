@@ -211,7 +211,7 @@ export function PackagingShowcaseModal({ open, catalog, onClose, onApply }: { op
     };
 
     return (
-        <AppModal open={open} onCancel={onClose} footer={null} width={920} centered title="精选包装案例 · 一键套用实时 3D 方案">
+        <AppModal open={open} onCancel={onClose} footer={null} width={920} centered styles={{ body: { maxHeight: "calc(100dvh - 128px)", overflowY: "auto" } }} title="精选包装案例 · 一键套用实时 3D 方案">
             <div className="pkg-showcase">
                 <div className="pkg-showcase-banner">
                     <img src="/images/create-showcase/stage-packaging-box.webp" alt="包装商业效果图示例" />

@@ -25,6 +25,11 @@ type localRateEntry struct {
 	started   time.Time
 	expiresAt time.Time
 	count     int
+	limit     int
+}
+
+func (e localRateEntry) throttled() bool {
+	return e.limit > 0 && e.count >= e.limit
 }
 
 func (e localRateEntry) expired(now time.Time, fallbackWindow time.Duration) bool {
@@ -82,6 +87,7 @@ type Coordinator struct {
 	localRate          map[string]localRateEntry
 	localRateLastSweep time.Time
 	localRateNextSweep int
+	localRateFullUntil time.Time
 	localSlots         map[string]map[string]time.Time
 }
 
@@ -154,38 +160,76 @@ func (c *Coordinator) Allow(ctx context.Context, key string, limit int, window t
 		c.localRate = map[string]localRateEntry{}
 	}
 	now := time.Now()
-	if c.shouldSweepLocalRateLocked(now, window) {
-		c.sweepExpiredLocalRateLocked(now, window)
-	}
 	entry, exists := c.localRate[key]
-	if !exists || entry.expired(now, window) {
-		if !exists && len(c.localRate) >= localRateHardLimit {
-			c.sweepExpiredLocalRateLocked(now, window)
-			for len(c.localRate) >= localRateHardLimit {
-				c.evictOldestLocalRateLocked()
+	if exists && !entry.expired(now, window) {
+		if entry.count >= limit {
+			if limit > 0 && entry.limit != limit {
+				entry.limit = limit
+				c.localRate[key] = entry
 			}
-		}
-		if limit <= 0 {
-			delete(c.localRate, key)
 			return false, nil
 		}
-		if c.localRateLastSweep.IsZero() {
-			c.localRateLastSweep = now
+		wasThrottled := entry.throttled()
+		entry.count++
+		entry.limit = limit
+		c.localRate[key] = entry
+		if wasThrottled && !entry.throttled() {
+			c.localRateFullUntil = time.Time{}
 		}
-		c.localRate[key] = localRateEntry{started: now, expiresAt: now.Add(window), count: 1}
+		if c.shouldSweepLocalRateLocked(now, window) {
+			c.sweepLocalRateLocked(now, window, false)
+		}
 		return true, nil
 	}
-	if entry.count >= limit {
+
+	if limit <= 0 {
+		if exists {
+			delete(c.localRate, key)
+			c.localRateFullUntil = time.Time{}
+		}
 		return false, nil
 	}
-	entry.count++
-	c.localRate[key] = entry
+
+	if !exists && len(c.localRate) >= localRateHardLimit {
+		// 全表均为未过期黑名单键且尚未到达最早过期时刻时，直接 O(1) fail-closed，避免锁内空扫。
+		if !c.localRateFullUntil.IsZero() && now.Before(c.localRateFullUntil) {
+			return false, nil
+		}
+		// 单遍完成过期清扫与未超限候选筛选：绝不驱逐已触发限流的黑名单键，也不做双全表扫描。
+		oldestKey, hasCandidate := c.sweepLocalRateLocked(now, window, true)
+		if len(c.localRate) >= localRateHardLimit {
+			if !hasCandidate {
+				return false, nil
+			}
+			delete(c.localRate, oldestKey)
+			if len(c.localRate) >= localRateHardLimit {
+				return false, nil
+			}
+		}
+	} else if c.shouldSweepLocalRateLocked(now, window) {
+		c.sweepLocalRateLocked(now, window, false)
+	}
+
+	if c.localRateLastSweep.IsZero() {
+		c.localRateLastSweep = now
+	}
+	nextEntry := localRateEntry{started: now, expiresAt: now.Add(window), count: 1, limit: limit}
+	c.localRate[key] = nextEntry
+	if !nextEntry.throttled() {
+		c.localRateFullUntil = time.Time{}
+	}
 	return true, nil
 }
 
 func (c *Coordinator) shouldSweepLocalRateLocked(now time.Time, window time.Duration) bool {
 	if len(c.localRate) == 0 {
 		return false
+	}
+	if len(c.localRate) >= localRateHardLimit {
+		if !c.localRateFullUntil.IsZero() && now.Before(c.localRateFullUntil) {
+			return false
+		}
+		return window > 0 && (c.localRateLastSweep.IsZero() || now.Sub(c.localRateLastSweep) >= window)
 	}
 	nextSweep := c.localRateNextSweep
 	if nextSweep < localRateCleanupThreshold {
@@ -197,13 +241,41 @@ func (c *Coordinator) shouldSweepLocalRateLocked(now time.Time, window time.Dura
 	return window > 0 && !c.localRateLastSweep.IsZero() && now.Sub(c.localRateLastSweep) >= window
 }
 
-func (c *Coordinator) sweepExpiredLocalRateLocked(now time.Time, fallbackWindow time.Duration) {
+// sweepLocalRateLocked 在单遍遍历中回收过期条目；当 findEvictable 为 true 时，
+// 顺带挑选最老的未超限条目作为满载淘汰候选（严格跳过已触发限流的黑名单键）。
+func (c *Coordinator) sweepLocalRateLocked(now time.Time, fallbackWindow time.Duration, findEvictable bool) (string, bool) {
+	var oldestKey string
+	var oldestEntry localRateEntry
+	hasCandidate := false
+	var earliestExpire time.Time
+
 	for k, entry := range c.localRate {
 		if entry.expired(now, fallbackWindow) {
 			delete(c.localRate, k)
+			continue
+		}
+		if findEvictable {
+			exp := entry.expiresAt
+			if exp.IsZero() && fallbackWindow > 0 {
+				exp = entry.started.Add(fallbackWindow)
+			}
+			if !exp.IsZero() && (earliestExpire.IsZero() || exp.Before(earliestExpire)) {
+				earliestExpire = exp
+			}
+			if !entry.throttled() && (!hasCandidate || localRateEntryOlder(k, entry, oldestKey, oldestEntry)) {
+				oldestKey = k
+				oldestEntry = entry
+				hasCandidate = true
+			}
 		}
 	}
+
 	c.localRateLastSweep = now
+	if len(c.localRate) < localRateHardLimit || hasCandidate {
+		c.localRateFullUntil = time.Time{}
+	} else if findEvictable && !earliestExpire.IsZero() {
+		c.localRateFullUntil = earliestExpire
+	}
 	nextSweep := len(c.localRate) + localRateCleanupThreshold/2
 	if nextSweep < localRateCleanupThreshold {
 		nextSweep = localRateCleanupThreshold
@@ -212,22 +284,7 @@ func (c *Coordinator) sweepExpiredLocalRateLocked(now time.Time, fallbackWindow 
 		nextSweep = localRateHardLimit
 	}
 	c.localRateNextSweep = nextSweep
-}
-
-func (c *Coordinator) evictOldestLocalRateLocked() {
-	var oldestKey string
-	var oldestEntry localRateEntry
-	hasOldest := false
-	for k, entry := range c.localRate {
-		if !hasOldest || localRateEntryOlder(k, entry, oldestKey, oldestEntry) {
-			oldestKey = k
-			oldestEntry = entry
-			hasOldest = true
-		}
-	}
-	if hasOldest {
-		delete(c.localRate, oldestKey)
-	}
+	return oldestKey, hasCandidate
 }
 
 func localRateEntryOlder(keyA string, a localRateEntry, keyB string, b localRateEntry) bool {

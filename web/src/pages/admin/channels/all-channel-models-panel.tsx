@@ -296,8 +296,6 @@ export function AllChannelModelsPanel({
             ),
         },
         { title: "能力", dataIndex: "capability", width: 72, render: (value: string) => capabilityOptions.find((option) => option.value === value)?.label || "待配置" },
-        { title: "稳定性（24h）", key: "health", width: 150, render: (_, item) => <ChannelModelHealthCell health={health.get(channelModelHealthKey(item.channelId, item.modelKey))} loading={healthLoading} /> },
-        { title: "价格与成本", width: 180, render: (_, item) => <ChannelModelCostSummary item={item} /> },
         {
             title: "状态",
             width: 90,

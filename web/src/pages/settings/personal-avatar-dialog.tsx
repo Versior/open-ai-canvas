@@ -119,9 +119,11 @@ export function PersonalAvatarDialog({ userId, onClose }: { userId: string; onCl
     return (
         <Modal
             open
+            centered
             title={t("personalAvatar.title")}
             onCancel={onClose}
             width={700}
+            styles={{ body: { maxHeight: "calc(100dvh - 180px)", overflowY: "auto" } }}
             mask={{ closable: !uploading }}
             closable={!uploading}
             footer={

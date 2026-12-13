@@ -65,6 +65,7 @@ import { PrevisCanvasDock } from "./previs-canvas-dock";
 import { PrevisAddDialog, type PrevisAddKind, type PrevisAddResult } from "./previs-add-dialog";
 import { ConfigProvider, Dropdown } from "antd";
 import { getAntThemeConfig } from "@/lib/app-theme";
+import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
 import { formatPrevisTimeOfDay } from "@/lib/canvas/previs/previs-world";
 import { PrevisWorldToolbar } from "./previs-world-toolbar";
 import type { PrevisPropCategoryId } from "@/lib/canvas/previs/previs-prop-catalog";
@@ -147,8 +148,11 @@ export function CanvasPrevisWorkbench({
     onFlush?: () => void | Promise<void>;
 }) {
     const { message, modal } = App.useApp();
-    // 世界引擎固定浅色：视口工具条等沿用画布组件的部件也用浅色画布主题，不跟随应用暗色模式。
-    const theme = canvasThemes.light;
+    const activeTheme = useActiveTheme();
+    const isDark = activeTheme === "dark";
+    // 跟随应用明暗模式：视口工具条与 AntD 浮层同步切换浅色/暗色主题。
+    const theme = canvasThemes[activeTheme];
+    const antTheme = useMemo(() => getAntThemeConfig(isDark), [isDark]);
     const brandName = useAppearanceStore((state) => state.appearance.brandName);
     const effectiveCanvasId = useMemo(() => {
         const explicit = canvasId?.trim();
@@ -1689,11 +1693,11 @@ export function CanvasPrevisWorkbench({
     if (!open || !draft || !activeShot) return null;
 
     const saveStatusClass = saveIndicator.tone === "danger" ? "is-danger" : saveIndicator.busy ? "is-busy" : "";
-    // 世界引擎固定浅色：白色磨砂面板悬浮在世界视口上，不跟随应用暗色模式。
+    // 浅色默认注入浅色 token；暗色模式下由 previs-floating.css 的 `.dark .previs-desk.is-floating` 覆盖，AntD 主题通过 antTheme 同步切换。
     const workbenchThemeStyle = PREVIS_LIGHT_TOKENS;
 
     return (
-        <ConfigProvider theme={PREVIS_LIGHT_ANT_THEME}>
+        <ConfigProvider theme={antTheme}>
             <div data-canvas-previs-workbench data-canvas-no-zoom className="previs-desk is-floating fixed inset-0 z-[var(--z-toast)] flex min-h-0 min-w-0 flex-col overflow-hidden" style={workbenchThemeStyle}>
                 <header className="previs-desk-header">
                     <div className="pv-float-group pv-float-group--left">
@@ -2597,9 +2601,6 @@ const PREVIS_LIGHT_TOKENS = {
     "--pd-shadow-raised": "0 1px 2px rgba(17, 24, 39, 0.06), 0 1px 3px rgba(17, 24, 39, 0.08)",
     "--pd-shadow-floating": "0 12px 32px rgba(17, 24, 39, 0.12), 0 2px 6px rgba(17, 24, 39, 0.06)",
 } as CSSProperties;
-
-/** 世界引擎固定使用浅色主题：白色悬浮面板压在世界视口上，不跟随应用暗色模式。 */
-const PREVIS_LIGHT_ANT_THEME = getAntThemeConfig(false);
 
 /** 画轨迹期间视口点选不生效：模块级常量，避免每次渲染换引用。 */
 function ignoreViewportSelection() {}

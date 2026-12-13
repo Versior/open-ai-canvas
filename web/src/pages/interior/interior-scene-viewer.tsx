@@ -174,38 +174,62 @@ export function AmbientOcclusion({ enabled, box }: { enabled: boolean; box?: Box
     const scene = useThree((state) => state.scene);
     const camera = useThree((state) => state.camera);
     const size = useThree((state) => state.size);
-    const pipelineRef = useRef<{ composer: EffectComposer; ao: GTAOPass; output: OutputPass; target: WebGLRenderTarget } | null>(null);
+    const pipelineRef = useRef<{ composer: EffectComposer; renderPass: RenderPass; ao: GTAOPass; output: OutputPass; target: WebGLRenderTarget } | null>(null);
     useEffect(() => {
         if (!enabled) {
             pipelineRef.current = null;
             return;
         }
+        let target: WebGLRenderTarget | null = null;
+        let composer: EffectComposer | null = null;
+        let renderPass: RenderPass | null = null;
+        let ao: GTAOPass | null = null;
+        let output: OutputPass | null = null;
+        const safeDispose = (resource: { dispose: () => void } | null) => {
+            if (!resource) return;
+            try {
+                resource.dispose();
+            } catch {
+                // 部分初始化失败或 WebGL 上下文已丢失时继续释放其余资源。
+            }
+        };
+        const disposePipeline = () => {
+            safeDispose(ao);
+            safeDispose(output);
+            safeDispose(renderPass);
+            safeDispose(composer);
+            safeDispose(target);
+            ao = null;
+            output = null;
+            renderPass = null;
+            composer = null;
+            target = null;
+        };
         try {
             const pixelRatio = gl.getPixelRatio();
-            const target = new WebGLRenderTarget(Math.max(1, size.width * pixelRatio), Math.max(1, size.height * pixelRatio), { type: HalfFloatType, samples: 4 });
-            const composer = new EffectComposer(gl, target);
-            composer.addPass(new RenderPass(scene, camera));
-            const ao = new GTAOPass(scene, camera, size.width, size.height);
+            target = new WebGLRenderTarget(Math.max(1, size.width * pixelRatio), Math.max(1, size.height * pixelRatio), { type: HalfFloatType, samples: 4 });
+            composer = new EffectComposer(gl, target);
+            renderPass = new RenderPass(scene, camera);
+            composer.addPass(renderPass);
+            ao = new GTAOPass(scene, camera, size.width, size.height);
             ao.updateGtaoMaterial({ radius: 0.4, distanceExponent: 1.2, thickness: 1, scale: 1, samples: 16 });
             // 降噪半径放大一点：窗帘、栏杆这些细长的边缘上不留噪点。
             ao.updatePdMaterial({ radius: 10, rings: 3, samples: 16 });
             ao.blendIntensity = 0.85;
-            const output = new OutputPass();
+            output = new OutputPass();
             composer.addPass(ao);
             composer.addPass(output);
             composer.setSize(size.width, size.height);
             if (box) ao.setSceneClipBox(box.clone().expandByScalar(0.5));
-            const current = { composer, ao, output, target };
+            const current = { composer, renderPass, ao, output, target };
             pipelineRef.current = current;
             return () => {
                 if (pipelineRef.current === current) pipelineRef.current = null;
-                ao.dispose();
-                output.dispose();
-                composer.dispose();
-                target.dispose();
+                disposePipeline();
             };
         } catch {
             pipelineRef.current = null;
+            disposePipeline();
             return;
         }
         // size 与 box 在下方 effect 增量更新，避免重建 WebGLRenderTarget。

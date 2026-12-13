@@ -730,6 +730,9 @@
     background: #eeeae1;
     padding: 14px;
 }
+.dark .pkg-paper-scroll {
+    background: #161920;
+}
 .pkg-paper {
     display: block;
     min-height: 100%;
@@ -1105,6 +1108,18 @@
     border-color: rgba(22, 163, 74, 0.3);
     background: rgba(22, 163, 74, 0.08);
     color: #15803d;
+}
+
+.dark .pkg-save-pill.is-dirty {
+    border-color: color-mix(in srgb, var(--status-warning, #fbbf24) 45%, transparent);
+    background: color-mix(in srgb, var(--status-warning, #fbbf24) 16%, transparent);
+    color: var(--status-warning, #fbbf24);
+}
+
+.dark .pkg-save-pill.is-saved {
+    border-color: color-mix(in srgb, var(--status-success, #33d17a) 42%, transparent);
+    background: color-mix(in srgb, var(--status-success, #33d17a) 16%, transparent);
+    color: var(--status-success, #33d17a);
 }
 
 .pkg-page-identity input.pkg-name-input {

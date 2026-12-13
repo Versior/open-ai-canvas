@@ -181,6 +181,9 @@ func (s *Service) RedeemCredits(user *model.User, code string, redeemedIP string
 	if errors.Is(err, repository.ErrRedeemBatchAlreadyRedeemed) {
 		return nil, BadAuthRequest("该批次兑换码每个账号限兑换一次，你已兑换过")
 	}
+	if errors.Is(err, repository.ErrPaymentCreditOverflow) {
+		return nil, BadAuthRequest("用户积分余额超出安全上限，无法完成兑换")
+	}
 	return account, err
 }
 
@@ -190,6 +193,9 @@ func (s *Service) AdminCreateRedeemBatch(actor *model.User, req CreateRedeemBatc
 	}
 	if req.AmountMicrocredits <= 0 {
 		return nil, BadAuthRequest("兑换码积分必须大于 0")
+	}
+	if req.AmountMicrocredits > maxTopupCreditsMicrocredits {
+		return nil, BadAuthRequest("单张兑换码积分不能超过安全上限")
 	}
 	if req.Count <= 0 || req.Count > 5000 {
 		return nil, BadAuthRequest("单批兑换码数量需为 1-5000")
@@ -320,6 +326,9 @@ func (s *Service) AdminAdjustCredits(actor *model.User, userID string, req Admin
 	if req.AmountMicrocredits == 0 {
 		return nil, BadAuthRequest("调账积分不能为 0")
 	}
+	if req.AmountMicrocredits > maxTopupCreditsMicrocredits || req.AmountMicrocredits < -maxTopupCreditsMicrocredits {
+		return nil, BadAuthRequest("单次调账积分不能超过安全上限")
+	}
 	note := strings.TrimSpace(req.Note)
 	if note == "" {
 		return nil, BadAuthRequest("请填写调账原因")
@@ -330,6 +339,9 @@ func (s *Service) AdminAdjustCredits(actor *model.User, userID string, req Admin
 	account, err := s.repo.AdjustCredits(userID, actor.ID, req.AmountMicrocredits, truncateRunes(note, 500))
 	if errors.Is(err, repository.ErrInsufficientCredits) {
 		return nil, BadAuthRequest("用户可用积分不足，不能执行本次扣减")
+	}
+	if errors.Is(err, repository.ErrPaymentCreditOverflow) {
+		return nil, BadAuthRequest("用户积分余额超出安全上限，不能执行本次调账")
 	}
 	if err != nil {
 		return nil, err

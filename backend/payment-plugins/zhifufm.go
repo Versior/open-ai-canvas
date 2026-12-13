@@ -3,6 +3,7 @@ package paymentplugins
 import (
 	"context"
 	"crypto/md5"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -163,12 +164,17 @@ func (p *ZhiFuFMProvider) QueryOrder(ctx context.Context, config Config, request
 }
 
 func (p *ZhiFuFMProvider) CloseOrder(ctx context.Context, config Config, request CloseRequest) (Result, error) {
-	return Result{
-		MerchantOrderNo: request.MerchantOrderNo,
-		Closed:          true,
-		ProviderStatus:  "CLOSED",
-		Currency:        "CNY",
-	}, nil
+	if err := p.ValidateConfig(config); err != nil {
+		return Result{}, err
+	}
+	if strings.TrimSpace(request.MerchantOrderNo) == "" {
+		return Result{}, errors.New("支付FM关单缺少商户订单号")
+	}
+	// 支付FM不提供远程关单接口，无法确认上游已停止收款前绝不能伪造已关闭。
+	return Result{}, &ProviderError{
+		Code:    "zhifufm_close_unsupported",
+		Message: "支付FM暂不支持远程关单，请在支付网关核对订单状态",
+	}
 }
 
 func (p *ZhiFuFMProvider) VerifyNotification(_ context.Context, config Config, headers http.Header, rawBody []byte) (Notification, error) {
@@ -191,24 +197,27 @@ func (p *ZhiFuFMProvider) VerifyNotification(_ context.Context, config Config, h
 	if merchantNum != strings.TrimSpace(config["merchantNum"]) {
 		return Notification{}, errors.New("支付FM异步通知商户号不匹配")
 	}
+	if orderNo == "" {
+		return Notification{}, errors.New("支付FM异步通知缺少商户订单号")
+	}
 
 	// 验签: sign = md5(state + merchantNum + orderNo + amount + secretKey)
 	expectedSign := md5Hex(state + merchantNum + orderNo + amountStr + strings.TrimSpace(config["secretKey"]))
-	if !strings.EqualFold(sign, expectedSign) {
-		return Notification{}, fmt.Errorf("支付FM异步通知签名不匹配: got %s, want %s", sign, expectedSign)
+	if subtle.ConstantTimeCompare([]byte(strings.ToLower(sign)), []byte(expectedSign)) != 1 {
+		return Notification{}, errors.New("支付FM异步通知签名无效")
 	}
 
-	actualAmountStr := strings.TrimSpace(params.Get("actualPayAmount"))
-	targetAmountStr := amountStr
-	if actualAmountStr != "" {
-		targetAmountStr = actualAmountStr
-	}
-
-	amountFen, err := parseYuanToFen(targetAmountStr)
+	amountFen, err := parseYuanToFen(amountStr)
 	if err != nil {
-		amountFen, err = parseYuanToFen(amountStr)
+		return Notification{}, fmt.Errorf("支付FM异步通知金额格式错误: %s", amountStr)
+	}
+	if actualAmountStr := strings.TrimSpace(params.Get("actualPayAmount")); actualAmountStr != "" {
+		actualAmountFen, err := parseYuanToFen(actualAmountStr)
 		if err != nil {
-			return Notification{}, fmt.Errorf("支付FM异步通知金额格式错误: %s", amountStr)
+			return Notification{}, errors.New("支付FM异步通知实付金额格式错误")
+		}
+		if actualAmountFen != amountFen {
+			return Notification{}, errors.New("支付FM异步通知实付金额与订单金额不一致")
 		}
 	}
 
@@ -220,10 +229,8 @@ func (p *ZhiFuFMProvider) VerifyNotification(_ context.Context, config Config, h
 		}
 	}
 
-	eventID := platformOrderNo
-	if eventID == "" {
-		eventID = orderNo + ":" + state
-	}
+	// 仅使用已参与签名的字段构造去重键，防止改写未签名 platformOrderNo 绕过去重。
+	eventID := orderNo + ":" + state + ":" + amountStr
 
 	return Notification{
 		EventID: eventID,

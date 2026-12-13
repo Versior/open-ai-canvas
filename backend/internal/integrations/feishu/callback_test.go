@@ -122,3 +122,74 @@ func TestParseCallbackTimestampReplayWindow(t *testing.T) {
 		t.Fatalf("expected valid timestamp within window to succeed, got result=%+v err=%v", result, err)
 	}
 }
+
+func TestParseCallbackUnsignedAntiReplayHardening(t *testing.T) {
+	fixedNow := time.Unix(1750000000, 0)
+	prevNow := callbackNow
+	callbackNow = func() time.Time { return fixedNow }
+	t.Cleanup(func() { callbackNow = prevNow })
+
+	eventBody := []byte(`{"header":{"event_id":"evt-1","token":"verify"},"event":{"message":{"message_id":"om-1","chat_id":"oc-1","message_type":"text","content":"{\"text\":\"bug: broken\"}"}}}`)
+	schemaV2NoTime := []byte(`{"schema":"2.0","header":{"event_id":"evt-v2","event_type":"im.message.receive_v1","token":"verify"},"event":{"message":{"message_id":"om-1","chat_id":"oc-1","message_type":"text","content":"{\"text\":\"bug: broken\"}"}}}`)
+	urlVerifyBody := []byte(`{"type":"url_verification","token":"verify","challenge":"ok"}`)
+
+	// 1. 剥离 X-Lark-Request-Timestamp 但保留签名或 Nonce 头必须拒绝。
+	for _, headerName := range []string{"X-Lark-Signature", "X-Lark-Request-Nonce"} {
+		stripped := http.Header{}
+		stripped.Set(headerName, "present")
+		if _, err := ParseCallback(eventBody, stripped, Config{VerificationToken: "verify"}); err == nil {
+			t.Fatalf("expected stripped timestamp with %s header to be rejected", headerName)
+		}
+	}
+
+	// 2. 空值或多值 X-Lark-Request-Timestamp 头必须拒绝。
+	emptyTS := http.Header{}
+	emptyTS.Set("X-Lark-Request-Timestamp", "   ")
+	if _, err := ParseCallback(eventBody, emptyTS, Config{VerificationToken: "verify"}); err == nil {
+		t.Fatal("expected blank X-Lark-Request-Timestamp header to be rejected")
+	}
+	dupTS := http.Header{}
+	dupTS.Add("X-Lark-Request-Timestamp", strconv.FormatInt(fixedNow.Unix(), 10))
+	dupTS.Add("X-Lark-Request-Timestamp", strconv.FormatInt(fixedNow.Add(-10*time.Minute).Unix(), 10))
+	if _, err := ParseCallback(eventBody, dupTS, Config{VerificationToken: "verify"}); err == nil {
+		t.Fatal("expected duplicate X-Lark-Request-Timestamp headers to be rejected")
+	}
+
+	// 3. 飞书 2.0 真实事件（无 EncryptKey）缺少全部时间戳必须拒绝。
+	if _, err := ParseCallback(schemaV2NoTime, http.Header{}, Config{VerificationToken: "verify"}); err == nil {
+		t.Fatal("expected schema 2.0 event without any timestamp to be rejected")
+	}
+
+	// 4. 载荷中携带过期 header.create_time 或 message.create_time（毫秒或秒）必须拒绝。
+	staleMillis := strconv.FormatInt(fixedNow.Add(-10*time.Minute).UnixMilli(), 10)
+	staleHeaderBody := []byte(`{"schema":"2.0","header":{"event_id":"evt-2","create_time":"` + staleMillis + `","token":"verify"},"event":{"message":{"message_id":"om-2","chat_id":"oc-1","message_type":"text","content":"{\"text\":\"bug: stale\"}"}}}`)
+	if _, err := ParseCallback(staleHeaderBody, http.Header{}, Config{VerificationToken: "verify"}); err == nil {
+		t.Fatal("expected stale header.create_time to be rejected")
+	}
+	staleMsgBody := []byte(`{"header":{"event_id":"evt-3","token":"verify"},"event":{"message":{"message_id":"om-3","chat_id":"oc-1","message_type":"text","create_time":"` + strconv.FormatInt(fixedNow.Add(-6*time.Minute).Unix(), 10) + `","content":"{\"text\":\"bug: stale msg\"}"}}}`)
+	if _, err := ParseCallback(staleMsgBody, http.Header{}, Config{VerificationToken: "verify"}); err == nil {
+		t.Fatal("expected stale message.create_time to be rejected")
+	}
+
+	// 5. 飞书 2.0 无加密真实事件携带窗口内 13 位毫秒 header.create_time 正常放行。
+	freshMillis := strconv.FormatInt(fixedNow.Add(-2*time.Minute).UnixMilli(), 10)
+	freshV2Body := []byte(`{"schema":"2.0","header":{"event_id":"evt-4","create_time":"` + freshMillis + `","token":"verify"},"event":{"message":{"message_id":"om-4","chat_id":"oc-1","message_type":"text","create_time":"` + freshMillis + `","content":"{\"text\":\"bug: fresh\"}"}}}`)
+	res, err := ParseCallback(freshV2Body, http.Header{}, Config{VerificationToken: "verify"})
+	if err != nil || res.Feedback == nil || res.Feedback.EventID != "evt-4" {
+		t.Fatalf("expected fresh schema 2.0 event to succeed, got res=%+v err=%v", res, err)
+	}
+
+	// 6. 策略开启 RequireTimestamp 时，无时间头的真实事件被拒，url_verification 与带时间头事件放行。
+	strictCfg := Config{VerificationToken: "verify", RequireTimestamp: true}
+	if _, err := ParseCallback(eventBody, http.Header{}, strictCfg); err == nil {
+		t.Fatal("expected event without timestamp header to be rejected when RequireTimestamp=true")
+	}
+	if ch, err := ParseCallback(urlVerifyBody, http.Header{}, strictCfg); err != nil || ch.Challenge != "ok" {
+		t.Fatalf("expected url_verification to succeed when RequireTimestamp=true, got %+v err=%v", ch, err)
+	}
+	validHeaders := http.Header{}
+	validHeaders.Set("X-Lark-Request-Timestamp", strconv.FormatInt(fixedNow.Add(-time.Minute).Unix(), 10))
+	if res, err := ParseCallback(eventBody, validHeaders, strictCfg); err != nil || res.Feedback == nil {
+		t.Fatalf("expected event with valid timestamp header to succeed when RequireTimestamp=true, got %+v err=%v", res, err)
+	}
+}

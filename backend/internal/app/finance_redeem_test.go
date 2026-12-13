@@ -1,6 +1,7 @@
 package app
 
 import (
+	"math"
 	"testing"
 
 	"yingce/backend/internal/model"
@@ -98,5 +99,67 @@ func TestRedeemBatchOnePerUserLimit(t *testing.T) {
 	}
 	if _, err := svc.RedeemCredits(userA, unlimited.Codes[1], "127.0.0.1"); err != nil {
 		t.Fatalf("unlimited batch should allow multiple redemptions per user: %v", err)
+	}
+}
+
+func TestAdminRedeemBatchAndAdjustCreditsEnforceSafeLimits(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AutoMigrate(&model.SystemSetting{}, &model.User{}, &model.CreditAccount{}, &model.CreditLedgerEntry{}, &model.RedeemBatch{}, &model.RedeemCode{}, &model.AdminAuditEvent{}); err != nil {
+		t.Fatal(err)
+	}
+	admin := &model.User{ID: "admin-1", Username: "admin", Role: model.UserRoleAdmin, Status: model.UserStatusActive}
+	user := &model.User{ID: "user-1", Username: "alice", Role: model.UserRoleUser, Status: model.UserStatusActive}
+	for _, record := range []*model.User{admin, user} {
+		if err := db.Create(record).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	svc := &Service{repo: repository.New(db), dataDir: t.TempDir()}
+
+	// 单张兑换码金额超过安全上限必须被拒。
+	if _, err := svc.AdminCreateRedeemBatch(admin, CreateRedeemBatchRequest{
+		AmountMicrocredits: maxTopupCreditsMicrocredits + 1,
+		Count:              1,
+	}); err == nil {
+		t.Fatal("expected oversized redeem batch amount to be rejected")
+	}
+
+	// 单次调账金额超过正负安全上限或为 MinInt64 必须被拒。
+	for _, amount := range []int64{maxTopupCreditsMicrocredits + 1, -maxTopupCreditsMicrocredits - 1, math.MinInt64} {
+		if _, err := svc.AdminAdjustCredits(admin, user.ID, AdminCreditAdjustmentRequest{
+			AmountMicrocredits: amount,
+			Note:               "超额测试",
+		}); err == nil {
+			t.Fatalf("expected oversized adjustment %d to be rejected", amount)
+		}
+	}
+
+	// 余额临近 JS MAX_SAFE_INTEGER 时，调账加积分和兑换码入账都必须被防溢出拦截。
+	const maxSafeBalance int64 = 9_007_199_254_740_991
+	if err := db.Create(&model.CreditAccount{UserID: user.ID, AvailableMicrocredits: maxSafeBalance - 50}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.AdminAdjustCredits(admin, user.ID, AdminCreditAdjustmentRequest{
+		AmountMicrocredits: 100,
+		Note:               "测试余额溢出",
+	}); err == nil {
+		t.Fatal("expected AdminAdjustCredits overflow to be rejected")
+	}
+	batch, err := svc.AdminCreateRedeemBatch(admin, CreateRedeemBatchRequest{AmountMicrocredits: 100, Count: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.RedeemCredits(user, batch.Codes[0], "127.0.0.1"); err == nil {
+		t.Fatal("expected RedeemCredits overflow to be rejected")
+	}
+	var account model.CreditAccount
+	if err := db.First(&account, "user_id = ?", user.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if account.AvailableMicrocredits != maxSafeBalance-50 {
+		t.Fatalf("available credits changed on overflow: got %d, want %d", account.AvailableMicrocredits, maxSafeBalance-50)
 	}
 }

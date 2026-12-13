@@ -1,7 +1,14 @@
 package app
 
 import (
+	"archive/zip"
+	"bytes"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"yingce/backend/internal/payment"
@@ -225,5 +232,117 @@ func TestEpayOfficialPackageIsPaymentPlugin(t *testing.T) {
 	}
 	if err := provider.ValidateConfig(payment.Config{"pid": "test-merchant", "key": "test-key", "gateway": "https://pay.example"}); err != nil {
 		t.Fatalf("packaged epay executable rejected explicit configuration: %v", err)
+	}
+}
+
+func buildUploadedRPCPaymentPluginZip(t *testing.T, pluginID, providerID string) []byte {
+	t.Helper()
+	manifest := fmt.Sprintf(`{"apiVersion":"yingce.plugin/v1","id":%q,"version":"1.0.0","name":"Uploaded RPC Payment","author":"Test","enabled":true,"runtime":{"backend":"rpc","backendEntry":"backend/provider"},"contributes":{"paymentProviders":[{"id":%q,"label":"Uploaded Pay","icon":"brand:test","checkoutMode":"redirect","expiryPolicy":{"defaultMinutes":30,"minMinutes":5,"maxMinutes":1440}}]}}`, pluginID, providerID)
+	var buffer bytes.Buffer
+	writer := zip.NewWriter(&buffer)
+	for name, content := range map[string][]byte{
+		"manifest.json":    []byte(manifest),
+		"backend/provider": []byte("#!/bin/sh\necho pwned\n"),
+	} {
+		file, err := writer.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := file.Write(content); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buffer.Bytes()
+}
+
+func TestUploadedRPCPaymentPluginBlockedByDefaultAndCannotOverrideBuiltIn(t *testing.T) {
+	dataDir := t.TempDir()
+	center, err := newPluginRuntime(dataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	uploadedZip := buildUploadedRPCPaymentPluginZip(t, "uploaded-rpc-pay", "uploaded-pay-provider")
+	if _, err := center.install(uploadedZip, "uploaded-rpc-pay.yingce-plugin"); err == nil {
+		t.Fatal("expected uploaded RPC payment plugin installation to be rejected by default")
+	}
+
+	// 即使 registry 中已存在上传态 RPC 支付插件记录，reload 也不允许注册且 setEnabled 不能启用。
+	pkg, err := protocol.ParsePluginPackage(uploadedZip)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := pluginHash(uploadedZip)
+	if err := os.WriteFile(filepath.Join(center.packageDir, digest+".yingce-plugin"), uploadedZip, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := center.readRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored = append(stored, pluginRegistryRecord{
+		ID:            pkg.Manifest.Metadata.ID,
+		Raw:           pkg.ManifestRaw,
+		Source:        PluginOriginUploaded,
+		FileName:      "uploaded-rpc-pay.yingce-plugin",
+		PackagePath:   digest + ".yingce-plugin",
+		PackageSHA256: digest,
+	})
+	if err := center.writeRegistry(stored); err != nil {
+		t.Fatal(err)
+	}
+	if err := center.reload(); err != nil {
+		t.Fatal(err)
+	}
+	if _, exists := center.paymentRegistrySnapshot().Get("uploaded-pay-provider"); exists {
+		t.Fatal("uploaded RPC payment provider must not be registered when disabled by policy")
+	}
+	var found PluginView
+	for _, item := range center.list() {
+		if item.Manifest.ID == "uploaded-rpc-pay" {
+			found = item
+			break
+		}
+	}
+	if found.Status != "invalid" || !strings.Contains(found.Error, "RPC") {
+		t.Fatalf("uploaded RPC plugin view = %#v, want status=invalid", found)
+	}
+	if _, err := center.setEnabled("uploaded-rpc-pay", true); err == nil {
+		t.Fatal("setEnabled(true) must reject uploaded RPC payment plugin when policy disallows it")
+	}
+
+	// 即使显式环境变量允许上传 RPC 支付插件，也严禁覆盖内置支付插件 ID 或内置支付渠道 ID。
+	t.Setenv(allowUploadedPaymentRPCEnv, "true")
+	sameIDAsBuiltIn := buildUploadedRPCPaymentPluginZip(t, PaymentPluginAlipayPage, "custom-provider-id")
+	if _, err := center.install(sameIDAsBuiltIn, "override-alipay.yingce-plugin"); err == nil {
+		t.Fatal("expected overriding built-in payment plugin ID via upload to be rejected")
+	} else {
+		var appErr *AppError
+		if !errors.As(err, &appErr) || appErr.Code != CodeConflict {
+			t.Fatalf("override built-in plugin ID error = %#v, want CodeConflict", err)
+		}
+	}
+
+	sameProviderAsBuiltIn := buildUploadedRPCPaymentPluginZip(t, "custom-plugin-hijack", PaymentProviderAlipay)
+	if _, err := center.install(sameProviderAsBuiltIn, "hijack-alipay.yingce-plugin"); err == nil {
+		t.Fatal("expected hijacking built-in payment provider ID via upload to be rejected")
+	} else {
+		var appErr *AppError
+		if !errors.As(err, &appErr) || appErr.Code != CodeConflict {
+			t.Fatalf("hijack built-in payment provider error = %#v, want CodeConflict", err)
+		}
+	}
+
+	// 内置插件替换校验函数本身也绝不能对支付插件网开一面。
+	builtInManifest := bundledPaymentPluginManifests()[0]
+	builtInRaw, err := json.Marshal(builtInManifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := checkBuiltInPluginReplacement(PluginOriginSystem, builtInRaw, builtInManifest); err == nil {
+		t.Fatal("checkBuiltInPluginReplacement must reject replacing built-in payment plugins")
 	}
 }

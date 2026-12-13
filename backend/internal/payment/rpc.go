@@ -25,6 +25,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -33,14 +34,18 @@ import (
 )
 
 const (
-	pluginRPCVersion   = "yingce.payment/v1"
-	pluginRPCMaxOutput = 2 << 20
-	pluginRPCTimeout   = 30 * time.Second
+	pluginRPCVersion        = "yingce.payment/v1"
+	pluginRPCMaxOutput      = 2 << 20
+	pluginRPCTimeout        = 30 * time.Second
+	pluginRPCMaxConcurrency = 16
 )
+
+var pluginRPCSemaphore = make(chan struct{}, pluginRPCMaxConcurrency)
 
 type RPCProvider struct {
 	descriptor Descriptor
 	entry      string
+	commandMu  sync.RWMutex
 	command    string
 	dir        string
 }
@@ -105,6 +110,12 @@ func (p *RPCProvider) call(ctx context.Context, request rpcRequest, output any) 
 	}
 	ctx, cancel := context.WithTimeout(ctx, pluginRPCTimeout)
 	defer cancel()
+	select {
+	case pluginRPCSemaphore <- struct{}{}:
+		defer func() { <-pluginRPCSemaphore }()
+	case <-ctx.Done():
+		return &ProviderError{Code: "plugin_timeout", Message: "支付插件并发已满，等待执行超时", Temporary: true, Cause: ctx.Err()}
+	}
 	payload, err := json.Marshal(request)
 	if err != nil {
 		return err
@@ -175,8 +186,11 @@ func (p *RPCProvider) executable() (string, error) {
 	if p == nil {
 		return "", errors.New("payment plugin runtime is unavailable")
 	}
-	if strings.TrimSpace(p.command) != "" {
-		return p.command, nil
+	p.commandMu.RLock()
+	cached := p.command
+	p.commandMu.RUnlock()
+	if strings.TrimSpace(cached) != "" {
+		return cached, nil
 	}
 	command, err := ResolveRPCBackendPath(p.dir, p.entry)
 	if err != nil {
@@ -186,13 +200,21 @@ func (p *RPCProvider) executable() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	p.command = command
+	p.commandMu.Lock()
+	if strings.TrimSpace(p.command) == "" {
+		p.command = command
+	} else {
+		command = p.command
+	}
+	p.commandMu.Unlock()
 	return command, nil
 }
 
 func (p *RPCProvider) startError(cause error) error {
 	providerErr := classifyPaymentPluginStartError(cause)
+	p.commandMu.RLock()
 	command := strings.TrimSpace(p.command)
+	p.commandMu.RUnlock()
 	if command == "" {
 		command, _ = ResolveRPCBackendPath(p.dir, p.entry)
 	}
@@ -295,7 +317,7 @@ func validatePaymentExecutablePlatform(command string) error {
 			return fmt.Errorf("payment plugin executable is Mach-O on linux/%s: %w", runtime.GOARCH, syscall.ENOEXEC)
 		}
 		if !bytes.Equal(magic[:], []byte{0x7f, 'E', 'L', 'F'}) {
-			return nil
+			return fmt.Errorf("payment plugin executable is not a Linux ELF binary: %w", syscall.ENOEXEC)
 		}
 		binary, err := elf.NewFile(file)
 		if err != nil {
@@ -315,7 +337,7 @@ func validatePaymentExecutablePlatform(command string) error {
 			return fmt.Errorf("payment plugin executable is Windows PE on darwin/%s: %w", runtime.GOARCH, syscall.ENOEXEC)
 		}
 		if !isMachOMagic(magic) {
-			return nil
+			return fmt.Errorf("payment plugin executable is not a macOS Mach-O binary: %w", syscall.ENOEXEC)
 		}
 		return validateMachOArchitecture(command)
 	case "windows":
@@ -326,11 +348,11 @@ func validatePaymentExecutablePlatform(command string) error {
 			return fmt.Errorf("payment plugin executable is Mach-O on windows/%s: %w", runtime.GOARCH, syscall.ENOEXEC)
 		}
 		if !bytes.Equal(magic[:2], []byte{'M', 'Z'}) {
-			return nil
+			return fmt.Errorf("payment plugin executable is not a Windows PE binary: %w", syscall.ENOEXEC)
 		}
 		return validateWindowsPEArchitecture(command)
 	default:
-		return nil
+		return fmt.Errorf("payment plugin executable is unsupported on %s/%s: %w", runtime.GOOS, runtime.GOARCH, syscall.ENOEXEC)
 	}
 }
 
@@ -377,7 +399,11 @@ func isMachOMagic(magic [4]byte) bool {
 	return magic == [4]byte{0xfe, 0xed, 0xfa, 0xce} ||
 		magic == [4]byte{0xce, 0xfa, 0xed, 0xfe} ||
 		magic == [4]byte{0xfe, 0xed, 0xfa, 0xcf} ||
-		magic == [4]byte{0xcf, 0xfa, 0xed, 0xfe}
+		magic == [4]byte{0xcf, 0xfa, 0xed, 0xfe} ||
+		magic == [4]byte{0xca, 0xfe, 0xba, 0xbe} ||
+		magic == [4]byte{0xbe, 0xba, 0xfe, 0xca} ||
+		magic == [4]byte{0xca, 0xfe, 0xba, 0xbf} ||
+		magic == [4]byte{0xbf, 0xba, 0xfe, 0xca}
 }
 
 func expectedPaymentELFMachine(arch string) (elf.Machine, bool) {

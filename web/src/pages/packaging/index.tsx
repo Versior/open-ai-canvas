@@ -120,7 +120,7 @@ export default function PackagingPage() {
             execute(operation);
             return;
         }
-        modal.confirm({ title: "当前修改尚未保存", content: "切换后会放弃当前未保存的编辑。可先保存或另存副本。", okText: "放弃并切换", cancelText: "继续编辑", onOk: operation });
+        modal.confirm({ title: "当前修改尚未保存", content: "切换后会放弃当前未保存的编辑。可先保存或另存副本。", okText: "放弃并切换", cancelText: "继续编辑", onOk: () => execute(operation) });
     };
     const changeTemplate = (id: string) => {
         const template = state.catalog!.templates.find((t) => t.id === id)!;
@@ -379,6 +379,7 @@ export default function PackagingPage() {
                             document={doc}
                             layout={geometry.layout}
                             images={state.images}
+                            imageRevision={state.imageRevision}
                             name={state.project.name}
                             onError={state.setError}
                             onSelect={(id) => {
@@ -499,7 +500,7 @@ export default function PackagingPage() {
                     />
                 ) : null}
             </AppModal>
-            <AppModal open={history} onCancel={() => setHistory(false)} title="包装项目" width={720} footer={null}>
+            <AppModal open={history} onCancel={() => setHistory(false)} title="包装项目" width={720} footer={null} centered styles={{ body: { maxHeight: "calc(100dvh - 128px)", overflowY: "auto" } }}>
                 <div className="pkg-project-list">
                     {state.projects.length ? (
                         state.projects.map((p) => (

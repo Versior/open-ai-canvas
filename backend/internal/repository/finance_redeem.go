@@ -13,6 +13,12 @@ import (
 )
 
 func (r *Repository) AdjustCredits(userID string, actorUserID string, amount int64, note string) (*model.CreditAccount, error) {
+	if amount > maxPaymentCreditBalance {
+		return nil, ErrPaymentCreditOverflow
+	}
+	if amount < -maxPaymentCreditBalance {
+		return nil, ErrInsufficientCredits
+	}
 	var account model.CreditAccount
 	err := r.db.Transaction(func(tx *gorm.DB) error {
 		account = model.CreditAccount{UserID: userID}
@@ -21,7 +27,9 @@ func (r *Repository) AdjustCredits(userID string, actorUserID string, amount int
 		}
 		accountQuery := tx.Model(&model.CreditAccount{}).Where("user_id = ?", userID)
 		if amount < 0 {
-			accountQuery = accountQuery.Where("available_microcredits + ? >= 0", amount)
+			accountQuery = accountQuery.Where("available_microcredits >= ?", -amount)
+		} else if amount > 0 {
+			accountQuery = accountQuery.Where("available_microcredits <= ?", maxPaymentCreditBalance-amount)
 		}
 		updated := accountQuery.
 			Updates(map[string]any{
@@ -33,6 +41,9 @@ func (r *Repository) AdjustCredits(userID string, actorUserID string, amount int
 			return updated.Error
 		}
 		if updated.RowsAffected != 1 {
+			if amount > 0 {
+				return ErrPaymentCreditOverflow
+			}
 			return ErrInsufficientCredits
 		}
 		if err := tx.First(&account, "user_id = ?", userID).Error; err != nil {
@@ -188,6 +199,9 @@ func (r *Repository) RedeemCode(userID string, codeHash string, redeemedIP strin
 		if updated.RowsAffected != 1 {
 			return ErrRedeemCodeInvalid
 		}
+		if code.AmountMicrocredits <= 0 || code.AmountMicrocredits > maxPaymentCreditBalance {
+			return ErrPaymentCreditOverflow
+		}
 		balanceColumn := "available_microcredits"
 		generalDelta := code.AmountMicrocredits
 		note := "兑换码充值"
@@ -201,12 +215,18 @@ func (r *Repository) RedeemCode(userID string, codeHash string, redeemedIP strin
 			generalDelta = 0
 			note = "兑换码充值（仅限视频）"
 		}
-		if err := tx.Model(&model.CreditAccount{}).Where("user_id = ?", userID).Updates(map[string]any{
-			balanceColumn: gorm.Expr(balanceColumn+" + ?", code.AmountMicrocredits),
-			"version":     gorm.Expr("version + 1"),
-			"updated_at":  now,
-		}).Error; err != nil {
-			return err
+		accountUpdate := tx.Model(&model.CreditAccount{}).
+			Where("user_id = ? AND "+balanceColumn+" <= ?", userID, maxPaymentCreditBalance-code.AmountMicrocredits).
+			Updates(map[string]any{
+				balanceColumn: gorm.Expr(balanceColumn+" + ?", code.AmountMicrocredits),
+				"version":     gorm.Expr("version + 1"),
+				"updated_at":  now,
+			})
+		if accountUpdate.Error != nil {
+			return accountUpdate.Error
+		}
+		if accountUpdate.RowsAffected != 1 {
+			return ErrPaymentCreditOverflow
 		}
 		if err := tx.First(&account, "user_id = ?", userID).Error; err != nil {
 			return err

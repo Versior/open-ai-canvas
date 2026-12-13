@@ -1,4 +1,4 @@
-import { Button, Input } from "antd";
+import { Button, Input, Popconfirm } from "antd";
 import { Check, ChevronDown, Plus, Shirt, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -117,9 +117,19 @@ export function CharacterStudioOutfitManager({
                             </Button>
                         ) : null}
                         {outfits.length > 1 ? (
-                            <Button size="small" danger type="text" disabled={busy} icon={<Trash2 className="size-3.5" />} onClick={() => onDeleteOutfit(activeOutfit.id)}>
-                                删除
-                            </Button>
+                            <Popconfirm
+                                title={`确认删除造型「${activeOutfit.name}」？`}
+                                description="删除后该造型绑定将从角色造型库中移除，操作不可撤销。"
+                                okText="删除"
+                                cancelText="取消"
+                                okButtonProps={{ danger: true }}
+                                disabled={busy}
+                                onConfirm={() => onDeleteOutfit(activeOutfit.id)}
+                            >
+                                <Button size="small" danger type="text" disabled={busy} icon={<Trash2 className="size-3.5" />}>
+                                    删除
+                                </Button>
+                            </Popconfirm>
                         ) : null}
                     </div>
                 </div>

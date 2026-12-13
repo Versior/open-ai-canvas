@@ -2,6 +2,7 @@ package repository
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -12,17 +13,21 @@ import (
 )
 
 var (
-	ErrPaymentOrderStateConflict = errors.New("订单状态已变化，请刷新后重试")
-	ErrPaymentEvidenceMismatch   = errors.New("支付凭证与订单不一致")
-	ErrPaymentTradeNoConflict    = errors.New("该支付流水号已被使用")
-	ErrPaymentCreditOverflow     = errors.New("积分余额超出上限，无法入账")
-	ErrTopupUnavailable          = errors.New("充值商品当前不可购买")
+	ErrPaymentOrderStateConflict      = errors.New("订单状态已变化，请刷新后重试")
+	ErrPaymentClosedOrderManualRefund = errors.New("已关闭订单收到支付通知但库存或限购不足，需人工退款核对")
+	ErrPaymentEvidenceMismatch        = errors.New("支付凭证与订单不一致")
+	ErrPaymentTradeNoConflict         = errors.New("该支付流水号已被使用")
+	ErrPaymentCreditOverflow          = errors.New("积分余额超出上限，无法入账")
+	ErrTopupUnavailable               = errors.New("充值商品当前不可购买")
 )
 
 // Credit balances are serialized to JavaScript clients as JSON numbers.
 // Keeping payment grants within Number.MAX_SAFE_INTEGER preserves exact values
 // across the database, API, and wallet UI.
-const maxPaymentCreditBalance int64 = 9_007_199_254_740_991
+const (
+	maxPaymentCreditBalance        int64 = 9_007_199_254_740_991
+	paymentOrderManualRefundStatus       = "PAID_AFTER_CLOSE_REFUND_REQUIRED"
+)
 
 type PaymentEvidence struct {
 	ProviderTradeNo string
@@ -321,6 +326,7 @@ func (r *Repository) RetryPaymentNotification(id, message string, next time.Time
 func (r *Repository) CompletePaymentOrder(providerID, merchantOrderNo string, evidence PaymentEvidence) (*model.PaymentOrder, bool, error) {
 	var order model.PaymentOrder
 	granted := false
+	manualRefundReason := ""
 	err := r.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&order, "provider_id = ? AND merchant_order_no = ?", providerID, merchantOrderNo).Error; err != nil {
 			return err
@@ -340,6 +346,13 @@ func (r *Repository) CompletePaymentOrder(providerID, merchantOrderNo string, ev
 			}
 			return nil
 		}
+		isActivePending := order.Status == model.PaymentOrderCreated ||
+			order.Status == model.PaymentOrderPending ||
+			order.Status == model.PaymentOrderClosing ||
+			order.Status == model.PaymentOrderCreateFailed
+		if !isActivePending && order.Status != model.PaymentOrderClosed {
+			return ErrPaymentOrderStateConflict
+		}
 		var duplicate int64
 		if err := tx.Model(&model.PaymentOrder{}).Where("provider_id = ? AND provider_trade_no = ? AND id <> ?", providerID, evidence.ProviderTradeNo, order.ID).Count(&duplicate).Error; err != nil {
 			return err
@@ -347,8 +360,54 @@ func (r *Repository) CompletePaymentOrder(providerID, merchantOrderNo string, ev
 		if duplicate > 0 {
 			return ErrPaymentTradeNoConflict
 		}
-		referenceKey := "payment:" + providerID + ":" + merchantOrderNo
 		now := time.Now()
+		if order.Status == model.PaymentOrderClosed {
+			if order.ProviderTradeNo != nil && strings.TrimSpace(*order.ProviderTradeNo) != "" && strings.TrimSpace(*order.ProviderTradeNo) != strings.TrimSpace(evidence.ProviderTradeNo) {
+				return ErrPaymentEvidenceMismatch
+			}
+			if order.ProviderStatus == paymentOrderManualRefundStatus {
+				return fmt.Errorf("%w: %w", ErrPaymentClosedOrderManualRefund, ErrPaymentOrderStateConflict)
+			}
+			// 关单时已释放商品库存和周期限购名额；迟到回调入账前必须原子重验并重扣，严防超卖。
+			var product model.TopupProduct
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&product, "id = ?", order.ProductID).Error; err != nil {
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					manualRefundReason = "已关闭订单收到渠道支付通知，但关联商品不存在，已拦截入账请人工退款核对"
+					return fmt.Errorf("%w: %w", ErrPaymentClosedOrderManualRefund, ErrPaymentOrderStateConflict)
+				}
+				return err
+			}
+			strategy := product.SaleStrategy
+			if strategy == "" {
+				strategy = model.TopupSaleStrategyUnlimited
+			}
+			if strategy == model.TopupSaleStrategyPeriodic && product.PeriodDays > 0 && product.PeriodPurchaseLimit > 0 {
+				var count int64
+				if err := tx.Model(&model.PaymentOrder{}).Where("user_id = ? AND product_id = ? AND id <> ? AND status IN ? AND created_at >= ?", order.UserID, order.ProductID, order.ID, []model.PaymentOrderStatus{
+					model.PaymentOrderCreated, model.PaymentOrderPending, model.PaymentOrderClosing, model.PaymentOrderCreateFailed, model.PaymentOrderCredited,
+				}, now.Add(-time.Duration(product.PeriodDays)*24*time.Hour)).Count(&count).Error; err != nil {
+					return err
+				}
+				if count >= int64(product.PeriodPurchaseLimit) {
+					manualRefundReason = "已关闭订单收到渠道支付通知，但已超周期限购上限，已拦截入账请人工退款核对"
+					return fmt.Errorf("%w: %w", ErrPaymentClosedOrderManualRefund, ErrPaymentOrderStateConflict)
+				}
+			}
+			if strategy == model.TopupSaleStrategyInventory && !order.StockReserved {
+				restocked := tx.Model(&model.TopupProduct{}).Where("id = ? AND stock_remaining > 0", product.ID).Updates(map[string]any{
+					"stock_remaining": gorm.Expr("stock_remaining - 1"),
+					"updated_at":      now,
+				})
+				if restocked.Error != nil {
+					return restocked.Error
+				}
+				if restocked.RowsAffected != 1 {
+					manualRefundReason = "已关闭订单收到渠道支付通知，但商品库存不足，已拦截入账请人工退款核对"
+					return fmt.Errorf("%w: %w", ErrPaymentClosedOrderManualRefund, ErrPaymentOrderStateConflict)
+				}
+			}
+		}
+		referenceKey := "payment:" + providerID + ":" + merchantOrderNo
 		if storageOrder {
 			if err := grantPaymentStorage(tx, &order, referenceKey, now); err != nil {
 				return err
@@ -370,7 +429,7 @@ func (r *Repository) CompletePaymentOrder(providerID, merchantOrderNo string, ev
 			paidAt = now
 		}
 		tradeNo := evidence.ProviderTradeNo
-		updated := tx.Model(&model.PaymentOrder{}).Where("id = ? AND status <> ?", order.ID, model.PaymentOrderCredited).Updates(map[string]any{
+		updated := tx.Model(&model.PaymentOrder{}).Where("id = ? AND status = ?", order.ID, order.Status).Updates(map[string]any{
 			"status": model.PaymentOrderCredited, "stock_reserved": false, "provider_trade_no": &tradeNo,
 			"provider_status": evidence.ProviderStatus, "provider_paid_at": &paidAt,
 			"credited_at": &now, "last_error": "", "updated_at": now,
@@ -384,6 +443,24 @@ func (r *Repository) CompletePaymentOrder(providerID, merchantOrderNo string, ev
 		granted = true
 		return tx.First(&order, "id = ?", order.ID).Error
 	})
+	if manualRefundReason != "" && order.ID != "" {
+		paidAt := evidence.PaidAt
+		if paidAt.IsZero() {
+			paidAt = time.Now()
+		}
+		tradeNo := strings.TrimSpace(evidence.ProviderTradeNo)
+		updates := map[string]any{
+			"provider_status":  paymentOrderManualRefundStatus,
+			"provider_paid_at": &paidAt,
+			"last_error":       manualRefundReason,
+			"updated_at":       time.Now(),
+		}
+		if order.ProviderTradeNo == nil || strings.TrimSpace(*order.ProviderTradeNo) == "" {
+			updates["provider_trade_no"] = &tradeNo
+		}
+		_ = r.db.Model(&model.PaymentOrder{}).Where("id = ? AND status = ?", order.ID, model.PaymentOrderClosed).Updates(updates).Error
+		_ = r.db.First(&order, "id = ?", order.ID).Error
+	}
 	if err == nil && !granted && order.ID != "" {
 		if reloadErr := r.db.First(&order, "id = ?", order.ID).Error; reloadErr != nil {
 			return &order, false, reloadErr

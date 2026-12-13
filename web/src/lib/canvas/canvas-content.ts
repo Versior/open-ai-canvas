@@ -1,4 +1,5 @@
 import { canonicalize } from "json-canonicalize";
+import { sha256Hex } from "@/lib/sha256";
 import type { CanvasProject } from "@/stores/canvas/use-canvas-store";
 import type { CanvasNodeData } from "@/types/canvas";
 
@@ -77,11 +78,5 @@ function sameContentReferences(a: ContentSnapshot, b: ContentSnapshot) {
 }
 
 async function hashContent(content: ContentSnapshot) {
-    const serialized = canonicalize(content);
-    // LAN HTTP deployments may lack Web Crypto. Keep an exact baseline there;
-    // a lossy checksum could incorrectly discard an unsaved draft during login.
-    if (!globalThis.crypto?.subtle) return `json:${serialized}`;
-    const bytes = new TextEncoder().encode(serialized);
-    const digest = await crypto.subtle.digest("SHA-256", bytes);
-    return Array.from(new Uint8Array(digest), (value) => value.toString(16).padStart(2, "0")).join("");
+    return sha256Hex(canonicalize(content));
 }

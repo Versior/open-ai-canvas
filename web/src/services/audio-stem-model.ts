@@ -1,12 +1,12 @@
 import { AUDIO_STEM_MODEL } from "@/lib/audio-stem/contracts";
+import { sha256Hex } from "@/lib/sha256";
 
 const CACHE_NAME = "pixelshort-audio-stem-v1";
 const CACHE_KEY = `/__audio-stem-model__/${AUDIO_STEM_MODEL.sha256}`;
 
 async function validateModel(buffer: ArrayBuffer) {
     if (buffer.byteLength !== AUDIO_STEM_MODEL.bytes) throw new Error("分离模型下载不完整，请重试");
-    const digest = await crypto.subtle.digest("SHA-256", buffer);
-    const actual = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+    const actual = await sha256Hex(buffer);
     if (actual !== AUDIO_STEM_MODEL.sha256) throw new Error("分离模型校验失败，请重试");
     return buffer;
 }

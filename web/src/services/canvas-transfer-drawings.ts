@@ -2,9 +2,10 @@ import { loadCanvasDrawing, loadCanvasDrawingPreview, loadCanvasDrawingRender } 
 import { resourceFileUrl, resourceStorageKey, uploadResourceFile } from "@/services/api/resources";
 import type { CanvasProject } from "@/stores/canvas/use-canvas-store";
 import type { CanvasTransferMode } from "@/services/api/canvas-transfer";
+import { sha256Hex } from "@/lib/sha256";
 
 async function uploadDrawingFile(blob: Blob, signal: AbortSignal) {
-    const checksum = [...new Uint8Array(await crypto.subtle.digest("SHA-256", await blob.arrayBuffer()))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+    const checksum = await sha256Hex(await blob.arrayBuffer());
     const resource = await uploadResourceFile(blob, "image", { signal, idempotencyKey: `canvas-transfer-drawing:${checksum}` });
     return { storageKey: resourceStorageKey(resource.id), url: resourceFileUrl(resource.id) };
 }

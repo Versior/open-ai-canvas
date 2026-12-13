@@ -1,4 +1,5 @@
 import localforage from "localforage";
+import { createClientUUID } from "@/lib/client-id";
 import { getResourceAccess, resolveResourceAccessURL } from "@/services/api/resources";
 import { getCachedResourceBlob } from "@/services/resource-blob-cache";
 import { probeMediaDurationMs } from "@/lib/media-metadata";
@@ -30,7 +31,7 @@ export async function writeCutDraft(key: string, cut: EpisodeCut) {
 export async function importCutFile(file: File, key: string): Promise<CutAsset> {
     const durationMs = await probeMediaDurationMs(file);
     if (!durationMs) throw new Error(`无法读取「${file.name}」的时长`);
-    const id = crypto.randomUUID();
+    const id = createClientUUID();
     await media.setItem(`${key}:${id}`, file);
     return { id, origin: "file", name: file.name, durationMs };
 }

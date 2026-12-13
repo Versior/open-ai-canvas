@@ -3,67 +3,116 @@ package payment
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strings"
+	"sync"
 	"testing"
+	"time"
+)
+
+var (
+	rpcBusinessErrorHelperOnce  sync.Once
+	rpcBusinessErrorHelperBytes []byte
+	rpcBusinessErrorHelperErr   error
+)
+
+func compiledRPCBusinessErrorHelper(t *testing.T) []byte {
+	t.Helper()
+	rpcBusinessErrorHelperOnce.Do(func() {
+		buildDir, err := os.MkdirTemp("", "payment-rpc-bizerr-helper-*")
+		if err != nil {
+			rpcBusinessErrorHelperErr = err
+			return
+		}
+		defer os.RemoveAll(buildDir)
+
+		src := `package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
 	"time"
 
 	paymentplugins "yingce/backend/payment-plugins"
 	paymentsdk "yingce/backend/payment-sdk"
 )
 
-type rpcBusinessErrorProvider struct {
+type stubProvider struct {
 	paymentsdk.Provider
 	err error
 }
 
-func (p rpcBusinessErrorProvider) QueryOrder(context.Context, Config, QueryRequest) (Result, error) {
-	return Result{}, p.err
+func (p stubProvider) QueryOrder(context.Context, paymentsdk.Config, paymentsdk.QueryRequest) (paymentsdk.Result, error) {
+	return paymentsdk.Result{}, p.err
 }
 
-func (p rpcBusinessErrorProvider) CloseOrder(context.Context, Config, CloseRequest) (Result, error) {
-	return Result{}, p.err
+func (p stubProvider) CloseOrder(context.Context, paymentsdk.Config, paymentsdk.CloseRequest) (paymentsdk.Result, error) {
+	return paymentsdk.Result{}, p.err
 }
 
-func (p rpcBusinessErrorProvider) DownloadTradeBill(context.Context, Config, time.Time) ([]BillRecord, error) {
+func (p stubProvider) DownloadTradeBill(context.Context, paymentsdk.Config, time.Time) ([]paymentsdk.BillRecord, error) {
 	return nil, p.err
 }
 
-func TestRPCBusinessErrorHelper(t *testing.T) {
-	if len(os.Args) < 3 || os.Args[len(os.Args)-2] != "payment-rpc-helper" {
-		return
+func main() {
+	raw, err := os.ReadFile("scenario")
+	if err != nil {
+		os.Exit(2)
 	}
-	var err error
-	switch os.Args[len(os.Args)-1] {
+	var targetErr error
+	switch strings.TrimSpace(string(raw)) {
 	case "order":
-		err = fmt.Errorf("%w: ORDER_NOT_EXIST", paymentsdk.ErrOrderNotFound)
+		targetErr = fmt.Errorf("%w: ORDER_NOT_EXIST", paymentsdk.ErrOrderNotFound)
 	case "unpaid":
-		err = fmt.Errorf("provider: %w", paymentsdk.ErrOrderNotPaid)
+		targetErr = fmt.Errorf("provider: %w", paymentsdk.ErrOrderNotPaid)
 	case "bill":
-		err = fmt.Errorf("%w: NO_STATEMENT_EXIST", paymentsdk.ErrTradeBillNotFound)
+		targetErr = fmt.Errorf("%w: NO_STATEMENT_EXIST", paymentsdk.ErrTradeBillNotFound)
 	case "generic":
-		// Similar wording is not sufficient evidence to close an order.
-		err = errors.New(paymentsdk.ErrOrderNotFound.Error())
+		targetErr = errors.New(paymentsdk.ErrOrderNotFound.Error())
 	default:
 		os.Exit(2)
 	}
-	if paymentplugins.RunRPC(rpcBusinessErrorProvider{err: err}, os.Stdin, os.Stdout) != nil {
+	if paymentplugins.RunRPC(stubProvider{err: targetErr}, os.Stdin, os.Stdout) != nil {
 		os.Exit(3)
 	}
-	os.Exit(0)
+}
+`
+		srcPath := filepath.Join(buildDir, "main.go")
+		if err := os.WriteFile(srcPath, []byte(src), 0o600); err != nil {
+			rpcBusinessErrorHelperErr = err
+			return
+		}
+		outName := "helper"
+		if runtime.GOOS == "windows" {
+			outName += ".exe"
+		}
+		outPath := filepath.Join(buildDir, outName)
+		moduleRoot, err := filepath.Abs(filepath.Join("..", ".."))
+		if err != nil {
+			rpcBusinessErrorHelperErr = err
+			return
+		}
+		cmd := exec.Command("go", "build", "-o", outPath, srcPath)
+		cmd.Dir = moduleRoot
+		if output, err := cmd.CombinedOutput(); err != nil {
+			rpcBusinessErrorHelperErr = errors.New("compile rpc business error helper failed: " + err.Error() + ": " + string(output))
+			return
+		}
+		rpcBusinessErrorHelperBytes, rpcBusinessErrorHelperErr = os.ReadFile(outPath)
+	})
+	if rpcBusinessErrorHelperErr != nil {
+		t.Fatal(rpcBusinessErrorHelperErr)
+	}
+	return rpcBusinessErrorHelperBytes
 }
 
 func TestRPCProviderPreservesBusinessErrorsAcrossProcess(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("test provider launcher uses a POSIX shell script")
-	}
-	executable, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
+	helperBinary := compiledRPCBusinessErrorHelper(t)
 	for _, tc := range []struct {
 		name, scenario, operation string
 		want                      error
@@ -76,17 +125,24 @@ func TestRPCProviderPreservesBusinessErrorsAcrossProcess(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
-			entry := filepath.Join(dir, "provider")
-			quoted := "'" + strings.ReplaceAll(executable, "'", "'\\''") + "'"
-			program := "#!/bin/sh\nexec " + quoted + " -test.run '^TestRPCBusinessErrorHelper$' -- payment-rpc-helper " + tc.scenario + "\n"
-			if err := os.WriteFile(entry, []byte(program), 0o700); err != nil {
+			entryName := "provider"
+			if runtime.GOOS == "windows" {
+				entryName += ".exe"
+			}
+			entry := filepath.Join(dir, "backend", entryName)
+			if err := os.MkdirAll(filepath.Dir(entry), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(entry, helperBinary, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "scenario"), []byte(tc.scenario), 0o600); err != nil {
 				t.Fatal(err)
 			}
 			provider, err := NewRPCProvider(Descriptor{ID: "test", PluginID: "test"}, dir, "backend/provider")
 			if err != nil {
 				t.Fatal(err)
 			}
-			provider.command = entry
 			switch tc.operation {
 			case "query":
 				_, err = provider.QueryOrder(context.Background(), Config{}, QueryRequest{MerchantOrderNo: "order-1"})

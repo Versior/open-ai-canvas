@@ -124,7 +124,7 @@ function ModelScene({
                 shadow-camera-bottom={-1000}
             />
             <directionalLight position={[-350, 200, 300]} intensity={doc.view.light * 0.5} color={studio.fill} />
-            <primitive object={built.root} />
+            <primitive object={built.root} dispose={null} />
             {doc.view.shadows ? (
                 <ContactShadows position={[0, -2, 0]} opacity={0.35} scale={Math.max(doc.parameters.length, doc.parameters.width, doc.parameters.height) * 5} blur={2} far={Math.max(doc.parameters.height * 2, 200)} resolution={512} />
             ) : null}
@@ -250,6 +250,7 @@ export function PackagingViewport(props: Props) {
                     type="button"
                     className="pkg-icon"
                     title="全屏预览"
+                    aria-label="全屏预览"
                     onClick={() => {
                         void host.current?.requestFullscreen().catch((e: Error) => props.onError(e.message));
                     }}

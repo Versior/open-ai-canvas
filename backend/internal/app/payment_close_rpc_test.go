@@ -2,12 +2,15 @@ package app
 
 import (
 	"context"
-	"fmt"
+	"encoding/json"
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"yingce/backend/internal/model"
@@ -18,10 +21,83 @@ import (
 	"gorm.io/gorm"
 )
 
-func TestPaymentCloseRPCRequiresConfirmedOutcome(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("test provider uses a POSIX shell script")
+var (
+	paymentCloseRPCHelperOnce  sync.Once
+	paymentCloseRPCHelperBytes []byte
+	paymentCloseRPCHelperErr   error
+)
+
+func compiledPaymentCloseRPCHelper(t *testing.T) []byte {
+	t.Helper()
+	paymentCloseRPCHelperOnce.Do(func() {
+		buildDir, err := os.MkdirTemp("", "payment-close-rpc-helper-*")
+		if err != nil {
+			paymentCloseRPCHelperErr = err
+			return
+		}
+		defer os.RemoveAll(buildDir)
+
+		src := `package main
+
+import (
+	"encoding/json"
+	"io"
+	"os"
+	"strconv"
+	"strings"
+)
+
+func main() {
+	_, _ = io.ReadAll(os.Stdin)
+	n := 0
+	if raw, err := os.ReadFile("calls"); err == nil {
+		if parsed, convErr := strconv.Atoi(strings.TrimSpace(string(raw))); convErr == nil {
+			n = parsed
+		}
 	}
+	n++
+	if err := os.WriteFile("calls", []byte(strconv.Itoa(n)), 0o600); err != nil {
+		os.Exit(2)
+	}
+	rawReplies, err := os.ReadFile("replies.json")
+	if err != nil {
+		os.Exit(3)
+	}
+	var replies []string
+	if err := json.Unmarshal(rawReplies, &replies); err != nil {
+		os.Exit(4)
+	}
+	if n < 1 || n > len(replies) {
+		os.Exit(1)
+	}
+	_, _ = os.Stdout.WriteString(replies[n-1] + "\n")
+}
+`
+		srcPath := filepath.Join(buildDir, "main.go")
+		if err := os.WriteFile(srcPath, []byte(src), 0o600); err != nil {
+			paymentCloseRPCHelperErr = err
+			return
+		}
+		outName := "helper"
+		if runtime.GOOS == "windows" {
+			outName += ".exe"
+		}
+		outPath := filepath.Join(buildDir, outName)
+		cmd := exec.Command("go", "build", "-o", outPath, srcPath)
+		if output, err := cmd.CombinedOutput(); err != nil {
+			paymentCloseRPCHelperErr = errors.New("compile payment close rpc helper failed: " + err.Error() + ": " + string(output))
+			return
+		}
+		paymentCloseRPCHelperBytes, paymentCloseRPCHelperErr = os.ReadFile(outPath)
+	})
+	if paymentCloseRPCHelperErr != nil {
+		t.Fatal(paymentCloseRPCHelperErr)
+	}
+	return paymentCloseRPCHelperBytes
+}
+
+func TestPaymentCloseRPCRequiresConfirmedOutcome(t *testing.T) {
+	helperBinary := compiledPaymentCloseRPCHelper(t)
 	missing := `{"ok":false,"code":"order_not_found","message":"ORDER_NOT_EXIST"}`
 	unknown := `{"ok":false,"code":"provider_error","message":"payment provider order not found"}`
 	paid := `{"ok":true,"data":{"MerchantOrderNo":"merchant","Paid":true,"ProviderTradeNo":"trade","AmountFen":4900,"Currency":"CNY","ProviderStatus":"SUCCESS"}}`
@@ -67,12 +143,18 @@ func TestPaymentCloseRPCRequiresConfirmedOutcome(t *testing.T) {
 			if err := os.MkdirAll(filepath.Join(dir, "backend"), 0o700); err != nil {
 				t.Fatal(err)
 			}
-			script := "#!/bin/sh\nread request\nn=0\nif test -f calls; then n=$(cat calls); fi\nn=$((n+1))\nprintf '%s' \"$n\" > calls\ncase \"$n\" in\n"
-			for i, reply := range tc.replies {
-				script += fmt.Sprintf("%d) printf '%%s\\n' '%s';;\n", i+1, reply)
+			entryName := "provider"
+			if runtime.GOOS == "windows" {
+				entryName += ".exe"
 			}
-			script += "*) exit 1;;\nesac\n"
-			if err := os.WriteFile(filepath.Join(dir, "backend", "provider"), []byte(script), 0o700); err != nil {
+			if err := os.WriteFile(filepath.Join(dir, "backend", entryName), helperBinary, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			repliesJSON, err := json.Marshal(tc.replies)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "replies.json"), repliesJSON, 0o600); err != nil {
 				t.Fatal(err)
 			}
 			provider, err := payment.NewRPCProvider(payment.Descriptor{ID: "test", PluginID: "test"}, dir, "backend/provider")

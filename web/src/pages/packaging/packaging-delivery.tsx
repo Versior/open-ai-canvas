@@ -10,12 +10,29 @@ import { PackagingPreflightPanel } from "./packaging-preflight";
 import { packagingPreflight } from "@/lib/packaging/preflight";
 import { measurePackagingText } from "@/lib/packaging/typography";
 
-type Props = { document: PackagingDocument; layout: PackagingLayout; images: Map<string, HTMLImageElement>; name: string; onError: (error: string) => void; onSelect: (id: string) => void; onPackage: () => void; onProof: () => void };
+type Props = {
+    document: PackagingDocument;
+    layout: PackagingLayout;
+    images: Map<string, HTMLImageElement>;
+    imageRevision: number;
+    name: string;
+    onError: (error: string) => void;
+    onSelect: (id: string) => void;
+    onPackage: () => void;
+    onProof: () => void;
+};
 
 export function PackagingDelivery(props: Props) {
     const [exporting, setExporting] = useState(false);
     const [color, setColor] = useState<"rgb" | "cmyk">("rgb");
-    const report = useMemo(() => packagingPreflight(props.document, props.layout, props.images, measurePackagingText), [props.document, props.layout, props.images]);
+    const preflight = useMemo(() => {
+        try {
+            return { report: packagingPreflight(props.document, props.layout, props.images, measurePackagingText) };
+        } catch (error) {
+            return { error: error instanceof Error ? error.message : "交付检查失败，请核对方案参数后重试" };
+        }
+    }, [props.document, props.layout, props.images, props.images.size, props.imageRevision]);
+    const blocked = !preflight.report || preflight.report.status === "blocked";
     const processes = packagingRoles.filter((role) => role !== "artwork" && packagingVisibleLayers(props.document, role).length);
     const exportPdf = async (plates: boolean) => {
         const session = captureUserSession();
@@ -56,6 +73,11 @@ export function PackagingDelivery(props: Props) {
                     <p>核对图稿与工艺，生成真尺寸文件。</p>
                 </div>
             </div>
+            {preflight.error ? (
+                <p className="pkg-error" role="alert">
+                    交付检查暂不可用：{preflight.error}
+                </p>
+            ) : null}
             <div className="pkg-delivery-grid">
                 <article>
                     <h3>印刷彩稿</h3>
@@ -67,7 +89,7 @@ export function PackagingDelivery(props: Props) {
                             <option value="cmyk">CMYK · 公式转换</option>
                         </select>
                     </label>
-                    <button type="button" data-requires-login className="pkg-primary" disabled={exporting || report.status === "blocked"} onClick={() => void exportPdf(false)}>
+                    <button type="button" data-requires-login className="pkg-primary" disabled={exporting || blocked} onClick={() => void exportPdf(false)}>
                         <Download size={15} />
                         {exporting ? "正在生成文件…" : "下载彩稿 PDF"}
                     </button>
@@ -87,7 +109,7 @@ export function PackagingDelivery(props: Props) {
                             <p>尚无工艺图层。可在设计工作区为元素指定工艺。</p>
                         )}
                     </div>
-                    <button type="button" data-requires-login disabled={exporting || !processes.length || report.status === "blocked"} onClick={() => void exportPdf(true)}>
+                    <button type="button" data-requires-login disabled={exporting || !processes.length || blocked} onClick={() => void exportPdf(true)}>
                         下载全部工艺 PDF
                     </button>
                     <p className="pkg-help">300 DPI 无损灰度，黑色为工艺覆盖区。各版使用相同画幅与坐标，裁切参考在独立刀版中。</p>
@@ -98,14 +120,14 @@ export function PackagingDelivery(props: Props) {
                         <button type="button" onClick={props.onProof}>
                             白样打印与用纸试算
                         </button>
-                        <button type="button" data-requires-login disabled={exporting || report.status === "blocked"} onClick={props.onPackage}>
+                        <button type="button" data-requires-login disabled={exporting || blocked} onClick={props.onPackage}>
                             下载可重导入方案包
                         </button>
                     </div>
                     <p className="pkg-help">方案包包含原生图层、原始图片、材质设置、刀版 SVG / DXF、工艺 SVG 与检查报告。投产前核对出血、色彩、套准和工厂白样。</p>
                 </article>
             </div>
-            <PackagingPreflightPanel document={props.document} layout={props.layout} images={props.images} name={props.name} onSelect={props.onSelect} />
+            {preflight.report ? <PackagingPreflightPanel document={props.document} layout={props.layout} images={props.images} name={props.name} onSelect={props.onSelect} /> : null}
         </section>
     );
 }

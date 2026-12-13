@@ -89,3 +89,60 @@ func TestPaymentOrdersHTTPScopesAndPaginates(t *testing.T) {
 		t.Fatalf("foreign checkout: %d %s", w.Code, w.Body.String())
 	}
 }
+
+func TestPaymentNotifyRateLimitsByIPAndChannel(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sqlDB, _ := db.DB()
+	sqlDB.SetMaxOpenConns(1)
+	if err := database.MigrateSchema(db); err != nil {
+		t.Fatal(err)
+	}
+	svc := service.New(repository.New(db), t.TempDir())
+	previous := runtimeService
+	ConfigureRuntime(svc)
+	t.Cleanup(func() {
+		ConfigureRuntime(previous)
+		svc.Close()
+		_ = sqlDB.Close()
+	})
+
+	router := gin.New()
+	RegisterPaymentRoutes(router.Group("/api"), svc)
+
+	sendNotify := func(remoteIP, providerID, configID string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/api/payments/notify/"+providerID+"/"+configID, nil)
+		req.RemoteAddr = remoteIP + ":12345"
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		return w
+	}
+
+	// 单 IP 限流 120/min：前 120 次放行到业务验签（返回 400），第 121 次返回 429。
+	for i := range paymentNotificationIPRateLimit {
+		w := sendNotify("198.51.100.10", "unknown-provider", "cfg-ip")
+		if w.Code == http.StatusTooManyRequests {
+			t.Fatalf("IP request %d unexpectedly rate limited", i+1)
+		}
+	}
+	limitedIP := sendNotify("198.51.100.10", "unknown-provider", "cfg-ip")
+	if limitedIP.Code != http.StatusTooManyRequests || limitedIP.Header().Get("Retry-After") == "" {
+		t.Fatalf("expected 429 with Retry-After on IP burst, got %d headers=%v body=%s", limitedIP.Code, limitedIP.Header(), limitedIP.Body.String())
+	}
+
+	// 通道维度 providerId:configId 限流 300/min：跨多 IP 分散访问，前 300 次放行，第 301 次返回 429。
+	for i := range paymentNotificationChannelRateLimit {
+		ip := fmt.Sprintf("203.0.%d.%d", i/200+1, i%200+1)
+		w := sendNotify(ip, "unknown-provider", "cfg-channel")
+		if w.Code == http.StatusTooManyRequests {
+			t.Fatalf("channel request %d (ip=%s) unexpectedly rate limited", i+1, ip)
+		}
+	}
+	limitedChannel := sendNotify("203.0.9.9", "unknown-provider", "cfg-channel")
+	if limitedChannel.Code != http.StatusTooManyRequests || limitedChannel.Header().Get("Retry-After") == "" {
+		t.Fatalf("expected 429 with Retry-After on channel burst, got %d headers=%v body=%s", limitedChannel.Code, limitedChannel.Header(), limitedChannel.Body.String())
+	}
+}

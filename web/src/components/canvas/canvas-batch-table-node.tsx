@@ -1,5 +1,5 @@
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
-import { Button, Switch } from "antd";
+import { Button, Popconfirm, Switch } from "antd";
 import { AntTooltip as Tooltip } from "@/components/ui/base/tooltip/ant-tooltip";
 import { Film, Image as ImageIcon, Layers, LoaderCircle, Maximize2, Minus, Play, Plus, Rows3, Sparkles, Table2, Trash2, Upload } from "lucide-react";
 
@@ -751,14 +751,19 @@ const BatchTableRow = memo(
                                 type={completedRow ? "text" : "primary"}
                                 size="small"
                                 className="w-8 px-0"
+                                aria-label={completedRow ? `重新生成任务 ${index + 1}` : `生成任务 ${index + 1}`}
                                 disabled={Boolean(disabledReason)}
                                 icon={status.loading ? <LoaderCircle className="size-3.5 animate-spin" /> : <Play className="size-3.5" />}
                                 onClick={() => actions.current.onGenerate([row.id])}
                             />
                         </Tooltip>
-                        <Tooltip title="删除这一行">
-                            <Button type="text" size="small" className="w-7 px-0 opacity-60 transition-opacity group-hover:opacity-100" danger icon={<Trash2 className="size-3.5" />} onClick={() => actions.current.onRemoveRow(row.id)} />
-                        </Tooltip>
+                        <Popconfirm title={`确认删除任务 ${index + 1}？`} description="删除后该行的提示词与参考图绑定将被移除。" okText="删除" cancelText="取消" okButtonProps={{ danger: true }} onConfirm={() => actions.current.onRemoveRow(row.id)}>
+                            <span className="inline-flex">
+                                <Tooltip title="删除这一行">
+                                    <Button type="text" size="small" className="w-7 px-0 opacity-60 transition-opacity group-hover:opacity-100" danger aria-label={`删除任务 ${index + 1}`} icon={<Trash2 className="size-3.5" />} />
+                                </Tooltip>
+                            </span>
+                        </Popconfirm>
                     </div>
                 ) : (
                     <span />

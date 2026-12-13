@@ -18,24 +18,48 @@ import (
 const DefaultAPIBodyLimit int64 = 4 << 20
 
 var defaultBodyLimitExemptPrefixes = []string{
-	"/resources/upload",
-	"/ai/custom",
+	// 系统渠道代理支持任意上游子路径（/ai/system/:channelId/*path），由 handler 按策略限体。
 	"/ai/system",
-	"/canvas-projects",
-	"/canvas-transfers",
-	"/timeline/renders",
-	"/dramas",
-	"/workbench/tasks",
-	"/admin/channels/import",
-	"/plugins",
 }
 
+// defaultBodyLimitExemptRoutes 精确登记所有真实接收 multipart/form-data 或显式自设 >4MiB MaxBytesReader 的路由。
+// 严禁按 Content-Type 或宽泛路径子串无条件跳过默认限体，避免普通 JSON 写接口被伪造请求头绕过。
 var defaultBodyLimitExemptRoutes = map[string]struct{}{
-	"/tasks":                     {},
-	"/tasks/quote":               {},
-	"/assets/:id":                {},
-	"/projects/:id/units/import": {},
-	"/creation-runs/:id/commit":  {},
+	"/resources":                                  {},
+	"/resources/uploads/:id/chunks/:index":        {},
+	"/auth/profile/avatar":                        {},
+	"/admin/settings/appearance/assets/:slot":     {},
+	"/admin/settings/appearance/avatar-bundles":   {},
+	"/appearance/avatar-bundles":                  {},
+	"/admin/settings/appearance/live2d":           {},
+	"/appearance/live2d":                          {},
+	"/admin/agent-pets/import":                    {},
+	"/admin/announcement-images":                  {},
+	"/admin/ecommerce/skills/install":             {},
+	"/feedbacks/attachments":                      {},
+	"/admin/pose-library/import":                  {},
+	"/admin/pose-library/items":                   {},
+	"/admin/studio-models/import":                 {},
+	"/skills/install":                             {},
+	"/skills/:id/files":                           {},
+	"/admin/skills/:id/files":                     {},
+	"/plugins":                                    {},
+	"/plugins/eagle/items":                        {},
+	"/admin/channels/import":                      {},
+	"/ai/custom":                                  {},
+	"/tasks":                                      {},
+	"/tasks/quote":                                {},
+	"/workbench/tasks":                            {},
+	"/timeline/renders":                           {},
+	"/assets/:id":                                 {},
+	"/canvas-projects/:id/operations":             {},
+	"/canvas-transfers/exports":                   {},
+	"/canvas-transfers/imports":                   {},
+	"/canvas-transfers/imports/:id/files/:fileId": {},
+	"/dramas":                          {},
+	"/dramas/:id/draft":                {},
+	"/projects/:id/units/import":       {},
+	"/creation-runs/:id/canvas-commit": {},
 }
 
 func hasRoutePrefix(route, prefix string) bool {
@@ -46,10 +70,6 @@ func shouldSkipDefaultBodyLimit(c *gin.Context) bool {
 	if c == nil || c.Request == nil {
 		return true
 	}
-	contentType := strings.ToLower(strings.TrimSpace(c.GetHeader("Content-Type")))
-	if strings.HasPrefix(contentType, "multipart/form-data") {
-		return true
-	}
 	path := c.FullPath()
 	if path == "" && c.Request.URL != nil {
 		path = c.Request.URL.Path
@@ -57,9 +77,6 @@ func shouldSkipDefaultBodyLimit(c *gin.Context) bool {
 	route := strings.TrimPrefix(path, "/api")
 	if idx := strings.Index(route, "/workspace/"); idx >= 0 && strings.HasPrefix(route, "/teams/") {
 		route = route[idx+len("/workspace"):]
-	}
-	if strings.Contains(route, "/upload") {
-		return true
 	}
 	if _, ok := defaultBodyLimitExemptRoutes[route]; ok {
 		return true
@@ -73,7 +90,7 @@ func shouldSkipDefaultBodyLimit(c *gin.Context) bool {
 }
 
 // DefaultBodyLimitMiddleware 为常规业务写路由提供默认请求体上限保护，避免单次大包导致 OOM；
-// multipart 上传、上传/中继/大画布等大载荷路由跳过，交由各自 handler 维护的上限处理。
+// 仅白名单中显式登记的上传/导入/中继/大载荷路由跳过，交由各自 handler 维护的上限处理。
 func DefaultBodyLimitMiddleware(limit int64) gin.HandlerFunc {
 	if limit <= 0 {
 		limit = DefaultAPIBodyLimit

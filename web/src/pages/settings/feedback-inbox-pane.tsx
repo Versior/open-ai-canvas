@@ -208,7 +208,13 @@ function FeedbackDetailCard({ item, onPreviewVideo }: { item: FeedbackItem; onPr
                                 {att.type === "image" ? (
                                     <AntImage src={att.url} alt={att.name} width={28} height={28} className="rounded object-cover" />
                                 ) : (
-                                    <button type="button" onClick={() => onPreviewVideo(att.url)} className="size-7 rounded bg-black/60 flex items-center justify-center text-primary hover:bg-black/80 transition-colors">
+                                    <button
+                                        type="button"
+                                        aria-label={att.name ? `${t("account.feedback.previewVideo")}：${att.name}` : t("account.feedback.previewVideo")}
+                                        title={t("account.feedback.previewVideo")}
+                                        onClick={() => onPreviewVideo(att.url)}
+                                        className="size-7 rounded bg-black/60 flex items-center justify-center text-primary hover:bg-black/80 transition-colors"
+                                    >
                                         <Play className="size-3 fill-current ml-0.5" />
                                     </button>
                                 )}

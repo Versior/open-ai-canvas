@@ -238,6 +238,15 @@ test("重复提交只用同一把阶段键；换项目、子图、阶段或提�
     assert.equal(new Set(keys).size, keys.length);
     assert.ok(keys.every((k) => typeof k === "string" && Buffer.byteLength(k) <= 160));
     await assert.rejects(async () => key("p", "child", "remove-background"));
+
+    const originalCrypto = Object.getOwnPropertyDescriptor(globalThis, "crypto");
+    try {
+        Object.defineProperty(globalThis, "crypto", { configurable: true, value: {} });
+        assert.equal(await key(...first), keys[0]);
+        assert.equal(await key(first[0], "child", "remove-background", "T1"), keys[4]);
+    } finally {
+        if (originalCrypto) Object.defineProperty(globalThis, "crypto", originalCrypto);
+    }
 });
 
 test("只有明确的输出验收错误才拒绝已绑定订单；存储、过期回调、已交付后确认失败保留原单", () => {

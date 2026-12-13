@@ -416,15 +416,18 @@ export function CanvasScriptNodeContent({
                             onChange={onShotDurationChange}
                         />
                     )}
-                    <Button
-                        shape="circle"
-                        icon={<Send className="size-4" />}
-                        disabled={!prompt.trim() || node.metadata?.status === "loading"}
-                        loading={node.metadata?.status === "loading"}
-                        style={{ background: theme.toolbar.itemHover, borderColor: theme.node.stroke, color: theme.node.text }}
-                        onMouseDown={(event) => event.stopPropagation()}
-                        onClick={submitPrompt}
-                    />
+                    <Tooltip title={node.metadata?.status === "loading" ? "正在生成分镜脚本" : !prompt.trim() ? "请先输入剧本或剧情" : "生成分镜脚本（Ctrl/⌘ + Enter）"}>
+                        <Button
+                            shape="circle"
+                            aria-label="生成分镜脚本"
+                            icon={<Send className="size-4" />}
+                            disabled={!prompt.trim() || node.metadata?.status === "loading"}
+                            loading={node.metadata?.status === "loading"}
+                            style={{ background: theme.toolbar.itemHover, borderColor: theme.node.stroke, color: theme.node.text }}
+                            onMouseDown={(event) => event.stopPropagation()}
+                            onClick={submitPrompt}
+                        />
+                    </Tooltip>
                 </div>
                 <RowHandle side="left" top={composerHeight / 2} tone="idle" theme={theme} title="连接文本节点作为项目设定" onPointerDown={(event) => onConnectStart(event, "context", "target")} />
             </div>

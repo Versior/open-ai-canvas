@@ -31,6 +31,14 @@ type Props = {
     resourceUrl?: (id: string) => string;
 };
 
+function invertibleScreenCTM(element: SVGSVGElement | null): DOMMatrix | null {
+    const ctm = element?.getScreenCTM();
+    if (!ctm) return null;
+    const determinant = ctm.a * ctm.d - ctm.b * ctm.c;
+    if (!Number.isFinite(determinant) || Math.abs(determinant) < 1e-12) return null;
+    return ctm;
+}
+
 export function PackagingDieline(props: Props) {
     const clipPrefix = useId().replace(/[^a-zA-Z0-9_-]/g, "");
     const [zoom, setZoom] = useState(1);
@@ -42,8 +50,13 @@ export function PackagingDieline(props: Props) {
     const svg = useRef<SVGSVGElement>(null);
     const [size, setSize] = useState({ width: 500, height: 500 });
     useEffect(() => {
-        const observer = new ResizeObserver(([entry]) => setSize({ width: entry.contentRect.width, height: entry.contentRect.height }));
-        observer.observe(svg.current!);
+        const node = svg.current;
+        if (!node) return;
+        const observer = new ResizeObserver(([entry]) => {
+            if (!entry) return;
+            setSize({ width: Math.max(1, entry.contentRect.width), height: Math.max(1, entry.contentRect.height) });
+        });
+        observer.observe(node);
         return () => observer.disconnect();
     }, []);
     const drag = useRef<{ art: PackagingArtwork; start: [number, number]; bounds: PackagingLayout["bounds"]; action: "move" | "rotate" | ArtworkHandle; pointerId: number; change?: Partial<PackagingArtwork> }>(null);
@@ -53,12 +66,18 @@ export function PackagingDieline(props: Props) {
     const naturalBounds = focused && focusedPanel ? packagingPanelBounds(focusedPanel.points) : focused && selectedArt ? artworkBounds(selectedArt) : artworkEditorBounds(props.layout, props.document.artworks);
     const b = drag.current?.bounds ?? naturalBounds;
     const safe = useMemo(() => packagingSafeArea(props.layout), [props.layout]);
-    const unitsPerPixel = () => 1 / Math.hypot(svg.current!.getScreenCTM()!.a, svg.current!.getScreenCTM()!.b);
     const pad = focused ? 8 : 25;
+    const unitsPerPixel = () => {
+        const ctm = invertibleScreenCTM(svg.current);
+        const scale = ctm ? Math.hypot(ctm.a, ctm.b) : 0;
+        if (!Number.isFinite(scale) || scale < 1e-12) return Math.max((b.width + pad * 2) / size.width, (b.height + pad * 2) / size.height);
+        return 1 / scale;
+    };
     const handleSize = Math.max((b.width + pad * 2) / size.width, (b.height + pad * 2) / size.height) * 10;
     const pointer = (clientX: number, clientY: number) => {
-        const point = new DOMPoint(clientX, clientY).matrixTransform(svg.current!.getScreenCTM()!.inverse());
-        return point;
+        const ctm = invertibleScreenCTM(svg.current);
+        if (!ctm) return null;
+        return new DOMPoint(clientX, clientY).matrixTransform(ctm.inverse());
     };
     const start = (e: PointerEvent<SVGElement>, art: PackagingArtwork, action: "move" | "rotate" | ArtworkHandle) => {
         if (e.button !== 0 || drag.current) return;
@@ -67,10 +86,11 @@ export function PackagingDieline(props: Props) {
         if (props.readOnly || art.locked) return;
         e.preventDefault();
         const p = pointer(e.clientX, e.clientY);
+        if (!p) return;
         props.onInteractionStart?.();
         drag.current = { art, start: [p.x, p.y], bounds: naturalBounds, action, pointerId: e.pointerId };
-        svg.current!.focus();
-        svg.current!.setPointerCapture(e.pointerId);
+        svg.current?.focus();
+        svg.current?.setPointerCapture(e.pointerId);
     };
     const end = (commit: boolean) => {
         const gesture = drag.current;
@@ -115,6 +135,7 @@ export function PackagingDieline(props: Props) {
                         type="button"
                         className="pkg-icon"
                         title="适配完整图稿"
+                        aria-label="适配完整图稿"
                         onClick={() => {
                             setFocused(false);
                             setZoom(1);
@@ -173,6 +194,7 @@ export function PackagingDieline(props: Props) {
                     onPointerMove={(e) => {
                         if (!drag.current || drag.current.pointerId !== e.pointerId) return;
                         const p = pointer(e.clientX, e.clientY);
+                        if (!p) return;
                         const { art, start, action } = drag.current;
                         let change: Partial<PackagingArtwork>;
                         let guides: { axis: "x" | "y"; value: number }[] = [];

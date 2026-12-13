@@ -2,6 +2,7 @@ import { canonicalize } from "json-canonicalize";
 import { buildGenerationConfig } from "@/lib/canvas/canvas-project-generation";
 import { readVideoReplicationAnalysis, videoTeardownTextRequirements } from "@/lib/canvas/video-teardown";
 import { createClientId } from "@/lib/client-id";
+import { sha256Hex } from "@/lib/sha256";
 import { remakeShotsFromTeardown } from "@/lib/remake/job";
 import {
     buildReferenceReplicationPrompt,
@@ -93,8 +94,7 @@ async function run(id: string, config: AiConfig, model: string) {
         });
         assertScope();
         // 仅保存摘要，不把渠道凭据写入作品；丢响应重放必须保持相同请求。
-        const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonicalize(request)));
-        const signature = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+        const signature = await sha256Hex(canonicalize(request));
         if (state.requestSignature && state.requestSignature !== signature) throw new Error("模型渠道或参数已变化，请恢复原设置后继续查询同一次参考规划；任务记录已保留");
         state.requestSignature = signature;
     }
