@@ -4,7 +4,7 @@ import { AlipayCircleFilled, WechatFilled } from "@ant-design/icons";
 import { ZHIFUFM_LOGO_SRC } from "@/components/payment-brand-icons";
 import type { ColumnsType } from "antd/es/table";
 import { CloudUpload, PlugZap, RefreshCw, Search, SlidersHorizontal, Trash2 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 
 import { PaginationBar } from "@/pages/admin/components/admin-ui";
@@ -32,7 +32,8 @@ export default function AdminPluginsPage() {
     const [plugins, setPlugins] = useState<BackendPlugin[]>([]);
     const [states, setStates] = useState<Record<string, AdminPluginState>>({});
     const [loading, setLoading] = useState(true);
-    const [savingId, setSavingId] = useState("");
+    const [savingIds, setSavingIds] = useState<Set<string>>(() => new Set());
+    const savingIdsRef = useRef<Set<string>>(new Set());
     const [uploadOpen, setUploadOpen] = useState(false);
     const [search, setSearch] = useState("");
     const [kind, setKind] = useState<"all" | "application" | "protocol" | "payment" | "sms" | "uploaded">("all");
@@ -79,16 +80,37 @@ export default function AdminPluginsPage() {
     }, [filtered.length, pageSize]);
 
     const changeAvailability = async (item: AdminPluginItem, available: boolean) => {
-        setSavingId(item.manifest.id);
+        const pluginId = item.manifest.id;
+        if (savingIdsRef.current.has(pluginId)) return;
+        savingIdsRef.current.add(pluginId);
+        setSavingIds(new Set(savingIdsRef.current));
         try {
-            const state = await setPluginPlatformAvailability(item.manifest.id, available);
-            setStates((current) => ({ ...current, [item.manifest.id]: state }));
+            const state = await setPluginPlatformAvailability(pluginId, available);
+            setStates((current) => ({ ...current, [pluginId]: state }));
             message.success(`${item.manifest.name}${available ? "已开放" : "已停用"}`);
         } catch (error) {
             message.error(error instanceof Error ? error.message : "更新插件可用状态失败");
+            throw error;
         } finally {
-            setSavingId("");
+            savingIdsRef.current.delete(pluginId);
+            setSavingIds(new Set(savingIdsRef.current));
         }
+    };
+
+    const handleAvailabilityChange = (item: AdminPluginItem, checked: boolean) => {
+        if (savingIdsRef.current.has(item.manifest.id)) return;
+        if (checked) {
+            void changeAvailability(item, true).catch(() => {});
+            return;
+        }
+        modal.confirm({
+            title: `停用插件「${item.manifest.name}」？`,
+            content: "停用后平台将暂停开放此插件能力，依赖它的渠道、支付或用户入口将不可用；配置会保留，可随时重新开放。",
+            okText: "确认停用",
+            okButtonProps: { danger: true },
+            cancelText: "取消",
+            onOk: () => changeAvailability(item, false),
+        });
     };
 
     const upload = async (file: File) => {
@@ -173,15 +195,17 @@ export default function AdminPluginsPage() {
             width: 133,
             render: (_, item) => {
                 const available = states[item.manifest.id]?.platformAvailable ?? item.status === "enabled";
+                const saving = savingIds.has(item.manifest.id);
                 return (
                     <div className="flex items-center gap-2">
                         <AdminStatusBadge label={available ? "已开放" : "已停用"} tone={available ? "success" : "neutral"} />
                         <Switch
                             className="plugin-state-switch"
-                            loading={savingId === item.manifest.id}
+                            loading={saving}
+                            disabled={saving}
                             checked={available}
                             aria-label={`${item.manifest.name}，当前${available ? "平台开放，点击停用" : "平台停用，点击开放"}`}
-                            onChange={(checked) => void changeAvailability(item, checked)}
+                            onChange={(checked) => handleAvailabilityChange(item, checked)}
                         />
                     </div>
                 );

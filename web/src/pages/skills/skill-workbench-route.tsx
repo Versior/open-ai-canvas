@@ -15,9 +15,13 @@ export default function SkillWorkbenchRoute() {
     const navigate = useNavigate();
     const user = useUserStore((state) => state.user);
     const detail = useQuery({ queryKey: ["skill-author-access", user?.id, skillId], queryFn: () => getSkill(skillId), enabled: Boolean(user?.id && skillId), staleTime: 0 });
+    if (!user?.id) {
+        return <WorkspaceForbiddenState title="需要登录" description="请先登录后再访问技能文件工作台。你仍可返回技能库浏览公开技能。" action={<Button onClick={() => navigate("/skills")}>返回技能库</Button>} />;
+    }
+    if (!skillId) return <Navigate to="/skills" replace />;
     if (detail.isPending) return <WorkspaceLoadingState label="正在读取技能" />;
     if (detail.isError) return <WorkspaceErrorState description={detail.error.message} onRetry={() => void detail.refetch()} />;
-    if (user?.role === "admin" && !detail.data.skill.isOwner) return <Navigate to={`/admin/skills/${encodeURIComponent(skillId)}/edit`} replace />;
+    if (user.role === "admin" && !detail.data.skill.isOwner) return <Navigate to={`/admin/skills/${encodeURIComponent(skillId)}/edit`} replace />;
     if (!detail.data.skill.isOwner) return <WorkspaceForbiddenState description="文件工作台仅供技能作者使用。你仍可在技能详情中浏览文件和使用技能。" action={<Button onClick={() => navigate("/skills")}>返回技能库</Button>} />;
     return (
         <Suspense fallback={<WorkspaceLoadingState label="正在打开技能工作台" />}>

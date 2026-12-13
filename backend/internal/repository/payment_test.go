@@ -407,6 +407,120 @@ func TestAdminPaymentOrdersSearchUserIdentity(t *testing.T) {
 	}
 }
 
+func TestClaimExpiredPaymentOrdersBacksOffFailedOrdersAndPrioritizesHealthy(t *testing.T) {
+	db := openPaymentTestDB(t)
+	repo := New(db)
+	now := time.Now()
+
+	// 2 笔较早过期的故障订单，刚被 RestoreClosingPaymentOrder 退回 pending（last_error 非空、updated_at 很新）。
+	for i := 0; i < 2; i++ {
+		id := "broken-" + string(rune('a'+i))
+		order := model.PaymentOrder{
+			ID: id, UserID: "user-broken", IdempotencyKey: id, MerchantOrderNo: "broken-merchant-" + id,
+			ProductID: "product", ProductName: "积分", ProviderID: "broken-provider", PluginID: "plugin",
+			ProviderConfigID: "cfg-broken", ProviderConfigVersion: 1, AmountFen: 100, Currency: "CNY",
+			ChargeAmountFen: 100, ChargeCurrency: "CNY", CreditsMicrocredits: 1_000_000,
+			Status: model.PaymentOrderClosing, ExpiresAt: now.Add(-time.Hour), UpdatedAt: now.Add(-10 * time.Minute),
+		}
+		if err := db.Create(&order).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := repo.RestoreClosingPaymentOrder(order.ID, "provider_timeout"); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// 1 笔较晚过期的健康订单（无报错）。
+	healthy := model.PaymentOrder{
+		ID: "healthy-order", UserID: "user-healthy", IdempotencyKey: "healthy", MerchantOrderNo: "healthy-merchant",
+		ProductID: "product", ProductName: "积分", ProviderID: "healthy-provider", PluginID: "plugin",
+		ProviderConfigID: "cfg-healthy", ProviderConfigVersion: 1, AmountFen: 100, Currency: "CNY",
+		ChargeAmountFen: 100, ChargeCurrency: "CNY", CreditsMicrocredits: 1_000_000,
+		Status: model.PaymentOrderPending, ExpiresAt: now.Add(-time.Minute), UpdatedAt: now.Add(-time.Minute),
+	}
+	if err := db.Create(&healthy).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	// 即使 limit=1，故障订单处于退避期，也绝不能饿死健康订单。
+	claimed, err := repo.ClaimExpiredPaymentOrders(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(claimed) != 1 || claimed[0].ID != healthy.ID {
+		t.Fatalf("claimed = %#v, want only %s", claimed, healthy.ID)
+	}
+
+	// 把故障订单的 updated_at 拨到冷却期之前，再放一笔新的健康订单；新健康订单仍必须排在故障订单之前。
+	if err := db.Model(&model.PaymentOrder{}).Where("id = ?", "broken-a").Update("updated_at", now.Add(-5*time.Minute)).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&model.PaymentOrder{}).Where("id = ?", "broken-b").Update("updated_at", now.Add(-3*time.Minute)).Error; err != nil {
+		t.Fatal(err)
+	}
+	healthy2 := healthy
+	healthy2.ID = "healthy-order-2"
+	healthy2.IdempotencyKey = "healthy-2"
+	healthy2.MerchantOrderNo = "healthy-merchant-2"
+	healthy2.ExpiresAt = now.Add(-30 * time.Second)
+	if err := db.Create(&healthy2).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	claimed2, err := repo.ClaimExpiredPaymentOrders(2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(claimed2) != 2 || claimed2[0].ID != healthy2.ID || claimed2[1].ID != "broken-a" {
+		t.Fatalf("claimed2 = %#v, want [%s, broken-a]", claimed2, healthy2.ID)
+	}
+}
+
+func TestFailPaymentNotificationExcludesFromPendingQueue(t *testing.T) {
+	db := openPaymentTestDB(t)
+	repo := New(db)
+	now := time.Now()
+
+	terminal := &model.PaymentNotification{
+		ID: "notif-terminal", ProviderID: "zhifufm-pay", ProviderEventID: "evt-terminal",
+		ProviderConfigID: "cfg", MerchantOrderNo: "merchant-1", PaymentOrderID: "order-1",
+		Status: model.PaymentNotificationPending, NextAttemptAt: now.Add(-time.Minute),
+	}
+	retryable := &model.PaymentNotification{
+		ID: "notif-retryable", ProviderID: "zhifufm-pay", ProviderEventID: "evt-retryable",
+		ProviderConfigID: "cfg", MerchantOrderNo: "merchant-2", PaymentOrderID: "order-2",
+		Status: model.PaymentNotificationPending, NextAttemptAt: now.Add(-time.Minute),
+	}
+	for _, n := range []*model.PaymentNotification{terminal, retryable} {
+		if _, err := repo.SaveVerifiedPaymentNotification(n); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := repo.FailPaymentNotification(terminal.ID, "CLOSED_ORDER_MANUAL_REFUND"); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.RetryPaymentNotification(retryable.ID, "temporary_err", now.Add(-time.Second)); err != nil {
+		t.Fatal(err)
+	}
+
+	pending, err := repo.PendingPaymentNotifications(10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pending) != 1 || pending[0].ID != retryable.ID {
+		t.Fatalf("pending = %#v, want only %s", pending, retryable.ID)
+	}
+
+	var saved model.PaymentNotification
+	if err := db.First(&saved, "id = ?", terminal.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if saved.Status != model.PaymentNotificationFailed || saved.Attempts != 1 || saved.ProcessedAt == nil || saved.LastError != "CLOSED_ORDER_MANUAL_REFUND" {
+		t.Fatalf("saved terminal notification = %#v", saved)
+	}
+}
+
 func openPaymentTestDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared&_busy_timeout=5000"), &gorm.Config{})

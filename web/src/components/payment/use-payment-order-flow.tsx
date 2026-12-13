@@ -1,4 +1,4 @@
-import { App, Button } from "antd";
+import { App, Button, Popconfirm } from "antd";
 import { CreditCard } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -34,6 +34,7 @@ export function usePaymentOrderFlow({ onGranted }: { onGranted: (order: PaymentO
     const [clock, setClock] = useState(Date.now());
     const idempotencyKey = useRef("");
     const grantedOrderId = useRef("");
+    const inFlightRef = useRef(false);
     const onGrantedRef = useRef(onGranted);
     onGrantedRef.current = onGranted;
 
@@ -43,26 +44,14 @@ export function usePaymentOrderFlow({ onGranted }: { onGranted: (order: PaymentO
         await onGrantedRef.current(next);
     };
 
-    useEffect(() => {
-        if (!open || !order || !["created", "pending", "closing"].includes(order.status)) return;
-        const interval = window.setInterval(() => {
-            void refresh(order.id, true);
-        }, 4_000);
-        return () => window.clearInterval(interval);
-    }, [open, order?.id, order?.status]);
-
-    useEffect(() => {
-        if (!open) return;
-        const interval = window.setInterval(() => setClock(Date.now()), 1_000);
-        return () => window.clearInterval(interval);
-    }, [open]);
-
     /** 切换商品或支付方式后必须换新的幂等键，否则后端会拒绝“同键不同单”。 */
     const resetIdempotency = () => {
         idempotencyKey.current = "";
     };
 
     const start = async (productId: string, providerId: string, method?: string, membershipVersion?: string) => {
+        if (inFlightRef.current) return;
+        inFlightRef.current = true;
         setCreating(true);
         try {
             if (!idempotencyKey.current) idempotencyKey.current = createClientUUID();
@@ -78,6 +67,7 @@ export function usePaymentOrderFlow({ onGranted }: { onGranted: (order: PaymentO
         } catch (error) {
             message.error(error instanceof Error ? error.message : t("account.payment.createFailed"));
         } finally {
+            inFlightRef.current = false;
             setCreating(false);
         }
     };
@@ -95,7 +85,8 @@ export function usePaymentOrderFlow({ onGranted }: { onGranted: (order: PaymentO
     };
 
     async function refresh(orderId = order?.id, silent = false) {
-        if (!orderId || querying) return;
+        if (!orderId || inFlightRef.current) return;
+        inFlightRef.current = true;
         setQuerying(true);
         try {
             const result = await queryPaymentOrder(orderId);
@@ -108,12 +99,32 @@ export function usePaymentOrderFlow({ onGranted }: { onGranted: (order: PaymentO
         } catch (error) {
             if (!silent) message.error(error instanceof Error ? error.message : t("account.payment.queryFailed"));
         } finally {
+            inFlightRef.current = false;
             setQuerying(false);
         }
     }
 
+    const refreshRef = useRef(refresh);
+    refreshRef.current = refresh;
+
+    useEffect(() => {
+        if (!open || !order || creating || querying || !["created", "pending", "closing"].includes(order.status)) return;
+        const interval = window.setInterval(() => {
+            if (inFlightRef.current) return;
+            void refreshRef.current(order.id, true);
+        }, 4_000);
+        return () => window.clearInterval(interval);
+    }, [open, order, creating, querying]);
+
+    useEffect(() => {
+        if (!open) return;
+        const interval = window.setInterval(() => setClock(Date.now()), 1_000);
+        return () => window.clearInterval(interval);
+    }, [open]);
+
     const cancel = async () => {
-        if (!order) return;
+        if (!order || inFlightRef.current) return;
+        inFlightRef.current = true;
         setQuerying(true);
         try {
             const result = await closePaymentOrder(order.id);
@@ -123,12 +134,14 @@ export function usePaymentOrderFlow({ onGranted }: { onGranted: (order: PaymentO
         } catch (error) {
             message.error(error instanceof Error ? error.message : t("account.payment.closeFailed"));
         } finally {
+            inFlightRef.current = false;
             setQuerying(false);
         }
     };
 
     const retry = async () => {
-        if (!order) return;
+        if (!order || inFlightRef.current) return;
+        inFlightRef.current = true;
         setQuerying(true);
         try {
             const result = await refreshPaymentCheckout(order.id);
@@ -137,6 +150,7 @@ export function usePaymentOrderFlow({ onGranted }: { onGranted: (order: PaymentO
         } catch (error) {
             message.error(error instanceof Error ? error.message : t("account.payment.refreshFailed"));
         } finally {
+            inFlightRef.current = false;
             setQuerying(false);
         }
     };
@@ -216,21 +230,27 @@ function PaymentStatus({ order, now }: { order: PaymentOrder; now: number }) {
     return <div className="workspace-wallet-payment-status">{t("account.payment.remaining", { time: `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}` })}</div>;
 }
 
+function closeOrderButton(loading: boolean, cancel: () => Promise<void>) {
+    return (
+        <Popconfirm key="cancel" title={translate("account.payment.closeOrder")} okText={translate("common.confirm")} cancelText={translate("common.cancel")} okButtonProps={{ danger: true }} disabled={loading} onConfirm={() => void cancel()}>
+            <Button danger disabled={loading}>
+                {translate("account.payment.closeOrder")}
+            </Button>
+        </Popconfirm>
+    );
+}
+
 function paymentFooter(order: PaymentOrder | null, loading: boolean, close: () => void, cancel: () => Promise<void>, query: () => Promise<void>, retry: () => Promise<void>) {
     if (order && ["created", "pending", "closing"].includes(order.status))
         return [
-            <Button key="cancel" danger disabled={loading} onClick={() => void cancel()}>
-                {translate("account.payment.closeOrder")}
-            </Button>,
+            closeOrderButton(loading, cancel),
             <Button key="query" type="primary" loading={loading} onClick={() => void query()}>
                 {translate("account.payment.paid")}
             </Button>,
         ];
     if (order?.status === "create_failed")
         return [
-            <Button key="cancel" danger disabled={loading} onClick={() => void cancel()}>
-                {translate("account.payment.closeOrder")}
-            </Button>,
+            closeOrderButton(loading, cancel),
             <Button key="retry" type="primary" loading={loading} onClick={() => void retry()}>
                 {translate("account.payment.regenerate")}
             </Button>,

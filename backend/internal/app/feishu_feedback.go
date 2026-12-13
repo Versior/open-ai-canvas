@@ -285,7 +285,11 @@ func (s *Service) HandleFeishuCallback(body []byte, headers http.Header) (challe
 	if !config.Enabled {
 		return "", nil, false, kernel.Forbidden("飞书反馈接入尚未启用")
 	}
-	result, err := feishuintegration.ParseCallback(body, headers, feishuintegration.Config{VerificationToken: config.VerificationToken, EncryptKey: config.EncryptKey})
+	result, err := feishuintegration.ParseCallback(body, headers, feishuintegration.Config{
+		VerificationToken: config.VerificationToken,
+		EncryptKey:        config.EncryptKey,
+		RequireTimestamp:  true,
+	})
 	if err != nil {
 		return "", nil, false, kernel.NewAppError(http.StatusUnauthorized, err.Error())
 	}

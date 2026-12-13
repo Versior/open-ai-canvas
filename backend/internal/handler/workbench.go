@@ -54,10 +54,9 @@ func RegisterWorkbenchRoutes(r *gin.RouterGroup, svc *service.Service) {
 		if !available || !enforceRateLimit(c, "tasks:"+user.ID, policy.Request.TaskCreatePerMinute, time.Minute) {
 			return
 		}
-		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16<<20)
 		var req service.WorkbenchTaskInput
-		if err := decodeWorkbenchJSON(c, &req); err != nil {
-			fail(c, http.StatusBadRequest, err)
+		if err := decodeWorkbenchJSON(c, &req, 16<<20); err != nil {
+			failWorkbenchDecode(c, err)
 			return
 		}
 		task, err := svc.CreateWorkbenchTask(user.ID, req, TraceID(c), RequestID(c))
@@ -88,8 +87,8 @@ func RegisterWorkbenchRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		var req service.WorkbenchToolInput
-		if err := decodeWorkbenchJSON(c, &req); err != nil {
-			fail(c, http.StatusBadRequest, err)
+		if err := decodeWorkbenchJSON(c, &req, 2<<20); err != nil {
+			failWorkbenchDecode(c, err)
 			return
 		}
 		item, err := svc.CreateWorkbenchTool(user, req)
@@ -106,8 +105,8 @@ func RegisterWorkbenchRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		var req service.WorkbenchToolInput
-		if err := decodeWorkbenchJSON(c, &req); err != nil {
-			fail(c, http.StatusBadRequest, err)
+		if err := decodeWorkbenchJSON(c, &req, 2<<20); err != nil {
+			failWorkbenchDecode(c, err)
 			return
 		}
 		item, err := svc.UpdateWorkbenchTool(user, c.Param("id"), req)
@@ -125,10 +124,9 @@ func RegisterWorkbenchRoutes(r *gin.RouterGroup, svc *service.Service) {
 			failService(c, err)
 			return
 		}
-		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20)
 		var req service.WorkbenchPresetInput
-		if err := decodeWorkbenchJSON(c, &req); err != nil {
-			fail(c, http.StatusBadRequest, err)
+		if err := decodeWorkbenchJSON(c, &req, 1<<20); err != nil {
+			failWorkbenchDecode(c, err)
 			return
 		}
 		if req.ToolID != c.Param("id") {
@@ -149,8 +147,8 @@ func RegisterWorkbenchRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		var req service.WorkbenchPresetInput
-		if err := decodeWorkbenchJSON(c, &req); err != nil {
-			fail(c, http.StatusBadRequest, err)
+		if err := decodeWorkbenchJSON(c, &req, 2<<20); err != nil {
+			failWorkbenchDecode(c, err)
 			return
 		}
 		item, err := svc.UpdateWorkbenchPreset(user, c.Param("presetId"), req)
@@ -189,8 +187,20 @@ func setWorkbenchPresetState(c *gin.Context, svc *service.Service, enabled bool)
 	ok(c, gin.H{"id": c.Param("presetId"), "enabled": enabled})
 }
 
-func decodeWorkbenchJSON(c *gin.Context, target any) error {
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 2<<20)
+func failWorkbenchDecode(c *gin.Context, err error) {
+	var maxBytesErr *http.MaxBytesError
+	if errors.As(err, &maxBytesErr) {
+		fail(c, http.StatusRequestEntityTooLarge, errors.New("请求体过大"))
+		return
+	}
+	fail(c, http.StatusBadRequest, err)
+}
+
+func decodeWorkbenchJSON(c *gin.Context, target any, limit int64) error {
+	if limit <= 0 {
+		limit = 2 << 20
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, limit)
 	decoder := json.NewDecoder(c.Request.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {

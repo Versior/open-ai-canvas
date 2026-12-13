@@ -1,4 +1,4 @@
-import { Button } from "antd";
+import { Button, Popconfirm } from "antd";
 import { ArrowUp, ArrowUpDown, Images, RotateCcw, Sparkles } from "lucide-react";
 import { CachedResourceImage } from "@/components/cached-resource-image";
 import { FunctionCard, FunctionSource } from "./function-card";
@@ -75,9 +75,16 @@ export function FashionBatchNodeContent({ node, inputs, nodeById, onPatch, onRow
                     !locked && (
                         <>
                             <span role="status">{chosen.length ? `还有 ${chosen.length} / ${rows.length} 项待生成` : `已提交 ${rows.length} 项任务 · 可继续并发生成`}</span>
-                            <Button icon={<RotateCcw className="size-3.5" />} onClick={() => onPatch({ rows: [], poseInputs: undefined, multiModel: table?.multiModel ? { garmentId: table.multiModel.garmentId } : undefined })}>
-                                返回编排
-                            </Button>
+                            <Popconfirm
+                                title="确认返回编排吗？"
+                                description="当前批量任务清单将被重置，已生成的画布图片节点仍会保留。"
+                                okText="返回编排"
+                                cancelText="取消"
+                                okButtonProps={{ danger: true }}
+                                onConfirm={() => onPatch({ rows: [], poseInputs: undefined, multiModel: table?.multiModel ? { garmentId: table.multiModel.garmentId } : undefined })}
+                            >
+                                <Button icon={<RotateCcw className="size-3.5" />}>返回编排</Button>
+                            </Popconfirm>
                             {chosen.length > 0 ? (
                                 <Button type="primary" icon={<Sparkles className="size-3.5" />} disabled={!current} onClick={() => onGenerate(chosen.map(({ row }) => row.id))}>
                                     继续生成 {chosen.length * (Number(count) || 1)} 张

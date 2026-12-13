@@ -123,10 +123,12 @@ export default function AdminPaymentsPage() {
 
     const [providerDrawer, setProviderDrawer] = useState<AdminPaymentProvider>();
     const [providerSaving, setProviderSaving] = useState(false);
+    const providerSavingRef = useRef(false);
     const [providerForm] = Form.useForm<ProviderFormValues>();
 
     const [productDrawer, setProductDrawer] = useState<TopupProduct | null | undefined>();
     const [productSaving, setProductSaving] = useState(false);
+    const productSavingRef = useRef(false);
     const [productForm] = Form.useForm<ProductFormValues>();
     const selectedProductStrategy = Form.useWatch("saleStrategy", productForm) || "unlimited";
     const selectedProductKind = Form.useWatch("kind", productForm) || "credits";
@@ -278,8 +280,14 @@ export default function AdminPaymentsPage() {
     };
 
     const saveProvider = async () => {
-        if (!providerDrawer) return;
-        const values = await providerForm.validateFields();
+        if (!providerDrawer || providerSaving || providerSavingRef.current) return;
+        let values: ProviderFormValues;
+        try {
+            values = await providerForm.validateFields();
+        } catch {
+            return;
+        }
+        providerSavingRef.current = true;
         setProviderSaving(true);
         try {
             await updateAdminPaymentProvider(providerDrawer.id, {
@@ -293,6 +301,7 @@ export default function AdminPaymentsPage() {
         } catch (error) {
             message.error(error instanceof Error ? error.message : "保存支付渠道失败");
         } finally {
+            providerSavingRef.current = false;
             setProviderSaving(false);
         }
     };
@@ -326,8 +335,13 @@ export default function AdminPaymentsPage() {
     };
 
     const saveProduct = async () => {
-        if (productDrawer === undefined) return;
-        const values = await productForm.validateFields();
+        if (productDrawer === undefined || productSaving || productSavingRef.current) return;
+        let values: ProductFormValues;
+        try {
+            values = await productForm.validateFields();
+        } catch {
+            return;
+        }
         const storage = values.kind === "storage";
         const input = {
             name: values.name.trim(),
@@ -347,6 +361,7 @@ export default function AdminPaymentsPage() {
             saleStartAt: values.saleStartAt?.toISOString(),
             saleEndAt: values.saleEndAt?.toISOString(),
         };
+        productSavingRef.current = true;
         setProductSaving(true);
         try {
             if (productDrawer) await updateAdminTopupProduct(productDrawer.id, input);
@@ -357,6 +372,7 @@ export default function AdminPaymentsPage() {
         } catch (error) {
             message.error(error instanceof Error ? error.message : "保存充值商品失败");
         } finally {
+            productSavingRef.current = false;
             setProductSaving(false);
         }
     };
@@ -1007,7 +1023,10 @@ export default function AdminPaymentsPage() {
                 width={620}
                 open={Boolean(providerDrawer)}
                 destroyOnHidden
-                onClose={() => setProviderDrawer(undefined)}
+                onClose={() => !providerSaving && setProviderDrawer(undefined)}
+                mask={{ closable: !providerSaving }}
+                closable={!providerSaving}
+                keyboard={!providerSaving}
                 extra={
                     <Button type="primary" loading={providerSaving} onClick={() => void saveProvider()}>
                         保存新版本
@@ -1078,7 +1097,10 @@ export default function AdminPaymentsPage() {
                 width={520}
                 open={productDrawer !== undefined}
                 destroyOnHidden
-                onClose={() => setProductDrawer(undefined)}
+                onClose={() => !productSaving && setProductDrawer(undefined)}
+                mask={{ closable: !productSaving }}
+                closable={!productSaving}
+                keyboard={!productSaving}
                 extra={
                     <Button type="primary" loading={productSaving} onClick={() => void saveProduct()}>
                         保存

@@ -11,16 +11,32 @@ import { uploadInteriorImage } from "./interior-composer";
 export function InteriorRenovation({ value, disabled, onChange, onCreate, onRender }: { value?: RenovationSpec; disabled: boolean; onChange: (value: RenovationSpec) => void; onCreate: () => void; onRender: (value: RenovationSpec) => void }) {
     const { message } = App.useApp();
     const [uploading, setUploading] = useState(false);
+    const [exporting, setExporting] = useState(false);
+    const exportingRef = useRef(false);
+    const mountedRef = useRef(true);
     const fileInputRef = useRef<HTMLInputElement>(null);
     const [draftSpec, setDraftSpec] = useState<RenovationSpec>(value || DEFAULT_RENOVATION);
+    const latestSpecRef = useRef<RenovationSpec>(draftSpec);
+    const onChangeRef = useRef(onChange);
+    onChangeRef.current = onChange;
     useEffect(() => {
-        if (value) setDraftSpec(value);
+        mountedRef.current = true;
+        return () => {
+            mountedRef.current = false;
+        };
+    }, []);
+    useEffect(() => {
+        if (value) {
+            latestSpecRef.current = value;
+            setDraftSpec(value);
+        }
     }, [value]);
     const spec = draftSpec;
     const patch = (change: Partial<RenovationSpec>) => {
-        const next = { ...spec, ...change };
-        setDraftSpec(next);
-        if (!renovationProblem(next)) onChange(next);
+        const next = { ...latestSpecRef.current, ...change };
+        latestSpecRef.current = next;
+        setDraftSpec((current) => ({ ...current, ...change }));
+        if (!renovationProblem(next)) onChangeRef.current(next);
     };
     const layout = useMemo(() => {
         try {
@@ -31,7 +47,7 @@ export function InteriorRenovation({ value, disabled, onChange, onCreate, onRend
     }, [spec]);
 
     const upload = async (file?: File) => {
-        if (!file) return;
+        if (!file || uploading) return;
         if (!file.type.startsWith("image/") || file.size > 20 * 1024 * 1024) {
             message.error("请选择 20 MB 以内的石材实板照片");
             return;
@@ -40,17 +56,19 @@ export function InteriorRenovation({ value, disabled, onChange, onCreate, onRend
         const scope = getActiveUserScope();
         try {
             const image = await uploadInteriorImage(file);
-            if (getActiveUserScope() !== scope) return;
+            if (!mountedRef.current || getActiveUserScope() !== scope) return;
             patch({ texture: { resourceId: image.resourceId } });
         } catch (error) {
-            message.error(error instanceof Error ? error.message : "石材照片上传失败");
+            if (mountedRef.current) message.error(error instanceof Error ? error.message : "石材照片上传失败");
         } finally {
-            setUploading(false);
+            if (mountedRef.current) setUploading(false);
         }
     };
 
     const download = async () => {
-        if (!layout.result) return;
+        if (!layout.result || exportingRef.current) return;
+        exportingRef.current = true;
+        setExporting(true);
         const data = { scheme: spec, ...layout.result };
         const header = "编号,横坐标mm,纵坐标mm,宽mm,高mm,左右镜像,上下镜像";
         const rows = layout.result.pieces.map((p) => [p.id, p.x, p.y, p.width, p.height, p.flipX, p.flipY].join(","));
@@ -72,9 +90,11 @@ export function InteriorRenovation({ value, disabled, onChange, onCreate, onRend
             url = URL.createObjectURL(await createZip(files));
             await downloadBrowserMedia({ fileName: "材料排板与预算.zip", url });
         } catch (error) {
-            message.error(error instanceof Error ? error.message : "下载失败");
+            if (mountedRef.current) message.error(error instanceof Error ? error.message : "下载失败");
         } finally {
-            URL.revokeObjectURL(url);
+            if (url) URL.revokeObjectURL(url);
+            exportingRef.current = false;
+            if (mountedRef.current) setExporting(false);
         }
     };
 
@@ -159,7 +179,7 @@ export function InteriorRenovation({ value, disabled, onChange, onCreate, onRend
                     <p>实时计算对纹排板、含损耗采购面积与预估造价，完成后可直接带入效果图上墙渲染。</p>
                 </div>
                 <div className="itd-renovation-actions">
-                    <Button icon={<Download className="size-4" />} disabled={disabled || uploading || Boolean(layout.error)} onClick={() => void download()}>
+                    <Button icon={<Download className="size-4" />} loading={exporting} disabled={disabled || uploading || exporting || Boolean(layout.error)} onClick={() => void download()}>
                         导出排板与预算
                     </Button>
                     <Button type="primary" icon={<Sparkles className="size-4" />} disabled={disabled || uploading || Boolean(renovationProblem(spec))} onClick={() => onRender(spec)}>

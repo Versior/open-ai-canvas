@@ -178,6 +178,8 @@ export default function AssetsPage() {
     const [isAssetOpen, setIsAssetOpen] = useState(false);
     const [previewAsset, setPreviewAsset] = useState<LibraryAsset | null>(null);
     const [deletingAsset, setDeletingAsset] = useState<LibraryAsset | null>(null);
+    const [deleting, setDeleting] = useState(false);
+    const deletingRef = useRef(false);
     const [archivingAsset, setArchivingAsset] = useState<LibraryAsset | null>(null);
     const [selectedIds, setSelectedIds] = useState<string[]>([]);
     const [teamShareIds, setTeamShareIds] = useState<string[] | null>(null);
@@ -190,6 +192,7 @@ export default function AssetsPage() {
     const [folderEditor, setFolderEditor] = useState<AssetFolder | "new" | null>(null);
     const [folderName, setFolderName] = useState("");
     const [folderSaving, setFolderSaving] = useState(false);
+    const folderSavingRef = useRef(false);
     const [recommendAsset, setRecommendAsset] = useState<LibraryAsset | null>(null);
     const [recommendConsent, setRecommendConsent] = useState(false);
     const [recommendNote, setRecommendNote] = useState("");
@@ -199,6 +202,8 @@ export default function AssetsPage() {
     const [imageDraft, setImageDraft] = useState<ImageDraft>(null);
     const [imageFile, setImageFile] = useState<File | null>(null);
     const [imageUploading, setImageUploading] = useState(false);
+    const [assetSaving, setAssetSaving] = useState(false);
+    const assetSavingRef = useRef(false);
     const [imageUploadProgress, setImageUploadProgress] = useState<{ phase: "uploading" | "confirming"; percent?: number } | null>(null);
     const coverUrl = Form.useWatch("coverUrl", form) || "";
     const title = Form.useWatch("title", form) || "";
@@ -301,8 +306,10 @@ export default function AssetsPage() {
 
     const saveFolder = async () => {
         if (!requireAssetLogin()) return;
+        if (folderSavingRef.current) return;
         const name = folderName.trim();
         if (!name || !folderEditor) return;
+        folderSavingRef.current = true;
         setFolderSaving(true);
         try {
             if (folderEditor === "new") await createAssetFolder(name);
@@ -314,6 +321,7 @@ export default function AssetsPage() {
         } catch (error) {
             message.error(error instanceof Error ? error.message : t("library.assets.folder.saveFailed"));
         } finally {
+            folderSavingRef.current = false;
             setFolderSaving(false);
         }
     };
@@ -409,69 +417,80 @@ export default function AssetsPage() {
 
     const saveAsset = async () => {
         if (!requireAssetLogin()) return;
-        const values = await form.validateFields();
-        let imageData = imageDraft;
-        if (values.kind === "image" && imageFile) {
-            setImageUploading(true);
-            setImageUploadProgress({ phase: "uploading", percent: 0 });
-            try {
-                const image = await uploadImage(imageFile);
-                setImageUploadProgress({ phase: "confirming" });
-                imageData = { dataUrl: image.url, storageKey: image.storageKey, width: image.width, height: image.height, bytes: image.bytes, mimeType: image.mimeType };
-                setImageDraft(imageData);
-                setImageFile(null);
-                void queryClient.invalidateQueries({ queryKey: assetStorageUsageQueryKey });
-            } catch (error) {
-                message.error(error instanceof Error ? error.message : t("library.assets.imageUploadFailed"));
-                return;
-            } finally {
-                setImageUploading(false);
-                setImageUploadProgress(null);
-            }
-        }
-
-        // 方舟认证绑定认证时的图片文件：换图后认证失效，恢复认证前的分类，之后可以重新提交认证。
-        const certification = editingAsset?.arkCertification;
-        const previousStorageKey = editingAsset?.kind === "image" ? editingAsset.data.storageKey : undefined;
-        const certificationLost = Boolean(certification && values.kind === "image" && imageData && imageData.storageKey !== previousStorageKey);
-        const keptCertification = certification && !certificationLost ? certification : undefined;
-        const restoredCategory = normalizeAssetCategory(certification?.previousCategory, defaultAssetCategoryForKind(values.kind));
-        const base = {
-            title: values.title.trim(),
-            category: certificationLost ? (restoredCategory === ARK_ASSET_CATEGORY ? defaultAssetCategoryForKind(values.kind) : restoredCategory) : keptCertification ? ARK_ASSET_CATEGORY : values.category,
-            folderId: values.folderId || undefined,
-            status: editingAsset?.status || ("confirmed" as const),
-            primaryVersionId: editingAsset?.primaryVersionId,
-            coverUrl: values.coverUrl?.trim() || (values.kind === "image" && imageData ? imageData.dataUrl : ""),
-            tags: values.tags || [],
-            source: values.source?.trim(),
-            note: values.note?.trim(),
-            arkAssetId: keptCertification ? editingAsset?.arkAssetId : certificationLost ? undefined : values.arkAssetId?.trim() || undefined,
-            arkCertification: keptCertification,
-            metadata: editingAsset?.metadata || { source: "manual" },
-        };
-
-        if (values.kind === "text") {
-            const asset = { ...base, kind: "text" as const, data: { content: (values.content || "").trim() } };
-            editingAsset ? updateAsset(editingAsset.id, asset) : addAsset(asset);
-        } else {
-            if (!imageData) {
-                message.error(t("library.assets.batch.chooseImages"));
-                return;
-            }
-            const asset = { ...base, kind: "image" as const, data: imageData };
-            editingAsset ? updateAsset(editingAsset.id, asset) : addAsset(asset);
-        }
-
-        await flushAssetStorePersistence();
+        if (assetSavingRef.current || imageUploading) return;
+        assetSavingRef.current = true;
+        setAssetSaving(true);
         try {
-            await saveRemoteUserDataNow([]);
-            await invalidateAssetLibrary();
-            message.success(editingAsset ? t("library.assets.updated") : t("library.assets.saved"));
+            const values = await form.validateFields();
+            let imageData = imageDraft;
+            if (values.kind === "image" && imageFile) {
+                setImageUploading(true);
+                setImageUploadProgress({ phase: "uploading", percent: 0 });
+                try {
+                    const image = await uploadImage(imageFile);
+                    setImageUploadProgress({ phase: "confirming" });
+                    imageData = { dataUrl: image.url, storageKey: image.storageKey, width: image.width, height: image.height, bytes: image.bytes, mimeType: image.mimeType };
+                    setImageDraft(imageData);
+                    setImageFile(null);
+                    void queryClient.invalidateQueries({ queryKey: assetStorageUsageQueryKey });
+                } catch (error) {
+                    message.error(error instanceof Error ? error.message : t("library.assets.imageUploadFailed"));
+                    return;
+                } finally {
+                    setImageUploading(false);
+                    setImageUploadProgress(null);
+                }
+            }
+
+            // 方舟认证绑定认证时的图片文件：换图后认证失效，恢复认证前的分类，之后可以重新提交认证。
+            const certification = editingAsset?.arkCertification;
+            const previousStorageKey = editingAsset?.kind === "image" ? editingAsset.data.storageKey : undefined;
+            const certificationLost = Boolean(certification && values.kind === "image" && imageData && imageData.storageKey !== previousStorageKey);
+            const keptCertification = certification && !certificationLost ? certification : undefined;
+            const restoredCategory = normalizeAssetCategory(certification?.previousCategory, defaultAssetCategoryForKind(values.kind));
+            const base = {
+                title: values.title.trim(),
+                category: certificationLost ? (restoredCategory === ARK_ASSET_CATEGORY ? defaultAssetCategoryForKind(values.kind) : restoredCategory) : keptCertification ? ARK_ASSET_CATEGORY : values.category,
+                folderId: values.folderId || undefined,
+                status: editingAsset?.status || ("confirmed" as const),
+                primaryVersionId: editingAsset?.primaryVersionId,
+                coverUrl: values.coverUrl?.trim() || (values.kind === "image" && imageData ? imageData.dataUrl : ""),
+                tags: values.tags || [],
+                source: values.source?.trim(),
+                note: values.note?.trim(),
+                arkAssetId: keptCertification ? editingAsset?.arkAssetId : certificationLost ? undefined : values.arkAssetId?.trim() || undefined,
+                arkCertification: keptCertification,
+                metadata: editingAsset?.metadata || { source: "manual" },
+            };
+
+            if (values.kind === "text") {
+                const asset = { ...base, kind: "text" as const, data: { content: (values.content || "").trim() } };
+                editingAsset ? updateAsset(editingAsset.id, asset) : addAsset(asset);
+            } else {
+                if (!imageData) {
+                    message.error(t("library.assets.batch.chooseImages"));
+                    return;
+                }
+                const asset = { ...base, kind: "image" as const, data: imageData };
+                editingAsset ? updateAsset(editingAsset.id, asset) : addAsset(asset);
+            }
+
+            await flushAssetStorePersistence();
+            try {
+                await saveRemoteUserDataNow([]);
+                await invalidateAssetLibrary();
+                message.success(editingAsset ? t("library.assets.updated") : t("library.assets.saved"));
+            } catch (error) {
+                message.warning(localSavedRemotePendingMessage(editingAsset ? t("library.assets.updatedLocal") : t("library.assets.savedLocal"), error));
+            }
+            setIsAssetOpen(false);
         } catch (error) {
-            message.warning(localSavedRemotePendingMessage(editingAsset ? t("library.assets.updatedLocal") : t("library.assets.savedLocal"), error));
+            if (error && typeof error === "object" && "errorFields" in error) return;
+            message.error(error instanceof Error ? error.message : t("library.assets.detailFailed"));
+        } finally {
+            assetSavingRef.current = false;
+            setAssetSaving(false);
         }
-        setIsAssetOpen(false);
     };
 
     const readCoverFile = async (file?: File) => {
@@ -481,7 +500,7 @@ export default function AssetsPage() {
     };
 
     const readImageFile = async (file?: File) => {
-        if (!file || !file.type.startsWith("image/") || imageUploading) return;
+        if (!file || !file.type.startsWith("image/") || imageUploading || assetSavingRef.current) return;
         try {
             const dataUrl = await readFileAsDataUrl(file);
             const meta = await readImageMeta(dataUrl);
@@ -498,20 +517,33 @@ export default function AssetsPage() {
     const readModelFile = async (file?: File) => {
         if (!requireAssetLogin()) return;
         if (!file || !/\.(glb|gltf)$/i.test(file.name)) return;
-        const uploaded = await uploadMediaFile(file, "model");
-        void queryClient.invalidateQueries({ queryKey: assetStorageUsageQueryKey });
-        addAsset({
-            kind: "model",
-            title: file.name.replace(/\.(glb|gltf)$/i, ""),
-            coverUrl: "",
-            tags: ["3D模型"],
-            source: "手动上传",
-            data: { url: uploaded.url, storageKey: uploaded.storageKey, bytes: uploaded.bytes, mimeType: uploaded.mimeType, fileName: file.name },
-            metadata: { source: "manual" },
-        });
-        // 直传失败时文件只落在本机，云端同步会重传；此时不能说成"已保存"。
-        if (uploaded.pendingRemoteUpload) message.warning(uploaded.remoteUploadError ? t("library.assets.modelPendingWithError", { error: uploaded.remoteUploadError }) : t("library.assets.modelPending"));
-        else message.success(t("library.assets.modelSaved"));
+        try {
+            const uploaded = await uploadMediaFile(file, "model");
+            void queryClient.invalidateQueries({ queryKey: assetStorageUsageQueryKey });
+            addAsset({
+                kind: "model",
+                title: file.name.replace(/\.(glb|gltf)$/i, ""),
+                coverUrl: "",
+                tags: ["3D模型"],
+                source: "手动上传",
+                data: { url: uploaded.url, storageKey: uploaded.storageKey, bytes: uploaded.bytes, mimeType: uploaded.mimeType, fileName: file.name },
+                metadata: { source: "manual" },
+            });
+            await flushAssetStorePersistence();
+            let remoteSyncError: unknown = null;
+            try {
+                await saveRemoteUserDataNow([]);
+            } catch (error) {
+                remoteSyncError = error;
+            }
+            await invalidateAssetLibrary();
+            // 直传失败时文件只落在本机，云端同步会重传；此时不能说成"已保存"。
+            if (uploaded.pendingRemoteUpload) message.warning(uploaded.remoteUploadError ? t("library.assets.modelPendingWithError", { error: uploaded.remoteUploadError }) : t("library.assets.modelPending"));
+            else if (remoteSyncError) message.warning(localSavedRemotePendingMessage(t("library.assets.savedLocal"), remoteSyncError));
+            else message.success(t("library.assets.modelSaved"));
+        } catch (error) {
+            message.error(error instanceof Error ? error.message : "3D 模型上传失败");
+        }
     };
 
     const copyAssetText = async (asset: LibraryAsset) => {
@@ -614,7 +646,20 @@ export default function AssetsPage() {
                 }
                 addAsset(payload as Parameters<typeof addAsset>[0]);
             });
-            message.success(t("library.assets.imported", { count: importedAssets.length }));
+            if (importedAssets.length) {
+                await flushAssetStorePersistence();
+                let remoteSyncError: unknown = null;
+                try {
+                    await saveRemoteUserDataNow([]);
+                } catch (error) {
+                    remoteSyncError = error;
+                }
+                await invalidateAssetLibrary();
+                if (remoteSyncError) message.warning(localSavedRemotePendingMessage(t("library.assets.imported", { count: importedAssets.length }), remoteSyncError));
+                else message.success(t("library.assets.imported", { count: importedAssets.length }));
+            } else {
+                message.success(t("library.assets.imported", { count: 0 }));
+            }
         } catch {
             message.error(t("library.assets.importFailed"));
         } finally {
@@ -676,13 +721,21 @@ export default function AssetsPage() {
     };
 
     const confirmDelete = async () => {
-        if (!deletingAsset) return;
+        if (!deletingAsset || deletingRef.current) return;
+        const targetId = deletingAsset.id;
+        deletingRef.current = true;
+        setDeleting(true);
         try {
-            await deleteAssetWithRemoteSync(deletingAsset.id);
+            await deleteAssetWithRemoteSync(targetId);
+            setSelectedIds((current) => current.filter((id) => id !== targetId));
+            setPreviewAsset((current) => (current?.id === targetId ? null : current));
             message.success(t("library.assets.deleted"));
             setDeletingAsset(null);
         } catch (error) {
             message.error(error instanceof Error ? error.message : t("library.assets.deleteFailed"));
+        } finally {
+            deletingRef.current = false;
+            setDeleting(false);
         }
     };
 
@@ -1117,14 +1170,15 @@ export default function AssetsPage() {
                 title={editingAsset ? t("library.assets.form.editTitle") : t("library.assets.page.create")}
                 open={isAssetOpen}
                 onCancel={() => {
-                    if (!imageUploading) setIsAssetOpen(false);
+                    if (!(imageUploading || assetSaving)) setIsAssetOpen(false);
                 }}
                 onOk={() => void saveAsset()}
                 okText={imageUploading ? t("library.assets.form.uploading") : t("common.save")}
                 cancelText={t("common.cancel")}
-                confirmLoading={imageUploading}
-                cancelButtonProps={{ disabled: imageUploading }}
-                closable={!imageUploading}
+                confirmLoading={imageUploading || assetSaving}
+                cancelButtonProps={{ disabled: imageUploading || assetSaving }}
+                closable={!(imageUploading || assetSaving)}
+                maskClosable={!(imageUploading || assetSaving)}
                 destroyOnHidden
             >
                 <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
@@ -1178,7 +1232,7 @@ export default function AssetsPage() {
                         ) : (
                             <Form.Item label={t("library.assets.form.image")} required>
                                 <div className="rounded-lg border border-dashed border-stone-300 p-4 dark:border-stone-700">
-                                    <Button disabled={imageUploading} icon={<Upload className="size-4" />} onClick={() => imageInputRef.current?.click()}>
+                                    <Button disabled={imageUploading || assetSaving} icon={<Upload className="size-4" />} onClick={() => imageInputRef.current?.click()}>
                                         {imageUploading ? t("library.assets.form.imageUploading") : t("library.assets.form.chooseImage")}
                                     </Button>
                                     {imageFile ? (
@@ -1314,6 +1368,7 @@ export default function AssetsPage() {
                 title={folderEditor === "new" ? t("library.assets.folder.create") : t("library.assets.folder.rename")}
                 open={Boolean(folderEditor)}
                 confirmLoading={folderSaving}
+                cancelButtonProps={{ disabled: folderSaving }}
                 onCancel={() => {
                     if (!folderSaving) setFolderEditor(null);
                 }}
@@ -1321,7 +1376,7 @@ export default function AssetsPage() {
                 okText={t("common.save")}
                 cancelText={t("common.cancel")}
             >
-                <Input autoFocus value={folderName} maxLength={40} placeholder={t("library.assets.folder.namePlaceholder")} onChange={(event) => setFolderName(event.target.value)} onPressEnter={() => void saveFolder()} />
+                <Input autoFocus disabled={folderSaving} value={folderName} maxLength={40} placeholder={t("library.assets.folder.namePlaceholder")} onChange={(event) => setFolderName(event.target.value)} onPressEnter={() => void saveFolder()} />
             </Modal>
 
             <input ref={assetInputRef} type="file" accept="application/zip,.zip" className="hidden" onChange={(event) => void importAssetZip(event.target.files?.[0])} />
@@ -1374,8 +1429,14 @@ export default function AssetsPage() {
                 className="library-modal library-confirm-modal"
                 title={t("library.assets.delete.title")}
                 open={Boolean(deletingAsset)}
-                onCancel={() => setDeletingAsset(null)}
+                onCancel={() => {
+                    if (!deleting) setDeletingAsset(null);
+                }}
                 onOk={() => void confirmDelete()}
+                confirmLoading={deleting}
+                cancelButtonProps={{ disabled: deleting }}
+                closable={!deleting}
+                maskClosable={!deleting}
                 okText={t("library.picker.deletePermanently")}
                 okButtonProps={{ danger: true }}
                 cancelText={t("common.cancel")}

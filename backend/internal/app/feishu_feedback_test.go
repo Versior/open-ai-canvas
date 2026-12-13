@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -39,18 +40,31 @@ func TestHandleFeishuCallbackStoresOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	content, _ := json.Marshal(map[string]string{"text": "bug: 导出失败\n点击按钮没有反应"})
+	nowUnix := strconv.FormatInt(time.Now().Unix(), 10)
 	body, _ := json.Marshal(map[string]any{
-		"header": map[string]string{"event_id": "evt-1", "tenant_key": "tenant-1", "token": "verify"},
+		"header": map[string]string{"event_id": "evt-1", "tenant_key": "tenant-1", "token": "verify", "create_time": strconv.FormatInt(time.Now().UnixMilli(), 10)},
 		"event": map[string]any{
 			"sender":  map[string]any{"sender_id": map[string]string{"open_id": "ou_1"}},
-			"message": map[string]string{"message_id": "om_1", "chat_id": "oc_1", "message_type": "text", "content": string(content)},
+			"message": map[string]string{"message_id": "om_1", "chat_id": "oc_1", "message_type": "text", "content": string(content), "create_time": nowUnix},
 		},
 	})
-	challenge, first, duplicate, err := svc.HandleFeishuCallback(body, http.Header{})
+	// 生产接线启用了 RequireTimestamp=true：缺少 X-Lark-Request-Timestamp 请求头的真实事件必须被拒绝。
+	if _, _, _, err := svc.HandleFeishuCallback(body, http.Header{}); err == nil {
+		t.Fatal("expected event callback without X-Lark-Request-Timestamp header to be rejected")
+	}
+	// url_verification 仍允许不带时间戳请求头通过。
+	challengeBody := []byte(`{"type":"url_verification","token":"verify","challenge":"ok-challenge"}`)
+	if ch, _, _, err := svc.HandleFeishuCallback(challengeBody, http.Header{}); err != nil || ch != "ok-challenge" {
+		t.Fatalf("url_verification without timestamp header failed: ch=%q err=%v", ch, err)
+	}
+
+	headers := http.Header{}
+	headers.Set("X-Lark-Request-Timestamp", nowUnix)
+	challenge, first, duplicate, err := svc.HandleFeishuCallback(body, headers)
 	if err != nil || challenge != "" || duplicate || first == nil || first.Type != model.FeedbackTypeBug {
 		t.Fatalf("first callback = challenge %q feedback %+v duplicate %v err %v", challenge, first, duplicate, err)
 	}
-	_, second, duplicate, err := svc.HandleFeishuCallback(body, http.Header{})
+	_, second, duplicate, err := svc.HandleFeishuCallback(body, headers)
 	if err != nil || !duplicate || second == nil || second.ID != first.ID {
 		t.Fatalf("duplicate callback = feedback %+v duplicate %v err %v", second, duplicate, err)
 	}

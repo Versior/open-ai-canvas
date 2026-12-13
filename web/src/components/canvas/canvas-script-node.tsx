@@ -141,7 +141,8 @@ export function CanvasScriptNodeContent({
               : "";
     const [batchDetailsOpen, setBatchDetailsOpen] = useState(false);
     const [moreMenuOpen, setMoreMenuOpen] = useState(false);
-    const pipelineDisabled = !rows.length || node.metadata?.status === "loading" || hasActiveBatchItems;
+    const locked = Boolean(node.metadata?.locked);
+    const pipelineDisabled = locked || !rows.length || node.metadata?.status === "loading" || hasActiveBatchItems;
     const missingImages = Math.max(0, pipeline.images.total - pipeline.images.created);
     const missingVideos = Math.max(0, pipeline.videos.total - pipeline.videos.created);
     const allRowIds = pipeline.rows.map((item) => item.row.id);
@@ -153,9 +154,22 @@ export function CanvasScriptNodeContent({
             key: "video-input",
             icon: <Film className="size-3.5" />,
             label: "视频输入模式",
+            disabled: locked,
             children: [
-                { key: "video-input-direct", icon: videoInputMode === "direct" ? <Check className="size-3.5" /> : <span aria-hidden="true" className="inline-block size-3.5" />, label: "直接生成", onClick: () => onVideoInputModeChange("direct") },
-                { key: "video-input-keyframe", icon: videoInputMode === "keyframe" ? <Check className="size-3.5" /> : <span aria-hidden="true" className="inline-block size-3.5" />, label: "先做首帧", onClick: () => onVideoInputModeChange("keyframe") },
+                {
+                    key: "video-input-direct",
+                    disabled: locked,
+                    icon: videoInputMode === "direct" ? <Check className="size-3.5" /> : <span aria-hidden="true" className="inline-block size-3.5" />,
+                    label: "直接生成",
+                    onClick: () => !locked && onVideoInputModeChange("direct"),
+                },
+                {
+                    key: "video-input-keyframe",
+                    disabled: locked,
+                    icon: videoInputMode === "keyframe" ? <Check className="size-3.5" /> : <span aria-hidden="true" className="inline-block size-3.5" />,
+                    label: "先做首帧",
+                    onClick: () => !locked && onVideoInputModeChange("keyframe"),
+                },
             ],
         },
         ...(!simpleMode
@@ -163,7 +177,7 @@ export function CanvasScriptNodeContent({
                   { type: "divider" as const },
                   { key: "create-image-nodes", icon: <Grid3X3 className="size-3.5" />, label: missingImages ? `创建 ${missingImages} 个图片节点` : "图片节点已创建", disabled: pipelineDisabled || missingImages === 0, onClick: () => onCreateImageNodes() },
                   { key: "create-video-nodes", icon: <Film className="size-3.5" />, label: missingVideos ? `创建 ${missingVideos} 个视频节点` : "视频节点已创建", disabled: pipelineDisabled || missingVideos === 0, onClick: () => onCreateVideoNodes() },
-                  { key: "action-boards", icon: <Grid3X3 className="size-3.5" />, label: "生成动作拆分 12 宫格", disabled: !rows.length || hasActiveBatchItems, onClick: () => onCreateActionBoards() },
+                  { key: "action-boards", icon: <Grid3X3 className="size-3.5" />, label: "生成动作拆分 12 宫格", disabled: locked || !rows.length || hasActiveBatchItems, onClick: () => onCreateActionBoards() },
               ]
             : []),
         ...(batch
@@ -176,6 +190,7 @@ export function CanvasScriptNodeContent({
             : []),
     ];
     const submitPrompt = () => {
+        if (locked) return;
         const value = prompt.trim();
         if (value && node.metadata?.status !== "loading") onGenerateScript(value);
     };
@@ -232,10 +247,7 @@ export function CanvasScriptNodeContent({
                         style={{ "--tw-ring-color": theme.node.muted } as CSSProperties}
                         onMouseDown={(event) => event.stopPropagation()}
                         onPointerDown={(event) => event.stopPropagation()}
-                        onClick={(event) => {
-                            event.stopPropagation();
-                            setMoreMenuOpen(true);
-                        }}
+                        onClick={(event) => event.stopPropagation()}
                         aria-label="更多操作"
                     >
                         <MoreHorizontal className="size-3.5" />
@@ -281,7 +293,10 @@ export function CanvasScriptNodeContent({
                             <div className="flex flex-col items-center justify-center gap-0.5 border-r tabular-nums" style={{ color: theme.node.muted, borderColor: theme.node.stroke }}>
                                 <div className="flex items-center gap-0.5">
                                     <span className="text-sm">{row.shotNumber}</span>
-                                    <Dropdown trigger={["click"]} menu={{ items: [{ key: "delete", label: "删除镜头", icon: <Trash2 className="size-3.5" />, danger: true, disabled: rows.length <= 1, onClick: () => onRemoveRow(row.id) }] }}>
+                                    <Dropdown
+                                        trigger={["click"]}
+                                        menu={{ items: [{ key: "delete", label: "删除镜头", icon: <Trash2 className="size-3.5" />, danger: true, disabled: locked || rows.length <= 1, onClick: () => !locked && onRemoveRow(row.id) }] }}
+                                    >
                                         <button
                                             type="button"
                                             className="grid size-5 place-items-center rounded outline-none opacity-45 transition hover:bg-black/5 hover:opacity-100 focus-visible:ring-2 dark:hover:bg-white/10"
@@ -300,22 +315,23 @@ export function CanvasScriptNodeContent({
                                     </span>
                                 ) : null}
                             </div>
-                            <CompactDurationInput value={row.durationSeconds} borderColor={theme.node.stroke} onChange={(durationSeconds) => onUpdateRow(row.id, { durationSeconds })} />
-                            <CompactInput value={row.videoMotionPrompt} placeholder="描述视频运动、镜头和动作" onChange={(value) => onUpdateRow(row.id, { videoMotionPrompt: value })} borderColor={theme.node.stroke} />
-                            <CompactInput value={row.dialogue} placeholder="台词或旁白" onChange={(value) => onUpdateRow(row.id, { dialogue: value })} borderColor={theme.node.stroke} />
+                            <CompactDurationInput value={row.durationSeconds} borderColor={theme.node.stroke} disabled={locked} onChange={(durationSeconds) => !locked && onUpdateRow(row.id, { durationSeconds })} />
+                            <CompactInput value={row.videoMotionPrompt} placeholder="描述视频运动、镜头和动作" readOnly={locked} onChange={(value) => !locked && onUpdateRow(row.id, { videoMotionPrompt: value })} borderColor={theme.node.stroke} />
+                            <CompactInput value={row.dialogue} placeholder="台词或旁白" readOnly={locked} onChange={(value) => !locked && onUpdateRow(row.id, { dialogue: value })} borderColor={theme.node.stroke} />
                             <div className="flex h-full min-w-0 items-center px-3">
-                                <StoryboardAssetsCell bindings={row.assetBindings || []} nodes={nodes} onEdit={() => onEditAssets(row.id)} disabled={node.metadata?.locked} />
+                                <StoryboardAssetsCell bindings={row.assetBindings || []} nodes={nodes} onEdit={() => !locked && onEditAssets(row.id)} disabled={locked} />
                             </div>
                         </div>
                     ))
                 ) : (
                     <button
                         type="button"
-                        className="grid h-full min-h-36 w-full place-items-center"
+                        disabled={locked}
+                        className="grid h-full min-h-36 w-full place-items-center disabled:cursor-not-allowed disabled:opacity-45"
                         onMouseDown={(event) => event.stopPropagation()}
                         onClick={(event) => {
                             event.stopPropagation();
-                            onAddRow();
+                            if (!locked) onAddRow();
                         }}
                     >
                         <span className="flex flex-col items-center gap-2">
@@ -330,12 +346,13 @@ export function CanvasScriptNodeContent({
             <div className="flex h-9 shrink-0 items-center justify-center border-b" style={{ borderColor: theme.node.stroke, background: theme.node.panel }}>
                 <button
                     type="button"
-                    className="inline-flex h-7 items-center gap-1 rounded px-2 text-xs font-medium outline-none transition hover:bg-black/5 focus-visible:ring-2 dark:hover:bg-white/10"
+                    disabled={locked}
+                    className="inline-flex h-7 items-center gap-1 rounded px-2 text-xs font-medium outline-none transition hover:bg-black/5 focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-45 dark:hover:bg-white/10"
                     style={{ "--tw-ring-color": theme.node.muted } as CSSProperties}
                     onMouseDown={(event) => event.stopPropagation()}
                     onClick={(event) => {
                         event.stopPropagation();
-                        onAddRow();
+                        if (!locked) onAddRow();
                     }}
                 >
                     <Plus className="size-3.5" />
@@ -374,6 +391,7 @@ export function CanvasScriptNodeContent({
                             <ModelPicker
                                 className="!h-7 !w-full !min-w-0 !text-[var(--fs-tiny)] !font-normal [&_img]:!size-3 [&_.lucide]:!size-3"
                                 fullWidth
+                                disabled={locked}
                                 config={generationConfig}
                                 value={generationConfig.model}
                                 capability="text"
@@ -393,7 +411,7 @@ export function CanvasScriptNodeContent({
                             className="min-w-24"
                             size="small"
                             value={shotCount}
-                            disabled={node.metadata?.status === "loading"}
+                            disabled={locked || node.metadata?.status === "loading"}
                             options={[{ value: "auto", label: "自动拆分" }, ...Array.from({ length: 10 }, (_, index) => ({ value: String(index + 1) as StoryboardShotCount, label: `${index + 1} 镜` }))]}
                             popupMatchSelectWidth={false}
                             onChange={onShotCountChange}
@@ -404,7 +422,7 @@ export function CanvasScriptNodeContent({
                             className="min-w-24"
                             size="small"
                             value={shotDuration}
-                            disabled={node.metadata?.status === "loading"}
+                            disabled={locked || node.metadata?.status === "loading"}
                             options={[
                                 { value: "auto", label: "单镜时长自动" },
                                 { value: "5", label: "每镜 5 秒" },
@@ -416,12 +434,12 @@ export function CanvasScriptNodeContent({
                             onChange={onShotDurationChange}
                         />
                     )}
-                    <Tooltip title={node.metadata?.status === "loading" ? "正在生成分镜脚本" : !prompt.trim() ? "请先输入剧本或剧情" : "生成分镜脚本（Ctrl/⌘ + Enter）"}>
+                    <Tooltip title={locked ? "节点已锁定，解锁后可编辑或生成" : node.metadata?.status === "loading" ? "正在生成分镜脚本" : !prompt.trim() ? "请先输入剧本或剧情" : "生成分镜脚本（Ctrl/⌘ + Enter）"}>
                         <Button
                             shape="circle"
                             aria-label="生成分镜脚本"
                             icon={<Send className="size-4" />}
-                            disabled={!prompt.trim() || node.metadata?.status === "loading"}
+                            disabled={locked || !prompt.trim() || node.metadata?.status === "loading"}
                             loading={node.metadata?.status === "loading"}
                             style={{ background: theme.toolbar.itemHover, borderColor: theme.node.stroke, color: theme.node.text }}
                             onMouseDown={(event) => event.stopPropagation()}
@@ -445,21 +463,24 @@ export function CanvasScriptNodeContent({
     );
 }
 
-function CompactInput({ value, placeholder, borderColor, onChange }: { value: string; placeholder: string; borderColor: string; onChange: (value: string) => void }) {
+function CompactInput({ value, placeholder, borderColor, readOnly, onChange }: { value: string; placeholder: string; borderColor: string; readOnly?: boolean; onChange: (value: string) => void }) {
     return (
         <textarea
             className="thin-scrollbar h-full w-full resize-none overflow-y-auto overflow-x-hidden whitespace-pre-wrap break-words border-r bg-transparent px-4 py-2 text-xs leading-5 outline-none transition placeholder:opacity-35 focus:bg-black/[0.02] dark:focus:bg-white/[0.025]"
             style={{ borderColor }}
             value={value}
+            readOnly={readOnly}
             placeholder={placeholder}
-            onChange={(event) => onChange(event.target.value)}
+            onChange={(event) => {
+                if (!readOnly) onChange(event.target.value);
+            }}
             onMouseDown={(event) => event.stopPropagation()}
             onPointerDown={(event) => event.stopPropagation()}
         />
     );
 }
 
-function CompactDurationInput({ value, borderColor, onChange }: { value: number; borderColor: string; onChange: (value: number) => void }) {
+function CompactDurationInput({ value, borderColor, disabled, onChange }: { value: number; borderColor: string; disabled?: boolean; onChange: (value: number) => void }) {
     return (
         <label className="flex h-full items-center justify-center gap-1 border-r text-xs tabular-nums text-foreground/60" style={{ borderColor }}>
             <input
@@ -467,9 +488,12 @@ function CompactDurationInput({ value, borderColor, onChange }: { value: number;
                 min={1}
                 max={60}
                 value={value}
-                className="w-9 bg-transparent text-right outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]"
+                disabled={disabled}
+                className="w-9 bg-transparent text-right outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)] disabled:cursor-not-allowed disabled:opacity-50"
                 aria-label="镜头时长（秒）"
-                onChange={(event) => onChange(Math.max(1, Math.min(60, Number(event.target.value) || 1)))}
+                onChange={(event) => {
+                    if (!disabled) onChange(Math.max(1, Math.min(60, Number(event.target.value) || 1)));
+                }}
                 onMouseDown={(event) => event.stopPropagation()}
                 onPointerDown={(event) => event.stopPropagation()}
             />

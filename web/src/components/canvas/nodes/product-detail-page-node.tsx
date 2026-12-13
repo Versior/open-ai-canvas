@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { App, Button, Input } from "antd";
+import { useEffect, useRef, useState } from "react";
+import { App, Button, Input, Popconfirm } from "antd";
 import { ArrowLeft, Plus, ScanSearch, Sparkles, Trash2 } from "lucide-react";
 import { nanoid } from "nanoid";
 import { FunctionCard, FunctionSource } from "./function-card";
@@ -21,7 +21,7 @@ import { batchReceiptLabel, batchRowReceipt, failedBatchRow } from "@/lib/canvas
 import { getActiveUserScope } from "@/lib/user-scope";
 import { exportDetailPage } from "@/services/canvas-detail-page-export";
 import { buildEcommerceAnalysisGeneration } from "@/lib/ecommerce/ecommerce-analysis-generation";
-import { runBackendGenerationTask } from "@/services/api/generation-task";
+import { isGenerationTaskCancelled, runBackendGenerationTask } from "@/services/api/generation-task";
 import { studioAnalysisMetadata, STUDIO_DOSSIER_CAPABILITY } from "@/lib/ecommerce-studio/dossier-tasks";
 import { CanvasFileDownload } from "./canvas-file-download";
 import type { CanvasBatchRow, CanvasBatchTableData, CanvasNodeData } from "@/types/canvas";
@@ -80,6 +80,15 @@ export function ProductDetailPageNodeContent({ node, inputs, nodeById, readOnly,
     const [language, setLanguage] = useState<StudioHeroLanguage>((table?.studioOptions?.heroLanguage as StudioHeroLanguage) || "zh-CN");
     const [sellerNotes, setSellerNotes] = useState<string>(table?.productLock || "");
     const [planning, setPlanning] = useState(false);
+    const planningRef = useRef(false);
+    const planAbortRef = useRef<AbortController | null>(null);
+
+    useEffect(
+        () => () => {
+            planAbortRef.current?.abort();
+        },
+        [],
+    );
 
     const rows = (table?.rows || []).map((row, index) => {
         const title = row.cells?.slotTitle?.trim() || DETAIL_PAGE_ALL_SLOTS.find((s) => s.id === row.id || row.id.startsWith(`${s.id}:`))?.title || `第 ${index + 1} 屏`;
@@ -97,12 +106,16 @@ export function ProductDetailPageNodeContent({ node, inputs, nodeById, readOnly,
     const previewSlots = detailPageSlotsForCount(screenCount);
 
     const runAiPlan = async () => {
-        if (!input || planning || effectiveReadOnly) return;
+        if (!input || planningRef.current || planning || effectiveReadOnly) return;
         if (!activeTextModel) {
             message.warning("当前没有可用的文字分析模型，已为你按模板编排");
             onPatch?.(createDetailPageDraft(input, { screenCount, platform, language, productLock: sellerNotes.trim() || input.title || "商品原图实拍" }));
             return;
         }
+        planningRef.current = true;
+        planAbortRef.current?.abort();
+        const controller = new AbortController();
+        planAbortRef.current = controller;
         setPlanning(true);
         try {
             const textCapabilities = modelCapabilityConfigFor(globalConfig, activeTextModel).text;
@@ -116,6 +129,7 @@ export function ProductDetailPageNodeContent({ node, inputs, nodeById, readOnly,
             const result = await runBackendGenerationTask({
                 mode: "text",
                 expectedUserScope: getActiveUserScope(),
+                signal: controller.signal,
                 prompt,
                 config: generation,
                 referenceImages: supportsVision
@@ -135,6 +149,7 @@ export function ProductDetailPageNodeContent({ node, inputs, nodeById, readOnly,
                     source: "canvas-detail-page",
                 },
             });
+            if (controller.signal.aborted) return;
             const plan = parseCanvasDetailPagePlan(result.text || "", screenCount);
             onPatch?.({
                 ...createDetailPageDraft(input, { screenCount, plan, platform, language }),
@@ -142,9 +157,14 @@ export function ProductDetailPageNodeContent({ node, inputs, nodeById, readOnly,
             });
             message.success(`AI 已完成商品分析并策划 ${plan.screens.length} 屏详情页`);
         } catch (error) {
+            if (isGenerationTaskCancelled(error, controller.signal)) return;
             message.error(error instanceof Error ? error.message : "AI 分析策划失败，请重试或直接套用模板");
         } finally {
-            setPlanning(false);
+            if (planAbortRef.current === controller) {
+                planAbortRef.current = null;
+                planningRef.current = false;
+                if (!controller.signal.aborted) setPlanning(false);
+            }
         }
     };
 
@@ -188,15 +208,19 @@ export function ProductDetailPageNodeContent({ node, inputs, nodeById, readOnly,
                 ) : (
                     !effectiveReadOnly && (
                         <>
-                            <Button
-                                icon={<ArrowLeft className="size-3.5" />}
-                                onClick={() => {
+                            <Popconfirm
+                                title="确认返回重选吗？"
+                                description="当前已策划的分屏列表和修改内容将被清空，已生成的画布图片节点仍会保留。"
+                                okText="返回重选"
+                                cancelText="取消"
+                                okButtonProps={{ danger: true }}
+                                onConfirm={() => {
                                     setSellerNotes(table?.productLock || "");
                                     onPatch?.({ rows: [] });
                                 }}
                             >
-                                返回重选
-                            </Button>
+                                <Button icon={<ArrowLeft className="size-3.5" />}>返回重选</Button>
+                            </Popconfirm>
                             <CanvasFileDownload
                                 key={JSON.stringify([getActiveUserScope(), node.id, input?.metadata?.storageKey, complete, ready])}
                                 disabled={!complete}

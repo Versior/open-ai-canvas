@@ -142,9 +142,14 @@ export default function SystemUpdatePage() {
                     message.warning("请填写回退原因");
                     throw new Error("rollback reason required");
                 }
-                const next = await rollbackSystemUpdate(reason.trim());
-                setStatus(next);
-                message.success("回退任务已启动");
+                try {
+                    const next = await rollbackSystemUpdate(reason.trim());
+                    setStatus(next);
+                    message.success("回退任务已启动");
+                } catch (error) {
+                    message.error(error instanceof Error ? error.message : "启动回退任务失败");
+                    throw error;
+                }
             },
         });
     };

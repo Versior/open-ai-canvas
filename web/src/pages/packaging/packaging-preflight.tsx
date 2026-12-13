@@ -6,14 +6,28 @@ import { packagingPreflight, type PackagingImageSize } from "@/lib/packaging/pre
 import type { PackagingDocument, PackagingLayout } from "@/lib/packaging/types";
 import { measurePackagingText } from "@/lib/packaging/typography";
 
-export function PackagingPreflightPanel({ document, layout, images, name, onSelect }: { document: PackagingDocument; layout: PackagingLayout; images: Map<string, PackagingImageSize>; name: string; onSelect?: (id: string) => void }) {
+export function PackagingPreflightPanel({
+    document,
+    layout,
+    images,
+    imageRevision,
+    name,
+    onSelect,
+}: {
+    document: PackagingDocument;
+    layout: PackagingLayout;
+    images: Map<string, PackagingImageSize>;
+    imageRevision?: number;
+    name: string;
+    onSelect?: (id: string) => void;
+}) {
     const result = useMemo(() => {
         try {
             return { report: packagingPreflight(document, layout, images, measurePackagingText) };
         } catch (error) {
             return { error: error instanceof Error ? error.message : "方案参数无效" };
         }
-    }, [document, layout, images, images.size]);
+    }, [document, layout, images, images.size, imageRevision]);
     if (!result.report)
         return (
             <p className="pkg-error" role="alert">

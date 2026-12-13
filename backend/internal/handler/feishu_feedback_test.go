@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -94,16 +95,26 @@ func TestFeishuFeedbackHTTPCallbackLifecycle(t *testing.T) {
 	}
 
 	content, _ := json.Marshal(map[string]string{"text": "bug: 导出失败"})
+	nowUnix := strconv.FormatInt(time.Now().Unix(), 10)
 	event, _ := json.Marshal(map[string]any{
-		"header": map[string]string{"event_id": "evt-http-1", "tenant_key": "tenant-http", "token": "verify"},
+		"header": map[string]string{"event_id": "evt-http-1", "tenant_key": "tenant-http", "token": "verify", "create_time": strconv.FormatInt(time.Now().UnixMilli(), 10)},
 		"event": map[string]any{
 			"sender":  map[string]any{"sender_id": map[string]string{"open_id": "ou-http"}},
-			"message": map[string]string{"message_id": "om-http-1", "chat_id": "oc-http-1", "message_type": "text", "content": string(content)},
+			"message": map[string]string{"message_id": "om-http-1", "chat_id": "oc-http-1", "message_type": "text", "content": string(content), "create_time": nowUnix},
 		},
 	})
+	missingTSReq := httptest.NewRequest(http.MethodPost, "/api/integrations/feishu/events", strings.NewReader(string(event)))
+	missingTSReq.Header.Set("Content-Type", "application/json")
+	w = httptest.NewRecorder()
+	fixture.router.ServeHTTP(w, missingTSReq)
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("event without X-Lark-Request-Timestamp status = %d, want %d: %s", w.Code, http.StatusUnauthorized, w.Body.String())
+	}
+
 	for attempt := 0; attempt < 2; attempt++ {
 		req := httptest.NewRequest(http.MethodPost, "/api/integrations/feishu/events", strings.NewReader(string(event)))
 		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Lark-Request-Timestamp", nowUnix)
 		w = httptest.NewRecorder()
 		fixture.router.ServeHTTP(w, req)
 		if w.Code != http.StatusOK {

@@ -2,10 +2,16 @@ package handler
 
 import (
 	"net/http"
+	"time"
 
 	"yingce/backend/internal/service"
 
 	"github.com/gin-gonic/gin"
+)
+
+const (
+	feedbackSubmitPerMinute           = 10
+	feedbackAttachmentUploadPerMinute = 10
 )
 
 func RegisterFeedbackRoutes(r *gin.RouterGroup, svc *service.Service) {
@@ -14,6 +20,9 @@ func RegisterFeedbackRoutes(r *gin.RouterGroup, svc *service.Service) {
 		user, err := currentUser(c, svc)
 		if err != nil {
 			failService(c, err)
+			return
+		}
+		if !enforceRateLimit(c, "feedback-submit:"+user.ID, feedbackSubmitPerMinute, time.Minute) {
 			return
 		}
 
@@ -56,9 +65,17 @@ func RegisterFeedbackRoutes(r *gin.RouterGroup, svc *service.Service) {
 			failService(c, err)
 			return
 		}
+		if !enforceRateLimit(c, "feedback-attachment-upload:"+user.ID, feedbackAttachmentUploadPerMinute, time.Minute) {
+			return
+		}
 
-		// 限制请求体上限 55MB（50MB 附件 + 表单头）
+		// 限制请求体上限 55MB（50MB 附件 + 表单头），解析后及时清理临时文件防 >32MB 磁盘泄漏
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 55*1024*1024)
+		defer func() {
+			if c.Request.MultipartForm != nil {
+				_ = c.Request.MultipartForm.RemoveAll()
+			}
+		}()
 		file, err := c.FormFile("file")
 		if err != nil {
 			fail(c, http.StatusBadRequest, err)

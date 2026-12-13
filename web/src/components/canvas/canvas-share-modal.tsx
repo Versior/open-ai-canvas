@@ -34,8 +34,17 @@ export function CanvasShareModal({ projectId, localOnly, onClose, beforeCreate }
     const lifetime = useRef<AbortController | null>(null);
     const operation = useRef(false);
     const requestedShare = useRef(false);
+    const publishingRef = useRef(false);
+    const mountedRef = useRef(true);
     const firstCloudSave = localOnly && loadError?.notFound && !requestedShare.current;
     const shareUrl = share.token ? `${window.location.origin}/share/canvas/${share.token}` : "";
+
+    useEffect(() => {
+        mountedRef.current = true;
+        return () => {
+            mountedRef.current = false;
+        };
+    }, []);
 
     useEffect(() => {
         const controller = new AbortController();
@@ -102,6 +111,21 @@ export function CanvasShareModal({ projectId, localOnly, onClose, beforeCreate }
         }
     };
 
+    const confirmRotate = () => {
+        if (operation.current || loading) return;
+        modal.confirm({
+            title: "重新生成分享链接？",
+            content: "重新生成后，现有分享链接会立即失效，原画布内容不会被删除。",
+            okText: "重新生成",
+            okButtonProps: { danger: true },
+            cancelText: "取消",
+            centered: true,
+            onOk: () => {
+                void create(true);
+            },
+        });
+    };
+
     const revoke = () =>
         modal.confirm({
             title: "停止公开分享？",
@@ -110,16 +134,25 @@ export function CanvasShareModal({ projectId, localOnly, onClose, beforeCreate }
             okButtonProps: { danger: true },
             cancelText: "取消",
             onOk: async () => {
-                await deleteCanvasShare(projectId);
-                setShare({ enabled: false });
-                message.success("已停止分享");
+                try {
+                    await deleteCanvasShare(projectId);
+                    if (!mountedRef.current) return;
+                    setShare({ enabled: false });
+                    message.success("已停止分享");
+                } catch (error) {
+                    if (!mountedRef.current) return;
+                    message.error(error instanceof Error ? error.message : "停止分享失败，请稍后重试");
+                }
             },
         });
 
     const publishToDiscover = async () => {
+        if (publishingRef.current) return;
+        publishingRef.current = true;
         setPublishingDiscover(true);
         try {
             await beforeCreate();
+            if (!mountedRef.current) return;
             const tags = Array.from(
                 new Set(
                     discoverTags
@@ -136,12 +169,15 @@ export function CanvasShareModal({ projectId, localOnly, onClose, beforeCreate }
                 description: discoverDesc.trim() || undefined,
                 publishNow: discoverPublishNow,
             });
+            if (!mountedRef.current) return;
             message.success(item.status === "published" ? `「${item.title}」已上架到发现广场` : `「${item.title}」已保存到发现画布草稿`);
             onClose();
         } catch (error) {
+            if (!mountedRef.current) return;
             message.error(error instanceof Error ? error.message : "上架到发现广场失败");
         } finally {
-            setPublishingDiscover(false);
+            publishingRef.current = false;
+            if (mountedRef.current) setPublishingDiscover(false);
         }
     };
 
@@ -214,7 +250,7 @@ export function CanvasShareModal({ projectId, localOnly, onClose, beforeCreate }
                                         {share.expiresAt ? `有效至 ${new Date(share.expiresAt).toLocaleString("zh-CN")}` : "长期有效，直至手动停止分享"}
                                     </span>
                                     <div className="flex gap-2">
-                                        <Button icon={<RefreshCw className="size-3.5" />} loading={Boolean(phase)} disabled={loading} onClick={() => void create(true)}>
+                                        <Button icon={<RefreshCw className="size-3.5" />} loading={Boolean(phase)} disabled={loading} onClick={confirmRotate}>
                                             重新生成链接
                                         </Button>
                                         <Button danger icon={<Unlink className="size-3.5" />} disabled={Boolean(phase) || loading} onClick={revoke}>

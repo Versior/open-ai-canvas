@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { App, Button } from "antd";
+import copyToClipboard from "copy-to-clipboard";
 import { AntTooltip as Tooltip } from "@/components/ui/base/tooltip/ant-tooltip";
 import { AlertCircle, CheckCircle2, Clock3, Copy, Crosshair, Loader2, XCircle } from "lucide-react";
 
@@ -182,8 +183,8 @@ function AttemptCard({ attempt, index, latest }: { attempt: DramaJobAttempt; ind
     const { message } = App.useApp();
     const task = attempt.task;
     const copy = (text: string) =>
-        void navigator.clipboard.writeText(text).then(
-            () => message.success("已复制"),
+        void copyToClipboard(text).then(
+            (copied) => (copied ? message.success("已复制") : message.error("复制失败")),
             () => message.error("复制失败"),
         );
     return (

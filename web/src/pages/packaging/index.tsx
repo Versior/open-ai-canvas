@@ -410,6 +410,7 @@ export default function PackagingPage() {
                                     onError={state.setError}
                                     onViewChange={state.updateView}
                                     readOnly={!userId}
+                                    busy={busy}
                                 />
                             ) : null}
                             {viewLayout === "split" ? (
@@ -490,6 +491,7 @@ export default function PackagingPage() {
                         document={doc}
                         layout={geometry.layout}
                         images={state.images}
+                        imageRevision={state.imageRevision}
                         name={state.project.name}
                         onSelect={(id) => {
                             setSelectedArtwork(id);

@@ -4,20 +4,43 @@ import { addEagleItem, createEagleFolder, downloadEagleItem, eagleItemFileUrl, e
 import { getMediaBlob, uploadMediaFile } from "@/services/file-storage";
 import { imageToDataUrl, uploadImage } from "@/services/image-storage";
 import type { Asset } from "@/stores/use-asset-store";
-import type { AssetSourceProvider, ExternalAssetItem } from "../plugin-types";
+import type { AssetSourceProvider, ExternalAssetFolder, ExternalAssetItem } from "../plugin-types";
 
-export function createEagleAssetSource(baseUrl: string, assertEnabled: () => void): AssetSourceProvider {
+export type EagleAssetSourceProvider = Omit<AssetSourceProvider, "listFolders"> & {
+    listFolders: (signal?: AbortSignal, force?: boolean) => Promise<ExternalAssetFolder[]>;
+};
+
+export function createEagleAssetSource(baseUrl: string, assertEnabled: () => void): EagleAssetSourceProvider {
     let folderCache: EagleFolder[] | null = null;
+    let folderRequest: { signal?: AbortSignal; promise: Promise<EagleFolder[]> } | null = null;
 
-    const getFolders = async (signal?: AbortSignal) => {
+    const getFolders = async (signal?: AbortSignal, force = false) => {
         if (signal?.aborted) throw new DOMException("请求已取消", "AbortError");
-        if (!folderCache) folderCache = (await getEagleLibrary(baseUrl, signal)).library.folders;
-        return folderCache;
+        assertEnabled();
+        if (force) {
+            folderCache = null;
+            folderRequest = null;
+        }
+        if (folderCache) return folderCache;
+        if (folderRequest && folderRequest.signal === signal) return folderRequest.promise;
+        const request = getEagleLibrary(baseUrl, signal).then((result) => {
+            const next = result.library.folders;
+            if (!signal?.aborted) folderCache = next;
+            return next;
+        });
+        const entry = { signal, promise: request };
+        folderRequest = entry;
+        try {
+            return await request;
+        } finally {
+            if (folderRequest === entry) folderRequest = null;
+        }
     };
 
     return {
-        listFolders: async (signal) => (await getFolders(signal)).map((folder) => ({ id: folder.id, name: folder.name, parentId: folder.parentId })),
+        listFolders: async (signal, force) => (await getFolders(signal, force)).map((folder) => ({ id: folder.id, name: folder.name, parentId: folder.parentId })),
         list: async (query) => {
+            assertEnabled();
             const [result, folders] = await Promise.all([listEagleItems({ baseUrl, folderId: query.folderId, keyword: query.keyword, limit: query.limit, offset: query.offset, signal: query.signal }), getFolders(query.signal)]);
             const pathMap = buildFolderPathMap(folders);
             return result.items.map((item) => toExternalItem(item, baseUrl, pathMap));
@@ -27,8 +50,10 @@ export function createEagleAssetSource(baseUrl: string, assertEnabled: () => voi
         uploadAssetToFolder: (asset, folderId, signal) => uploadEagleAsset(asset, baseUrl, folderId, signal, assertEnabled),
         uploadFile: (file, folderId, signal) => uploadEagleFile(file, baseUrl, folderId, signal, assertEnabled),
         createFolder: async (name, parentId) => {
+            assertEnabled();
             await createEagleFolder(baseUrl, { name, parentId });
             folderCache = null;
+            folderRequest = null;
         },
     };
 }

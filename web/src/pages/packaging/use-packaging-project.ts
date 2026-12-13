@@ -239,7 +239,7 @@ export function usePackagingProject() {
     };
     const upload = async (file: File, panelId = "", role: PackagingDocument["artworks"][number]["role"] = "artwork") => {
         if (!requireLogin()) return;
-        if (!project) return;
+        if (!project || status !== "ready") return;
         if (project.document.artworks.length >= 40) throw new Error("图稿与工艺最多 40 层");
         const session = captureUserSession();
         const base = project;
@@ -251,6 +251,7 @@ export function usePackagingProject() {
             const image = new Image();
             image.src = blobUrl;
             await image.decode();
+            if (!(image.width > 0 && image.height > 0)) throw new Error("图稿尺寸无效，无法读取宽高");
             if (file.size > 25 * 1024 * 1024 || image.width * image.height > 40_000_000) throw new Error("图稿最多 25 MB / 4000 万像素");
             const uploadFile =
                 file.type !== "image/svg+xml"

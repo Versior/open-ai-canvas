@@ -1,5 +1,5 @@
 import { App, Button, Form, Input, InputNumber } from "antd";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { formatCredits } from "@/constant/credits";
 import type { AdminUser } from "@/services/api/auth";
@@ -23,6 +23,7 @@ export function UserCreditAdjustModal({ user, onClose, onAdjusted }: { user: Adm
     const [form] = Form.useForm<AdjustValues>();
     const [pending, setPending] = useState<AdjustValues | null>(null);
     const [saving, setSaving] = useState(false);
+    const savingRef = useRef(false);
 
     useEffect(() => {
         if (!user) return;
@@ -31,14 +32,30 @@ export function UserCreditAdjustModal({ user, onClose, onAdjusted }: { user: Adm
     }, [form, user]);
 
     const review = async () => {
-        if (!user) return;
-        const values = await form.validateFields();
+        if (!user || saving || savingRef.current) return;
+        let values: AdjustValues;
+        try {
+            values = await form.validateFields();
+        } catch {
+            return;
+        }
         const amount = Number(values.amount);
-        if (!amount) {
+        if (!Number.isFinite(amount) || amount === 0) {
             message.error("积分变化不能为 0");
             return;
         }
-        if (user.availableMicrocredits + toMicrocredits(amount) < 0) {
+        if (Math.abs(amount) > 1_000_000_000) {
+            message.error("单次调账积分不能超过 10 亿");
+            return;
+        }
+        let deltaMicrocredits: number;
+        try {
+            deltaMicrocredits = toMicrocredits(amount);
+        } catch (error) {
+            message.error(error instanceof Error ? error.message : "积分变化超出可处理范围");
+            return;
+        }
+        if (user.availableMicrocredits + deltaMicrocredits < 0) {
             message.error("扣减后可用积分不能低于 0");
             return;
         }
@@ -46,7 +63,8 @@ export function UserCreditAdjustModal({ user, onClose, onAdjusted }: { user: Adm
     };
 
     const apply = async () => {
-        if (!user || !pending) return;
+        if (!user || !pending || saving || savingRef.current) return;
+        savingRef.current = true;
         setSaving(true);
         try {
             const result = await adjustAdminUserCredits(user.id, { amountMicrocredits: toMicrocredits(pending.amount), note: pending.note });
@@ -58,6 +76,7 @@ export function UserCreditAdjustModal({ user, onClose, onAdjusted }: { user: Adm
             // 结果不确定时不自动重试，保留核对内容让管理员先刷新列表确认。
             message.error(error instanceof Error ? error.message : "调整积分失败，请刷新列表核对余额后再操作");
         } finally {
+            savingRef.current = false;
             setSaving(false);
         }
     };
@@ -124,8 +143,24 @@ export function UserCreditAdjustModal({ user, onClose, onAdjusted }: { user: Adm
                         <p className="admin-user-credit-note">依据：{pending.note}</p>
                     ) : (
                         <Form form={form} layout="vertical" requiredMark={false}>
-                            <Form.Item name="amount" label="积分变化" extra="正数为增加，负数为扣减。" rules={[{ required: true, message: "请填写积分变化" }]}>
-                                <InputNumber className="w-full" precision={6} placeholder="例如 100 或 -20" autoFocus />
+                            <Form.Item
+                                name="amount"
+                                label="积分变化"
+                                extra="正数为增加，负数为扣减；单次调整范围 ±10 亿积分。"
+                                rules={[
+                                    { required: true, message: "请填写积分变化" },
+                                    {
+                                        validator: (_, value) => {
+                                            if (value === undefined || value === null || value === "") return Promise.resolve();
+                                            const amount = Number(value);
+                                            if (!Number.isFinite(amount) || amount === 0) return Promise.reject(new Error("积分变化不能为 0"));
+                                            if (Math.abs(amount) > 1_000_000_000) return Promise.reject(new Error("单次调账积分不能超过 10 亿"));
+                                            return Promise.resolve();
+                                        },
+                                    },
+                                ]}
+                            >
+                                <InputNumber className="w-full" min={-1_000_000_000} max={1_000_000_000} precision={6} placeholder="例如 100 或 -20" autoFocus />
                             </Form.Item>
                             <Form.Item name="note" label="调整原因" rules={[{ required: true, whitespace: true, message: "请填写工单号或处理依据" }]}>
                                 <Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} maxLength={200} showCount placeholder="例如：工单 #1234 补偿失败任务" />

@@ -1,5 +1,5 @@
 import { App, Button } from "antd";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { GenerationCostNotice } from "@/components/generation-cost-notice";
 import { ModelPicker } from "@/components/model-picker";
 import { DEFAULT_ECOMMERCE_BRIEF } from "@/lib/ecommerce/ecommerce-capabilities";
@@ -29,11 +29,13 @@ export function remakeContinuityGeneration(job: RemakeJob, config: AiConfig, mod
 }
 
 /** 定妆任务先持久化幂等键；中断后查询原任务，不重复收费。 */
-export async function generateContinuity(id: string, config: AiConfig, model: string) {
+export async function generateContinuity(id: string, config: AiConfig, model: string, signal?: AbortSignal) {
     const scope = getActiveUserScope();
-    const assertScope = () => {
+    const assertActive = () => {
+        signal?.throwIfAborted();
         if (getActiveUserScope() !== scope) throw new Error("账号已切换");
     };
+    assertActive();
     const job = readRemake(id);
     if (!job) throw new Error("作品不存在");
     const input = remakeContinuityInput(job);
@@ -43,9 +45,9 @@ export async function generateContinuity(id: string, config: AiConfig, model: st
         if (previous?.taskId ? value.continuity?.taskId !== previous.taskId : remakeContinuityInput(value) !== input) throw new Error("素材或任务已在另一窗口修改，请重新核对");
         return { ...value, continuity: state };
     });
-    assertScope();
-    let task = state.taskId ? await queryGenerationTask(state.taskId) : undefined;
-    assertScope();
+    assertActive();
+    let task = state.taskId ? await queryGenerationTask(state.taskId, { signal }) : undefined;
+    assertActive();
     if (task && (task.status === "failed" || task.status === "cancelled")) {
         await updateRemake(id, (value) => ({ ...value, continuity: { ...state, taskId: undefined, attempt: state.attempt + 1 } }));
         throw new Error(task.error || "定妆任务已停止，可以重新生成");
@@ -55,20 +57,25 @@ export async function generateContinuity(id: string, config: AiConfig, model: st
         task = await submitBackendGenerationTask({
             mode: "image",
             expectedUserScope: scope,
+            signal,
             prompt: request.prompt,
             config: request.config,
             referenceImages: request.images.map((image) => ({ id: image.id, name: image.name || "参考图", type: "image/png", dataUrl: "", storageKey: resourceStorageKey(image.resourceId) })),
             clientOperationId: `${id}-continuity-${state.attempt}`,
             metadata: { source: "video-remake-continuity", remakeId: id },
         });
-        assertScope();
+        if (getActiveUserScope() !== scope) throw new Error("账号已切换");
         await updateRemake(id, (value) => ({ ...value, continuity: { ...state, taskId: task!.id } }));
+        assertActive();
     }
     const waitController = new AbortController();
-    const unsubscribe = subscribeUserSessionInvalidation(() => waitController.abort());
+    const abortWait = () => waitController.abort();
+    if (signal?.aborted) waitController.abort();
+    else signal?.addEventListener("abort", abortWait, { once: true });
+    const unsubscribe = subscribeUserSessionInvalidation(abortWait);
     try {
         const done = await waitForGenerationTask(task.id, { initialTask: task, signal: waitController.signal, timeoutMs: 10 * 60_000 });
-        assertScope();
+        assertActive();
         const image = parseBackendGenerationResult(done).images?.[0];
         const resourceId = resourceIdFromStorageKey(image?.storageKey);
         if (!resourceId) throw new Error("定妆任务没有返回可用图片，请到任务中心核对");
@@ -79,6 +86,7 @@ export async function generateContinuity(id: string, config: AiConfig, model: st
         }
         throw error;
     } finally {
+        signal?.removeEventListener("abort", abortWait);
         unsubscribe();
     }
 }
@@ -94,6 +102,16 @@ export function RemakeContinuityCard({ job, config, disabled, flush, onBusyChang
         }
     }, [config.imageModel, job.continuity?.model, model, models]);
     const [busy, setBusy] = useState(false);
+    const controllerRef = useRef<AbortController | null>(null);
+    useEffect(
+        () => () => {
+            if (!controllerRef.current) return;
+            controllerRef.current.abort();
+            controllerRef.current = null;
+            onBusyChange(false);
+        },
+        [onBusyChange],
+    );
     const generation = useMemo(() => {
         try {
             return model ? { request: remakeContinuityGeneration(job, config, model), error: "" } : { error: "请选择图片模型" };
@@ -104,17 +122,24 @@ export function RemakeContinuityCard({ job, config, disabled, flush, onBusyChang
     const confirmed = Boolean(remakeContinuityImage(job));
     const current = job.continuity?.input === remakeContinuityInput(job);
     const canGenerate = Boolean(job.product.images.length && (job.people !== "model" || job.models.some((image) => image.role !== "pose")));
-    const perform = async (action: () => Promise<void>) => {
+    const perform = async (action: (signal: AbortSignal) => Promise<void>) => {
+        if (controllerRef.current) return;
+        const currentController = new AbortController();
+        controllerRef.current = currentController;
         setBusy(true);
         onBusyChange(true);
         try {
             await flush();
-            await action();
+            currentController.signal.throwIfAborted();
+            await action(currentController.signal);
         } catch (error) {
-            message.error(error instanceof Error ? error.message : "定妆失败");
+            if (!currentController.signal.aborted) message.error(error instanceof Error ? error.message : "定妆失败");
         } finally {
-            setBusy(false);
-            onBusyChange(false);
+            if (controllerRef.current === currentController) {
+                controllerRef.current = null;
+                setBusy(false);
+                onBusyChange(false);
+            }
         }
     };
     return (
@@ -130,7 +155,7 @@ export function RemakeContinuityCard({ job, config, disabled, flush, onBusyChang
             {generation.error ? <p className="rw-hint">{generation.error}</p> : null}
             {generation.request ? <GenerationCostNotice config={generation.request.config} model={model} capability="image" requirements={generation.request.requirements} label="全片定妆图" /> : null}
             <div className="rw-inspector-actions">
-                <Button loading={busy} disabled={disabled || !canGenerate || Boolean(generation.error)} onClick={() => void perform(() => generateContinuity(job.id, config, model))}>
+                <Button loading={busy} disabled={disabled || !canGenerate || Boolean(generation.error)} onClick={() => void perform((signal) => generateContinuity(job.id, config, model, signal))}>
                     {job.continuity?.taskId ? "恢复定妆任务" : job.continuity?.image ? "重做定妆" : "生成定妆预览"}
                 </Button>
                 <Button

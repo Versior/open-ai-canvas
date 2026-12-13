@@ -484,6 +484,16 @@ export default function DramaStudioPage() {
             onOk: () => (partial ? generateSegments.mutateAsync({ targetId: target.id, segments: "ready" }) : release.mutateAsync({ target: "episodes", episodeIds: [target.id] })),
         });
     };
+    const confirmGenerateSegments = (targetId: string, segments: number[], videoModel?: DramaModelChoice) => {
+        if (summary?.production.settings.confirmBatch) {
+            modal.confirm({
+                title: `生成所选 ${segments.length} 段视频？`,
+                onOk: () => generateSegments.mutateAsync({ targetId, segments, videoModel }),
+            });
+            return;
+        }
+        generateSegments.mutate({ targetId, segments, videoModel });
+    };
     const pendingSampleId = summary?.production.settings.reviewMode === "sample" && !summary.production.sampleApproved ? episodes.find((episode) => episode.number === 1 && episode.stage === "done" && !episode.finalStale)?.id : undefined;
     const openReview = (targetId: string, segmentIndex?: number) => navigate({ pathname: `/projects/${projectId}/e/${targetId}`, search: segmentIndex != null ? `?segment=${segmentIndex}` : targetId === pendingSampleId ? "?tab=final" : "" });
     const handleNextAction = () => {
@@ -1133,11 +1143,7 @@ export default function DramaStudioPage() {
                                                     onDelete: deleteShot,
                                                     onInsert: (shot, position) => insertShot.mutate({ shot, position }),
                                                     onRecover: (index) => reprocessSegment.mutate(index),
-                                                    onGenerate: (segments, videoModel) => {
-                                                        const run = () => generateSegments.mutateAsync({ targetId: detail.episode.id, segments, videoModel });
-                                                        if (production.settings.confirmBatch) modal.confirm({ title: `生成所选 ${segments.length} 段视频？`, onOk: run });
-                                                        else generateSegments.mutate({ targetId: detail.episode.id, segments, videoModel });
-                                                    },
+                                                    onGenerate: (segments, videoModel) => confirmGenerateSegments(detail.episode.id, segments, videoModel),
                                                     onSave: (segment, override) => saveSegment.mutateAsync({ segment, override }),
                                                     onReferences: (segment, patch) => saveReferences.mutateAsync({ segment, patch }),
                                                 }}
@@ -1156,7 +1162,7 @@ export default function DramaStudioPage() {
                                                 videoBlockedReason={videoBlockedReason}
                                                 keyboardEnabled={openSegmentIndex === undefined && view === "production"}
                                                 onOpen={openSegment}
-                                                onGenerate={(segments, videoModel) => generateSegments.mutate({ targetId: detail.episode.id, segments, videoModel })}
+                                                onGenerate={(segments, videoModel) => confirmGenerateSegments(detail.episode.id, segments, videoModel)}
                                                 onReprocess={(index) => reprocessSegment.mutate(index)}
                                                 reprocessing={reprocessSegment.isPending ? reprocessSegment.variables : undefined}
                                                 onWritePrompts={(indexes) => writeSegment.mutate(indexes)}

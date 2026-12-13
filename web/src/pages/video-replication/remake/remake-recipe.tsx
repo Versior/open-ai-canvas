@@ -86,7 +86,7 @@ export function RemakeRecipeCards({
 }) {
     const [picking, setPicking] = useState(false);
     const [persona, setPersona] = useState(false);
-    const [uploads, setUploads] = useState({ products: false, models: false, backgrounds: false, continuity: false, voice: false });
+    const [uploads, setUploads] = useState({ products: false, models: false, backgrounds: false, voice: false });
     const uploading = Object.values(uploads).some(Boolean);
     useEffect(() => {
         onUploadingChange?.(uploading);
@@ -188,7 +188,7 @@ export function RemakeRecipeCards({
                 />
                 {!job.backgrounds.length ? <p className="rw-hint">{job.creative ? "没有场景参考时按脚本与视觉风格设计环境。" : "换元素沿用参考视频的场景；跨段人物、商品与色调以确认后的目标定妆图为基准。"}</p> : null}
             </Card>
-            {job.source ? <RemakeContinuityCard job={job} config={config} disabled={disabled || uploading} flush={flush} onBusyChange={(continuity) => setUploads((value) => ({ ...value, continuity }))} /> : null}
+            {job.source ? <RemakeContinuityCard job={job} config={config} disabled={disabled || uploading} flush={flush} onBusyChange={onPlanningChange} /> : null}
             <Card title="口播">
                 <SegmentedControl<RemakeAudio>
                     ariaLabel="口播"

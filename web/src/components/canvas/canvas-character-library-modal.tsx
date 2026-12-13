@@ -1,6 +1,6 @@
 import { App, Button, Input } from "antd";
 import { Image as ImageIcon, Plus, Search, UserRound, Volume2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
@@ -34,6 +34,8 @@ export function CanvasCharacterLibraryModal({
     const { message } = App.useApp();
     const [name, setName] = useState("");
     const [creating, setCreating] = useState(false);
+    const [submitting, setSubmitting] = useState(false);
+    const submittingRef = useRef(false);
     const [page, setPage] = useState(1);
     const [pageSize, setPageSize] = useState(CHARACTER_PAGE_SIZE);
     const [keyword, setKeyword] = useState("");
@@ -58,12 +60,25 @@ export function CanvasCharacterLibraryModal({
     const canPack = Boolean(imageResourceId);
 
     const insertCharacter = async (asset: ProjectAsset) => {
-        await onInsert([projectCharacterToInsertPayload(asset)]);
-        onClose();
+        if (submittingRef.current) return;
+        submittingRef.current = true;
+        setSubmitting(true);
+        try {
+            await onInsert([projectCharacterToInsertPayload(asset)]);
+            onClose();
+        } catch (error) {
+            message.error(error instanceof Error ? error.message : "插入角色卡失败");
+        } finally {
+            submittingRef.current = false;
+            setSubmitting(false);
+        }
     };
 
     const createAndInsert = async () => {
+        if (submittingRef.current) return;
         const title = name.trim() || imageTitle || t("canvasA.characterNode.unnamed");
+        submittingRef.current = true;
+        setSubmitting(true);
         setCreating(true);
         try {
             const created = await createCharacter({
@@ -72,18 +87,32 @@ export function CanvasCharacterLibraryModal({
                 audioResourceId,
                 voiceName: audioTitle,
             });
-            await insertCharacter(created.asset);
+            await onInsert([projectCharacterToInsertPayload(created.asset)]);
             setName("");
             message.success(canPack ? t("canvasA.characterLibrary.packed") : t("canvasA.characterLibrary.created"));
+            onClose();
         } catch (error) {
             message.error(error instanceof Error ? error.message : t("canvasA.characterLibrary.createFailed"));
         } finally {
+            submittingRef.current = false;
+            setSubmitting(false);
             setCreating(false);
         }
     };
 
     return (
-        <AppModal open={open} title={t("canvasA.characterNode.card")} okButtonProps={{ style: { display: "none" } }} cancelText={t("common.close")} onCancel={onClose} destroyOnHidden width={720}>
+        <AppModal
+            open={open}
+            title={t("canvasA.characterNode.card")}
+            okButtonProps={{ style: { display: "none" } }}
+            cancelButtonProps={{ disabled: submitting }}
+            cancelText={t("common.close")}
+            maskClosable={!submitting}
+            keyboard={!submitting}
+            onCancel={() => !submittingRef.current && onClose()}
+            destroyOnHidden
+            width={720}
+        >
             <div className="space-y-4">
                 <div className="rounded-md border border-border bg-foreground/[.03] p-3">
                     <div className="text-sm font-medium">{t("canvasA.characterLibrary.newCard")}</div>
@@ -96,8 +125,8 @@ export function CanvasCharacterLibraryModal({
                             : t("canvasA.characterLibrary.emptyHint")}
                     </p>
                     <div className="mt-3 flex gap-2">
-                        <Input value={name} placeholder={t("canvasA.characterLibrary.namePlaceholder")} maxLength={80} onChange={(event) => setName(event.target.value)} onPressEnter={() => void createAndInsert()} />
-                        <Button type="primary" icon={<Plus className="size-4" />} loading={creating} onClick={() => void createAndInsert()}>
+                        <Input value={name} disabled={submitting} placeholder={t("canvasA.characterLibrary.namePlaceholder")} maxLength={80} onChange={(event) => setName(event.target.value)} onPressEnter={() => void createAndInsert()} />
+                        <Button type="primary" icon={<Plus className="size-4" />} loading={creating} disabled={submitting} onClick={() => void createAndInsert()}>
                             {canPack ? t("canvasA.characterLibrary.packCreate") : t("canvasA.characterLibrary.create")}
                         </Button>
                     </div>
@@ -107,6 +136,7 @@ export function CanvasCharacterLibraryModal({
                         <div className="text-xs font-medium text-foreground/55">{t("canvasA.characterLibrary.existing")}</div>
                         <Input
                             allowClear
+                            disabled={submitting}
                             value={keyword}
                             prefix={<Search className="size-3.5 text-foreground/40" />}
                             placeholder={t("canvasA.characterLibrary.searchPlaceholder")}
@@ -118,7 +148,13 @@ export function CanvasCharacterLibraryModal({
                     {!charactersQuery.isLoading && !characters.length ? <p className="text-sm text-foreground/45">{debouncedKeyword ? t("canvasA.characterLibrary.noMatch") : t("canvasA.characterLibrary.empty")}</p> : null}
                     <div className="grid grid-cols-2 gap-2">
                         {characters.map((item) => (
-                            <button key={item.asset.id} type="button" className="flex min-h-16 items-center gap-3 rounded-md border border-border px-3 py-2 text-left hover:bg-foreground/[.04]" onClick={() => void insertCharacter(item.asset)}>
+                            <button
+                                key={item.asset.id}
+                                type="button"
+                                disabled={submitting}
+                                className="flex min-h-16 items-center gap-3 rounded-md border border-border px-3 py-2 text-left hover:bg-foreground/[.04] disabled:cursor-not-allowed disabled:opacity-50"
+                                onClick={() => void insertCharacter(item.asset)}
+                            >
                                 <span className="grid size-10 shrink-0 place-items-center rounded bg-foreground/[.06]">
                                     <UserRound className="size-4" />
                                 </span>

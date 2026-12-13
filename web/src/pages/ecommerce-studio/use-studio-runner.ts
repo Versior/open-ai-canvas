@@ -75,6 +75,7 @@ export { compileStudioShot, locateStudioShot, type StudioShotRef, type StudioLoc
 // 跨组件实例共享：同一次尝试不会被挂上两个监听，也不会被误判为中断。
 const watching = new Map<string, AbortController>();
 const submitting = new Set<string>();
+const submittingControllers = new Map<string, { productId: string; controller: AbortController }>();
 const uncertain = new Set<string>();
 const waiting = new Map<string, { productId: string; ref: StudioShotRef; shotId: string }>();
 const jobs: { attemptId: string; productId: string; ref: StudioShotRef; owner: symbol; resumeOnReturn: boolean; ready?: () => boolean; run: () => Promise<void> }[] = [];
@@ -131,6 +132,11 @@ export function abortStudioProductActivity(productId: string, cancelRemote = fal
         waiting.delete(removed.attemptId);
         uncertain.delete(removed.attemptId);
     }
+    for (const [attemptId, entry] of [...submittingControllers.entries()]) {
+        if (entry.productId !== productId) continue;
+        submittingControllers.delete(attemptId);
+        entry.controller.abort(new DOMException("商品已删除", "AbortError"));
+    }
     for (const [attemptId, entry] of [...waiting.entries()]) {
         if (entry.productId !== productId) continue;
         waiting.delete(attemptId);
@@ -162,6 +168,8 @@ function abortAllStudioActivity() {
     useStudioPlanProgress.setState({ items: {} });
     jobs.length = 0;
     waiting.clear();
+    for (const entry of submittingControllers.values()) entry.controller.abort(new DOMException("账号已切换", "AbortError"));
+    submittingControllers.clear();
     for (const controller of watching.values()) controller.abort(new DOMException("账号已切换", "AbortError"));
     watching.clear();
     uncertain.clear();
@@ -381,6 +389,7 @@ export function useStudioRunner() {
             owner.current = Symbol("inactive-studio-runner");
             for (const [attemptId, controller] of active) {
                 if (watching.get(attemptId) === controller) watching.delete(attemptId);
+                if (submittingControllers.get(attemptId)?.controller === controller) submittingControllers.delete(attemptId);
                 controller.abort();
             }
             active.clear();
@@ -787,6 +796,7 @@ export function useStudioRunner() {
             let replayingRequest = recovering;
             const submission = new AbortController();
             controllers.current.set(attemptId, submission);
+            submittingControllers.set(attemptId, { productId, controller: submission });
             try {
                 const product = read(productId);
                 const located = locateStudioShot(product, ref, shotId);
@@ -800,6 +810,7 @@ export function useStudioRunner() {
                 const region = input.detailSource;
                 if ((continuity && !continuity.reference) || (styleWindow && !styleWindow.resourceId) || (region && !region.resourceId)) replayingRequest = false;
                 await useStudioStore.getState().flush(productId);
+                if (submission.signal.aborted || getActiveUserScope() !== scope) return;
                 const savedShot = locateStudioShot(read(productId), ref, shotId);
                 const saved = savedShot?.shot.attempts.find((item) => item.id === attemptId);
                 if (!saved || !studioAttemptActive(saved)) throw new Error("这次生成已不在记录里");
@@ -838,34 +849,52 @@ export function useStudioRunner() {
                 if (input !== attempt.input) {
                     update(productId, (value) => patchAttempt(value, ref, shotId, attemptId, { input }));
                     await useStudioStore.getState().flush(productId);
+                    if (submission.signal.aborted || getActiveUserScope() !== scope) return;
                     const persisted = locateStudioShot(read(productId), ref, shotId)?.shot.attempts.find((item) => item.id === attemptId);
                     if (!persisted || !studioAttemptActive(persisted)) throw new Error("这次生成已不在记录里");
                 }
                 const generation = buildStudioImageGeneration(current, imageModel, input, shotId);
-                const task = await serializeSubmit(() => {
+                const task = await serializeSubmit(async () => {
                     if (submission.signal.aborted || getActiveUserScope() !== scope) throw new DOMException("提交已中止", "AbortError");
-                    requested = true;
-                    return submitBackendGenerationTask({
-                        expectedUserScope: scope,
-                        signal: submission.signal,
-                        mode: "image",
-                        prompt: compiled.prompt,
-                        config: generation,
-                        referenceImages: references,
-                        clientOperationId: attemptId,
-                        metadata: {
-                            ...studioImageTaskMetadata(product, located, compiled),
-                            studioProductId: productId,
-                            studioShotId: shotId,
-                            studioAttemptId: attemptId,
-                            studioRole: located.shot.role,
-                            ...(located.knowledgeReceipt ? studioKnowledgeMetadata(located.knowledgeReceipt) : {}),
-                            ...("runId" in ref ? { studioRunId: ref.runId } : {}),
-                        },
-                    });
+                    // 一旦真正发出创建任务请求，放行回执返回以便在已中止时拿到 task.id 立即取消后端付费任务。
+                    const preCreateAbort = new AbortController();
+                    const forwardAbort = () => preCreateAbort.abort(submission.signal.reason);
+                    submission.signal.addEventListener("abort", forwardAbort, { once: true });
+                    try {
+                        return await submitBackendGenerationTask({
+                            expectedUserScope: scope,
+                            signal: preCreateAbort.signal,
+                            mode: "image",
+                            prompt: compiled.prompt,
+                            config: generation,
+                            referenceImages: references,
+                            clientOperationId: attemptId,
+                            beforeTaskCreate: () => {
+                                submission.signal.removeEventListener("abort", forwardAbort);
+                                if (submission.signal.aborted || getActiveUserScope() !== scope) throw new DOMException("提交已中止", "AbortError");
+                                requested = true;
+                            },
+                            metadata: {
+                                ...studioImageTaskMetadata(product, located, compiled),
+                                studioProductId: productId,
+                                studioShotId: shotId,
+                                studioAttemptId: attemptId,
+                                studioRole: located.shot.role,
+                                ...(located.knowledgeReceipt ? studioKnowledgeMetadata(located.knowledgeReceipt) : {}),
+                                ...("runId" in ref ? { studioRunId: ref.runId } : {}),
+                            },
+                        });
+                    } finally {
+                        submission.signal.removeEventListener("abort", forwardAbort);
+                    }
                 });
+                if (submission.signal.aborted || getActiveUserScope() !== scope) {
+                    if (getActiveUserScope() === scope) void cancelGenerationTask(task.id).catch(() => undefined);
+                    return;
+                }
                 update(productId, (value) => patchAttempt(value, ref, shotId, attemptId, { taskId: task.id, status: task.status === "succeeded" ? "running" : task.status, textMode: compiled.textMode }), { immediate: true });
                 submitting.delete(attemptId);
+                if (submittingControllers.get(attemptId)?.controller === submission) submittingControllers.delete(attemptId);
                 await watch(productId, ref, shotId, attemptId, task.id, task);
             } catch (error) {
                 if (submission.signal.aborted || getActiveUserScope() !== scope) return;
@@ -881,6 +910,7 @@ export function useStudioRunner() {
                 update(productId, (value) => patchAttempt(value, ref, shotId, attemptId, { status: "failed", error: error instanceof Error ? error.message : "提交失败", completedAt: new Date().toISOString() }), { immediate: true });
             } finally {
                 submitting.delete(attemptId);
+                if (submittingControllers.get(attemptId)?.controller === submission) submittingControllers.delete(attemptId);
                 if (controllers.current.get(attemptId) === submission) controllers.current.delete(attemptId);
             }
         },
@@ -1085,6 +1115,8 @@ export function useStudioRunner() {
                 uncertain.delete(attemptId);
                 controllers.current.get(attemptId)?.abort(new DOMException("用户已取消生成", "AbortError"));
                 controllers.current.delete(attemptId);
+                submittingControllers.get(attemptId)?.controller.abort(new DOMException("用户已取消生成", "AbortError"));
+                submittingControllers.delete(attemptId);
                 watching.get(attemptId)?.abort(new DOMException("用户已取消生成", "AbortError"));
                 watching.delete(attemptId);
             }

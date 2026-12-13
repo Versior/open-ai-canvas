@@ -112,7 +112,7 @@ export function CanvasProjectHeading({
                             { key: "projects", icon: <LayoutGrid className="size-4" />, label: <Link to={workspacePath("/canvas")}>画布</Link> },
                             { type: "divider" },
                             { key: "new", icon: <Plus className="size-4" />, label: "新建画布", onClick: onCreateProject },
-                            { key: "delete", danger: true, icon: <Trash2 className="size-4" />, label: "删除当前画布", onClick: onDeleteProject },
+                            { key: "delete", danger: true, icon: <Trash2 className="size-4" />, label: "删除当前画布", onClick: () => onDeleteProject() },
                             { key: "save", icon: <Save className="size-4" />, label: <MenuLabel text="保存" shortcut="⌘ S" />, onClick: () => void onSave() },
                             { type: "divider" },
                             { key: "import", icon: <Upload className="size-4" />, label: "导入素材", onClick: onImportImage },

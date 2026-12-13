@@ -28,6 +28,7 @@ type Props = {
     onError: (message: string) => void;
     onViewChange?: (view: Partial<PackagingDocument["view"]>) => void;
     readOnly?: boolean;
+    busy?: boolean;
     resourceUrl?: (id: string) => string;
 };
 
@@ -390,7 +391,7 @@ export function PackagingDieline(props: Props) {
                 ) : null}
                 <div className="pkg-toolbar">
                     {!props.readOnly ? (
-                        <button type="button" onClick={() => file.current?.click()}>
+                        <button type="button" disabled={props.busy} onClick={() => file.current?.click()}>
                             <ImagePlus size={15} />
                             {props.selected ? "给当前面贴图" : "导入整版设计"}
                         </button>
@@ -415,8 +416,9 @@ export function PackagingDieline(props: Props) {
                 type="file"
                 accept="image/png,image/jpeg,image/webp,image/svg+xml"
                 hidden
+                disabled={props.busy}
                 onChange={(e) => {
-                    if (e.target.files?.[0]) props.onUpload(e.target.files[0]);
+                    if (!props.busy && e.target.files?.[0]) props.onUpload(e.target.files[0]);
                     e.target.value = "";
                 }}
             />

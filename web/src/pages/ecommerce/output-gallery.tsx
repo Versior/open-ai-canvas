@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from "react";
-import { Button, Checkbox, Typography } from "antd";
+import { useRef, useState, type ReactNode } from "react";
+import { Button, Checkbox, Popconfirm, Typography } from "antd";
 import { ArrowDownToLine, CircleAlert, CircleStop, Clapperboard, Image as ImageIcon, RotateCcw, Trash2 } from "lucide-react";
 import { AppModal } from "@/components/ui/product/app-modal/app-modal";
 import type { GenerationTask } from "@/services/api/task-center";
@@ -94,6 +94,28 @@ export function EcommerceOutputGallery({
     const [preview, setPreview] = useState<OutputImage | null>(null);
     const [editing, setEditing] = useState<string | null>(null);
     const [filter, setFilter] = useState<OutputFilter>("all");
+    const [removingIds, setRemovingIds] = useState<Set<string>>(() => new Set());
+    const removingRef = useRef(new Set<string>());
+    const handleRemove = async (image: EcommercePlanImage) => {
+        if (removingRef.current.has(image.id)) return;
+        removingRef.current.add(image.id);
+        setRemovingIds((current) => {
+            const next = new Set(current);
+            next.add(image.id);
+            return next;
+        });
+        try {
+            await onRemove(image);
+        } finally {
+            removingRef.current.delete(image.id);
+            setRemovingIds((current) => {
+                if (!current.has(image.id)) return current;
+                const next = new Set(current);
+                next.delete(image.id);
+                return next;
+            });
+        }
+    };
     const images = [...(plan?.previousImages || []), ...(plan?.images || [])];
     const stateOf = (image: EcommercePlanImage, pending: boolean): OutputFilter => {
         const task = image.taskId ? tasks[image.taskId] : undefined;
@@ -119,6 +141,7 @@ export function EcommerceOutputGallery({
             task={image.taskId ? tasks[image.taskId] : undefined}
             selected={selected.has(image.id)}
             working={regenerationPending(image, tasks, pending, regeneratingIds)}
+            removing={removingIds.has(image.id)}
             src={outputSource(image, tasks) || (pending ? regenerationPreviews[image.id] : undefined)}
             assetId={image.taskId ? imageResultAsset(tasks[image.taskId]) : undefined}
             resourceId={resourceFor(image, tasks)}
@@ -128,7 +151,7 @@ export function EcommerceOutputGallery({
             onDownload={onDownload}
             onRetry={() => onRetry(image)}
             onEdit={() => setEditing(image.id)}
-            onRemove={() => void onRemove(image)}
+            onRemove={() => handleRemove(image)}
             onMakeVideo={onMakeVideo}
         />
     );
@@ -273,6 +296,7 @@ function OutputCard({
     task,
     selected,
     working,
+    removing,
     src,
     assetId,
     resourceId,
@@ -290,6 +314,7 @@ function OutputCard({
     task?: GenerationTask;
     selected: boolean;
     working: boolean;
+    removing: boolean;
     src?: string;
     assetId?: string;
     resourceId?: string;
@@ -299,7 +324,7 @@ function OutputCard({
     onDownload: (item: EcommerceExportItem) => void;
     onRetry: () => void;
     onEdit: () => void;
-    onRemove: () => void;
+    onRemove: () => Promise<void>;
     onMakeVideo?: (resourceId: string) => void;
 }) {
     const failed = Boolean(task && ["failed", "cancelled"].includes(task.status));
@@ -370,7 +395,9 @@ function OutputCard({
                     </Button>
                 ) : null}
                 {assetId && resourceId ? <Button size="small" type="text" icon={<ArrowDownToLine size={14} />} aria-label={`下载第 ${index + 1} 张`} onClick={() => onDownload({ image, index, assetId, resourceId })} /> : null}
-                <Button size="small" type="text" icon={<Trash2 size={14} />} aria-label={`从本轮移除第 ${index + 1} 张`} onClick={onRemove} />
+                <Popconfirm title="从本轮移除这张作品？" description="原图片仍保留在资产库与任务历史中。" okText="移除" cancelText="取消" okButtonProps={{ danger: true }} disabled={working || removing} onConfirm={onRemove}>
+                    <Button size="small" type="text" icon={<Trash2 size={14} />} aria-label={`从本轮移除第 ${index + 1} 张`} disabled={working || removing} loading={removing} />
+                </Popconfirm>
             </footer>
         </article>
     );

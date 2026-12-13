@@ -445,7 +445,7 @@ func (s *Service) ClosePaymentOrder(ctx context.Context, actor *model.User, id s
 		view := paymentOrderView(*order)
 		return &view, nil
 	}
-	if err := s.closePaymentOrder(ctx, order); err != nil {
+	if err := s.closePaymentOrder(ctx, order, false); err != nil {
 		return nil, err
 	}
 	order, err = s.repo.PaymentOrder(order.ID)
@@ -499,7 +499,7 @@ func (s *Service) AcceptPaymentNotification(ctx context.Context, providerID, con
 	// Keep the callback path fast but try once immediately. A durable inbox row
 	// remains for the worker if the credit transaction cannot complete now.
 	if err := s.processPaymentNotification(inbox); err != nil {
-		_ = s.repo.RetryPaymentNotification(inbox.ID, safePaymentError(err), time.Now().Add(5*time.Second))
+		s.recordPaymentNotificationFailure(inbox.ID, 0, err)
 	}
 	return nil
 }
@@ -507,10 +507,10 @@ func (s *Service) AcceptPaymentNotification(ctx context.Context, providerID, con
 func (s *Service) processPaymentNotification(notification *model.PaymentNotification) error {
 	var result payment.Result
 	if err := json.Unmarshal([]byte(notification.NormalizedJSON), &result); err != nil {
-		return err
+		return errors.Join(errPaymentNotificationCorruptPayload, err)
 	}
 	if !result.Paid {
-		return errors.New("支付通知不是成功状态")
+		return errPaymentNotificationNotPaid
 	}
 	if _, err := s.applyPaymentResult(notification.ProviderID, result); err != nil {
 		return err
@@ -540,7 +540,7 @@ func (s *Service) queryPaymentOrder(ctx context.Context, order *model.PaymentOrd
 	return err
 }
 
-func (s *Service) closePaymentOrder(ctx context.Context, order *model.PaymentOrder) error {
+func (s *Service) closePaymentOrder(ctx context.Context, order *model.PaymentOrder, allowForcedLocalClose bool) error {
 	provider, _, values, err := s.paymentRuntimeForOrder(order)
 	if err != nil {
 		return err
@@ -560,7 +560,7 @@ func (s *Service) closePaymentOrder(ctx context.Context, order *model.PaymentOrd
 		}
 	} else if errors.Is(queryErr, payment.ErrOrderNotFound) {
 		queryNotFound = true
-	} else {
+	} else if !isPaymentQueryUnsupported(queryErr) {
 		return WrapAppError(http.StatusBadGateway, "关单前查单失败，请稍后重试", queryErr)
 	}
 	closed, err := provider.CloseOrder(ctx, values, payment.CloseRequest{MerchantOrderNo: order.MerchantOrderNo})
@@ -594,10 +594,41 @@ func (s *Service) closePaymentOrder(ctx context.Context, order *model.PaymentOrd
 			return nil
 		}
 	}
+	if isPaymentCloseUnsupported(err) && (recheckErr == nil || errors.Is(recheckErr, payment.ErrOrderNotFound) || isPaymentQueryUnsupported(recheckErr)) {
+		expired := !order.ExpiresAt.IsZero() && !time.Now().Before(order.ExpiresAt)
+		if expired || allowForcedLocalClose {
+			// 通道无远程关单接口时，订单已过期或由管理员强制关单才允许本地推进 CLOSED，
+			// 释放用户活跃订单配额及商品库存/限购名额；若迟到回调到达，由 CompletePaymentOrder 兜底重扣或人工退款标记。
+			localStatus := "LOCAL_CLOSED_EXPIRED"
+			if !expired {
+				localStatus = "LOCAL_CLOSED_ADMIN"
+			}
+			return s.repo.MarkPaymentOrderClosed(order.ID, localStatus)
+		}
+		return WrapAppError(http.StatusConflict, "该支付通道不支持提前远程关单，请等待订单过期后自动关闭", err)
+	}
 	if queryNotFound && errors.Is(err, payment.ErrOrderNotFound) && errors.Is(recheckErr, payment.ErrOrderNotFound) {
 		return s.repo.MarkPaymentOrderClosed(order.ID, "NOT_FOUND")
 	}
 	return WrapAppError(http.StatusBadGateway, "支付渠道关单失败，请稍后重试", err)
+}
+
+func isPaymentCloseUnsupported(err error) bool {
+	var providerErr *payment.ProviderError
+	if !errors.As(err, &providerErr) {
+		return false
+	}
+	code := strings.ToLower(strings.TrimSpace(providerErr.Code))
+	return code == "close_unsupported" || strings.HasSuffix(code, "_close_unsupported")
+}
+
+func isPaymentQueryUnsupported(err error) bool {
+	var providerErr *payment.ProviderError
+	if !errors.As(err, &providerErr) {
+		return false
+	}
+	code := strings.ToLower(strings.TrimSpace(providerErr.Code))
+	return code == "query_unsupported" || strings.HasSuffix(code, "_query_unsupported")
 }
 
 func (s *Service) applyPaymentResult(providerID string, result payment.Result) (*model.PaymentOrder, error) {
@@ -751,7 +782,7 @@ func (s *Service) AdminClosePaymentOrder(ctx context.Context, actor *model.User,
 		view := paymentOrderView(*order)
 		return &view, nil
 	}
-	if err := s.closePaymentOrder(ctx, order); err != nil {
+	if err := s.closePaymentOrder(ctx, order, true); err != nil {
 		return nil, err
 	}
 	order, err = s.repo.PaymentOrder(id)

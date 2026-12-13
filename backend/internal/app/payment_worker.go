@@ -13,6 +13,12 @@ import (
 	"time"
 
 	"yingce/backend/internal/payment"
+	"yingce/backend/internal/repository"
+)
+
+var (
+	errPaymentNotificationNotPaid        = errors.New("支付通知不是成功状态")
+	errPaymentNotificationCorruptPayload = errors.New("支付通知载荷无效")
 )
 
 func (s *Service) startPaymentWorker(ctx context.Context) {
@@ -67,10 +73,28 @@ func (s *Service) drainPaymentNotifications() {
 	for index := range items {
 		item := &items[index]
 		if err := s.processPaymentNotification(item); err != nil {
-			delay := time.Duration(math.Pow(2, math.Min(float64(item.Attempts), 8))) * 5 * time.Second
-			_ = s.repo.RetryPaymentNotification(item.ID, safePaymentError(err), time.Now().Add(delay))
+			s.recordPaymentNotificationFailure(item.ID, item.Attempts, err)
 		}
 	}
+}
+
+func (s *Service) recordPaymentNotificationFailure(id string, attempts int, err error) {
+	code := safePaymentError(err)
+	if isTerminalPaymentNotificationError(err) {
+		_ = s.repo.FailPaymentNotification(id, code)
+		return
+	}
+	delay := time.Duration(math.Pow(2, math.Min(float64(attempts), 8))) * 5 * time.Second
+	_ = s.repo.RetryPaymentNotification(id, code, time.Now().Add(delay))
+}
+
+func isTerminalPaymentNotificationError(err error) bool {
+	return errors.Is(err, repository.ErrPaymentClosedOrderManualRefund) ||
+		errors.Is(err, repository.ErrPaymentEvidenceMismatch) ||
+		errors.Is(err, repository.ErrPaymentTradeNoConflict) ||
+		errors.Is(err, repository.ErrPaymentCreditOverflow) ||
+		errors.Is(err, errPaymentNotificationNotPaid) ||
+		errors.Is(err, errPaymentNotificationCorruptPayload)
 }
 
 func (s *Service) reconcileExpiredPaymentOrders(ctx context.Context) {
@@ -82,7 +106,7 @@ func (s *Service) reconcileExpiredPaymentOrders(ctx context.Context) {
 	for index := range orders {
 		order := &orders[index]
 		operationContext, cancel := context.WithTimeout(ctx, 45*time.Second)
-		err := s.closePaymentOrder(operationContext, order)
+		err := s.closePaymentOrder(operationContext, order, false)
 		cancel()
 		if err != nil {
 			_ = s.repo.RestoreClosingPaymentOrder(order.ID, safePaymentError(err))
@@ -109,6 +133,22 @@ func (s *Service) queryPendingPaymentOrders(ctx context.Context) {
 func safePaymentError(err error) string {
 	if err == nil {
 		return ""
+	}
+	switch {
+	case errors.Is(err, repository.ErrPaymentClosedOrderManualRefund):
+		return "CLOSED_ORDER_MANUAL_REFUND"
+	case errors.Is(err, repository.ErrPaymentEvidenceMismatch):
+		return "PAYMENT_EVIDENCE_MISMATCH"
+	case errors.Is(err, repository.ErrPaymentTradeNoConflict):
+		return "PAYMENT_TRADE_NO_CONFLICT"
+	case errors.Is(err, repository.ErrPaymentCreditOverflow):
+		return "PAYMENT_CREDIT_OVERFLOW"
+	case errors.Is(err, repository.ErrPaymentOrderStateConflict):
+		return "PAYMENT_ORDER_STATE_CONFLICT"
+	case errors.Is(err, errPaymentNotificationNotPaid):
+		return "NOTIFICATION_NOT_PAID"
+	case errors.Is(err, errPaymentNotificationCorruptPayload):
+		return "NOTIFICATION_CORRUPT_PAYLOAD"
 	}
 	var providerErr *payment.ProviderError
 	if errors.As(err, &providerErr) && providerErr.Code != "" {

@@ -11,21 +11,11 @@ import { useLocation, useNavigate } from "react-router";
 
 import { canvasAppearanceForTheme, DEFAULT_CANVAS_BACKGROUND_MODE, normalizeCanvasAppearance, type CanvasAppearance } from "@/lib/canvas/canvas-appearance";
 import type { CanvasBackgroundMode } from "@/lib/canvas-theme";
-import { removeCanvasDrawing } from "@/lib/canvas/canvas-drawing-storage";
 import { normalizeCanvasNodeTimestamps } from "@/lib/canvas/canvas-node-timestamps";
 import { canvasPersistentNodes } from "@/lib/canvas/canvas-persistent-nodes";
 import { hydrateAssistantImages, resetInterruptedGeneration } from "@/lib/canvas/canvas-project-generation";
 import { listAddedSkills, type Skill } from "@/services/api/skills";
-import {
-    createCanvasProjectWithRemoteSync,
-    deleteCanvasProjectsWithRemoteSync,
-    loadCanvasProjectForEditing,
-    saveRemoteUserDataNow,
-    prepareCanvasForCloudAction,
-    scheduleRemoteUserDataSync,
-    subscribeAgentCanvasRefresh,
-    refreshCanvasAfterAgent,
-} from "@/services/user-data-sync";
+import { createCanvasProjectWithRemoteSync, loadCanvasProjectForEditing, saveRemoteUserDataNow, prepareCanvasForCloudAction, scheduleRemoteUserDataSync, subscribeAgentCanvasRefresh, refreshCanvasAfterAgent } from "@/services/user-data-sync";
 import { ApiError } from "@/services/api/request";
 import { getCanvasSyncStatus } from "@/services/api/user-data";
 import { canvasEditLeases } from "@/services/canvas-edit-leases";
@@ -68,7 +58,6 @@ type UseCanvasProjectLifecycleOptions = {
     setViewport: Dispatch<SetStateAction<ViewportTransform>>;
     setProjectLoaded: Dispatch<SetStateAction<boolean>>;
     resetHistory: (snapshot: CanvasHistorySnapshot) => void;
-    cleanupAssetImages: (options?: unknown) => void;
     cleanupCanvasFiles: (extra?: unknown) => void;
 };
 
@@ -99,7 +88,6 @@ export function useCanvasProjectLifecycle({
     setViewport,
     setProjectLoaded,
     resetHistory,
-    cleanupAssetImages,
     cleanupCanvasFiles,
 }: UseCanvasProjectLifecycleOptions) {
     const { message } = App.useApp();
@@ -542,21 +530,6 @@ export function useCanvasProjectLifecycle({
         navigate(workspacePath(`/canvas/${id}`), { state: canvasDraftNavigationState(id) });
     }, [message, navigate]);
 
-    const deleteCurrentProject = useCallback(async () => {
-        const drawingIds = nodesRef.current.flatMap((node) => (node.type === "drawing" && node.metadata?.drawingId ? [node.metadata.drawingId] : []));
-        try {
-            await deleteCanvasProjectsWithRemoteSync([projectId]);
-        } catch (error) {
-            message.error(error instanceof Error ? translate("canvasPage.lifecycle.deleteFailedWithReason", { error: error.message }) : translate("canvasPage.lifecycle.deleteFailed"));
-            return;
-        }
-        if (drawingIds.length) {
-            void Promise.all(drawingIds.map((drawingId) => removeCanvasDrawing(projectId, drawingId))).catch(() => message.warning(translate("canvasPage.lifecycle.drawingCacheCleanupFailed")));
-        }
-        cleanupAssetImages();
-        navigate(workspacePath("/canvas"));
-    }, [cleanupAssetImages, message, navigate, nodesRef, projectId]);
-
     const renameCurrentProject = useCallback(
         (title: string) => {
             renameProject(projectId, title);
@@ -646,7 +619,6 @@ export function useCanvasProjectLifecycle({
         clearCanvasFiles,
         createAndOpenProject,
         currentProject,
-        deleteCurrentProject,
         flushDeferredRemoteProject,
         renameCurrentProject,
         saveCanvasProject,

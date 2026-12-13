@@ -283,6 +283,7 @@ export default function CreatePage() {
     const [textThinkingPrefs, setTextThinkingPrefs] = useState(readThinkingLevelPrefs);
     const [busy, setBusy] = useState(false);
     const [referenceReplacementBusy, setReferenceReplacementBusy] = useState(false);
+    const referenceReplacementLock = useRef(false);
     const [referenceDropBusy, setReferenceDropBusy] = useState(false);
     const referenceDropLock = useRef(false);
     const [historyOpen, setHistoryOpen] = useState(false);
@@ -310,7 +311,7 @@ export default function CreatePage() {
     const activeGenerationTaskIdsRef = useRef(new Set<string>());
     const retryPreparingRef = useRef(new Set<string>());
     const submitGateRef = useRef(createCreationSubmitGate());
-    const pendingRetryRef = useRef<{ context: CreationRetryContext; lockKey: string } | null>(null);
+    const pendingRetryRef = useRef<{ context: CreationRetryContext; lockKey: string; conversationId: string; scope: string } | null>(null);
     const [retrySequence, setRetrySequence] = useState(0);
     // 递增即重建恢复监听：订阅服务会缓存已结束的任务快照，任务被重新拉起或交接时需要重新订阅。
     const [recoveryEpoch, setRecoveryEpoch] = useState(0);
@@ -1007,7 +1008,7 @@ export default function CreatePage() {
     };
 
     const addComposerReferences = async (drop: CreationReferenceDrop) => {
-        if (!requireCreationLogin() || busy || referenceReplacementBusy || referenceDropLock.current) return;
+        if (!requireCreationLogin() || busy || referenceReplacementBusy || referenceReplacementLock.current || referenceDropLock.current) return;
         const maxImages = mode === "video" ? videoReferenceLimits?.maxImages || 0 : maxReferences;
         const maxAttachments = mode === "video" ? Infinity : maxReferences;
         if (maxImages <= 0) {
@@ -1217,25 +1218,31 @@ export default function CreatePage() {
     const replaceReferenceFromFiles = useCallback(
         async (targetAttachmentId: string, files: File[]) => {
             if (!requireCreationLogin()) return;
-            if (busy || referenceReplacementBusy) return;
+            if (busy || referenceReplacementBusy || referenceReplacementLock.current || referenceDropLock.current) return;
             const file = files.find((item) => item.type.startsWith("image/"));
             if (!file) {
                 toast.warning(t("create.page.dropImageToReplace"));
                 return;
             }
+            const scope = getActiveUserScope();
+            const conversationId = activeIdRef.current;
+            const active = () => scope === getActiveUserScope() && conversationId === activeIdRef.current;
+            referenceReplacementLock.current = true;
             setReferenceReplacementBusy(true);
             try {
                 const { asset, attachment } = await uploadCreationAsset(file);
+                if (!active()) return;
                 if (creationAttachmentKind(attachment) !== "image") throw new Error(t("create.page.uploadNotImage"));
                 if (asset) addAsset(asset);
                 if (replaceAttachmentReference(targetAttachmentId, attachment)) toast.success(t("create.page.referenceReplaced"));
             } catch (error) {
-                toast.error(error instanceof Error ? error.message : t("create.page.uploadReplaceFailed"));
+                if (active()) toast.error(error instanceof Error ? error.message : t("create.page.uploadReplaceFailed"));
             } finally {
+                referenceReplacementLock.current = false;
                 setReferenceReplacementBusy(false);
             }
         },
-        [addAsset, busy, referenceReplacementBusy, replaceAttachmentReference, requireCreationLogin, toast],
+        [addAsset, busy, referenceReplacementBusy, replaceAttachmentReference, requireCreationLogin, t, toast],
     );
 
     const submit = async (retryContext?: CreationRetryContext, retryLockKey?: string) => {
@@ -1251,7 +1258,7 @@ export default function CreatePage() {
         }
         const releaseSubmitGate = () => submitGateRef.current.release(submitToken);
         const text = prompt.trim();
-        if (!text || busy || referenceReplacementBusy || referenceDropLock.current || !activeConversation) {
+        if (!text || busy || referenceReplacementBusy || referenceReplacementLock.current || referenceDropLock.current || !activeConversation) {
             releaseRetryLock();
             releaseSubmitGate();
             return;
@@ -1584,6 +1591,10 @@ export default function CreatePage() {
         const pending = pendingRetryRef.current;
         if (!pending) return;
         pendingRetryRef.current = null;
+        if (getActiveUserScope() !== pending.scope || activeIdRef.current !== pending.conversationId) {
+            retryPreparingRef.current.delete(pending.lockKey);
+            return;
+        }
         void submit(pending.context, pending.lockKey);
     }, [retrySequence]);
 
@@ -1592,6 +1603,7 @@ export default function CreatePage() {
         invalidateComposerUndo();
         const next = newConversation();
         followLatestMessageRef.current = true;
+        activeIdRef.current = next.id;
         setConversations((current) => [next, ...current]);
         setActiveId(next.id);
         setPrompt("");
@@ -1649,6 +1661,7 @@ export default function CreatePage() {
         if (busy || openingCanvas || !conversationStorageReady) return;
         invalidateComposerUndo();
         followLatestMessageRef.current = true;
+        activeIdRef.current = conversation.id;
         setActiveId(conversation.id);
         setPrompt("");
         setAttachments([]);
@@ -1747,20 +1760,24 @@ export default function CreatePage() {
     };
 
     const retryFailedMessage = async (item: CreationMessage, index: number) => {
+        const originConversationId = activeConversation?.id;
+        const originScope = getActiveUserScope();
         const previous = item.role === "assistant" ? activeConversation?.messages[index - 1] : item;
-        if (!previous?.content || busy) return;
+        if (!originConversationId || !previous?.content || busy) return;
         const retryOf = item.taskIds?.[0];
+        const isCurrentOrigin = () => getActiveUserScope() === originScope && activeIdRef.current === originConversationId;
         const restoreForRetry = () => {
             followLatestMessageRef.current = true;
             restoreMessageDraft(previous);
             const removedIds = new Set([item.id, previous.id]);
-            if (activeConversation)
-                void historySessionRef.current?.removeMessages(activeConversation.id, [...removedIds]).catch((error: unknown) => setHistorySync({ phase: "error", message: error instanceof Error ? error.message : "本地删除记录保存失败" }));
-            updateActive((conversation) => {
+            void historySessionRef.current?.removeMessages(originConversationId, [...removedIds]).catch((error: unknown) => setHistorySync({ phase: "error", message: error instanceof Error ? error.message : "本地删除记录保存失败" }));
+            const next = updateCreationConversationSnapshot(conversationsRef.current, originConversationId, (conversation) => {
                 const messages = conversation.messages.filter((message) => !removedIds.has(message.id));
                 const firstPrompt = messages.find((message) => message.role === "user")?.content.trim();
                 return { ...conversation, title: firstPrompt ? firstPrompt.slice(0, 24) : t("create.conversation.untitled"), updatedAt: new Date().toISOString(), messages };
             });
+            conversationsRef.current = next;
+            setConversations(next);
         };
         if (!retryOf) {
             restoreForRetry();
@@ -1775,12 +1792,16 @@ export default function CreatePage() {
                 ...(await runtime.createGenerationRetryContext(retryOf, attemptGroupId)),
                 ...(item.taskIds && item.taskIds.length > 1 ? { retryContextsByBatchIndex: await runtime.createGenerationBatchRetryContexts(item.taskIds, attemptGroupId) } : {}),
             };
+            if (!isCurrentOrigin()) {
+                retryPreparingRef.current.delete(retryOf);
+                return;
+            }
             restoreForRetry();
-            pendingRetryRef.current = { context, lockKey: retryOf };
+            pendingRetryRef.current = { context, lockKey: retryOf, conversationId: originConversationId, scope: originScope };
             setRetrySequence((current) => current + 1);
         } catch (error) {
             retryPreparingRef.current.delete(retryOf);
-            toast.error(generationErrorMessage(error));
+            if (isCurrentOrigin()) toast.error(generationErrorMessage(error));
         }
     };
 

@@ -44,12 +44,18 @@ export function CanvasFolderCard({ project, projectName, onClick, onPrefetch, op
     const saveTitle = async () => {
         if (!editing || savingRef.current) return;
         savingRef.current = true;
+        const nextTitle = editingTitle;
         stopEditing();
+        let previousTitle: string | undefined;
+        let applied = false;
         try {
             await loadCanvasProjectForEditing(project.id);
-            renameProject(project.id, editingTitle);
+            previousTitle = useCanvasStore.getState().openProject(project.id)?.title ?? project.title;
+            renameProject(project.id, nextTitle);
+            applied = true;
             await saveRemoteUserDataNow(project.id);
         } catch (error) {
+            if (applied && previousTitle !== undefined) renameProject(project.id, previousTitle);
             message.error(error instanceof Error ? error.message : t("canvasB.common.renameFailed"));
         } finally {
             savingRef.current = false;

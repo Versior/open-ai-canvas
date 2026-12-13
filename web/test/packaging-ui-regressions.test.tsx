@@ -259,4 +259,55 @@ describe("packaging UI R2 regressions", () => {
         expect(page).toContain("onOk: () => execute(operation)");
         expect(page).toContain("imageRevision={state.imageRevision}");
     });
+
+    test("PackagingDieline disables upload while busy and PackagingPreflightPanel refreshes on imageRevision", async () => {
+        await withDom(async (dom) => {
+            const { act } = await import("react");
+            const { createRoot } = await import("react-dom/client");
+            const { PackagingDieline } = await import("@/pages/packaging/packaging-dieline");
+            const { PackagingPreflightPanel } = await import("@/pages/packaging/packaging-preflight");
+
+            const doc = { ...baseDoc, artworks: [imageArtwork] };
+            const layout = compilePackaging(doc);
+            const images = new Map<string, HTMLImageElement>();
+            const container = dom.document.createElement("div");
+            dom.document.body.appendChild(container);
+            const root = createRoot(container);
+
+            try {
+                await act(async () => {
+                    root.render(
+                        <>
+                            <PackagingDieline document={doc} layout={layout} selected="box-front" busy onSelect={() => {}} onArtwork={() => {}} onUpload={() => {}} name="测试盒" resources={new Map()} onError={() => {}} />
+                            <PackagingPreflightPanel document={doc} layout={layout} images={images} imageRevision={0} name="测试盒" />
+                        </>,
+                    );
+                });
+
+                const uploadBtn = Array.from(container.querySelectorAll("button")).find((button) => button.textContent?.includes("给当前面贴图")) as HTMLButtonElement | undefined;
+                const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement | null;
+                expect(uploadBtn?.disabled).toBe(true);
+                expect(fileInput?.disabled).toBe(true);
+                expect(container.textContent).toContain("未加载");
+
+                images.set("res-1", { width: 1200, height: 1200 } as unknown as HTMLImageElement);
+                await act(async () => {
+                    root.render(
+                        <>
+                            <PackagingDieline document={doc} layout={layout} selected="box-front" busy={false} onSelect={() => {}} onArtwork={() => {}} onUpload={() => {}} name="测试盒" resources={new Map()} onError={() => {}} />
+                            <PackagingPreflightPanel document={doc} layout={layout} images={images} imageRevision={1} name="测试盒" />
+                        </>,
+                    );
+                });
+
+                const enabledUploadBtn = Array.from(container.querySelectorAll("button")).find((button) => button.textContent?.includes("给当前面贴图")) as HTMLButtonElement | undefined;
+                expect(enabledUploadBtn?.disabled).toBe(false);
+                expect(container.textContent).not.toContain("未加载");
+            } finally {
+                await act(async () => {
+                    root.unmount();
+                });
+            }
+        });
+    });
 });

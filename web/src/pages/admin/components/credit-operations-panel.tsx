@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { App, Button, Form, Input, InputNumber } from "antd";
+import { App, Button, Form, Input, InputNumber, Popconfirm } from "antd";
 import { AdminDrawer, AdminModal } from "@/pages/admin/ui/overlays";
 import { AdminFieldTag, AdminRecordCell, AdminRecordTime } from "../ui/record";
 import type { ColumnsType } from "antd/es/table";
@@ -65,6 +65,7 @@ export default function CreditOperationsPanel({ users, activeOperation, onOperat
     const ordersRequestRef = useRef(0);
     const userSearchRequestRef = useRef(0);
     const policyLoadedRef = useRef(false);
+    const adjustingRef = useRef(false);
     const selectedAdjustmentUserId = Form.useWatch("userId", adjustmentForm);
 
     const selectedAdjustmentUser = adjustmentUsers.find((user) => user.id === selectedAdjustmentUserId);
@@ -261,14 +262,19 @@ export default function CreditOperationsPanel({ users, activeOperation, onOperat
             message.error("积分变化不能为 0");
             return;
         }
+        if (Math.abs(amount) > 1_000_000_000) {
+            message.error("单次调账积分不能超过 10 亿");
+            return;
+        }
+        let deltaMicrocredits: number;
         try {
-            toMicrocredits(amount);
+            deltaMicrocredits = toMicrocredits(amount);
         } catch (error) {
             message.error(error instanceof Error ? error.message : "积分变化超出可处理范围");
             return;
         }
         const user = adjustmentUsers.find((item) => item.id === values.userId);
-        if (amount < 0 && hasCreditBalance(user) && user.availableMicrocredits + toMicrocredits(amount) < 0) {
+        if (amount < 0 && hasCreditBalance(user) && user.availableMicrocredits + deltaMicrocredits < 0) {
             message.error("扣减后可用积分不能低于 0");
             return;
         }
@@ -276,7 +282,8 @@ export default function CreditOperationsPanel({ users, activeOperation, onOperat
     };
 
     const applyAdjustment = async () => {
-        if (!pendingAdjustment) return;
+        if (!pendingAdjustment || adjusting || adjustingRef.current) return;
+        adjustingRef.current = true;
         setAdjusting(true);
         try {
             const result = await adjustAdminUserCredits(pendingAdjustment.userId, {
@@ -301,6 +308,7 @@ export default function CreditOperationsPanel({ users, activeOperation, onOperat
         } catch (error) {
             message.error(error instanceof Error ? error.message : "调整积分失败");
         } finally {
+            adjustingRef.current = false;
             setAdjusting(false);
         }
     };
@@ -444,6 +452,7 @@ export default function CreditOperationsPanel({ users, activeOperation, onOperat
     const signupGrantForecast = pendingPolicy ? toMicrocredits(pendingPolicy.signupBonus) * 1_000 : 0;
     const checkinGrantForecast = pendingPolicy ? toMicrocredits(pendingPolicy.checkinBonus) * 1_000 : 0;
     const totalGrantForecast = signupGrantForecast + checkinGrantForecast;
+    const stopGiftsDisabled = !policyLoaded || loadingPolicy || !policy || savingPolicy || stoppingGifts || (policy.signupBonusMicrocredits === 0 && policy.checkinBonusMicrocredits === 0);
 
     return (
         <div className="admin-credit-operations flex min-h-0 flex-1 flex-col">
@@ -479,15 +488,19 @@ export default function CreditOperationsPanel({ users, activeOperation, onOperat
                             </p>
                         )}
                     </div>
-                    <Button
-                        danger
-                        icon={<Coins className="size-3.5" />}
-                        loading={stoppingGifts}
-                        disabled={!policyLoaded || loadingPolicy || !policy || savingPolicy || (policy.signupBonusMicrocredits === 0 && policy.checkinBonusMicrocredits === 0)}
-                        onClick={() => void stopGiftsNow()}
+                    <Popconfirm
+                        title="确认停止注册和签到赠送？"
+                        description="将立即把注册赠送和每日签到积分设为 0，仅影响后续发放，不会收回已发放的历史积分。"
+                        okText="确认停止"
+                        cancelText="取消"
+                        okButtonProps={{ danger: true }}
+                        disabled={stopGiftsDisabled}
+                        onConfirm={() => void stopGiftsNow()}
                     >
-                        {policyLoaded && policy?.signupBonusMicrocredits === 0 && policy?.checkinBonusMicrocredits === 0 ? "注册和签到赠送已停止" : "停止注册和签到赠送"}
-                    </Button>
+                        <Button danger icon={<Coins className="size-3.5" />} loading={stoppingGifts} disabled={stopGiftsDisabled}>
+                            {policyLoaded && policy?.signupBonusMicrocredits === 0 && policy?.checkinBonusMicrocredits === 0 ? "注册和签到赠送已停止" : "停止注册和签到赠送"}
+                        </Button>
+                    </Popconfirm>
                 </div>
             </section>
             <section className="admin-credit-operations-table-region flex min-h-0 flex-1" aria-labelledby="credit-review-heading">
@@ -785,15 +798,20 @@ export default function CreditOperationsPanel({ users, activeOperation, onOperat
                         <Form.Item
                             name="amount"
                             label="积分变化"
-                            extra="正数增加，负数扣减；扣减只能使用可用积分。"
+                            extra="正数增加，负数扣减；扣减只能使用可用积分，单次调整范围 ±10 亿积分。"
                             rules={[
                                 { required: true, message: "请填写积分变化" },
                                 {
-                                    validator: (_, value) => (typeof value === "number" && Number.isFinite(value) && value !== 0 ? Promise.resolve() : Promise.reject(new Error("积分变化不能为 0"))),
+                                    validator: (_, value) => {
+                                        if (value === undefined || value === null || value === "") return Promise.resolve();
+                                        if (typeof value !== "number" || !Number.isFinite(value) || value === 0) return Promise.reject(new Error("积分变化不能为 0"));
+                                        if (Math.abs(value) > 1_000_000_000) return Promise.reject(new Error("单次调账积分不能超过 10 亿"));
+                                        return Promise.resolve();
+                                    },
                                 },
                             ]}
                         >
-                            <InputNumber className="w-full" precision={6} prefix={<Coins className="size-3.5 text-foreground/45" />} placeholder="例如 10 或 -2" />
+                            <InputNumber className="w-full" min={-1_000_000_000} max={1_000_000_000} precision={6} prefix={<Coins className="size-3.5 text-foreground/45" />} placeholder="例如 10 或 -2" />
                         </Form.Item>
                         <Form.Item name="note" label="调整原因" rules={[{ required: true, whitespace: true, message: "请填写工单号或处理依据" }]}>
                             <Input.TextArea rows={4} maxLength={500} showCount placeholder="例如：工单 YC-20260828，补偿失败任务费用" />

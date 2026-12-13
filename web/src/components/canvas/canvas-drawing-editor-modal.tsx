@@ -24,12 +24,14 @@ type CanvasDrawingEditorModalProps = {
 
 export function CanvasDrawingEditorModal({ open, projectId, node, onClose, onSaved }: CanvasDrawingEditorModalProps) {
     const { t } = useTranslation();
-    const { message } = App.useApp();
+    const { message, modal } = App.useApp();
     const colorScheme = useActiveTheme();
     const tldrawLicenseKey = useUserStore((state) => state.drawingEngine.tldrawLicenseKey);
     const engine = drawingEngineForNode(node);
     const currentRef = useRef<CanvasDrawingSnapshot | null>(null);
     const editorRef = useRef<CanvasDrawingEditorHandle | null>(null);
+    const savingRef = useRef(false);
+    const confirmingDiscardRef = useRef(false);
     const [snapshot, setSnapshot] = useState<unknown>(null);
     const [loaded, setLoaded] = useState(false);
     const [entered, setEntered] = useState(false);
@@ -65,7 +67,8 @@ export function CanvasDrawingEditorModal({ open, projectId, node, onClose, onSav
     }, [engine, message, node?.metadata?.drawingId, open, projectId, t]);
 
     const handleSave = async () => {
-        if (!node?.metadata?.drawingId || !ready || !editorRef.current) return false;
+        if (savingRef.current || !node?.metadata?.drawingId || !ready || !editorRef.current) return false;
+        savingRef.current = true;
         setSaving(true);
         try {
             const draft = await editorRef.current.createSave();
@@ -77,12 +80,35 @@ export function CanvasDrawingEditorModal({ open, projectId, node, onClose, onSav
             message.error(error instanceof Error ? t("canvasA.drawingModal.saveFailedWithReason", { reason: error.message }) : t("canvasA.drawingModal.saveFailed"));
             return false;
         } finally {
+            savingRef.current = false;
             setSaving(false);
         }
     };
 
     const handleClose = async () => {
-        if (!loadError && ready && !(await handleSave())) return;
+        if (savingRef.current || confirmingDiscardRef.current) return;
+        if (!loadError && ready) {
+            const saved = await handleSave();
+            if (!saved) {
+                confirmingDiscardRef.current = true;
+                modal.confirm({
+                    title: "保存失败，是否放弃未保存修改并关闭？",
+                    content: "当前绘图未能保存到本地。继续编辑可稍后重试保存，直接关闭将丢失本次未保存的修改。",
+                    okText: "放弃未保存修改并关闭",
+                    okButtonProps: { danger: true },
+                    cancelText: "继续编辑",
+                    centered: true,
+                    onOk: () => {
+                        confirmingDiscardRef.current = false;
+                        onClose();
+                    },
+                    onCancel: () => {
+                        confirmingDiscardRef.current = false;
+                    },
+                });
+                return;
+            }
+        }
         onClose();
     };
 
@@ -90,7 +116,7 @@ export function CanvasDrawingEditorModal({ open, projectId, node, onClose, onSav
     // Excalidraw 挂载时用屏幕上的绘图区尺寸定位笔迹，需要等弹窗缩放结束。
     const canMountEditor = loaded && (engine !== "excalidraw" || entered);
     return (
-        <AppModal flush open={open} afterOpenChange={setEntered} onCancel={() => void handleClose()} footer={null} closable={false} destroyOnHidden width="100vw" centered className="canvas-drawing-editor-modal">
+        <AppModal flush open={open} afterOpenChange={setEntered} maskClosable={!saving} keyboard={!saving} onCancel={() => void handleClose()} footer={null} closable={false} destroyOnHidden width="100vw" centered className="canvas-drawing-editor-modal">
             <div className="flex h-[min(92dvh,980px)] flex-col">
                 <div className="flex h-12 shrink-0 items-center justify-between border-b px-4" style={{ background: "var(--background)", borderColor: "var(--border)" }}>
                     <div className="flex min-w-0 items-center gap-2">
@@ -110,7 +136,13 @@ export function CanvasDrawingEditorModal({ open, projectId, node, onClose, onSav
                             <Check className="size-3.5" />
                             {saving ? t("canvasA.drawingModal.saving") : t("canvasA.drawingModal.save")}
                         </button>
-                        <button type="button" className="grid size-8 place-items-center rounded-md border transition hover:bg-black/5 dark:hover:bg-white/10" aria-label={t("canvasA.drawingModal.close")} onClick={() => void handleClose()}>
+                        <button
+                            type="button"
+                            className="grid size-8 place-items-center rounded-md border transition hover:bg-black/5 disabled:opacity-45 dark:hover:bg-white/10"
+                            aria-label={t("canvasA.drawingModal.close")}
+                            disabled={saving}
+                            onClick={() => void handleClose()}
+                        >
                             <X className="size-4" />
                         </button>
                     </div>

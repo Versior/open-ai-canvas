@@ -28,7 +28,8 @@ import { useAssetStore, type Asset, type ImageAsset, type VideoAsset } from "@/s
 import { creationResultAssetIds, creationResultStorageKeys } from "@/lib/canvas/canvas-asset-handoff";
 import { resolveMediaUrl } from "@/services/file-storage";
 import { resolveImageUrl } from "@/services/image-storage";
-import { Button } from "antd";
+import { downloadBrowserMedia } from "@/services/browser-download";
+import { App, Button } from "antd";
 import { CanvasImagePreview } from "@/components/canvas/canvas-image-preview";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { creationResultEntries } from "./creation-result-urls";
@@ -319,7 +320,9 @@ export function MediaResult({
     openingCanvas: boolean;
     onRevealComplete?: () => void;
 }) {
+    const { message } = App.useApp();
     const [previewUrl, setPreviewUrl] = useState("");
+    const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
     const [previewStorageKey, setPreviewStorageKey] = useState<string | undefined>(undefined);
     const [previewType, setPreviewType] = useState<"image" | "video">("image");
     const [revealState, setRevealState] = useState<"idle" | "pending" | "complete">(item.status === "pending" && item.mode !== "video" ? "pending" : "idle");
@@ -406,6 +409,23 @@ export function MediaResult({
     const { entries: resultEntries, resolving } = creationResultEntries({ storageKeys: resultStorageKeys, storedUrls: storedResultUrls, resolvedByKey, failedByKey, isVideo, isRemoteKey: (storageKey) => Boolean(resourceIdFromStorageKey(storageKey)) });
     const alignedResultUrls = resultStorageKeys.length ? resultStorageKeys.map((storageKey) => resultEntries.find((entry) => entry.key === storageKey)?.url || "") : resultEntries.map((entry) => entry.url);
     const displayResultUrls = resultEntries.map((entry) => entry.url);
+    const downloadResultMedia = async (key: string, url: string, index: number) => {
+        if (downloadingKey === key) return;
+        const storageKey = resultStorageKeys.length ? key : undefined;
+        const matchedAsset = storageKey ? assets.find((asset) => (asset.kind === "image" || asset.kind === "video") && asset.data.storageKey === storageKey) : undefined;
+        const mimeSubType = matchedAsset && (matchedAsset.kind === "image" || matchedAsset.kind === "video") ? matchedAsset.data.mimeType?.split("/")[1]?.split(";")[0] : undefined;
+        const extension = mimeSubType === "jpeg" ? "jpg" : mimeSubType || (isVideo ? "mp4" : "png");
+        const suffix = resultEntries.length > 1 ? `-${index + 1}` : "";
+        const fileName = `${isVideo ? "video" : "image"}-${item.id}${suffix}.${extension}`;
+        setDownloadingKey(key);
+        try {
+            await downloadBrowserMedia({ storageKey, url, fileName });
+        } catch (error) {
+            message.error(error instanceof Error ? error.message : "下载失败");
+        } finally {
+            setDownloadingKey((current) => (current === key ? null : current));
+        }
+    };
     const resultAssetIds = alignedResultUrls.length || resultStorageKeys.length ? creationResultAssetIds(assets, { messageId: item.id, taskIds: item.taskIds || [], resultUrls: alignedResultUrls, resultStorageKeys }) : [];
     const expectedResultCount = resultStorageKeys.length || alignedResultUrls.length;
     const canContinueWithResults = expectedResultCount > 0 && resultAssetIds.length === expectedResultCount;
@@ -541,9 +561,9 @@ export function MediaResult({
                     <Button type="link" size="small" loading={openingCanvas} disabled={!canContinueWithResults} title={canContinueWithResults ? undefined : "素材保存完成后才能转入画布"} onClick={() => onContinueCanvas(resultAssetIds)}>
                         添加到画布
                     </Button>
-                    {displayResultUrls.map((url, index) => (
-                        <a key={`download-${index}`} href={url} download>
-                            {displayResultUrls.length > 1 ? (
+                    {resultEntries.map(({ key, url }, index) => (
+                        <button key={`download-${index}`} type="button" disabled={downloadingKey === key} onClick={() => void downloadResultMedia(key, url, index)}>
+                            {resultEntries.length > 1 ? (
                                 `下载 ${index + 1}`
                             ) : (
                                 <>
@@ -551,7 +571,7 @@ export function MediaResult({
                                     下载
                                 </>
                             )}
-                        </a>
+                        </button>
                     ))}
                 </div>
             </div>

@@ -112,11 +112,16 @@ export function AllChannelModelsPanel({
                     message.error(group ? "该分组已存在" : "请输入分组名称");
                     throw new Error("分组名称无效");
                 }
-                const result = await saveModelGroupOrder([...groupNames, group]);
-                useConfigStore.getState().updateConfig("displayGroupOrder", result.order);
-                setSelectedIds([]);
-                updateFilter({ displayGroup: group });
-                message.success("分组已创建");
+                try {
+                    const result = await saveModelGroupOrder([...groupNames, group]);
+                    useConfigStore.getState().updateConfig("displayGroupOrder", result.order);
+                    setSelectedIds([]);
+                    updateFilter({ displayGroup: group });
+                    message.success("分组已创建");
+                } catch (error) {
+                    message.error(error instanceof Error ? error.message : "创建分组失败");
+                    throw error;
+                }
             },
         });
     };

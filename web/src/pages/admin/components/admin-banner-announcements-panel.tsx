@@ -3,7 +3,7 @@ import { AdminModal } from "@/pages/admin/ui/overlays";
 import type { ColumnsType } from "antd/es/table";
 import { Trash2, Edit3, Search } from "lucide-react";
 import dayjs, { type Dayjs } from "dayjs";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { createAdminBanner, deleteAdminBanner, listAdminBanners, updateAdminBanner, type BannerAnnouncement } from "@/services/api/announcements";
@@ -44,6 +44,8 @@ export default function AdminBannerAnnouncementsPanel({ createOpen, onCreateOpen
     const [titleTouched, setTitleTouched] = useState(false);
     const [dirty, setDirty] = useState(false);
     const [submitting, setSubmitting] = useState(false);
+    const [togglingIds, setTogglingIds] = useState<Set<string>>(() => new Set());
+    const togglingIdsRef = useRef<Set<string>>(new Set());
 
     const reload = async (targetPage = page, targetPageSize = pageSize) => {
         setLoading(true);
@@ -133,14 +135,18 @@ export default function AdminBannerAnnouncementsPanel({ createOpen, onCreateOpen
     };
 
     const handleToggleStatus = async (banner: BannerAnnouncement, nextStatus: boolean) => {
+        if (togglingIdsRef.current.has(banner.id)) return;
+        togglingIdsRef.current.add(banner.id);
+        setTogglingIds(new Set(togglingIdsRef.current));
         try {
             await updateAdminBanner(banner.id, {
                 title: banner.title,
-                // 必须带上样式分段与通知类型：后端更新走显式字段表，漏传会把它们清空。
+                // 必须带上样式分段、通知类型与排序：后端更新走显式字段表，漏传会把它们清空或清零。
                 titleRuns: banner.titleRuns,
                 noticeType: normalizeBannerNoticeType(banner.noticeType),
                 link: banner.link,
                 status: nextStatus ? "active" : "disabled",
+                sortOrder: banner.sortOrder,
                 startsAt: banner.startsAt,
                 endsAt: banner.endsAt,
             });
@@ -149,6 +155,9 @@ export default function AdminBannerAnnouncementsPanel({ createOpen, onCreateOpen
             void reload(page, pageSize);
         } catch (error) {
             message.error(error instanceof Error ? error.message : "更新状态失败");
+        } finally {
+            togglingIdsRef.current.delete(banner.id);
+            setTogglingIds(new Set(togglingIdsRef.current));
         }
     };
 
@@ -222,7 +231,21 @@ export default function AdminBannerAnnouncementsPanel({ createOpen, onCreateOpen
             dataIndex: "status",
             key: "status",
             width: 110,
-            render: (value: string, record) => <Switch size="small" aria-label={`启用通知 ${record.title}`} checkedChildren="启用" unCheckedChildren="停用" checked={value === "active"} onChange={(checked) => void handleToggleStatus(record, checked)} />,
+            render: (value: string, record) => {
+                const toggling = togglingIds.has(record.id);
+                return (
+                    <Switch
+                        size="small"
+                        aria-label={`启用通知 ${record.title}`}
+                        checkedChildren="启用"
+                        unCheckedChildren="停用"
+                        checked={value === "active"}
+                        loading={toggling}
+                        disabled={toggling}
+                        onChange={(checked) => void handleToggleStatus(record, checked)}
+                    />
+                );
+            },
         },
         {
             title: "有效期",

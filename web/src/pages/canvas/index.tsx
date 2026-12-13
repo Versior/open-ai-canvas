@@ -88,6 +88,7 @@ export default function CanvasPage() {
     const [associationOpen, setAssociationOpen] = useState(false);
     const [associationProjectId, setAssociationProjectId] = useState("");
     const [associating, setAssociating] = useState(false);
+    const associatingRef = useRef(false);
     const projectQuery = useQuery({ queryKey: ["projects", userId], queryFn: () => listProjects(), enabled: Boolean(userId) && !workspaceTeamId });
 
     const mode = searchParams.get("mode");
@@ -108,6 +109,7 @@ export default function CanvasPage() {
         [forwardedQuery, navigate, preloadProject],
     );
     const createAndEnter = () => {
+        if (openingProjectIdRef.current) return;
         if (!requireLogin()) return;
         trackSiteTrafficAction("new_canvas");
         const id = useCanvasStore.getState().createDraftProject(`自由画布 ${projects.length + 1}`);
@@ -153,18 +155,35 @@ export default function CanvasPage() {
         return () => observer.disconnect();
     }, [filteredProjects.length, visibleProjects.length, hasMore, userId, libraryQuery.fetchNextPage, libraryQuery.isFetchingNextPage, libraryQuery.isFetchNextPageError]);
     const associateSelected = async (nextProjectId = associationProjectId) => {
-        if (associating) return;
+        if (associatingRef.current || associating) return;
+        const targetIds = [...selectedIds];
+        if (!targetIds.length) return;
         const projectId = nextProjectId || undefined;
+        associatingRef.current = true;
         setAssociating(true);
+        const previousProjectIds = new Map<string, string | undefined>();
+        let applied = false;
         try {
-            for (const id of selectedIds) await loadCanvasProjectForEditing(id);
-            selectedIds.forEach((id) => updateProject(id, { projectId }));
-            await saveRemoteUserDataNow(selectedIds);
+            for (const id of targetIds) await loadCanvasProjectForEditing(id);
+            const canvasStore = useCanvasStore.getState();
+            for (const id of targetIds) {
+                const existing = canvasStore.openProject(id);
+                if (existing) previousProjectIds.set(id, existing.projectId);
+            }
+            targetIds.forEach((id) => updateProject(id, { projectId }));
+            applied = true;
+            await saveRemoteUserDataNow(targetIds);
             message.success(projectId ? "已加入项目" : "已移出项目，画布仍保留");
             setAssociationOpen(false);
         } catch (error) {
+            if (applied) {
+                previousProjectIds.forEach((prevProjectId, id) => {
+                    updateProject(id, { projectId: prevProjectId });
+                });
+            }
             message.error(error instanceof Error ? `画布关系保存失败：${error.message}` : "画布关系保存失败");
         } finally {
+            associatingRef.current = false;
             setAssociating(false);
         }
     };

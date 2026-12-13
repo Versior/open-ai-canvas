@@ -14,7 +14,6 @@ import { currentLocale, translate } from "@/i18n";
 import { MediaPreview } from "@/components/media-preview";
 import { PageHeader, PaginationBar, WorkspacePage } from "@/components/layout/workspace-page";
 import { WorkspaceNoResultsState, WorkspaceState } from "@/components/layout/workspace-state";
-import { CONTENT_MODERATION_ERROR_CODE, isContentModerationError } from "@/lib/generation-error";
 import { formatTaskKind, operationOptions } from "@/lib/generation-task-display";
 import { buildVideoOperationPrompt } from "@/lib/prompts";
 import { backendProviderConfig, logicalModelIDForConfig } from "@/services/api/generation-task";
@@ -41,7 +40,7 @@ import { TaskDetailModal } from "./task-detail-modal";
 import { TaskGridCard } from "./task-grid-card";
 import { TaskGroupHeader, type TaskGroup } from "./task-group-header";
 import { TaskListRow } from "./task-list-row";
-import { formatModelName, getTaskCanvasContext, isTaskFailed, taskMediaKind } from "./task-shared";
+import { formatModelName, getTaskCanvasContext, isTaskFailed, isTaskRetryBlocked, taskMediaKind } from "./task-shared";
 import { TaskStatusFilterBar, type TaskStatusFilter } from "./task-status-filter";
 import { Select } from "@/components/ui/base/select";
 
@@ -119,6 +118,12 @@ export default function TasksPage() {
     const [tasks, setTasks] = useState<GenerationTask[]>([]);
     const syncedCanvasTaskIdsRef = useRef(new Set<string>());
     const tasksRef = useRef<GenerationTask[]>([]);
+    const actingIdRef = useRef("");
+    const retryingGroupRef = useRef("");
+    const creatingRef = useRef(false);
+    const detailReqIdRef = useRef(0);
+    const detailOpenRef = useRef(false);
+    const pollEpochRef = useRef(0);
     const canvasById = useMemo(() => new Map(projects.map((project) => [project.id, project])), [projects]);
     const domainProjectNameById = useMemo(() => new Map(domainProjects.map((item) => [item.project.id, item.project.name])), [domainProjects]);
     const projectOptions = useMemo(
@@ -185,14 +190,23 @@ export default function TasksPage() {
     };
 
     const retryGroupTasks = async (key: string, items: GenerationTask[]) => {
-        const retryable = items.filter((task) => isTaskFailed(task) && task.errorCode !== CONTENT_MODERATION_ERROR_CODE && !isContentModerationError(task.error));
-        if (!retryable.length) return;
+        if (retryingGroupRef.current || actingIdRef.current) return;
+        const failedItems = items.filter(isTaskFailed);
+        const blocked = failedItems.filter(isTaskRetryBlocked);
+        const retryable = failedItems.filter((task) => !isTaskRetryBlocked(task));
+        if (!retryable.length) {
+            if (blocked.length) message.warning(t("library.tasks.row.retryBlocked"));
+            return;
+        }
+        retryingGroupRef.current = key;
         setRetryingGroup(key);
         try {
+            if (blocked.length) message.warning(t("library.tasks.row.retryBlocked"));
             for (const task of retryable) {
-                await runAction(task.id);
+                await runAction(task.id, true);
             }
         } finally {
+            retryingGroupRef.current = "";
             setRetryingGroup("");
         }
     };
@@ -284,21 +298,44 @@ export default function TasksPage() {
         [message, syncCompletedCanvasTasks, t, user],
     );
 
+    const closeTaskDetail = useCallback(() => {
+        detailReqIdRef.current += 1;
+        detailOpenRef.current = false;
+        setDetailTask(null);
+        setTaskLogs([]);
+        setDetailLoading(false);
+        setLogsLoading(false);
+    }, []);
+
+    useEffect(
+        () => () => {
+            detailReqIdRef.current += 1;
+            detailOpenRef.current = false;
+        },
+        [],
+    );
+
     const openTaskDetail = useCallback(
         async (task: GenerationTask) => {
+            const reqId = ++detailReqIdRef.current;
+            detailOpenRef.current = true;
             setDetailTask(task);
             setTaskLogs([]);
             setDetailLoading(true);
             setLogsLoading(true);
             try {
                 const [detail, logs] = await Promise.all([queryGenerationTask(task.id), listTaskLogs(task.id)]);
+                if (!detailOpenRef.current || detailReqIdRef.current !== reqId) return;
                 setDetailTask(detail);
                 setTaskLogs(logs);
             } catch (error) {
+                if (!detailOpenRef.current || detailReqIdRef.current !== reqId) return;
                 message.error(error instanceof Error ? error.message : t("library.tasks.page.detailLoadFailed"));
             } finally {
-                setDetailLoading(false);
-                setLogsLoading(false);
+                if (detailReqIdRef.current === reqId) {
+                    setDetailLoading(false);
+                    setLogsLoading(false);
+                }
             }
         },
         [message, t],
@@ -309,34 +346,55 @@ export default function TasksPage() {
     }, [tasks]);
 
     useEffect(() => {
-        let stopped = false;
         let timer = 0;
-        const poll = async (initial = false) => {
-            const next = await loadTasks(initial);
-            if (stopped) return;
-            const items = next || tasksRef.current;
-            const hasActiveTasks = items.some((task) => task.status === "queued" || task.status === "running");
-            timer = window.setTimeout(() => void poll(false), document.hidden ? 60_000 : hasActiveTasks ? 10_000 : 60_000);
+        const cancelTimer = () => {
+            if (!timer) return;
+            window.clearTimeout(timer);
+            timer = 0;
+        };
+        const startPoll = (initial = false) => {
+            const epoch = ++pollEpochRef.current;
+            cancelTimer();
+            const run = async (showLoading: boolean) => {
+                const next = await loadTasks(showLoading);
+                if (pollEpochRef.current !== epoch) return;
+                const items = next || tasksRef.current;
+                const hasActiveTasks = items.some((task) => task.status === "queued" || task.status === "running");
+                timer = window.setTimeout(
+                    () => {
+                        timer = 0;
+                        if (pollEpochRef.current !== epoch) return;
+                        void run(false);
+                    },
+                    document.hidden ? 60_000 : hasActiveTasks ? 10_000 : 60_000,
+                );
+            };
+            void run(initial);
         };
         const handleVisibility = () => {
             if (document.hidden) return;
-            window.clearTimeout(timer);
-            void poll(false);
+            startPoll(false);
         };
-        void poll(true);
+        startPoll(true);
         document.addEventListener("visibilitychange", handleVisibility);
         return () => {
-            stopped = true;
-            window.clearTimeout(timer);
+            pollEpochRef.current += 1;
+            cancelTimer();
             document.removeEventListener("visibilitychange", handleVisibility);
         };
     }, [loadTasks]);
 
-    const runAction = async (id: string) => {
+    const runAction = async (id: string, fromGroup = false) => {
+        if (actingIdRef.current || (!fromGroup && retryingGroupRef.current)) return;
+        actingIdRef.current = id;
         setActingId(id);
         try {
             const currentTask = await queryGenerationTask(id);
-            const savingMedia = Boolean(currentTask.mediaStage);
+            if (isTaskFailed(currentTask) && isTaskRetryBlocked(currentTask)) {
+                message.warning(t("library.tasks.row.retryBlocked"));
+                return;
+            }
+            const savingMedia = Boolean(currentTask.canRecoverMedia);
             const next = currentTask.status === "queued" || currentTask.status === "running" || currentTask.status === "succeeded" ? currentTask : savingMedia ? await recoverGenerationTaskMedia(id) : await retryGenerationTask(id, currentTask.type);
             setTasks((items) => items.map((item) => (item.id === id ? next : item)));
             setDetailTask((current) => (current?.id === id ? { ...current, ...next } : current));
@@ -346,22 +404,28 @@ export default function TasksPage() {
         } catch (error) {
             message.error(error instanceof Error ? error.message : t("library.tasks.page.actionFailed"));
         } finally {
+            actingIdRef.current = "";
             setActingId("");
         }
     };
 
     const queryProviderTask = async (task: GenerationTask) => {
+        if (actingIdRef.current || retryingGroupRef.current) return;
+        actingIdRef.current = task.id;
         setActingId(task.id);
+        const reqId = detailReqIdRef.current;
         try {
             const result = await queryFailedVideoProviderTask(task.id);
             if (!result.recovered) {
-                setTaskLogs(await listTaskLogs(task.id));
+                const logs = await listTaskLogs(task.id);
+                if (detailOpenRef.current && detailReqIdRef.current === reqId) setTaskLogs(logs);
                 message.info(result.providerStatus ? t("library.tasks.page.upstreamPendingWithStatus", { status: result.providerStatus }) : t("library.tasks.page.upstreamPending"));
                 return;
             }
-            setDetailTask(result.task);
+            setDetailTask((current) => (current?.id === task.id ? result.task : current));
             setTasks((items) => items.map((item) => (item.id === task.id ? { ...item, ...result.task } : item)));
-            setTaskLogs(await listTaskLogs(task.id));
+            const logs = await listTaskLogs(task.id);
+            if (detailOpenRef.current && detailReqIdRef.current === reqId) setTaskLogs(logs);
             await syncGenerationTaskToCanvasStore(result.task);
             void loadTasks(false);
             if (result.billingSettled) message.success(t("library.tasks.page.upstreamRecoveredSettled"));
@@ -369,15 +433,28 @@ export default function TasksPage() {
         } catch (error) {
             message.error(error instanceof Error ? error.message : t("library.tasks.page.upstreamQueryFailed"));
         } finally {
+            actingIdRef.current = "";
             setActingId("");
         }
     };
 
+    const closeCreateModal = () => {
+        if (creatingRef.current || creating) return;
+        setCreateOpen(false);
+    };
+
     const submitTask = async () => {
+        if (creatingRef.current) return;
         if (!requireLogin()) return;
-        const values = await form.validateFields();
+        creatingRef.current = true;
         setCreating(true);
         try {
+            let values: CreateTaskInput & { operation: string };
+            try {
+                values = await form.validateFields();
+            } catch {
+                return;
+            }
             {
                 const videoModel = values.model?.trim() || effectiveConfig.videoModel || effectiveConfig.model;
                 if (values.operation !== "compare_versions" && !isAiConfigReady(effectiveConfig, videoModel)) {
@@ -411,6 +488,7 @@ export default function TasksPage() {
         } catch (error) {
             message.error(error instanceof Error ? error.message : t("library.tasks.page.createFailed"));
         } finally {
+            creatingRef.current = false;
             setCreating(false);
         }
     };
@@ -587,7 +665,20 @@ export default function TasksPage() {
                     ) : null}
                 </div>
             </WorkspacePage>
-            <AppModal className="library-modal" title={t("library.tasks.create.title")} open={createOpen} onCancel={() => setCreateOpen(false)} onOk={submitTask} confirmLoading={creating} okText={t("library.tasks.create.submit")} destroyOnHidden={false}>
+            <AppModal
+                className="library-modal"
+                title={t("library.tasks.create.title")}
+                open={createOpen}
+                onCancel={closeCreateModal}
+                onOk={() => void submitTask()}
+                confirmLoading={creating}
+                closable={!creating}
+                mask={{ closable: !creating }}
+                keyboard={!creating}
+                cancelButtonProps={{ disabled: creating }}
+                okText={t("library.tasks.create.submit")}
+                destroyOnHidden={false}
+            >
                 <Form form={form} layout="vertical" initialValues={{ operation: "text_to_video" }}>
                     <Form.Item name="operation" label={t("library.tasks.create.operation")} rules={[{ required: true, message: t("library.tasks.create.operationRequired") }]}>
                         <Select options={operationOptions} />
@@ -612,7 +703,7 @@ export default function TasksPage() {
                 canvasName={detailContext ? (detailContext.projectName ? `${detailContext.canvasName} · ${detailContext.projectName}` : detailContext.canvasName) : ""}
                 modelName={detailTask ? formatModelName(effectiveConfig, detailTask) : ""}
                 creditsEnabled={creditsEnabled}
-                onClose={() => setDetailTask(null)}
+                onClose={closeTaskDetail}
                 onRetry={(task) => void runAction(task.id)}
                 onQueryProvider={(task) => void queryProviderTask(task)}
                 onExportDiagnostics={(task) => navigate(`/settings?section=diagnostics&taskId=${encodeURIComponent(task.id)}${task.projectId ? `&projectId=${encodeURIComponent(task.projectId)}` : ""}`)}
@@ -674,14 +765,17 @@ function TaskCenterSkeleton({ viewMode, label }: { viewMode: TaskViewMode; label
     );
 }
 
-function reconcileTaskSummaries(current: GenerationTask[], next: GenerationTask[]) {
-    if (current.length === 0) return next;
+export function reconcileTaskSummaries(current: GenerationTask[], next: GenerationTask[]) {
+    if (current.length !== next.length) return next;
+    if (current.length === 0) return current;
     const currentById = new Map(current.map((task) => [task.id, task]));
     let changed = false;
-    const reconciled = next.map((task) => {
+    const reconciled = next.map((task, index) => {
         const previous = currentById.get(task.id);
         if (
-            previous?.updatedAt === task.updatedAt &&
+            previous &&
+            current[index]?.id === task.id &&
+            previous.updatedAt === task.updatedAt &&
             previous.previewUrl === task.previewUrl &&
             previous.previewPosterUrl === task.previewPosterUrl &&
             previous.billing?.status === task.billing?.status &&

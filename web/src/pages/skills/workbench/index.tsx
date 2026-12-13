@@ -149,6 +149,7 @@ export function SkillWorkbench({ skillId, api, back, admin }: SkillWorkbenchProp
     const theme = useActiveTheme();
     const editorRef = useRef<SkillCodeEditorHandle | null>(null);
     const generationRef = useRef(0);
+    const savingRef = useRef(false);
 
     const [skill, setSkill] = useState<Skill | null>(null);
     const [loading, setLoading] = useState(true);
@@ -182,6 +183,7 @@ export function SkillWorkbench({ skillId, api, back, admin }: SkillWorkbenchProp
     const [infoOpen, setInfoOpen] = useState(false);
 
     const readOnly = !skill || skill.sourceType === "github" || (!admin && !skill.isOwner);
+    const editLocked = readOnly || saving;
     const canEditInfo = Boolean(skill && (admin || skill.isOwner));
 
     // ---------- 加载 ----------
@@ -375,6 +377,7 @@ export function SkillWorkbench({ skillId, api, back, admin }: SkillWorkbenchProp
     }, []);
 
     const handleChange = useCallback((path: string, value: string) => {
+        if (savingRef.current) return;
         setBuffers((current) => new Map(current).set(path, value));
         setTabs((current) => (current.some((tab) => tab.path === path && tab.preview) ? current.map((tab) => (tab.path === path ? { ...tab, preview: false } : tab)) : current));
     }, []);
@@ -398,6 +401,7 @@ export function SkillWorkbench({ skillId, api, back, admin }: SkillWorkbenchProp
     };
 
     const submitExplorerInput = (raw: string): string | null => {
+        if (readOnly || savingRef.current) return null;
         const input = explorerInput;
         if (!input) return null;
         if (input.mode === "rename") {
@@ -437,7 +441,7 @@ export function SkillWorkbench({ skillId, api, back, admin }: SkillWorkbenchProp
     };
 
     const startExplorerInput = (input: ExplorerInput) => {
-        if (readOnly) return;
+        if (readOnly || savingRef.current) return;
         if (input.mode !== "rename" && input.parent) revealPath(joinPath(input.parent, "_"));
         if (!explorerOpen) setExplorerOpen(true);
         setFilter("");
@@ -445,7 +449,7 @@ export function SkillWorkbench({ skillId, api, back, admin }: SkillWorkbenchProp
     };
 
     const deleteRow = (row: { path: string; type: "file" | "folder" }) => {
-        if (readOnly || row.path === SKILL_ENTRY_PATH) return;
+        if (readOnly || savingRef.current || row.path === SKILL_ENTRY_PATH) return;
         const affected = row.type === "file" ? [row.path] : entries.filter((entry) => isDescendantPath(entry.path, row.path)).map((entry) => entry.path);
         modal.confirm({
             title: row.type === "file" ? `删除“${baseName(row.path)}”？` : `删除文件夹“${baseName(row.path)}”？`,
@@ -454,6 +458,7 @@ export function SkillWorkbench({ skillId, api, back, admin }: SkillWorkbenchProp
             okButtonProps: { danger: true },
             cancelText: "取消",
             onOk: () => {
+                if (savingRef.current) return;
                 const removed = new Set(affected);
                 setEntries((current) => current.filter((entry) => !removed.has(entry.path)));
                 setBuffers((current) => new Map([...current].filter(([path]) => !removed.has(path))));
@@ -467,6 +472,7 @@ export function SkillWorkbench({ skillId, api, back, admin }: SkillWorkbenchProp
     };
 
     const revertFile = (path: string) => {
+        if (readOnly || savingRef.current) return;
         const entry = entryByPath.get(path);
         if (!entry) return;
         setBuffers((current) => {
@@ -487,20 +493,22 @@ export function SkillWorkbench({ skillId, api, back, admin }: SkillWorkbenchProp
     };
 
     const discardAll = () => {
-        if (!pendingCount) return;
+        if (readOnly || savingRef.current || !pendingCount) return;
         modal.confirm({
             title: "放弃全部未保存的修改？",
             content: `${pendingCount} 处修改（含新建、改名和删除）将恢复到当前版本。`,
             okText: "放弃修改",
             okButtonProps: { danger: true },
             cancelText: "继续编辑",
-            onOk: resetToBaseline,
+            onOk: () => {
+                if (!savingRef.current) resetToBaseline();
+            },
         });
     };
 
     // ---------- 保存 ----------
     const save = async () => {
-        if (!skill || readOnly || saving) return;
+        if (!skill || readOnly || saving || savingRef.current) return;
         if (!pendingCount) {
             message.info("没有需要保存的修改");
             return;
@@ -517,6 +525,8 @@ export function SkillWorkbench({ skillId, api, back, admin }: SkillWorkbenchProp
             message.info("没有需要保存的修改");
             return;
         }
+        savingRef.current = true;
+        setExplorerInput(null);
         setSaving(true);
         try {
             const result = await api.saveFiles(skill.skillId, { baseVersionId, operations });
@@ -556,6 +566,7 @@ export function SkillWorkbench({ skillId, api, back, admin }: SkillWorkbenchProp
             const target = Number.isInteger(operationIndex) ? operations[operationIndex]?.path : "";
             message.error(target ? `${errorMessage(error, "保存失败")}（${target}）` : errorMessage(error, "保存失败"));
         } finally {
+            savingRef.current = false;
             setSaving(false);
         }
     };
@@ -698,7 +709,15 @@ export function SkillWorkbench({ skillId, api, back, admin }: SkillWorkbenchProp
         <WorkspacePage fluid scroll={false} className="skill-wb-page">
             <div className="skill-wb" style={{ "--skill-wb-explorer-width": `${layout.width}px` } as CSSProperties} data-explorer={explorerOpen ? "open" : "closed"}>
                 <header className="skill-wb-header">
-                    <Button type="text" className="skill-wb-back" icon={<ArrowLeft className="size-4" />} onClick={() => navigate(back.to)}>
+                    <Button
+                        type="text"
+                        className="skill-wb-back"
+                        disabled={saving}
+                        icon={<ArrowLeft className="size-4" />}
+                        onClick={() => {
+                            if (!savingRef.current) navigate(back.to);
+                        }}
+                    >
                         {back.label}
                     </Button>
                     <span className="skill-wb-header-divider" aria-hidden="true" />
@@ -723,12 +742,12 @@ export function SkillWorkbench({ skillId, api, back, admin }: SkillWorkbenchProp
                             <Kbd>{modKey} P</Kbd>
                         </Button>
                         {canEditInfo ? (
-                            <Button icon={<Info className="size-4" />} onClick={() => setInfoOpen(true)}>
+                            <Button disabled={saving} icon={<Info className="size-4" />} onClick={() => setInfoOpen(true)}>
                                 技能信息
                             </Button>
                         ) : null}
                         {!readOnly && pendingCount ? (
-                            <Button icon={<Undo2 className="size-4" />} onClick={discardAll}>
+                            <Button disabled={saving} icon={<Undo2 className="size-4" />} onClick={discardAll}>
                                 放弃修改
                             </Button>
                         ) : null}
@@ -782,7 +801,7 @@ export function SkillWorkbench({ skillId, api, back, admin }: SkillWorkbenchProp
                                     activePath={activePath}
                                     focusedPath={focusedPath}
                                     dirtyPaths={dirtyPaths}
-                                    readOnly={readOnly}
+                                    readOnly={editLocked}
                                     input={explorerInput}
                                     fileCount={filePaths.size}
                                     onFilterChange={setFilter}
@@ -923,7 +942,7 @@ export function SkillWorkbench({ skillId, api, back, admin }: SkillWorkbenchProp
                                     ref={editorRef}
                                     path={editorPath}
                                     value={editorPath ? (textFor(editorPath) ?? "") : ""}
-                                    readOnly={readOnly}
+                                    readOnly={editLocked}
                                     theme={theme}
                                     onChange={handleChange}
                                     onCursor={(line, column) => setCursor((current) => (current.line === line && current.column === column ? current : { line, column }))}

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Alert, Button, Input, Modal, Spin } from "antd";
 import { FileText, RefreshCw, ScanText, X, Check } from "lucide-react";
 
@@ -20,31 +20,48 @@ export function CanvasNodeTextEditDialog({ dataUrl, open, onClose, onDetect, onC
     const [error, setError] = useState("");
     // 是否已经发起过识别：打开弹窗只展示说明，用户点击后才调用计费的文字模型。
     const [requested, setRequested] = useState(false);
+    const requestIdRef = useRef(0);
+    const detectingRef = useRef(false);
     const model = canvasTextDetectionModel(config);
     const modelName = model ? modelDisplayName(config, model) : "";
     const priceLabel = canvasTextDetectionPriceLabel(config, model);
     const supportError = canvasTextDetectionSupportError(config, model);
 
     const detect = async () => {
+        if (detectingRef.current) return;
+        detectingRef.current = true;
+        const requestId = ++requestIdRef.current;
         setRequested(true);
         setLoading(true);
         setError("");
         try {
             const detected = await onDetect();
+            if (requestIdRef.current !== requestId) return;
             setLines(detected.map((line) => ({ ...line, text: line.text || line.original })));
         } catch (reason) {
+            if (requestIdRef.current !== requestId) return;
             setError(reason instanceof Error ? reason.message : "文字识别失败");
         } finally {
-            setLoading(false);
+            if (requestIdRef.current === requestId) {
+                detectingRef.current = false;
+                setLoading(false);
+            }
         }
     };
 
     useEffect(() => {
-        if (!open) return;
-        setLines([]);
-        setError("");
-        setLoading(false);
-        setRequested(false);
+        requestIdRef.current += 1;
+        detectingRef.current = false;
+        if (open) {
+            setLines([]);
+            setError("");
+            setLoading(false);
+            setRequested(false);
+        }
+        return () => {
+            requestIdRef.current += 1;
+            detectingRef.current = false;
+        };
     }, [dataUrl, open]);
 
     const changed = lines.some((line) => line.text.trim() && line.text !== line.original);
@@ -58,13 +75,15 @@ export function CanvasNodeTextEditDialog({ dataUrl, open, onClose, onDetect, onC
     ) : error ? (
         <div className="space-y-3">
             <Alert type="error" showIcon message={error} />
-            <Button onClick={() => void detect()}>重试</Button>
+            <Button disabled={loading} onClick={() => void detect()}>
+                重试
+            </Button>
         </div>
     ) : !requested ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 px-4 text-center">
             <p className="text-sm opacity-65">{billingNote}</p>
             {supportError ? <Alert type="warning" showIcon className="text-left" message={supportError} /> : null}
-            <Button type="primary" icon={<ScanText className="size-4" />} disabled={Boolean(supportError)} onClick={() => void detect()}>
+            <Button type="primary" icon={<ScanText className="size-4" />} disabled={Boolean(supportError) || loading} onClick={() => void detect()}>
                 识别文字
             </Button>
         </div>

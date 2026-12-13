@@ -51,7 +51,9 @@ func TestParseCallbackRejectsBadSignatureAndOversizedText(t *testing.T) {
 	}
 	longText := strings.Repeat("a", maxFeedbackRunes+1)
 	longBody := []byte(`{"header":{"event_id":"evt-1","token":"verify"},"event":{"message":{"message_id":"om-1","chat_id":"oc-1","message_type":"text","content":"{\"text\":\"` + longText + `\"}"}}}`)
-	if _, err := ParseCallback(longBody, http.Header{}, Config{VerificationToken: "verify"}); err == nil || !strings.Contains(err.Error(), "超过") {
+	freshHeaders := http.Header{}
+	freshHeaders.Set("X-Lark-Request-Timestamp", strconv.FormatInt(time.Now().Unix(), 10))
+	if _, err := ParseCallback(longBody, freshHeaders, Config{VerificationToken: "verify"}); err == nil || !strings.Contains(err.Error(), "超过") {
 		t.Fatalf("expected size error, got %v", err)
 	}
 }
@@ -155,9 +157,16 @@ func TestParseCallbackUnsignedAntiReplayHardening(t *testing.T) {
 		t.Fatal("expected duplicate X-Lark-Request-Timestamp headers to be rejected")
 	}
 
-	// 3. 飞书 2.0 真实事件（无 EncryptKey）缺少全部时间戳必须拒绝。
+	// 3. 所有无 EncryptKey 的非 url_verification 事件（无论是否声明 schema）同时缺少时间头与载荷 create_time 必须默认拒绝。
 	if _, err := ParseCallback(schemaV2NoTime, http.Header{}, Config{VerificationToken: "verify"}); err == nil {
 		t.Fatal("expected schema 2.0 event without any timestamp to be rejected")
+	}
+	if _, err := ParseCallback(eventBody, http.Header{}, Config{VerificationToken: "verify"}); err == nil {
+		t.Fatal("expected schemaless event without any timestamp to be rejected by default")
+	}
+	freshNoSchemaBody := []byte(`{"header":{"event_id":"evt-v1-fresh","token":"verify"},"event":{"message":{"message_id":"om-v1","chat_id":"oc-1","message_type":"text","create_time":"` + strconv.FormatInt(fixedNow.Add(-time.Minute).Unix(), 10) + `","content":"{\"text\":\"bug: fresh v1\"}"}}}`)
+	if res, err := ParseCallback(freshNoSchemaBody, http.Header{}, Config{VerificationToken: "verify"}); err != nil || res.Feedback == nil || res.Feedback.EventID != "evt-v1-fresh" {
+		t.Fatalf("expected schemaless event with fresh message.create_time to succeed, got res=%+v err=%v", res, err)
 	}
 
 	// 4. 载荷中携带过期 header.create_time 或 message.create_time（毫秒或秒）必须拒绝。

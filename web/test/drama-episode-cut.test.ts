@@ -279,3 +279,23 @@ test("字幕按工程时间跨镜头，导入与导出保留间隙，短片尾�
     expect(() => importCutSrt(srt, [], 1500)).toThrow("本集范围");
     expect(cutSrt(track, 1200)).toContain("00:00:01,200");
 });
+
+test("非安全上下文缺少 crypto.randomUUID 时 importCutSrt 仍可生成字幕 ID", () => {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, "crypto");
+    const fallbackCrypto = {
+        getRandomValues: (buffer: Uint8Array) => {
+            for (let index = 0; index < buffer.length; index++) buffer[index] = (index * 37 + 11) & 255;
+            return buffer;
+        },
+    };
+    Object.defineProperty(globalThis, "crypto", { configurable: true, writable: true, value: fallbackCrypto });
+    try {
+        const srt = "1\n00:00:00,100 --> 00:00:00,900\n局域网导入字幕\n";
+        const cues = importCutSrt(srt, [], 2000);
+        expect(cues).toHaveLength(1);
+        expect(cues[0].id).toMatch(/^[0-9a-f-]{36}$/);
+        expect(cues[0].text).toBe("局域网导入字幕");
+    } finally {
+        if (descriptor) Object.defineProperty(globalThis, "crypto", descriptor);
+    }
+});

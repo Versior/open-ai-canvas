@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Button, Input } from "antd";
 import { Bot, Cat, Check, Coins, Crown, Dog, Eye, Flame, Gift, Heart, LoaderCircle, Lock, MessageCircleHeart, Moon, RotateCcw, Search, ShoppingBag, Store, Sun, Timer, Wallet, type LucideIcon } from "lucide-react";
 import { useReducedMotion } from "motion/react";
-import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import { useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
 import { AgentPetSprite } from "@/components/canvas/agent-pet-sprite";
 import { Switch } from "@/components/ui/base/switch";
@@ -123,6 +123,7 @@ export function AgentPetPicker({ theme, variant = "settings" }: { theme: CanvasT
     const creditsEnabled = catalog.data?.creditsEnabled ?? false;
     const wallet = useWalletBalance(userId, creditsEnabled);
     const [busyId, setBusyId] = useState<string | null>(null);
+    const busyRef = useRef(false);
     const [confirmId, setConfirmId] = useState("");
     const [previewId, setPreviewId] = useState("");
     const [category, setCategory] = useState("all");
@@ -140,21 +141,36 @@ export function AgentPetPicker({ theme, variant = "settings" }: { theme: CanvasT
     const sales = useMemo(() => pets.filter((pet) => pet.promotion && !pet.owned && !pet.memberFree), [pets]);
 
     const apply = async (pet: AgentPet | null) => {
+        if (busyRef.current) return;
+        busyRef.current = true;
         setBusyId(pet?.id ?? "");
-        await applyPet(pet);
-        setBusyId(null);
+        try {
+            await applyPet(pet);
+        } finally {
+            busyRef.current = false;
+            setBusyId(null);
+        }
     };
 
     // 购买（含限时免费领取）后直接换上。
     const buy = async (pet: AgentPet) => {
+        if (busyRef.current) return;
+        busyRef.current = true;
         setBusyId(pet.id);
         try {
             const result = await purchaseAgentPet(pet.id, pet.priceMicrocredits);
             if (result.charged) window.dispatchEvent(new CustomEvent("wallet:updated"));
             setConfirmId("");
-            const selected = await selectAgentPet(pet.id);
-            publishActiveAgentPet(queryClient, userId, selected);
-            message.success(pet.priceMicrocredits === 0 ? `已领取并换上「${pet.name}」` : `已购买并换上「${pet.name}」`);
+            try {
+                const selected = await selectAgentPet(pet.id);
+                publishActiveAgentPet(queryClient, userId, selected);
+                message.success(pet.priceMicrocredits === 0 ? `已领取并换上「${pet.name}」` : `已购买并换上「${pet.name}」`);
+            } catch (selectError) {
+                const action = pet.priceMicrocredits === 0 ? "已领取" : "已购买";
+                const reason = selectError instanceof Error && selectError.message ? `：${selectError.message}` : "";
+                message.warning(`${action}「${pet.name}」，但换装失败${reason}，可在列表中手动使用`);
+                void catalog.refetch();
+            }
         } catch (cause) {
             if (cause instanceof ApiError && cause.reason === "failed_precondition") {
                 message.warning("积分不足，请先充值");
@@ -164,6 +180,7 @@ export function AgentPetPicker({ theme, variant = "settings" }: { theme: CanvasT
             }
             void catalog.refetch();
         } finally {
+            busyRef.current = false;
             setBusyId(null);
         }
     };

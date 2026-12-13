@@ -1,6 +1,6 @@
 import { workspacePath } from "@/lib/workspace-routes";
 import { Check, Clapperboard, CloudUpload, Download, FileText, Frame, Image as ImageIcon, MoreHorizontal, Music2, Pencil, Play, Plus, Settings2, SquareDashed, Trash2, Video, X, Blocks } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { App, Dropdown, Input } from "antd";
 
@@ -47,19 +47,31 @@ export function CanvasProjectCard({ project, projectName, variant = "library", r
     const stopEditing = useCanvasUiStore((state) => state.stopEditingProject);
     const toggleSelected = useCanvasUiStore((state) => state.toggleSelectedProjectId);
     const setDeleteIds = useCanvasUiStore((state) => state.setDeleteProjectIds);
+    const savingRef = useRef(false);
     const open = () => navigate(workspacePath(`/canvas/${project.id}${searchParams.size ? `?${searchParams}` : ""}`));
     const saveTitle = async () => {
+        if (!editing || savingRef.current) return;
+        savingRef.current = true;
+        const nextTitle = editingTitle;
         stopEditing();
         if (!hasRemoteUserDataSyncSession()) {
-            renameProject(project.id, editingTitle);
+            renameProject(project.id, nextTitle);
+            savingRef.current = false;
             return;
         }
+        let previousTitle: string | undefined;
+        let applied = false;
         try {
             await loadCanvasProjectForEditing(project.id);
-            renameProject(project.id, editingTitle);
+            previousTitle = useCanvasStore.getState().openProject(project.id)?.title ?? project.title;
+            renameProject(project.id, nextTitle);
+            applied = true;
             await saveRemoteUserDataNow(project.id);
         } catch (error) {
+            if (applied && previousTitle !== undefined) renameProject(project.id, previousTitle);
             message.error(error instanceof Error ? error.message : "重命名失败");
+        } finally {
+            savingRef.current = false;
         }
     };
 

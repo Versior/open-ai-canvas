@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { App, Button, Progress, Spin } from "antd";
 import { Download, Film, FolderOpen, RefreshCw, Square, Trash2 } from "lucide-react";
 import { EmptyState } from "@/components/ui/product/empty-state";
@@ -80,7 +81,7 @@ function RemakeCard({ job, onOpen }: { job: RemakeJob; onOpen: (id: string) => v
             <div className="rw-work-body">
                 <div className="rw-work-tags">
                     <span className="rw-tag" data-tone="accent">
-                        {job.creative ? CREATIVE_SCENES.find((scene) => scene.id === job.creative!.brief.scene)!.name : "逐镜复刻"}
+                        {job.creative ? CREATIVE_SCENES.find((scene) => scene.id === job.creative?.brief.scene)?.name || "创意视频" : "逐镜复刻"}
                     </span>
                     <span className="rw-tag" data-status={job.status}>
                         {REMAKE_STATUS_LABEL[job.status]}
@@ -127,12 +128,36 @@ function RemakeCard({ job, onOpen }: { job: RemakeJob; onOpen: (id: string) => v
 
 /** 元素替换的旧作品：只保留看、下载、删除和接着生成。 */
 function LegacyCard({ job, config }: { job: ProductVideoJob; config: AiConfig }) {
+    const { message } = App.useApp();
+    const [pendingAction, setPendingAction] = useState<"stop" | "retry" | null>(null);
     const active = useProductVideoRuntime((state) => Boolean(state.active[job.id]));
     const progress = useProductVideoRuntime((state) => state.progress[job.id]);
     const download = useDownload();
     const remove = useRemove();
     const busy = active || PRODUCT_VIDEO_ACTIVE.includes(job.status);
     const frame = job.split?.segments?.[0]?.keyframeResourceId;
+    const handleStop = async () => {
+        if (pendingAction) return;
+        setPendingAction("stop");
+        try {
+            await stopProductVideo(job.id);
+        } catch (error) {
+            message.error(error instanceof Error ? error.message : "停止失败，请重试");
+        } finally {
+            setPendingAction(null);
+        }
+    };
+    const handleRetry = async () => {
+        if (pendingAction) return;
+        setPendingAction("retry");
+        try {
+            await retryProductVideo(job.id, config);
+        } catch (error) {
+            message.error(error instanceof Error ? error.message : "接着生成失败，请重试");
+        } finally {
+            setPendingAction(null);
+        }
+    };
     return (
         <article className="rw-work" data-status={job.status}>
             <div className="rw-work-media">
@@ -163,12 +188,12 @@ function LegacyCard({ job, config }: { job: ProductVideoJob; config: AiConfig })
                 {job.status === "failed" && job.error ? <p className="rw-warn">{job.error}</p> : null}
                 <div className="rw-work-actions">
                     {busy ? (
-                        <Button size="small" icon={<Square size={12} />} onClick={() => void stopProductVideo(job.id)}>
+                        <Button size="small" icon={<Square size={12} />} loading={pendingAction === "stop"} disabled={Boolean(pendingAction)} onClick={() => void handleStop()}>
                             停止
                         </Button>
                     ) : null}
                     {job.status === "failed" && !busy ? (
-                        <Button size="small" icon={<RefreshCw size={13} />} onClick={() => void retryProductVideo(job.id, config)}>
+                        <Button size="small" icon={<RefreshCw size={13} />} loading={pendingAction === "retry"} disabled={Boolean(pendingAction)} onClick={() => void handleRetry()}>
                             接着生成
                         </Button>
                     ) : null}
@@ -177,7 +202,7 @@ function LegacyCard({ job, config }: { job: ProductVideoJob; config: AiConfig })
                             下载
                         </Button>
                     ) : null}
-                    <Button size="small" danger icon={<Trash2 size={13} />} onClick={() => remove(job)}>
+                    <Button size="small" danger icon={<Trash2 size={13} />} disabled={Boolean(pendingAction)} onClick={() => remove(job)}>
                         删除
                     </Button>
                 </div>

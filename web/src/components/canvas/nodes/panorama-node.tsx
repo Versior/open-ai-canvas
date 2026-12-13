@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { App } from "antd";
 import { Camera, Globe, Grid3x3, Loader2, Maximize2, RotateCcw, X } from "lucide-react";
 
 import { useCanvasNodeActions } from "@/components/canvas/canvas-node-action-context";
@@ -52,6 +53,7 @@ function clampFov(value: number) {
  *    才用滚轮调视场角。
  */
 export function PanoramaNodeContent({ node, theme, disableMediaEffects }: PanoramaNodeContentProps) {
+    const { message } = App.useApp();
     const upstream = useUpstreamNodes(node.id);
     const actions = useCanvasNodeActions();
     const inherited = upstream.find((item) => getNodeResourceKind(item) === "image");
@@ -64,6 +66,7 @@ export function PanoramaNodeContent({ node, theme, disableMediaEffects }: Panora
     const [expanded, setExpanded] = useState(false);
     const [failed, setFailed] = useState(false);
     const [exporting, setExporting] = useState(false);
+    const exportingRef = useRef(false);
     const controllerRef = useRef<PanoramaViewportController | null>(null);
     const lastViewRef = useRef<PanoramaView | null>(null);
 
@@ -113,27 +116,30 @@ export function PanoramaNodeContent({ node, theme, disableMediaEffects }: Panora
     };
 
     const handleScreenshot = async () => {
-        if (exporting) return;
+        if (exportingRef.current || exporting) return;
         const controller = controllerRef.current;
         const exportNode = actions.addPanoramaCaptureNode;
         if (!controller || !exportNode) return;
+        exportingRef.current = true;
         setExporting(true);
         try {
             const canvas = controller.captureCanvas();
             if (!canvas) return;
             await exportNode(node, canvas.toDataURL("image/png"), `${node.title || "全景"} · 当前视角`);
         } catch (error) {
-            console.warn("全景视角截图导出失败", error);
+            message.error(error instanceof Error ? `全景视角截图导出失败：${error.message}` : "全景视角截图导出失败");
         } finally {
+            exportingRef.current = false;
             setExporting(false);
         }
     };
 
     const handleQuadExport = async () => {
-        if (exporting) return;
+        if (exportingRef.current || exporting) return;
         const controller = controllerRef.current;
         const exportNode = actions.addPanoramaCaptureNode;
         if (!controller || !exportNode) return;
+        exportingRef.current = true;
         setExporting(true);
         const restore = controller.getView();
         const off = document.createElement("canvas");
@@ -166,11 +172,12 @@ export function PanoramaNodeContent({ node, theme, disableMediaEffects }: Panora
             });
             await exportNode(node, off.toDataURL("image/png"), `${node.title || "全景"} · 四向视图`);
         } catch (error) {
-            console.warn("全景四向视图导出失败", error);
+            message.error(error instanceof Error ? `全景四向视图导出失败：${error.message}` : "全景四向视图导出失败");
         } finally {
             controller.setView(restore.lon, restore.lat);
             off.width = 0;
             off.height = 0;
+            exportingRef.current = false;
             setExporting(false);
         }
     };
@@ -262,6 +269,7 @@ export function PanoramaNodeContent({ node, theme, disableMediaEffects }: Panora
                                 <PanoramaViewport url={url} controllerRef={controllerRef} initialView={lastViewRef.current} allowWheelZoom autoFocus onError={handleViewportError} />
                                 <PanoramaViewerToolbar
                                     canCapture={Boolean(actions.addPanoramaCaptureNode)}
+                                    exporting={exporting}
                                     onScreenshot={handleScreenshot}
                                     onQuadExport={handleQuadExport}
                                     onResetView={() => controllerRef.current?.setView(0, 0)}
@@ -289,6 +297,7 @@ export function PanoramaNodeContent({ node, theme, disableMediaEffects }: Panora
             <PanoramaViewport url={url} controllerRef={controllerRef} initialView={lastViewRef.current} onError={handleViewportError} />
             <PanoramaViewerToolbar
                 canCapture={Boolean(actions.addPanoramaCaptureNode)}
+                exporting={exporting}
                 onScreenshot={handleScreenshot}
                 onQuadExport={handleQuadExport}
                 onResetView={() => controllerRef.current?.setView(0, 0)}
@@ -306,6 +315,7 @@ export function PanoramaNodeContent({ node, theme, disableMediaEffects }: Panora
 
 function PanoramaViewerToolbar({
     canCapture,
+    exporting,
     onScreenshot,
     onQuadExport,
     onResetView,
@@ -314,6 +324,7 @@ function PanoramaViewerToolbar({
     closeLabel,
 }: {
     canCapture: boolean;
+    exporting?: boolean;
     onScreenshot: () => void | Promise<void>;
     onQuadExport: () => void | Promise<void>;
     onResetView: () => void;
@@ -330,10 +341,10 @@ function PanoramaViewerToolbar({
             ) : null}
             {canCapture ? (
                 <>
-                    <ViewerToolbarButton title="截图当前视角" onClick={() => void onScreenshot()}>
+                    <ViewerToolbarButton title={exporting ? "正在导出…" : "截图当前视角"} disabled={exporting} onClick={() => void onScreenshot()}>
                         <Camera className="size-4" />
                     </ViewerToolbarButton>
-                    <ViewerToolbarButton title="导出四向视图" onClick={() => void onQuadExport()}>
+                    <ViewerToolbarButton title={exporting ? "正在导出…" : "导出四向视图"} disabled={exporting} onClick={() => void onQuadExport()}>
                         <Grid3x3 className="size-4" />
                     </ViewerToolbarButton>
                 </>
@@ -348,19 +359,20 @@ function PanoramaViewerToolbar({
     );
 }
 
-function ViewerToolbarButton({ title, danger, onClick, children }: { title: string; danger?: boolean; onClick: () => void; children: ReactNode }) {
+function ViewerToolbarButton({ title, danger, disabled, onClick, children }: { title: string; danger?: boolean; disabled?: boolean; onClick: () => void; children: ReactNode }) {
     return (
         <button
             type="button"
+            disabled={disabled}
             aria-label={title}
             title={title}
-            className={`grid size-8 place-items-center rounded-[var(--r-md)] text-white outline-none transition-colors focus-visible:ring-2 focus-visible:ring-white/40 ${danger ? "bg-black/70 hover:bg-red-500/90" : "bg-black/70 hover:bg-black/90"}`}
+            className={`grid size-8 place-items-center rounded-[var(--r-md)] text-white outline-none transition-colors focus-visible:ring-2 focus-visible:ring-white/40 disabled:cursor-not-allowed disabled:opacity-45 ${danger ? "bg-black/70 hover:bg-red-500/90" : "bg-black/70 hover:bg-black/90"}`}
             style={{ boxShadow: "0 1px 4px rgba(0,0,0,.5), inset 0 0 0 1px rgba(255,255,255,.22)" }}
             onMouseDown={(event) => event.stopPropagation()}
             onPointerDown={(event) => event.stopPropagation()}
             onClick={(event) => {
                 event.stopPropagation();
-                onClick();
+                if (!disabled) onClick();
             }}
         >
             {children}

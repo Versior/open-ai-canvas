@@ -3,7 +3,10 @@ import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { matchPath, useLocation, useNavigate } from "react-router";
 
+import { removeCanvasDrawing } from "@/lib/canvas/canvas-drawing-storage";
+import { workspacePagePath, workspacePath } from "@/lib/workspace-routes";
 import { useAssetStore } from "@/stores/use-asset-store";
+import { useCanvasStore } from "@/stores/canvas/use-canvas-store";
 import { useCanvasUiStore } from "@/stores/canvas/use-canvas-ui-store";
 import { deleteCanvasProjectsWithRemoteSync } from "@/services/user-data-sync";
 
@@ -21,16 +24,24 @@ export function CanvasDeleteProjectsDialog() {
     const [deleting, setDeleting] = useState(false);
     const deletingRef = useRef(false);
     const confirm = async () => {
-        if (deletingRef.current) return;
+        const targetIds = ids;
+        if (deletingRef.current || !targetIds.length) return;
         deletingRef.current = true;
         setDeleting(true);
         try {
-            await deleteCanvasProjectsWithRemoteSync(ids);
+            const drawingTargets = targetIds.flatMap((id) => {
+                const project = useCanvasStore.getState().openProject(id);
+                return (project?.nodes || []).flatMap((node) => (node.type === "drawing" && node.metadata?.drawingId ? [{ projectId: id, drawingId: node.metadata.drawingId }] : []));
+            });
+            await deleteCanvasProjectsWithRemoteSync(targetIds);
+            if (drawingTargets.length) {
+                void Promise.all(drawingTargets.map(({ projectId, drawingId }) => removeCanvasDrawing(projectId, drawingId))).catch(() => message.warning(t("canvasPage.lifecycle.drawingCacheCleanupFailed")));
+            }
             void cleanupImages();
-            removeSelectedIds(ids);
+            removeSelectedIds(targetIds);
             setDeleteIds([]);
-            const activeProjectId = matchPath("/canvas/:projectId", pathnameRef.current)?.params.projectId;
-            if (activeProjectId && ids.includes(activeProjectId)) navigate("/canvas", { replace: true });
+            const activeProjectId = matchPath("/canvas/:projectId", workspacePagePath(pathnameRef.current))?.params.projectId;
+            if (activeProjectId && targetIds.includes(activeProjectId)) navigate(workspacePath("/canvas"), { replace: true });
         } catch (error) {
             message.error(error instanceof Error ? t("canvasA.deleteProjects.failedWithReason", { reason: error.message }) : t("canvasA.deleteProjects.failed"));
         } finally {

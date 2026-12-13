@@ -27,6 +27,8 @@ var (
 const (
 	maxPaymentCreditBalance        int64 = 9_007_199_254_740_991
 	paymentOrderManualRefundStatus       = "PAID_AFTER_CLOSE_REFUND_REQUIRED"
+	maxPaymentNotificationAttempts       = 20
+	expiredOrderCloseRetryBackoff        = 2 * time.Minute
 )
 
 type PaymentEvidence struct {
@@ -301,9 +303,9 @@ func (r *Repository) PendingPaymentNotifications(limit int) ([]model.PaymentNoti
 		limit = 32
 	}
 	var items []model.PaymentNotification
-	err := r.db.Where("status IN ? AND next_attempt_at <= ? AND attempts < ?", []model.PaymentNotificationStatus{
+	err := r.db.Where("status IN ? AND processed_at IS NULL AND next_attempt_at <= ? AND attempts < ?", []model.PaymentNotificationStatus{
 		model.PaymentNotificationPending, model.PaymentNotificationFailed,
-	}, time.Now(), 20).Order("created_at asc").Limit(limit).Find(&items).Error
+	}, time.Now(), maxPaymentNotificationAttempts).Order("created_at asc").Limit(limit).Find(&items).Error
 	return items, err
 }
 
@@ -311,6 +313,14 @@ func (r *Repository) CompletePaymentNotification(id string) error {
 	now := time.Now()
 	return r.db.Model(&model.PaymentNotification{}).Where("id = ?", id).Updates(map[string]any{
 		"status": model.PaymentNotificationProcessed, "processed_at": &now, "last_error": "", "updated_at": now,
+	}).Error
+}
+
+func (r *Repository) FailPaymentNotification(id, message string) error {
+	now := time.Now()
+	return r.db.Model(&model.PaymentNotification{}).Where("id = ?", id).Updates(map[string]any{
+		"status": model.PaymentNotificationFailed, "attempts": gorm.Expr("attempts + 1"),
+		"last_error": message, "processed_at": &now, "updated_at": now,
 	}).Error
 }
 
@@ -583,11 +593,14 @@ func (r *Repository) ClaimExpiredPaymentOrders(limit int) ([]model.PaymentOrder,
 	}
 	now := time.Now()
 	claimable := []model.PaymentOrderStatus{model.PaymentOrderCreated, model.PaymentOrderPending, model.PaymentOrderCreateFailed}
+	// 上次关单失败被退回 pending 的订单（last_error 非空）进入冷却退避并降级排序，
+	// 避免单个故障渠道的过期单占满 LIMIT 32 饿死其他正常渠道的自动关单队列。
+	retryCutoff := now.Add(-expiredOrderCloseRetryBackoff)
 	var candidates []model.PaymentOrder
 	if err := r.db.Where(
-		"(status IN ? AND expires_at <= ?) OR (status = ? AND updated_at <= ?)",
-		claimable, now, model.PaymentOrderClosing, now.Add(-2*time.Minute),
-	).Order("expires_at asc").Limit(limit).Find(&candidates).Error; err != nil {
+		"(status IN ? AND expires_at <= ? AND (status <> ? OR last_error = '' OR last_error IS NULL OR updated_at <= ?)) OR (status = ? AND updated_at <= ?)",
+		claimable, now, model.PaymentOrderPending, retryCutoff, model.PaymentOrderClosing, now.Add(-2*time.Minute),
+	).Order("CASE WHEN last_error = '' OR last_error IS NULL THEN 0 ELSE 1 END asc, updated_at asc, expires_at asc").Limit(limit).Find(&candidates).Error; err != nil {
 		return nil, err
 	}
 	claimed := make([]model.PaymentOrder, 0, len(candidates))

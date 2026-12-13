@@ -64,9 +64,14 @@ export function AdminUserStoragePanel({ userId }: { userId: string }) {
                     message.error("请填写撤销原因");
                     throw new Error("missing reason");
                 }
-                await revokeAdminStorageGrant(item.id, reason.trim());
-                message.success("已撤销扩容");
-                await load();
+                try {
+                    await revokeAdminStorageGrant(item.id, reason.trim());
+                    message.success("已撤销扩容");
+                    await load();
+                } catch (error) {
+                    message.error(error instanceof Error ? error.message : "撤销扩容失败");
+                    throw error;
+                }
             },
         });
     };

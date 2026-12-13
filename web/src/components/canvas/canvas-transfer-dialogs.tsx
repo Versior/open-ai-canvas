@@ -1,4 +1,4 @@
-import { App, Alert, Button, Progress, Radio } from "antd";
+import { App, Alert, Button, Popconfirm, Progress, Radio } from "antd";
 import { useEffect, useRef, useState } from "react";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { useCanvasTransferStore } from "@/stores/canvas/use-canvas-transfer-store";
@@ -17,15 +17,19 @@ export default function CanvasTransferDialogs() {
     const closeImport = useCanvasTransferStore((state) => state.closeImport);
     const [mode, setMode] = useState<CanvasTransferMode>("internal");
     const [exports, setExports] = useState<TransferExport[]>([]);
+    const [closingIds, setClosingIds] = useState<string[]>([]);
     const [exportError, setExportError] = useState("");
     const [archive, setArchive] = useState<PreparedTransferArchive | null>(null);
     const [state, setState] = useState<TransferImportStatus | null>(null);
     const [busy, setBusy] = useState(false);
+    const [cancelling, setCancelling] = useState(false);
     const [label, setLabel] = useState("");
     const [error, setError] = useState("");
     const [targetMode, setTargetMode] = useState<"new" | "merge">("new");
     const [resumable, setResumable] = useState<TransferImportStatus[]>([]);
     const controller = useRef<AbortController | null>(null);
+    const closingIdsRef = useRef(new Set<string>());
+    const cancellingRef = useRef(false);
     const requestId = useRef(crypto.randomUUID());
     const input = useRef<HTMLInputElement>(null);
 
@@ -54,6 +58,8 @@ export default function CanvasTransferDialogs() {
             controller.current?.abort();
             resolveExport(null);
             closeImport();
+            cancellingRef.current = false;
+            setCancelling(false);
             setArchive(null);
             setState(null);
         });
@@ -71,6 +77,8 @@ export default function CanvasTransferDialogs() {
         setError("");
         setLabel("");
         setBusy(false);
+        cancellingRef.current = false;
+        setCancelling(false);
         setTargetMode(request.target?.canvasId ? "merge" : "new");
         requestId.current = crypto.randomUUID();
         if (request.file) {
@@ -98,7 +106,24 @@ export default function CanvasTransferDialogs() {
         return () => operation.abort();
     }, [request]);
 
+    const closeExport = async (id: string) => {
+        if (closingIdsRef.current.has(id)) return;
+        closingIdsRef.current.add(id);
+        setClosingIds((current) => (current.includes(id) ? current : [...current, id]));
+        setExportError("");
+        try {
+            await closeCanvasTransferExport(id);
+            setExports((current) => current.map((entry) => (entry.id === id ? { ...entry, enabled: false } : entry)));
+        } catch (failure) {
+            setExportError(failure instanceof Error ? failure.message : "关闭失败");
+        } finally {
+            closingIdsRef.current.delete(id);
+            setClosingIds((current) => current.filter((item) => item !== id));
+        }
+    };
+
     const resume = async (id: string) => {
+        if (cancellingRef.current) return;
         controller.current?.abort();
         const operation = new AbortController();
         controller.current = operation;
@@ -118,7 +143,7 @@ export default function CanvasTransferDialogs() {
     };
 
     const run = async () => {
-        if (busy || (!archive && !state)) return;
+        if (busy || cancellingRef.current || (!archive && !state)) return;
         if (!access.allowed) {
             setError(access.reason);
             return;
@@ -159,10 +184,12 @@ export default function CanvasTransferDialogs() {
     };
 
     const cancel = async () => {
+        if (cancellingRef.current) return;
         const session = captureUserSession();
         controller.current?.abort();
         if (state && state.status !== "succeeded") {
-            setBusy(true);
+            cancellingRef.current = true;
+            setCancelling(true);
             try {
                 const cancelled = await cancelCanvasTransferImport(state.id);
                 assertCurrentUserSession(session);
@@ -175,13 +202,14 @@ export default function CanvasTransferDialogs() {
             } catch (failure) {
                 if (!session.signal.aborted) setError(failure instanceof Error ? failure.message : "取消未完成，请重试");
             } finally {
-                if (!session.signal.aborted) setBusy(false);
+                cancellingRef.current = false;
+                if (!session.signal.aborted) setCancelling(false);
             }
         } else closeImport();
     };
 
     const selectFile = async (file?: File) => {
-        if (!file) return;
+        if (!file || cancellingRef.current) return;
         controller.current?.abort();
         const operation = new AbortController();
         controller.current = operation;
@@ -235,24 +263,29 @@ export default function CanvasTransferDialogs() {
                     <details className="mt-4">
                         <summary className="cursor-pointer text-sm">管理最近的站内导出包</summary>
                         <div className="mt-2 flex max-h-48 flex-col gap-2 overflow-auto">
-                            {exports.map((item) => (
-                                <div key={item.id} className="flex items-center gap-2 text-sm">
-                                    <span className="min-w-0 flex-1 truncate">
-                                        {item.title || "画布"} · {new Date(item.expiresAt).toLocaleDateString()} 到期
-                                    </span>
-                                    <Button
-                                        size="small"
-                                        disabled={!item.enabled}
-                                        onClick={() =>
-                                            void closeCanvasTransferExport(item.id)
-                                                .then(() => setExports((current) => current.map((entry) => (entry.id === item.id ? { ...entry, enabled: false } : entry))))
-                                                .catch((failure) => setExportError(failure instanceof Error ? failure.message : "关闭失败"))
-                                        }
-                                    >
-                                        {item.enabled ? "关闭分享" : "已关闭"}
-                                    </Button>
-                                </div>
-                            ))}
+                            {exports.map((item) => {
+                                const closing = closingIds.includes(item.id);
+                                return (
+                                    <div key={item.id} className="flex items-center gap-2 text-sm">
+                                        <span className="min-w-0 flex-1 truncate">
+                                            {item.title || "画布"} · {new Date(item.expiresAt).toLocaleDateString()} 到期
+                                        </span>
+                                        <Popconfirm
+                                            title="确认关闭该导出包的站内分享？"
+                                            description="关闭后将阻止后续导入，已导入的副本不受影响。"
+                                            okText="关闭分享"
+                                            cancelText="取消"
+                                            okButtonProps={{ danger: true }}
+                                            disabled={!item.enabled || closing}
+                                            onConfirm={() => void closeExport(item.id)}
+                                        >
+                                            <Button size="small" loading={closing} disabled={!item.enabled || closing}>
+                                                {item.enabled ? "关闭分享" : "已关闭"}
+                                            </Button>
+                                        </Popconfirm>
+                                    </div>
+                                );
+                            })}
                         </div>
                         <p className="mt-2 text-xs text-muted-foreground">关闭只阻止后续导入，已有副本不受影响。</p>
                     </details>
@@ -262,13 +295,16 @@ export default function CanvasTransferDialogs() {
             <AppModal
                 title="导入画布"
                 open={!!request}
-                maskClosable={!busy}
-                keyboard={!busy}
+                closable={!cancelling}
+                maskClosable={!busy && !cancelling}
+                keyboard={!busy && !cancelling}
                 onCancel={() => void cancel()}
                 footer={
                     <>
-                        <Button onClick={() => void cancel()}>{busy ? "取消导入" : "关闭"}</Button>
-                        <Button type="primary" loading={busy} disabled={!access.allowed || (!archive && !state) || state?.status === "cancelled"} onClick={() => void run()}>
+                        <Button loading={cancelling} disabled={cancelling} onClick={() => void cancel()}>
+                            {cancelling ? "正在取消…" : busy ? "取消导入" : "关闭"}
+                        </Button>
+                        <Button type="primary" loading={busy} disabled={cancelling || !access.allowed || (!archive && !state) || state?.status === "cancelled"} onClick={() => void run()}>
                             {state?.status === "succeeded" ? "同步已导入画布" : state?.reason === "transfer_target_conflict" ? "按当前画布重试" : state ? "继续导入" : "一键导入"}
                         </Button>
                     </>
@@ -286,13 +322,13 @@ export default function CanvasTransferDialogs() {
                 />
                 <div className="flex flex-col gap-4">
                     {!archive && (
-                        <Button disabled={busy} onClick={() => input.current?.click()}>
+                        <Button disabled={busy || cancelling} onClick={() => input.current?.click()}>
                             {state ? "重新选择原 ZIP" : "选择画布 ZIP"}
                         </Button>
                     )}
                     {archive && <p>{archive.manifest.mode === "internal" ? "站内轻量包 · 领取时检查权限和有效期" : `完整包 · ${projectCount} 张画布 · ${archive.manifest.snapshot?.files.length || 0} 个文件`}</p>}
                     {!state && request?.target?.canvasId && (
-                        <Radio.Group value={targetMode} onChange={(event) => setTargetMode(event.target.value)} disabled={busy}>
+                        <Radio.Group value={targetMode} onChange={(event) => setTargetMode(event.target.value)} disabled={busy || cancelling}>
                             <Radio value="merge">加入「{targetTitle || "当前画布"}」</Radio>
                             <Radio value="new">新建画布</Radio>
                         </Radio.Group>
@@ -302,7 +338,7 @@ export default function CanvasTransferDialogs() {
                         <div className="flex flex-col gap-2">
                             <p className="text-sm text-muted-foreground">未完成的导入</p>
                             {resumable.map((item) => (
-                                <Button key={item.id} disabled={busy} onClick={() => void resume(item.id)}>
+                                <Button key={item.id} disabled={busy || cancelling} onClick={() => void resume(item.id)}>
                                     继续 {item.projectCount} 张画布的导入（{item.completedFiles.length}/{item.files.length}）
                                 </Button>
                             ))}

@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useRef, useState, useCallback } from "react";
 import { App, Button, Input, Popconfirm, Select, Space, Image as AntImage, Segmented } from "antd";
 import { AdminDrawer, AdminModal } from "@/pages/admin/ui/overlays";
 import type { ColumnsType } from "antd/es/table";
@@ -40,6 +40,8 @@ export default function AdminFeedbacksPage() {
     const [replyText, setReplyText] = useState("");
     const [statusChange, setStatusChange] = useState<FeedbackStatus>("pending");
     const [saving, setSaving] = useState(false);
+    const [archiving, setArchiving] = useState(false);
+    const archivingRef = useRef(false);
 
     // Video preview modal
     const [previewVideoUrl, setPreviewVideoUrl] = useState<string | null>(null);
@@ -95,6 +97,9 @@ export default function AdminFeedbacksPage() {
     };
 
     const handleArchive = async (id: string, archive: boolean) => {
+        if (archivingRef.current) return;
+        archivingRef.current = true;
+        setArchiving(true);
         try {
             const updated = await archiveAdminFeedback(id, archive);
             message.success(archive ? "已将反馈移入历史归档" : "已将反馈移出归档并恢复活跃");
@@ -104,6 +109,9 @@ export default function AdminFeedbacksPage() {
             void loadData();
         } catch (error) {
             message.error(error instanceof Error ? error.message : "操作失败");
+        } finally {
+            archivingRef.current = false;
+            setArchiving(false);
         }
     };
 
@@ -403,12 +411,23 @@ export default function AdminFeedbacksPage() {
                                 </div>
 
                                 <div className="flex items-center justify-between pt-1">
-                                    <Button icon={selectedItem.archived ? <ArchiveRestore className="size-3.5" /> : <Archive className="size-3.5" />} onClick={() => handleArchive(selectedItem.id, !selectedItem.archived)}>
-                                        {selectedItem.archived ? "移出归档" : "归档此反馈"}
-                                    </Button>
+                                    <Popconfirm
+                                        title={selectedItem.archived ? "确定将此反馈移出归档吗？" : "确定归档此反馈吗？"}
+                                        description={selectedItem.archived ? "移出后将重新回到活跃收件箱中跟进" : "归档后移入历史归档，用户与管理员仍可随时完整查阅"}
+                                        onConfirm={() => void handleArchive(selectedItem.id, !selectedItem.archived)}
+                                        okText={selectedItem.archived ? "移出归档" : "归档"}
+                                        cancelText="取消"
+                                        disabled={archiving || saving}
+                                    >
+                                        <Button loading={archiving} disabled={saving} icon={selectedItem.archived ? <ArchiveRestore className="size-3.5" /> : <Archive className="size-3.5" />}>
+                                            {selectedItem.archived ? "移出归档" : "归档此反馈"}
+                                        </Button>
+                                    </Popconfirm>
                                     <div className="flex items-center gap-2">
-                                        <Button onClick={() => setDrawerOpen(false)}>取消</Button>
-                                        <Button type="primary" loading={saving} onClick={handleSaveReply} icon={<Send className="size-3.5" />}>
+                                        <Button disabled={saving || archiving} onClick={() => setDrawerOpen(false)}>
+                                            取消
+                                        </Button>
+                                        <Button type="primary" loading={saving} disabled={archiving} onClick={handleSaveReply} icon={<Send className="size-3.5" />}>
                                             保存并答复
                                         </Button>
                                     </div>

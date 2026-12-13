@@ -174,7 +174,7 @@ func ParseCallback(body []byte, headers http.Header, cfg Config) (CallbackResult
 	// 无 EncryptKey 时对真实事件回调进行抗重放时间窗加固：
 	// 1) 配置要求时间头时必须提供有效 X-Lark-Request-Timestamp；
 	// 2) 载荷携带 header.create_time 或 message.create_time 时强制校验其位于时间窗内；
-	// 3) 飞书 2.0 协议事件（声明 schema）若同时缺少时间头与载荷时间戳则拒绝。
+	// 3) 所有非 url_verification 事件默认必须至少具备有效请求头时间戳或载荷 create_time。
 	if encryptKey == "" {
 		if cfg.RequireTimestamp && !hasHeaderTimestamp {
 			return CallbackResult{}, errors.New("飞书回调缺少时间戳请求头")
@@ -187,7 +187,7 @@ func ParseCallback(body []byte, headers http.Header, cfg Config) (CallbackResult
 		if messageCreateTime != "" && !verifyEventTimestampWindow(messageCreateTime, now) {
 			return CallbackResult{}, errors.New("飞书回调事件时间戳无效或已过期")
 		}
-		if strings.TrimSpace(envelope.Schema) != "" && !hasHeaderTimestamp && headerCreateTime == "" && messageCreateTime == "" {
+		if !hasHeaderTimestamp && headerCreateTime == "" && messageCreateTime == "" {
 			return CallbackResult{}, errors.New("飞书回调缺少事件时间戳")
 		}
 	}

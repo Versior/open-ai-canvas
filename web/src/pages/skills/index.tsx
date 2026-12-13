@@ -33,7 +33,7 @@ import {
     Store,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 
 import { PageHeader, PaginationBar, WorkspacePage } from "@/components/layout/workspace-page";
@@ -144,6 +144,8 @@ function SkillBrowser() {
     const [installOpen, setInstallOpen] = useState(false);
     const [recommendationsOpen, setRecommendationsOpen] = useState(false);
     const [editingSkill, setEditingSkill] = useState<Skill | null>(null);
+    const detailReqIdRef = useRef(0);
+    const categorySavingRef = useRef(false);
     const isAdmin = useSkillAdministrationAccess();
     const isLibraryScope = scope === "mine" || scope === "created";
     const libraryCategoryScope = scope === "created" ? "created" : "mine";
@@ -279,18 +281,34 @@ function SkillBrowser() {
         setPage(1);
     }, []);
 
+    const closeSkillDetail = useCallback(() => {
+        detailReqIdRef.current += 1;
+        setActiveSkill(null);
+        setDetailLoading(false);
+    }, []);
+
+    useEffect(
+        () => () => {
+            detailReqIdRef.current += 1;
+        },
+        [],
+    );
+
     const openSkill = async (skill: Skill) => {
+        const reqId = ++detailReqIdRef.current;
         setActiveSkill(skill);
         setDetailLoading(true);
         try {
             const result = await getSkill(skill.skillId, browseSession);
+            if (detailReqIdRef.current !== reqId) return;
             setActiveSkill(result.skill);
             patchSkill(result.skill);
         } catch (error) {
+            if (detailReqIdRef.current !== reqId) return;
             message.error(error instanceof Error ? error.message : "技能详情加载失败");
             setActiveSkill(null);
         } finally {
-            setDetailLoading(false);
+            if (detailReqIdRef.current === reqId) setDetailLoading(false);
         }
     };
 
@@ -303,7 +321,7 @@ function SkillBrowser() {
         }
         try {
             const result = skill.instruction ? { skill } : await getSkill(skill.skillId);
-            setActiveSkill(null);
+            closeSkillDetail();
             setEditingSkill(result.skill);
             setEditorOpen(true);
         } catch (error) {
@@ -313,7 +331,7 @@ function SkillBrowser() {
 
     const openWorkbench = (skill: Skill) => {
         if (!isAdmin || !skill.isOwner) return;
-        setActiveSkill(null);
+        closeSkillDetail();
         navigate(`/skills/${encodeURIComponent(skill.skillId)}/edit`);
     };
 
@@ -381,7 +399,7 @@ function SkillBrowser() {
             onOk: async () => {
                 try {
                     await deleteSkill(skill.skillId);
-                    setActiveSkill(null);
+                    closeSkillDetail();
                     message.success("技能已删除");
                     reload();
                 } catch (error) {
@@ -393,12 +411,14 @@ function SkillBrowser() {
     };
 
     const saveLibraryCategory = async () => {
+        if (categorySavingRef.current) return;
         if (!requireLogin()) return;
         const name = categoryName.trim();
         if (!name) {
             message.error("请输入分类名称");
             return;
         }
+        categorySavingRef.current = true;
         setCategorySaving(true);
         try {
             await createSkillLibraryCategory({ name, scope: isAdmin ? categoryScope : "personal" });
@@ -411,6 +431,7 @@ function SkillBrowser() {
         } catch (error) {
             message.error(error instanceof Error ? error.message : "分类创建失败");
         } finally {
+            categorySavingRef.current = false;
             setCategorySaving(false);
         }
     };
@@ -725,9 +746,15 @@ function SkillBrowser() {
                 okText="创建分类"
                 cancelText="取消"
                 okButtonProps={{ disabled: !categoryName.trim() }}
+                cancelButtonProps={{ disabled: categorySaving }}
                 confirmLoading={categorySaving}
+                closable={!categorySaving}
+                mask={{ closable: !categorySaving }}
+                keyboard={!categorySaving}
                 onOk={() => void saveLibraryCategory()}
-                onCancel={() => setCategoryEditorOpen(false)}
+                onCancel={() => {
+                    if (!categorySavingRef.current) setCategoryEditorOpen(false);
+                }}
                 destroyOnHidden
             >
                 <div className="skills-library-category-editor">
@@ -736,6 +763,7 @@ function SkillBrowser() {
                         <Input
                             id="skills-library-category-name"
                             autoFocus
+                            disabled={categorySaving}
                             maxLength={64}
                             showCount
                             value={categoryName}
@@ -787,7 +815,7 @@ function SkillBrowser() {
                 loading={detailLoading}
                 mutating={Boolean(activeSkill && mutatingID === activeSkill.skillId)}
                 categories={categories}
-                onClose={() => setActiveSkill(null)}
+                onClose={closeSkillDetail}
                 onAdd={(skill) => void toggleAdded(skill)}
                 onLike={(skill) => void toggleLiked(skill)}
                 onEdit={(skill) => void openEditor(skill)}
@@ -800,6 +828,8 @@ function SkillBrowser() {
                     onClose={() => setInstallOpen(false)}
                     onInstalled={(skill) => {
                         setInstallOpen(false);
+                        detailReqIdRef.current += 1;
+                        setDetailLoading(false);
                         setActiveSkill(skill);
                         reload();
                     }}
@@ -827,6 +857,8 @@ function SkillBrowser() {
                     onSaved={(skill) => {
                         setEditorOpen(false);
                         setEditingSkill(null);
+                        detailReqIdRef.current += 1;
+                        setDetailLoading(false);
                         setActiveSkill(skill);
                         reload();
                     }}

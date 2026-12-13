@@ -14,6 +14,11 @@ import (
 	"yingce/backend/internal/repository"
 )
 
+const (
+	maxFeedbackAttachments      = 5
+	maxFeedbackEnvironmentBytes = 16 * 1024
+)
+
 type SubmitFeedbackRequest struct {
 	Type        model.FeedbackType `json:"type"`
 	Title       string             `json:"title"`
@@ -73,20 +78,14 @@ func (s *Service) SubmitFeedback(actor *model.User, req SubmitFeedbackRequest) (
 		}
 	}
 
-	attachments := strings.TrimSpace(req.Attachments)
-	if attachments == "" {
-		attachments = "[]"
-	} else {
-		// 校验 JSON 合法性
-		var items []model.FeedbackAttachment
-		if err := json.Unmarshal([]byte(attachments), &items); err != nil {
-			attachments = "[]"
-		}
+	attachments, err := s.validateFeedbackAttachments(actor.ID, req.Attachments)
+	if err != nil {
+		return nil, err
 	}
 
-	env := strings.TrimSpace(req.Environment)
-	if env == "" {
-		env = "{}"
+	env, err := validateFeedbackEnvironment(req.Environment)
+	if err != nil {
+		return nil, err
 	}
 
 	now := time.Now().UTC()
@@ -111,6 +110,118 @@ func (s *Service) SubmitFeedback(actor *model.User, req SubmitFeedbackRequest) (
 	}
 
 	return feedback, nil
+}
+
+func (s *Service) validateFeedbackAttachments(userID, raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "[]", nil
+	}
+	var items []model.FeedbackAttachment
+	if err := json.Unmarshal([]byte(trimmed), &items); err != nil {
+		return "", kernel.BadAuthRequest("反馈附件格式无效")
+	}
+	if len(items) == 0 {
+		return "[]", nil
+	}
+	if len(items) > maxFeedbackAttachments {
+		return "", kernel.BadAuthRequest("反馈附件最多支持 5 个")
+	}
+
+	resourceIDs := make([]string, 0, len(items))
+	seen := make(map[string]struct{}, len(items))
+	for _, item := range items {
+		id := strings.TrimSpace(item.ID)
+		if id == "" {
+			return "", kernel.BadAuthRequest("反馈附件缺少资源 ID")
+		}
+		if _, dup := seen[id]; dup {
+			return "", kernel.BadAuthRequest("反馈附件不能重复引用同一资源")
+		}
+		seen[id] = struct{}{}
+		expectedURL := "/api/resources/" + id + "/file"
+		if rawURL := strings.TrimSpace(item.URL); rawURL != "" && rawURL != expectedURL {
+			return "", kernel.BadAuthRequest("反馈附件地址无效")
+		}
+		resourceIDs = append(resourceIDs, id)
+	}
+
+	resources, err := s.repo.ResourcesForUserIDs(userID, resourceIDs)
+	if err != nil {
+		return "", fmt.Errorf("校验反馈附件失败：%w", err)
+	}
+	byID := make(map[string]model.Resource, len(resources))
+	for _, res := range resources {
+		byID[res.ID] = res
+	}
+
+	normalized := make([]model.FeedbackAttachment, 0, len(items))
+	for _, item := range items {
+		id := strings.TrimSpace(item.ID)
+		res, ok := byID[id]
+		if !ok {
+			return "", kernel.BadAuthRequest("反馈附件不存在或无权引用")
+		}
+		if res.Status != model.ResourceStatusReady {
+			return "", kernel.BadAuthRequest("反馈附件尚未就绪")
+		}
+		var kind string
+		switch res.Kind {
+		case "image", "video":
+			kind = res.Kind
+		case "file":
+			if item.Type == "image" || item.Type == "video" {
+				kind = item.Type
+			} else if strings.HasPrefix(strings.ToLower(res.MimeType), "video/") {
+				kind = "video"
+			} else {
+				kind = "image"
+			}
+		default:
+			return "", kernel.BadAuthRequest("反馈附件仅支持图片或视频资源")
+		}
+		name := truncateRunes(firstNonEmptyString(strings.TrimSpace(item.Name), res.ID), 200)
+		size := res.Size
+		if size <= 0 && item.Size > 0 {
+			size = item.Size
+		}
+		normalized = append(normalized, model.FeedbackAttachment{
+			ID:       res.ID,
+			Name:     name,
+			Type:     kind,
+			URL:      "/api/resources/" + res.ID + "/file",
+			Size:     size,
+			MimeType: firstNonEmptyString(res.MimeType, strings.TrimSpace(item.MimeType)),
+		})
+	}
+
+	encoded, err := json.Marshal(normalized)
+	if err != nil {
+		return "", fmt.Errorf("序列化反馈附件失败：%w", err)
+	}
+	return string(encoded), nil
+}
+
+func validateFeedbackEnvironment(raw string) (string, error) {
+	env := strings.TrimSpace(raw)
+	if env == "" {
+		return "{}", nil
+	}
+	if len(env) > maxFeedbackEnvironmentBytes {
+		return "", kernel.BadAuthRequest("反馈环境信息不能超过 16 KiB")
+	}
+	var parsed map[string]any
+	if err := json.Unmarshal([]byte(env), &parsed); err != nil || parsed == nil {
+		return "", kernel.BadAuthRequest("反馈环境信息必须是有效的 JSON 对象")
+	}
+	encoded, err := json.Marshal(parsed)
+	if err != nil {
+		return "", kernel.BadAuthRequest("反馈环境信息格式无效")
+	}
+	if len(encoded) > maxFeedbackEnvironmentBytes {
+		return "", kernel.BadAuthRequest("反馈环境信息不能超过 16 KiB")
+	}
+	return string(encoded), nil
 }
 
 func (s *Service) MyFeedbacks(actor *model.User) ([]model.UserFeedback, error) {

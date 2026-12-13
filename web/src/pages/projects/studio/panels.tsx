@@ -425,7 +425,11 @@ function CastEditor({
         },
         onError: (error) => message.error(error instanceof Error ? error.message : "保存失败"),
     });
-    const lock = useMutation({ mutationFn: (locked: boolean) => updateDramaCast(projectId, cast.id, { locked }), onSuccess: onChanged });
+    const lock = useMutation({
+        mutationFn: (locked: boolean) => updateDramaCast(projectId, cast.id, { locked }),
+        onSuccess: onChanged,
+        onError: (error) => message.error(error instanceof Error ? error.message : "锁定状态更新失败"),
+    });
     const regenerate = useMutation({
         mutationFn: async () => {
             if (dirty) await saveFields();
@@ -625,9 +629,13 @@ function CastEditor({
                                 cancelText: "取消",
                                 okButtonProps: { danger: true },
                                 onOk: async () => {
-                                    await deleteDramaCastLook(projectId, cast.id, restyle);
-                                    onChanged();
-                                    onClose();
+                                    try {
+                                        await deleteDramaCastLook(projectId, cast.id, restyle);
+                                        onChanged();
+                                        onClose();
+                                    } catch (error) {
+                                        message.error(error instanceof Error ? error.message : "删除造型失败");
+                                    }
                                 },
                             })
                         }

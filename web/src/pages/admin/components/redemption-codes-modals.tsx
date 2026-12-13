@@ -98,14 +98,17 @@ export function CreateRedeemBatchDrawer({
                                     { required: true, message: "请填写积分面额" },
                                     {
                                         validator: (_, value) => {
+                                            if (value === undefined || value === null || value === "") return Promise.resolve();
                                             const numberValue = Number(value);
                                             const microcredits = Math.round(numberValue * MICRO_CREDITS_PER_CREDIT);
-                                            return Number.isFinite(numberValue) && numberValue > 0 && Number.isSafeInteger(microcredits) && microcredits > 0 ? Promise.resolve() : Promise.reject(new Error("请输入可安全处理且大于 0 的积分"));
+                                            return Number.isFinite(numberValue) && numberValue > 0 && numberValue <= 1_000_000_000 && Number.isSafeInteger(microcredits) && microcredits > 0
+                                                ? Promise.resolve()
+                                                : Promise.reject(new Error("请输入 0.000001 至 10 亿之间且可安全处理的积分"));
                                         },
                                     },
                                 ]}
                             >
-                                <InputNumber className="w-full" min={0.000001} precision={6} placeholder="例如 10" />
+                                <InputNumber className="w-full" min={0.000001} max={1_000_000_000} precision={6} placeholder="例如 10" />
                             </Form.Item>
                             <Form.Item
                                 name="count"

@@ -48,6 +48,7 @@ import { summarizeCanvasContext } from "@/lib/canvas/canvas-context-summary";
 import { refreshCanvasCharacterReferenceNodes } from "@/lib/canvas/canvas-character-reference";
 import { flushAssetStorePersistence, useAssetStore } from "@/stores/use-asset-store";
 import { flushCanvasStorePersistence, useCanvasStore } from "@/stores/canvas/use-canvas-store";
+import { useCanvasUiStore } from "@/stores/canvas/use-canvas-ui-store";
 import { ensureCanvasNodeAsset } from "@/services/project-asset-sync";
 import { useCanvasThemeScope } from "@/stores/canvas/use-canvas-theme-store";
 import { useThemeStore, type ThemeName } from "@/stores/use-theme-store";
@@ -521,51 +522,36 @@ function CanvasViewportPage() {
         [cleanupAssetImages, getHistoryCleanupContext],
     );
 
-    const {
-        loadError,
-        retryLoad,
-        addedSkills,
-        agentFocus,
-        clearCanvasFiles,
-        createAndOpenProject,
-        currentProject,
-        deleteCurrentProject,
-        flushDeferredRemoteProject,
-        renameCurrentProject,
-        saveCanvasProject,
-        saveForSharing,
-        persistLocalEdits,
-        updateProject,
-    } = useCanvasProjectLifecycle({
-        projectId,
-        projectLoaded,
-        nodes,
-        connections,
-        chatSessions,
-        activeChatId,
-        canvasAppearance,
-        backgroundMode,
-        showImageInfo,
-        viewport,
-        nodesRef,
-        connectionsRef,
-        chatSessionsRef,
-        activeChatIdRef,
-        viewportRef,
-        historyPausedRef,
-        setNodes,
-        setConnections,
-        setChatSessions,
-        setActiveChatId,
-        setCanvasAppearance,
-        setBackgroundMode,
-        setShowImageInfo,
-        setViewport,
-        setProjectLoaded,
-        resetHistory,
-        cleanupAssetImages,
-        cleanupCanvasFiles,
-    });
+    const { loadError, retryLoad, addedSkills, agentFocus, clearCanvasFiles, createAndOpenProject, currentProject, flushDeferredRemoteProject, renameCurrentProject, saveCanvasProject, saveForSharing, persistLocalEdits, updateProject } =
+        useCanvasProjectLifecycle({
+            projectId,
+            projectLoaded,
+            nodes,
+            connections,
+            chatSessions,
+            activeChatId,
+            canvasAppearance,
+            backgroundMode,
+            showImageInfo,
+            viewport,
+            nodesRef,
+            connectionsRef,
+            chatSessionsRef,
+            activeChatIdRef,
+            viewportRef,
+            historyPausedRef,
+            setNodes,
+            setConnections,
+            setChatSessions,
+            setActiveChatId,
+            setCanvasAppearance,
+            setBackgroundMode,
+            setShowImageInfo,
+            setViewport,
+            setProjectLoaded,
+            resetHistory,
+            cleanupCanvasFiles,
+        });
 
     const openAgent = useCallback(() => {
         if (workspaceTeamId) {
@@ -3482,7 +3468,7 @@ function CanvasViewportPage() {
             canUndo={historyState.canUndo}
             canRedo={historyState.canRedo}
             onCreateProject={createAndOpenProject}
-            onDeleteProject={deleteCurrentProject}
+            onDeleteProject={() => useCanvasUiStore.getState().setDeleteProjectIds([projectId])}
             onSave={() => void saveCanvasProject()}
             onImportImage={() => handleUploadRequest()}
             onUndo={undoCanvas}

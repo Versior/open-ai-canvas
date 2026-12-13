@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { App, Button, Dropdown, Input, InputNumber, Popover, Select } from "antd";
+import copyToClipboard from "copy-to-clipboard";
 import { CachedResourceImage } from "@/components/cached-resource-image";
 import { AntTooltip as Tooltip } from "@/components/ui/base/tooltip/ant-tooltip";
 import { AlertTriangle, Box, Brush, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Film, Info, Loader2, MessageCircle, Pencil, Play, Plus, RotateCcw, Trash2, X, PenLine } from "lucide-react";
@@ -397,8 +398,8 @@ export function SegmentToolbar({
                     icon={<Copy className="size-3.5" />}
                     disabled={!segment.videoPrompt}
                     onClick={() =>
-                        void navigator.clipboard.writeText(sent).then(
-                            () => message.success("已复制提示词"),
+                        void copyToClipboard(sent).then(
+                            (copied) => (copied ? message.success("已复制提示词") : message.error("复制失败")),
                             () => message.error("复制失败"),
                         )
                     }
