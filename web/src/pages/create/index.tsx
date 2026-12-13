@@ -101,6 +101,7 @@ import { creationVideoConfig, creationVideoSettings } from "./creation-generatio
 import { trackSiteTrafficAction } from "@/services/site-traffic";
 import { getPublicHomeHallConfig } from "@/services/api/auth";
 import type { HomeHallMode } from "@/stores/use-user-store";
+import { showUndoableToast, type UndoableToastHandle } from "@/lib/undoable-toast";
 
 const AssetLibraryPickerModal = lazy(() => import("@/components/assets/asset-library-picker-modal").then((module) => ({ default: module.AssetLibraryPickerModal })));
 const DiscoverHall = lazy(() => import("@/pages/discover"));
@@ -190,7 +191,8 @@ function writeComposerPref(key: string, value: boolean) {
 
 export default function CreatePage() {
     const { t } = useTranslation();
-    const { message: toast, modal } = App.useApp();
+    const { message: toast, modal, notification } = App.useApp();
+    const undoToastRef = useRef<UndoableToastHandle | null>(null);
     const navigate = useNavigate();
     const location = useLocation();
     const [openingCanvas, setOpeningCanvas] = useState(false);
@@ -1055,20 +1057,83 @@ export default function CreatePage() {
         if (reference) setPrompt((current) => removeCreationReferenceTokens(current, [reference]));
     };
 
+    useEffect(() => {
+        return () => {
+            undoToastRef.current?.close();
+            undoToastRef.current = null;
+        };
+    }, []);
+
     const clearAttachments = () => {
-        const attachmentIds = new Set(attachments.map((item) => item.id));
+        const previousAttachments = attachmentsRef.current;
+        const previousPrompt = promptRef.current;
+        if (!previousAttachments.length) return;
+
+        const attachmentIds = new Set(previousAttachments.map((item) => item.id));
         const references = mentionReferences.filter((item) => item.attachmentId && attachmentIds.has(item.attachmentId));
+        const nextPrompt = references.length ? removeCreationReferenceTokens(previousPrompt, references) : previousPrompt;
+
+        attachmentsRef.current = [];
         setAttachments([]);
-        if (references.length) setPrompt((current) => removeCreationReferenceTokens(current, references));
+        if (references.length) {
+            promptRef.current = nextPrompt;
+            setPrompt(nextPrompt);
+        }
+
+        undoToastRef.current?.close();
+        undoToastRef.current = showUndoableToast({
+            notificationApi: notification,
+            title: `已清空 ${previousAttachments.length} 个参考素材`,
+            description: "5 秒内点击撤销可无损还原刚刚移除的素材与引用。",
+            durationSeconds: 5,
+            onUndo: () => {
+                attachmentsRef.current = previousAttachments;
+                promptRef.current = previousPrompt;
+                setAttachments(previousAttachments);
+                setPrompt(previousPrompt);
+                undoToastRef.current = null;
+                toast.success("已还原参考素材");
+            },
+        });
     };
 
     const clearComposer = () => {
+        const previousPrompt = promptRef.current;
+        const previousAttachments = attachmentsRef.current;
+        const previousDraftReferences = draftReferences;
+        const hasSnapshot = Boolean(previousPrompt || previousAttachments.length || previousDraftReferences.length);
+
         promptRef.current = "";
         attachmentsRef.current = [];
         setPrompt("");
         setAttachments([]);
         setDraftReferences([]);
         window.requestAnimationFrame(() => composerFocusRef.current?.focus());
+
+        if (!hasSnapshot) return;
+
+        const summaryParts: string[] = [];
+        if (previousPrompt.trim()) summaryParts.push("提示词");
+        if (previousAttachments.length) summaryParts.push(`${previousAttachments.length} 个参考素材`);
+        if (previousDraftReferences.length) summaryParts.push(`${previousDraftReferences.length} 项草稿引用`);
+
+        undoToastRef.current?.close();
+        undoToastRef.current = showUndoableToast({
+            notificationApi: notification,
+            title: "已清空当前创作内容",
+            description: summaryParts.length ? `已移除${summaryParts.join("、")}，5 秒内可撤销还原。` : "5 秒内可撤销还原。",
+            durationSeconds: 5,
+            onUndo: () => {
+                promptRef.current = previousPrompt;
+                attachmentsRef.current = previousAttachments;
+                setPrompt(previousPrompt);
+                setAttachments(previousAttachments);
+                setDraftReferences(previousDraftReferences);
+                undoToastRef.current = null;
+                window.requestAnimationFrame(() => composerFocusRef.current?.focus());
+                toast.success("已还原创作内容");
+            },
+        });
     };
 
     const reorderAttachments = useCallback((next: CreationAttachment[]) => {

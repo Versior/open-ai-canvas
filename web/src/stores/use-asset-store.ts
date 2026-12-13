@@ -82,6 +82,7 @@ type AssetBase<T extends AssetKind> = {
 type AssetStore = {
     hydrated: boolean;
     assets: Asset[];
+    assetsById: Record<string, Asset>;
     addAsset: (asset: NewAsset) => string;
     addAssets: (assets: (NewAsset & { id: string })[]) => void;
     addGenerationAsset: (effectKey: string, asset: NewAsset, signal?: AbortSignal) => Promise<string>;
@@ -333,11 +334,24 @@ export async function generationAssetId(effectKey: string) {
     return `generation_${await sha256Hex(effectKey)}`;
 }
 
+function indexAssets(assets: readonly Asset[]): Record<string, Asset> {
+    const byId: Record<string, Asset> = {};
+    for (const asset of assets) {
+        if (!Object.prototype.hasOwnProperty.call(byId, asset.id)) byId[asset.id] = asset;
+    }
+    return byId;
+}
+
+function assetCollectionState(assets: Asset[]): Pick<AssetStore, "assets" | "assetsById"> {
+    return { assets, assetsById: indexAssets(assets) };
+}
+
 export const useAssetStore = create<AssetStore>()(
     persist(
         (set, get) => ({
             hydrated: false,
             assets: [],
+            assetsById: {},
             addAsset: (asset) => {
                 const id = nanoid();
                 get().addAssets([{ ...asset, id }]);
@@ -347,7 +361,7 @@ export const useAssetStore = create<AssetStore>()(
                 if (!assets.length) return;
                 const now = new Date().toISOString();
                 const records = assets.map((asset) => parseAssetRecord({ ...asset, createdAt: now, updatedAt: now })).reverse();
-                set((state) => ({ assets: [...records, ...state.assets] }));
+                set((state) => assetCollectionState([...records, ...state.assets]));
             },
             addGenerationAsset: (effectKey, asset, signal) => {
                 const scope = getActiveUserScope();
@@ -379,7 +393,7 @@ export const useAssetStore = create<AssetStore>()(
                             updateAssets: (updater) => {
                                 withAssetStorePersistenceSuppressed(() => {
                                     set((state) => {
-                                        if (!persistedDocument) return { assets: updater(state.assets) };
+                                        if (!persistedDocument) return assetCollectionState(updater(state.assets));
                                         const liveDocument = rebaseAssetSnapshot({
                                             document: persistedDocument,
                                             baseAssets: publicationBase.assets,
@@ -393,7 +407,7 @@ export const useAssetStore = create<AssetStore>()(
                                             localAssets: generationAssets,
                                             baseRevision: persistedDocument.storageRevision,
                                         });
-                                        return { assets: published.state.assets };
+                                        return assetCollectionState(published.state.assets);
                                     });
                                 });
                             },
@@ -432,10 +446,7 @@ export const useAssetStore = create<AssetStore>()(
                     })(),
                 );
             },
-            updateAsset: (id, patch) =>
-                set((state) => ({
-                    assets: state.assets.map((asset) => (asset.id === id ? parseAssetRecord({ ...asset, ...patch, updatedAt: new Date().toISOString() }) : asset)),
-                })),
+            updateAsset: (id, patch) => set((state) => assetCollectionState(state.assets.map((asset) => (asset.id === id ? parseAssetRecord({ ...asset, ...patch, updatedAt: new Date().toISOString() }) : asset)))),
             removeAsset: async (id) => get().removeAssets([id]),
             removeAssets: async (ids) => {
                 const removedIds = new Set(ids);
@@ -449,14 +460,14 @@ export const useAssetStore = create<AssetStore>()(
                         return false;
                     });
                     remainingAssets = assets;
-                    return { assets };
+                    return assetCollectionState(assets);
                 });
                 // 没有本地媒体定位时没有需要由该删除动作回收的 Blob；跳过全库扫描，
                 // 避免纯文本/远程资源删除依赖浏览器 IndexedDB 驱动。
                 if (!hasLocalMedia) return;
                 await get().cleanupImages({ assets: remainingAssets });
             },
-            replaceAssets: (assets) => set({ assets: assets.map(parseAssetRecord) }),
+            replaceAssets: (assets) => set(assetCollectionState(assets.map(parseAssetRecord))),
             cleanupImages: async (extra) => {
                 const scope = getActiveUserScope();
                 const frozenExtraImageKeys = collectImageStorageKeys(extra);
@@ -494,9 +505,28 @@ export const useAssetStore = create<AssetStore>()(
             name: ASSET_STORE_KEY,
             storage: assetStorage,
             partialize: (state) => ({ assets: state.assets }) as StorageValue<AssetStore>["state"],
+            merge: (persistedState, currentState) => {
+                const persisted = persistedState as Partial<Pick<AssetStore, "assets">> | undefined;
+                const assets = Array.isArray(persisted?.assets) ? persisted.assets : currentState.assets;
+                return { ...currentState, ...persisted, assets, assetsById: indexAssets(assets) };
+            },
             onRehydrateStorage: () => () => {
                 useAssetStore.setState({ hydrated: true });
             },
         },
     ),
 );
+
+// 外部模块（如账号切换、远端同步、导入）可能直接调用 setState({ assets })，
+// 在此统一补齐派生索引，保证 assets 与 assetsById 始终原子一致。
+const baseSetAssetState = useAssetStore.setState;
+useAssetStore.setState = ((partial, replace) => {
+    const withSyncedIndex = (state: AssetStore) => {
+        const next = typeof partial === "function" ? partial(state) : partial;
+        if (!next || typeof next !== "object" || !("assets" in next) || next.assets === undefined || ("assetsById" in next && next.assetsById !== undefined)) {
+            return next;
+        }
+        return { ...next, assetsById: indexAssets(next.assets) };
+    };
+    return replace ? baseSetAssetState((state) => withSyncedIndex(state) as AssetStore, true) : baseSetAssetState(withSyncedIndex, false);
+}) as typeof useAssetStore.setState;

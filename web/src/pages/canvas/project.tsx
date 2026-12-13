@@ -46,7 +46,7 @@ import { canvasThemes, type CanvasBackgroundMode } from "@/lib/canvas-theme";
 import { filterCanvasDisplayConnections, persistCanvasHideNodeConnections, readCanvasHideNodeConnections } from "@/lib/canvas/canvas-connection-visibility";
 import { summarizeCanvasContext } from "@/lib/canvas/canvas-context-summary";
 import { refreshCanvasCharacterReferenceNodes } from "@/lib/canvas/canvas-character-reference";
-import { flushAssetStorePersistence, useAssetStore, type ImageAsset } from "@/stores/use-asset-store";
+import { flushAssetStorePersistence, useAssetStore } from "@/stores/use-asset-store";
 import { flushCanvasStorePersistence, useCanvasStore } from "@/stores/canvas/use-canvas-store";
 import { ensureCanvasNodeAsset } from "@/services/project-asset-sync";
 import { useCanvasThemeScope } from "@/stores/canvas/use-canvas-theme-store";
@@ -302,6 +302,7 @@ function CanvasViewportPage() {
 
     const effectiveConfig = useEffectiveConfig();
     const assets = useAssetStore((state) => state.assets);
+    const assetsById = useAssetStore((state) => state.assetsById);
     const assetsHydrated = useAssetStore((state) => state.hydrated);
     const cleanupAssetImages = useAssetStore((state) => state.cleanupImages);
     const workspaceTheme = useThemeStore((state) => state.theme);
@@ -1006,7 +1007,7 @@ function CanvasViewportPage() {
         if (!assetIds.length) return;
         const assetReadiness = assetIds
             .map((assetId) => {
-                const asset = assets.find((candidate) => candidate.id === assetId);
+                const asset = assetsById[assetId];
                 return `${assetId}:${asset?.kind || "missing"}`;
             })
             .join("|");
@@ -1033,7 +1034,7 @@ function CanvasViewportPage() {
         void insertion.then(persistHandoff).catch(() => {
             assetHandoffRef.current = "";
         });
-    }, [assets, assetsHydrated, handleProjectAssetsInsert, message, nodesRef, projectId, projectLoaded, searchParams, setSearchParams, updateProject]);
+    }, [assets, assetsById, assetsHydrated, handleProjectAssetsInsert, message, nodesRef, projectId, projectLoaded, searchParams, setSearchParams, updateProject]);
 
     const {
         angleNodeId,
@@ -1637,10 +1638,9 @@ function CanvasViewportPage() {
 
     const linkedFolderPreviewNodesById = useMemo(() => {
         const result = new Map<string, CanvasNodeData[]>();
-        const localById = new Map(assets.map((asset) => [asset.id, asset]));
         for (const asset of linkedProjectQuery.data?.assets || []) {
             if (!asset.folderId) continue;
-            const local = localById.get(asset.id);
+            const local = assetsById[asset.id];
             const characterCover = asset.character?.representations.find((item) => item.role === "turnaround_sheet") || asset.character?.representations.find((item) => item.role === "primary") || asset.character?.representations[0];
             const type = asset.category === "character" || asset.mediaType === "image" ? CanvasNodeType.Image : asset.mediaType === "video" ? CanvasNodeType.Video : asset.mediaType === "audio" ? CanvasNodeType.Audio : CanvasNodeType.Text;
             const remoteResourceId = resourceIdFromStorageKey(asset.storageKey);
@@ -1662,7 +1662,7 @@ function CanvasViewportPage() {
             result.set(asset.folderId, current);
         }
         return result;
-    }, [assets, linkedProjectQuery.data?.assets]);
+    }, [assetsById, linkedProjectQuery.data?.assets]);
 
     useEffect(() => {
         const folders = linkedProjectQuery.data?.assetFolders;
@@ -2704,7 +2704,7 @@ function CanvasViewportPage() {
                                 if (!target || target.metadata?.locked) return undefined;
                                 sourceId = nodesRef.current.find((node) => node.id !== nodeId && node.metadata?.assetId === reference.assetId)?.id || "";
                                 if (!sourceId) {
-                                    const asset = useAssetStore.getState().assets.find((item) => item.id === reference.assetId);
+                                    const asset = useAssetStore.getState().assetsById[reference.assetId];
                                     if (!asset) throw new Error("素材已不存在，请重新选择");
                                     const [payload] = await assetPickerSelectionToInsertPayloads([asset.id], [{ id: asset.id, title: asset.title, category: asset.category || "other", kindLabel: reference.kind, asset }]);
                                     if (scope !== getActiveUserScope() || !isCurrent() || !nodesRef.current.some((node) => node.id === nodeId && !node.metadata?.locked)) return undefined;
@@ -3393,7 +3393,8 @@ function CanvasViewportPage() {
     );
     const insertAgentImageAsset = useCallback(
         async (assetId: string) => {
-            const asset = useAssetStore.getState().assets.find((item): item is ImageAsset => item.kind === "image" && item.id === assetId);
+            const candidate = useAssetStore.getState().assetsById[assetId];
+            const asset = candidate?.kind === "image" ? candidate : undefined;
             if (!asset) return null;
             return createImageAssetNode(asset, undefined, { quiet: true });
         },

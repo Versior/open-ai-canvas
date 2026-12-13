@@ -129,7 +129,7 @@ type EagleFile struct {
 	Body     io.ReadCloser
 }
 
-func (s *Service) EagleLibrary(rawBaseURL string) (*EagleLibrary, error) {
+func (s *Service) EagleLibrary(ctx context.Context, rawBaseURL string) (*EagleLibrary, error) {
 	baseURL, err := validateEagleBaseURL(rawBaseURL)
 	if err != nil {
 		return nil, err
@@ -145,7 +145,7 @@ func (s *Service) EagleLibrary(rawBaseURL string) (*EagleLibrary, error) {
 			} `json:"library"`
 		} `json:"data"`
 	}
-	if err := eagleJSONRequestWithContext(context.Background(), http.MethodGet, baseURL, "/api/library/info", nil, &response); err != nil {
+	if err := eagleJSONRequestWithContext(ctx, http.MethodGet, baseURL, "/api/library/info", nil, &response); err != nil {
 		return nil, err
 	}
 	if response.Status != "success" {
@@ -160,7 +160,7 @@ func (s *Service) EagleLibrary(rawBaseURL string) (*EagleLibrary, error) {
 	}, nil
 }
 
-func (s *Service) EagleItems(rawBaseURL string, query EagleItemQuery) ([]EagleItem, error) {
+func (s *Service) EagleItems(ctx context.Context, rawBaseURL string, query EagleItemQuery) ([]EagleItem, error) {
 	baseURL, err := validateEagleBaseURL(rawBaseURL)
 	if err != nil {
 		return nil, err
@@ -186,7 +186,7 @@ func (s *Service) EagleItems(rawBaseURL string, query EagleItemQuery) ([]EagleIt
 		Status string      `json:"status"`
 		Data   []EagleItem `json:"data"`
 	}
-	if err := eagleJSONRequestWithContext(context.Background(), http.MethodGet, baseURL, "/api/item/list?"+params.Encode(), nil, &response); err != nil {
+	if err := eagleJSONRequestWithContext(ctx, http.MethodGet, baseURL, "/api/item/list?"+params.Encode(), nil, &response); err != nil {
 		return nil, err
 	}
 	if response.Status != "success" {
@@ -200,7 +200,7 @@ func (s *Service) EagleItems(rawBaseURL string, query EagleItemQuery) ([]EagleIt
 	return response.Data, nil
 }
 
-func (s *Service) OpenEagleItemFile(rawBaseURL string, itemID string) (*EagleFile, error) {
+func (s *Service) OpenEagleItemFile(ctx context.Context, rawBaseURL string, itemID string) (*EagleFile, error) {
 	if strings.TrimSpace(itemID) == "" || strings.ContainsAny(itemID, "/\\?&") {
 		return nil, BadAuthRequest("Eagle 素材 ID 无效")
 	}
@@ -208,7 +208,7 @@ func (s *Service) OpenEagleItemFile(rawBaseURL string, itemID string) (*EagleFil
 	if err != nil {
 		return nil, err
 	}
-	library, err := s.EagleLibrary(rawBaseURL)
+	library, err := s.EagleLibrary(ctx, rawBaseURL)
 	if err != nil {
 		return nil, err
 	}
@@ -217,7 +217,7 @@ func (s *Service) OpenEagleItemFile(rawBaseURL string, itemID string) (*EagleFil
 		Data   string `json:"data"`
 	}
 	pathQuery := "/api/item/thumbnail?id=" + url.QueryEscape(itemID)
-	if err := eagleJSONRequestWithContext(context.Background(), http.MethodGet, baseURL, pathQuery, nil, &response); err != nil {
+	if err := eagleJSONRequestWithContext(ctx, http.MethodGet, baseURL, pathQuery, nil, &response); err != nil {
 		return nil, err
 	}
 	if response.Status != "success" || strings.TrimSpace(response.Data) == "" {
@@ -247,7 +247,7 @@ func (s *Service) OpenEagleItemFile(rawBaseURL string, itemID string) (*EagleFil
 	return &EagleFile{Path: originalPath, Name: filepath.Base(originalPath), Size: stat.Size(), MimeType: mimeType, Body: file}, nil
 }
 
-func (s *Service) AddEagleItem(rawBaseURL string, request EagleAddItemRequest) (*EagleCreatedItem, error) {
+func (s *Service) AddEagleItem(ctx context.Context, rawBaseURL string, request EagleAddItemRequest) (*EagleCreatedItem, error) {
 	if !isEagleMediaDataURL(request.URL) {
 		return nil, BadAuthRequest("写入 Eagle 只接受图片、视频或音频数据")
 	}
@@ -262,7 +262,7 @@ func (s *Service) AddEagleItem(rawBaseURL string, request EagleAddItemRequest) (
 		Status string           `json:"status"`
 		Data   EagleCreatedItem `json:"data"`
 	}
-	if err := eagleJSONRequestWithContext(context.Background(), http.MethodPost, baseURL, "/api/item/addFromURL", request, &response); err != nil {
+	if err := eagleJSONRequestWithContext(ctx, http.MethodPost, baseURL, "/api/item/addFromURL", request, &response); err != nil {
 		return nil, err
 	}
 	if response.Status != "success" {
@@ -287,7 +287,7 @@ func isEagleMediaDataURL(value string) bool {
 	mediaType = strings.ToLower(strings.TrimSpace(mediaType))
 	return strings.HasPrefix(mediaType, "image/") || strings.HasPrefix(mediaType, "video/") || strings.HasPrefix(mediaType, "audio/")
 }
-func (s *Service) CreateEagleFolder(rawBaseURL string, name string, parentID string) error {
+func (s *Service) CreateEagleFolder(ctx context.Context, rawBaseURL string, name string, parentID string) error {
 	if strings.TrimSpace(name) == "" {
 		return BadAuthRequest("Eagle 文件夹名称不能为空")
 	}
@@ -302,7 +302,7 @@ func (s *Service) CreateEagleFolder(rawBaseURL string, name string, parentID str
 	var response struct {
 		Status string `json:"status"`
 	}
-	if err := eagleJSONRequestWithContext(context.Background(), http.MethodPost, baseURL, "/api/folder/create", payload, &response); err != nil {
+	if err := eagleJSONRequestWithContext(ctx, http.MethodPost, baseURL, "/api/folder/create", payload, &response); err != nil {
 		return err
 	}
 	if response.Status != "success" {
@@ -329,10 +329,6 @@ func validateEagleBaseURL(raw string) (*url.URL, error) {
 	}
 	parsed.Path = ""
 	return parsed, nil
-}
-
-func eagleJSONRequest(method string, baseURL *url.URL, endpoint string, payload any, target any) error {
-	return eagleJSONRequestWithContext(context.Background(), method, baseURL, endpoint, payload, target)
 }
 
 func eagleJSONRequestWithContext(ctx context.Context, method string, baseURL *url.URL, endpoint string, payload any, target any) error {
@@ -376,6 +372,9 @@ func eagleJSONRequestWithContext(ctx context.Context, method string, baseURL *ur
 		return fmt.Errorf("Eagle API 返回 HTTP %d", response.StatusCode)
 	}
 	if err := json.NewDecoder(io.LimitReader(response.Body, eagleMaxResponseBytes)).Decode(target); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		return errors.New("Eagle API 返回了无法解析的数据")
 	}
 	return nil

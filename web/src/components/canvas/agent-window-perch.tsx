@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useAgentPetChatter } from "@/hooks/use-agent-pet-chatter";
 import { useAgentAvatarMotion } from "@/hooks/use-agent-avatar-motion";
-import { agentAvatarClipForState, agentAvatarStateForRunStatus, isAgentAvatarBundleManifest, type AgentAvatarBundleManifest } from "@/lib/canvas/agent-appearance";
+import { fetchAgentAvatarManifest } from "@/hooks/use-agent-avatar-bundle";
+import { agentAvatarClipForState, agentAvatarStateForRunStatus, type AgentAvatarBundleManifest } from "@/lib/canvas/agent-appearance";
 import { agentAvatarBundleFileURL } from "@/services/api/appearance";
 import { agentPetSpritesheetURL, type AgentPet } from "@/services/api/agent-pets";
 import { useEffectiveCanvasAppearance } from "@/stores/use-appearance-preferences-store";
@@ -57,18 +58,17 @@ export function AgentWindowPerch({ pet, status, reducedMotion, display = "perch"
         setManifest(null);
         setVideoBounds(undefined);
         if (!bundle) return;
-        const controller = new AbortController();
-        void fetch(manifestUrl, { credentials: "include", signal: controller.signal })
-            .then(async (response) => {
-                if (!response.ok) throw new Error("形象动作读取失败");
-                const value: unknown = await response.json();
-                if (!isAgentAvatarBundleManifest(value)) throw new Error("形象动作格式错误");
-                if (!controller.signal.aborted) setManifest(value);
+        let active = true;
+        void fetchAgentAvatarManifest(manifestUrl)
+            .then((value) => {
+                if (active) setManifest(value);
             })
             .catch((error: unknown) => {
-                if (!controller.signal.aborted) console.warn("窗沿形象无法加载", error);
+                if (active) console.warn("窗沿形象无法加载", error);
             });
-        return () => controller.abort();
+        return () => {
+            active = false;
+        };
     }, [bundle, manifestUrl]);
     useEffect(() => {
         setFailed(false);

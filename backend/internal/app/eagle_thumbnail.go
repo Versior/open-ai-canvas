@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"mime"
 	"net/http"
@@ -10,7 +11,7 @@ import (
 	"strings"
 )
 
-func (s *Service) OpenEagleItemThumbnail(rawBaseURL string, itemID string) (*EagleFile, error) {
+func (s *Service) OpenEagleItemThumbnail(ctx context.Context, rawBaseURL string, itemID string) (*EagleFile, error) {
 	if strings.TrimSpace(itemID) == "" || strings.ContainsAny(itemID, "/\\?&") {
 		return nil, BadAuthRequest("Eagle 素材 ID 无效")
 	}
@@ -18,7 +19,7 @@ func (s *Service) OpenEagleItemThumbnail(rawBaseURL string, itemID string) (*Eag
 	if err != nil {
 		return nil, err
 	}
-	library, err := s.EagleLibrary(rawBaseURL)
+	library, err := s.EagleLibrary(ctx, rawBaseURL)
 	if err != nil {
 		return nil, err
 	}
@@ -26,7 +27,7 @@ func (s *Service) OpenEagleItemThumbnail(rawBaseURL string, itemID string) (*Eag
 		Status string `json:"status"`
 		Data   string `json:"data"`
 	}
-	if err := eagleJSONRequest(http.MethodGet, baseURL, "/api/item/thumbnail?id="+url.QueryEscape(itemID), nil, &response); err != nil {
+	if err := eagleJSONRequestWithContext(ctx, http.MethodGet, baseURL, "/api/item/thumbnail?id="+url.QueryEscape(itemID), nil, &response); err != nil {
 		return nil, err
 	}
 	if response.Status != "success" || strings.TrimSpace(response.Data) == "" {

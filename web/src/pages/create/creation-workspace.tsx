@@ -407,7 +407,16 @@ export function CreationComposer(props: ComposerProps) {
     const embedded = props.variant === "empty";
     const clearButton =
         props.prompt.trim() || props.attachments.length || props.references.some((reference) => reference.active) ? (
-            <Popconfirm title="清空当前创作内容？" description="将清空提示词和已选参考内容。" okText="清空" cancelText="取消" okButtonProps={{ danger: true }} placement="top" disabled={interactionBusy} onConfirm={props.onClearComposer}>
+            <Popconfirm
+                title="清空当前创作内容？"
+                description="将清空提示词和已选参考内容，清空后 5 秒内可撤销。"
+                okText="清空"
+                cancelText="取消"
+                okButtonProps={{ danger: true }}
+                placement="top"
+                disabled={interactionBusy}
+                onConfirm={props.onClearComposer}
+            >
                 <span className="inline-flex">
                     <Tooltip title="清空提示词和参考内容">
                         <button type="button" className="creation-chat-control is-clear" disabled={interactionBusy} aria-label="清空提示词和参考内容">
@@ -505,7 +514,7 @@ export function CreationComposer(props: ComposerProps) {
                                         {props.attachments.length ? (
                                             <Popconfirm
                                                 title="清空全部参考素材？"
-                                                description="将移除当前已添加的全部参考素材。"
+                                                description="将移除当前已添加的全部参考素材，清空后 5 秒内可撤销。"
                                                 okText="清空"
                                                 cancelText="取消"
                                                 okButtonProps={{ danger: true }}

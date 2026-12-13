@@ -214,7 +214,7 @@ func RegisterPluginRoutes(r *gin.RouterGroup, svc *service.Service) {
 		if _, allowed := requireEnabledPlugin(c, svc, service.PluginEagleAssetConnector); !allowed {
 			return
 		}
-		library, err := svc.EagleLibrary(c.Query("baseUrl"))
+		library, err := svc.EagleLibrary(c.Request.Context(), c.Query("baseUrl"))
 		if err != nil {
 			failService(c, err)
 			return
@@ -228,7 +228,7 @@ func RegisterPluginRoutes(r *gin.RouterGroup, svc *service.Service) {
 		}
 		limit, _ := strconv.Atoi(c.DefaultQuery("limit", "60"))
 		offset, _ := strconv.Atoi(c.DefaultQuery("offset", "0"))
-		items, err := svc.EagleItems(c.Query("baseUrl"), service.EagleItemQuery{FolderID: c.Query("folderId"), Keyword: c.Query("keyword"), Limit: limit, Offset: offset})
+		items, err := svc.EagleItems(c.Request.Context(), c.Query("baseUrl"), service.EagleItemQuery{FolderID: c.Query("folderId"), Keyword: c.Query("keyword"), Limit: limit, Offset: offset})
 		if err != nil {
 			failService(c, err)
 			return
@@ -239,7 +239,7 @@ func RegisterPluginRoutes(r *gin.RouterGroup, svc *service.Service) {
 		if _, allowed := requireEnabledPlugin(c, svc, service.PluginEagleAssetConnector); !allowed {
 			return
 		}
-		file, err := svc.OpenEagleItemFile(c.Query("baseUrl"), c.Param("itemId"))
+		file, err := svc.OpenEagleItemFile(c.Request.Context(), c.Query("baseUrl"), c.Param("itemId"))
 		if err != nil {
 			failService(c, err)
 			return
@@ -268,7 +268,7 @@ func RegisterPluginRoutes(r *gin.RouterGroup, svc *service.Service) {
 		if _, allowed := requireEnabledPlugin(c, svc, service.PluginEagleAssetConnector); !allowed {
 			return
 		}
-		file, err := svc.OpenEagleItemThumbnail(c.Query("baseUrl"), c.Param("itemId"))
+		file, err := svc.OpenEagleItemThumbnail(c.Request.Context(), c.Query("baseUrl"), c.Param("itemId"))
 		if err != nil {
 			failService(c, err)
 			return
@@ -288,7 +288,7 @@ func RegisterPluginRoutes(r *gin.RouterGroup, svc *service.Service) {
 			fail(c, http.StatusBadRequest, err)
 			return
 		}
-		item, err := svc.AddEagleItem(c.Query("baseUrl"), request)
+		item, err := svc.AddEagleItem(c.Request.Context(), c.Query("baseUrl"), request)
 		if err != nil {
 			failService(c, err)
 			return
@@ -308,7 +308,7 @@ func RegisterPluginRoutes(r *gin.RouterGroup, svc *service.Service) {
 			fail(c, http.StatusBadRequest, err)
 			return
 		}
-		if err := svc.CreateEagleFolder(c.Query("baseUrl"), request.Name, request.ParentID); err != nil {
+		if err := svc.CreateEagleFolder(c.Request.Context(), c.Query("baseUrl"), request.Name, request.ParentID); err != nil {
 			failService(c, err)
 			return
 		}

@@ -23,13 +23,13 @@ import (
 // 整体文件仍遵守资源单文件上限；收片前在数据库预留日额度和存储容量。
 // 分片路由需要粘性路由，内存会话失效后重传；配额预留跨实例共享并按时间到期。
 const (
-	chunkUploadChunkSize        = 8 << 20
-	chunkUploadSlackBytes       = 64 << 10 // MaxBytesReader 允许的超片余量
-	chunkUploadTTL              = 90 * time.Minute
-	chunkUploadMaxPerUser       = 32
-	chunkUploadBodyCapJSON      = 16 << 10
-	chunkUploadPutPerMinute     = 240
-	chunkUploadTempDirPrefix    = "canvas-chunk-upload-"
+	chunkUploadChunkSize     = 8 << 20
+	chunkUploadSlackBytes    = 64 << 10 // MaxBytesReader 允许的超片余量
+	chunkUploadTTL           = 90 * time.Minute
+	chunkUploadMaxPerUser    = 32
+	chunkUploadBodyCapJSON   = 16 << 10
+	chunkUploadPutPerMinute  = 240
+	chunkUploadTempDirPrefix = "canvas-chunk-upload-"
 )
 
 type chunkedUploadSession struct {

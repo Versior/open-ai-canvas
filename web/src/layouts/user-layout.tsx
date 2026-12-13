@@ -14,6 +14,7 @@ import { useCanvasUiStore } from "@/stores/canvas/use-canvas-ui-store";
 import { TeamInvitationCenter } from "@/components/layout/team-invitation-center";
 import { TeamSpaceDirectoryHost } from "@/components/layout/team-space-directory";
 import { AgentPageActivity } from "@/components/layout/agent-page-activity";
+import { WorkspaceShortcutsModal } from "@/components/layout/workspace-shortcuts-modal";
 import { getFeatureAvailability } from "@/services/api/auth";
 import "@/styles/workspace-product.css";
 import "@/styles/workspace-menus.css";
@@ -116,6 +117,7 @@ export default function UserLayout({ children }: { children: ReactNode }) {
                         <TeamInvitationCenter key={userId} />
                     </>
                 ) : null}
+                <WorkspaceShortcutsModal />
             </ConfigProvider>
             {deleteDialog}
         </>
