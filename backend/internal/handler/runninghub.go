@@ -2,11 +2,14 @@ package handler
 
 import (
 	"net/http"
+	"time"
 
 	"yingce/backend/internal/service"
 
 	"github.com/gin-gonic/gin"
 )
+
+const runningHubInfoRateLimitPerMinute = 30
 
 // RegisterRunningHubRoutes 是独立工作流 Provider 的管理代理，不复用 ModelChannel。
 func RegisterRunningHubRoutes(r *gin.RouterGroup, svc *service.Service) {
@@ -18,6 +21,9 @@ func RegisterRunningHubRoutes(r *gin.RouterGroup, svc *service.Service) {
 		}
 		if err := svc.RequireWorkflowPluginForUser(user.ID, "runninghub-workflow-image"); err != nil {
 			failService(c, err)
+			return
+		}
+		if !enforceRateLimit(c, "runninghub-info:"+user.ID, runningHubInfoRateLimitPerMinute, time.Minute) {
 			return
 		}
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 128<<10)

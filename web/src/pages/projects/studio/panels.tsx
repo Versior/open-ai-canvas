@@ -623,6 +623,7 @@ function CastEditor({
                                 content: "引用这套造型的镜头将回到角色基础造型。",
                                 okText: "删除造型",
                                 cancelText: "取消",
+                                okButtonProps: { danger: true },
                                 onOk: async () => {
                                     await deleteDramaCastLook(projectId, cast.id, restyle);
                                     onChanged();

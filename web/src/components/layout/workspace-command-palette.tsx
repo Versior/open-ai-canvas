@@ -1,6 +1,7 @@
 import { Bot, Command, Home, Search, X } from "lucide-react";
 import { useGlobalAgentStore } from "@/stores/use-global-agent-store";
 import { useEffect, useMemo, useRef, useState, type ComponentType } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
 
 import { navigationTools } from "@/constant/navigation-tools";
@@ -102,12 +103,17 @@ export function WorkspaceCommandPalette({ open, onClose }: { open: boolean; onCl
         return () => window.removeEventListener("keydown", handler);
     }, [activateEntry, filtered, highlight, onClose, open]);
 
-    if (!open) return null;
+    if (!open || typeof document === "undefined") return null;
 
-    return (
-        <div className="absolute inset-0 z-50 flex items-start justify-center bg-background/40 px-4 pt-28 backdrop-blur-sm lg:pt-32">
+    return createPortal(
+        <div className="fixed inset-0 z-[var(--z-dialog)] flex items-start justify-center bg-background/40 px-4 pt-28 backdrop-blur-sm lg:pt-32">
             <div className="absolute inset-0" onClick={onClose} />
-            <div className="relative w-full max-w-xl overflow-hidden rounded-xl border border-[var(--workspace-border)] bg-[var(--workspace-surface-strong)] shadow-2xl animate-in fade-in zoom-in-95 duration-200">
+            <div
+                role="dialog"
+                aria-modal="true"
+                aria-label={t("shell.palette.placeholder")}
+                className="relative w-full max-w-xl overflow-hidden rounded-xl border border-[var(--workspace-border)] bg-[var(--workspace-surface-strong)] shadow-2xl animate-in fade-in zoom-in-95 duration-200"
+            >
                 <div className="p-3 pb-2">
                     <div className="flex h-10 items-center gap-2 rounded-[var(--r-md)] border border-[var(--workspace-border)] bg-foreground/5 px-3 transition-colors hover:border-[var(--workspace-border-strong)] focus-within:border-[var(--workspace-border-strong)] focus-within:bg-foreground/[.06]">
                         <Search className="size-4 shrink-0 text-foreground/45" strokeWidth={1.6} />
@@ -155,6 +161,7 @@ export function WorkspaceCommandPalette({ open, onClose }: { open: boolean; onCl
                     )}
                 </div>
             </div>
-        </div>
+        </div>,
+        document.body,
     );
 }

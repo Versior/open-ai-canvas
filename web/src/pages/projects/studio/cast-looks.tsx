@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { App, Button, Input, InputNumber } from "antd";
+import { App, Button, Input, InputNumber, Popconfirm } from "antd";
 import { AlertCircle, Check, Pencil, Plus, Shirt, Trash2, X, Play, Upload, Library } from "lucide-react";
 
 import { addDramaCastLook, deleteDramaCastLook, updateDramaCastLook, regenerateDramaCast, setDramaCastImage, updateDramaCast, type DramaCast, type DramaCastImageStyle } from "@/services/api/drama";
@@ -170,7 +170,17 @@ export function CastLooks({ projectId, character, looks, restyle, onChanged }: {
                                         {look.imageResourceId ? "重新生成" : "生成造型图"}
                                     </Button>
                                     <Button size="small" type="text" icon={<Pencil className="size-3.5" />} aria-label={`编辑造型 ${look.lookName}`} disabled={busy || mediaBusy(look.imageStatus)} onClick={() => setEditingId(look.id)} />
-                                    <Button size="small" type="text" icon={<Trash2 className="size-3.5" />} aria-label={`删除造型 ${look.lookName}`} disabled={busy} onClick={() => remove.mutate(look.id)} />
+                                    <Popconfirm
+                                        title={`删除造型「${look.lookName || "未命名造型"}」？`}
+                                        description="删除该造型后，引用它的镜头将回退至角色基础造型。"
+                                        okText="删除造型"
+                                        cancelText="取消"
+                                        okButtonProps={{ danger: true, loading: remove.isPending }}
+                                        disabled={busy}
+                                        onConfirm={() => remove.mutate(look.id)}
+                                    >
+                                        <Button size="small" type="text" danger icon={<Trash2 className="size-3.5" />} aria-label={`删除造型 ${look.lookName}`} disabled={busy} loading={remove.isPending && remove.variables === look.id} />
+                                    </Popconfirm>
                                 </span>
                             </div>
                             <div className="drama-look-form-actions">

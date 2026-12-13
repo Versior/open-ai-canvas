@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"os/signal"
@@ -264,13 +265,14 @@ func envDuration(key string, fallback time.Duration) (time.Duration, error) {
 	return parsed, nil
 }
 
-const corsAllowedHeaders = "Accept, Content-Type, Authorization, X-Requested-With, X-Canvas-Scene, X-Idempotency-Key, X-Canvas-Expected-User, X-Canvas-Trace-ID, X-Canvas-Upstream-URL, X-Canvas-Upstream-Format, X-Canvas-Upstream-Base-URL"
+const corsAllowedHeaders = "Accept, Content-Type, Authorization, X-Requested-With, X-Canvas-Scene, X-Idempotency-Key, X-Canvas-Expected-User, X-Canvas-Trace-ID, X-Canvas-Upstream-URL, X-Canvas-Upstream-Format, X-Canvas-Upstream-Base-URL, X-Canvas-Upstream-Headers"
 
 const corsAllowedMethods = "GET, POST, PUT, PATCH, DELETE, OPTIONS"
 
 type corsPolicy struct {
-	origins  map[string]struct{}
-	allowAny bool
+	origins        map[string]struct{}
+	allowAny       bool
+	trustedProxies []netip.Prefix
 }
 
 func cors() (gin.HandlerFunc, error) {
@@ -278,6 +280,11 @@ func cors() (gin.HandlerFunc, error) {
 	if err != nil {
 		return nil, err
 	}
+	trustedProxies, err := parseTrustedProxyPrefixes(os.Getenv("CANVAS_TRUSTED_PROXIES"))
+	if err != nil {
+		return nil, err
+	}
+	policy.trustedProxies = trustedProxies
 	return func(c *gin.Context) {
 		if isPublicCacheableResourceCORSRequest(c) {
 			// 匿名只读媒体签名接口不依赖 Cookie 鉴权；固定输出 ACAO:* 并省略 Vary: Origin，
@@ -285,13 +292,18 @@ func cors() (gin.HandlerFunc, error) {
 			c.Header("Access-Control-Allow-Origin", "*")
 		} else {
 			origin := strings.TrimSpace(c.GetHeader("Origin"))
-			if origin != "" && !allowedOriginWithPolicy(c, origin, policy) {
-				c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"code": http.StatusForbidden, "data": nil, "msg": "不允许的跨域来源"})
-				return
-			}
 			if origin != "" {
-				c.Header("Access-Control-Allow-Origin", origin)
-				c.Header("Access-Control-Allow-Credentials", "true")
+				allowed, allowCredentials := evaluateOriginWithPolicy(c, origin, policy)
+				if !allowed {
+					c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"code": http.StatusForbidden, "data": nil, "msg": "不允许的跨域来源"})
+					return
+				}
+				if allowCredentials {
+					c.Header("Access-Control-Allow-Origin", origin)
+					c.Header("Access-Control-Allow-Credentials", "true")
+				} else {
+					c.Header("Access-Control-Allow-Origin", "*")
+				}
 				c.Header("Vary", "Origin, Access-Control-Request-Method, Access-Control-Request-Headers")
 			}
 		}
@@ -324,7 +336,57 @@ func allowedOrigin(c *gin.Context, origin string) bool {
 	if err != nil {
 		return false
 	}
+	trustedProxies, err := parseTrustedProxyPrefixes(os.Getenv("CANVAS_TRUSTED_PROXIES"))
+	if err != nil {
+		return false
+	}
+	policy.trustedProxies = trustedProxies
 	return allowedOriginWithPolicy(c, origin, policy)
+}
+
+func parseTrustedProxyPrefixes(raw string) ([]netip.Prefix, error) {
+	items := []string{"127.0.0.1", "::1"}
+	if strings.TrimSpace(raw) != "" {
+		items = nil
+		for _, item := range strings.Split(raw, ",") {
+			items = append(items, strings.TrimSpace(item))
+		}
+	}
+	prefixes := make([]netip.Prefix, 0, len(items))
+	for _, item := range items {
+		if item == "" {
+			return nil, fmt.Errorf("invalid CANVAS_TRUSTED_PROXIES: empty entry")
+		}
+		if strings.Contains(item, "/") {
+			prefix, err := netip.ParsePrefix(item)
+			if err != nil {
+				return nil, fmt.Errorf("invalid CANVAS_TRUSTED_PROXIES: %w", err)
+			}
+			prefixes = append(prefixes, prefix.Masked())
+			continue
+		}
+		addr, err := netip.ParseAddr(item)
+		if err != nil {
+			return nil, fmt.Errorf("invalid CANVAS_TRUSTED_PROXIES: %w", err)
+		}
+		addr = addr.Unmap()
+		prefixes = append(prefixes, netip.PrefixFrom(addr, addr.BitLen()))
+	}
+	return prefixes, nil
+}
+
+func isTrustedProxyIP(remoteIP string, prefixes []netip.Prefix) bool {
+	rawAddr, err := netip.ParseAddr(strings.TrimSpace(remoteIP))
+	if err != nil {
+		return false
+	}
+	addr := rawAddr.Unmap()
+	for _, prefix := range prefixes {
+		if prefix.Contains(addr) || prefix.Contains(rawAddr) {
+			return true
+		}
+	}
+	return false
 }
 
 func parseCORSPolicy(raw string) (corsPolicy, error) {
@@ -363,30 +425,40 @@ func normalizeCORSOrigin(raw string) (string, error) {
 }
 
 func allowedOriginWithPolicy(c *gin.Context, origin string, policy corsPolicy) bool {
+	allowed, _ := evaluateOriginWithPolicy(c, origin, policy)
+	return allowed
+}
+
+func evaluateOriginWithPolicy(c *gin.Context, origin string, policy corsPolicy) (bool, bool) {
 	normalizedOrigin, err := normalizeCORSOrigin(origin)
 	if err != nil {
-		return false
+		return false, false
 	}
 	parsed, err := url.Parse(normalizedOrigin)
 	if err != nil {
-		return false
+		return false, false
 	}
 	requestHost := c.Request.Host
-	if forwardedHost := strings.TrimSpace(c.GetHeader("X-Forwarded-Host")); forwardedHost != "" {
-		requestHost = strings.TrimSpace(strings.Split(forwardedHost, ",")[0])
+	if isTrustedProxyIP(c.RemoteIP(), policy.trustedProxies) {
+		if forwardedHost := strings.TrimSpace(c.GetHeader("X-Forwarded-Host")); forwardedHost != "" {
+			requestHost = strings.TrimSpace(strings.Split(forwardedHost, ",")[0])
+		}
 	}
 	if strings.EqualFold(parsed.Host, strings.TrimSpace(requestHost)) {
-		return true
-	}
-	if policy.allowAny {
-		return true
+		return true, true
 	}
 	if _, ok := policy.origins[normalizedOrigin]; ok {
-		return true
+		return true, true
+	}
+	if policy.allowAny {
+		return true, false
 	}
 	if len(policy.origins) > 0 {
-		return false
+		return false, false
 	}
 	host := strings.ToLower(parsed.Hostname())
-	return (host == "localhost" || host == "127.0.0.1" || host == "::1") && (parsed.Scheme == "http" || parsed.Scheme == "https")
+	if (host == "localhost" || host == "127.0.0.1" || host == "::1") && (parsed.Scheme == "http" || parsed.Scheme == "https") {
+		return true, true
+	}
+	return false, false
 }

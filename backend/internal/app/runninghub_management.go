@@ -1,14 +1,25 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
+
+const (
+	runningHubManagementTimeout          = 30 * time.Second
+	maxRunningHubManagementResponseBytes = 8 << 20
+)
+
+var runningHubManagementClient = CustomRelayHTTPClient
 
 // RunningHubWorkflowFetchRequest 只用于独立工作流设置页，不进入 ModelChannel。
 type RunningHubWorkflowFetchRequest struct {
@@ -33,7 +44,7 @@ func (s *Service) FetchRunningHubWorkflowInfo(ctx context.Context, req RunningHu
 	}
 	root := runningHubRootURL(config.BaseURL)
 	var response map[string]any
-	if err := s.runningHubJSON(ctx, config, root+"/api/openapi/getJsonApiFormat", map[string]any{"apiKey": runningHubAPIKey(config), "workflowId": workflowID}, &response); err != nil {
+	if err := s.runningHubManagementJSON(ctx, config, root+"/api/openapi/getJsonApiFormat", map[string]any{"apiKey": runningHubAPIKey(config), "workflowId": workflowID}, &response); err != nil {
 		return nil, fmt.Errorf("拉取 RunningHub 工作流参数失败：%w", err)
 	}
 	data, _ := response["data"].(map[string]any)
@@ -62,7 +73,7 @@ func (s *Service) FetchRunningHubAppInfo(ctx context.Context, req RunningHubWork
 	}
 	root := runningHubRootURL(config.BaseURL)
 	var response map[string]any
-	if err := s.runningHubJSON(ctx, config, root+"/api/webapp/apiCallDemo", map[string]any{
+	if err := s.runningHubManagementJSON(ctx, config, root+"/api/webapp/apiCallDemo", map[string]any{
 		"apiKey":   runningHubAPIKey(config),
 		"webappId": webappID,
 	}, &response); err != nil {
@@ -131,13 +142,66 @@ func runningHubManagementConfig(req RunningHubWorkflowFetchRequest) (providerCon
 	if config.BaseURL == "" {
 		config.BaseURL = "https://www.runninghub.cn"
 	}
-	if _, err := ValidateOutboundURL(runningHubRootURL(config.BaseURL)); err != nil {
+	if _, err := ValidateCustomRelayURL(runningHubRootURL(config.BaseURL)); err != nil {
 		return config, err
 	}
 	if runningHubAPIKey(config) == "" {
 		return config, BadAuthRequest("请先填写 RunningHub 积分 API Key")
 	}
 	return config, nil
+}
+
+func (s *Service) runningHubManagementJSON(ctx context.Context, config providerConfig, endpoint string, body any, target *map[string]any) error {
+	if _, err := ValidateCustomRelayURL(endpoint); err != nil {
+		return err
+	}
+	encoded, err := json.Marshal(body)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(encoded))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	ApplyOutboundHeaders(req, config.Headers)
+	ApplyDefaultOutboundHeaders(req)
+
+	timeout := runningHubManagementTimeout
+	if deadline, ok := ctx.Deadline(); ok {
+		if remaining := time.Until(deadline); remaining > 0 && remaining < timeout {
+			timeout = remaining
+		}
+	}
+	resp, err := runningHubManagementClient(timeout).Do(req)
+	if err != nil {
+		return providerConnectionError(err)
+	}
+	defer resp.Body.Close()
+
+	if resp.ContentLength > maxRunningHubManagementResponseBytes {
+		return fmt.Errorf("上游响应超过 %s 限制", formatStorageLimit(maxRunningHubManagementResponseBytes))
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxRunningHubManagementResponseBytes+1))
+	if err != nil {
+		return providerConnectionError(err)
+	}
+	if int64(len(data)) > maxRunningHubManagementResponseBytes {
+		return fmt.Errorf("上游响应超过 %s 限制", formatStorageLimit(maxRunningHubManagementResponseBytes))
+	}
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+		return providerHTTPError{
+			StatusCode: resp.StatusCode,
+			Status:     resp.Status,
+			Body:       string(data),
+			RetryAfter: parseRetryAfter(resp.Header.Get("Retry-After"), time.Now()),
+		}
+	}
+	if err := json.Unmarshal(data, target); err != nil {
+		return err
+	}
+	return nil
 }
 
 func collectManagementWorkflowFields(workflow map[string]any, capability string) []map[string]any {

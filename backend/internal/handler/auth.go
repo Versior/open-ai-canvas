@@ -445,12 +445,13 @@ func proxySystemRequestPath(c *gin.Context, svc *service.Service, user *model.Us
 		failService(c, err)
 		return
 	}
+	channelSecrets := systemProxyChannelSecrets(channel)
 	// 同步代理与后台任务必须共享渠道槽位，否则两条入口会共同超过供应商并发上限。
 	releaseChannel, concurrencyLimit, err := svc.AcquireChannelSlot(c.Request.Context(), channel.ID, "", 36*time.Minute)
 	if err != nil {
 		log := apiCallLog(user, channel, billingOrderID, capability, protocol, c.Request.Method, path, target, body, c.GetHeader("Content-Type"), model.ApiCallStatusFailed, 0, time.Since(startedAt), err.Error(), concurrencyLimit)
 		log.ErrorCode, log.Error = service.ChannelSlotFailureDetails(err)
-		logSystemProxyCall(svc, log, nil)
+		logSystemProxyCall(svc, log, nil, channelSecrets...)
 		failInternal(c, http.StatusServiceUnavailable, err)
 		return
 	}
@@ -503,7 +504,7 @@ func proxySystemRequestPath(c *gin.Context, svc *service.Service, user *model.Us
 	logAttempt := func(response []byte) error {
 		entry := apiCallLog(user, channel, billingOrderID, capability, protocol, c.Request.Method, path, target, body, c.GetHeader("Content-Type"), status, statusCode, time.Since(startedAt), errorText, concurrencyLimit)
 		entry.APICallProtocol = contract.LogProtocol()
-		return logSystemProxyCall(svc, entry, response)
+		return logSystemProxyCall(svc, entry, response, channelSecrets...)
 	}
 	responseLimit := policy.Request.SystemRelayResponseMB << 20
 	client := svc.OutboundHTTPClientForChannel(35*time.Minute, validatedTarget, channel.ProxyURL)
@@ -535,7 +536,7 @@ func proxySystemRequestPath(c *gin.Context, svc *service.Service, user *model.Us
 	var responseBody []byte
 	var readErr error
 	if streamed {
-		responseBody, readErr = streamSystemProxyResponse(c, resp, responseLimit)
+		responseBody, readErr = streamSystemProxyResponse(c, resp, responseLimit, channelSecrets...)
 	} else {
 		responseBody, readErr = io.ReadAll(io.LimitReader(resp.Body, responseLimit+1))
 	}
@@ -558,6 +559,9 @@ func proxySystemRequestPath(c *gin.Context, svc *service.Service, user *model.Us
 		markSystemProxyBillingUncertain(svc, billingOrderID, "上游已响应但响应体超过限制，费用状态待核对")
 		fail(c, http.StatusBadGateway, fmt.Errorf("系统渠道响应超过 %dMB 限制", policy.Request.SystemRelayResponseMB))
 		return
+	}
+	if !streamed && shouldRedactSystemProxyResponse(resp, responseBody) {
+		responseBody = redactSystemProxySecrets(responseBody, channelSecrets)
 	}
 	logErr := logAttempt(responseBody)
 	if status == model.ApiCallStatusSucceeded {
@@ -649,9 +653,21 @@ func apiCallLog(user *model.User, channel *model.ModelChannel, billingOrderID st
 	}
 }
 
-func logSystemProxyCall(svc *service.Service, log model.ApiCallLog, responseBody []byte) error {
-	log.ResponseBody = service.SanitizeAPICallPayload(responseBody, "")
-	svc.EnrichAPICallLog(&log, responseBody)
+func logSystemProxyCall(svc *service.Service, log model.ApiCallLog, responseBody []byte, secrets ...string) error {
+	cleanSecrets := normalizeSystemProxySecrets(secrets)
+	logResponseBody := responseBody
+	if len(cleanSecrets) > 0 && shouldRedactSystemProxyPayload(responseBody) {
+		logResponseBody = redactSystemProxySecrets(responseBody, cleanSecrets)
+	}
+	log.RequestBody = redactSystemProxySecretString(log.RequestBody, cleanSecrets)
+	log.UpstreamURL = redactSystemProxySecretString(log.UpstreamURL, cleanSecrets)
+	log.Error = redactSystemProxySecretString(log.Error, cleanSecrets)
+	log.ErrorCode = redactSystemProxySecretString(log.ErrorCode, cleanSecrets)
+	log.ResponseBody = redactSystemProxySecretString(service.SanitizeAPICallPayload(logResponseBody, ""), cleanSecrets)
+	svc.EnrichAPICallLog(&log, logResponseBody)
+	log.Error = redactSystemProxySecretString(log.Error, cleanSecrets)
+	log.ErrorCode = redactSystemProxySecretString(log.ErrorCode, cleanSecrets)
+	log.ProviderRequestID = redactSystemProxySecretString(log.ProviderRequestID, cleanSecrets)
 	if err := svc.LogAPICall(log); err != nil {
 		return err
 	}
