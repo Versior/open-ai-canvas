@@ -5,6 +5,7 @@ import { useMemo, useRef, useState } from "react";
 import { buildJimengCanvasNodes, collectJimengMediaResourceIds, parseJimengProjectId, type StoredJimengMedia } from "@/lib/canvas/jimeng-import";
 import { importJimengCanvas, storedJimengMedia, storeJimengImportMedia, type JimengImportResult } from "@/services/api/jimeng";
 import { transferJimengImportMedia } from "@/services/jimeng-import-media";
+import { useAppearanceStore } from "@/stores/use-appearance-store";
 import type { CanvasConnection, CanvasNodeData, ViewportTransform } from "@/types/canvas";
 import type { CanvasImportSaveStatus } from "../canvas-import-save";
 
@@ -40,6 +41,7 @@ function describeUnstored(count: number, failures: Map<string, string>) {
 
 export function JimengImportDialog({ open, projectId, viewport, viewportSize, onClose, beforeImport, onApply }: Props) {
     const { message } = App.useApp();
+    const brandName = useAppearanceStore((state) => state.appearance.brandName);
     const [value, setValue] = useState("");
     const [loading, setLoading] = useState(false);
     const [result, setResult] = useState<JimengImportResult | null>(null);
@@ -106,7 +108,7 @@ export function JimengImportDialog({ open, projectId, viewport, viewportSize, on
         }
     };
 
-    // 即梦的媒体地址是短期签名链接（视频约一小时失效），写入画布前先逐批转存为影策资源。
+    // 即梦的媒体地址是短期签名链接（视频约一小时失效），写入画布前先逐批转存为本站资源。
     const storeMedia = async (canvas: JimengImportResult) => {
         const outcome = await transferJimengImportMedia({
             resourceIds: collectJimengMediaResourceIds(canvas),
@@ -198,7 +200,7 @@ export function JimengImportDialog({ open, projectId, viewport, viewportSize, on
                     <div className="space-y-2">
                         <Progress percent={progress.total ? Math.round((progress.done / progress.total) * 100) : 100} size="small" status="active" />
                         <div className="text-sm text-foreground/60">
-                            正在把素材转存到影策存储 {progress.done}/{progress.total}
+                            正在把素材转存到{brandName}存储 {progress.done}/{progress.total}
                             {progress.waitSeconds ? ` · 已达站点每分钟转存上限，${progress.waitSeconds} 秒后继续` : ""}
                         </div>
                     </div>
@@ -217,7 +219,7 @@ export function JimengImportDialog({ open, projectId, viewport, viewportSize, on
                             </div>
                             <div className="mt-3 text-xs leading-5 text-foreground/50">
                                 节点会保留相对位置和分组，并整体放到当前可视区域中心。即梦的素材地址是临时签名链接
-                                {expiry ? `（最早于 ${expiry} 失效）` : ""}，确认导入后会先转存到影策存储。
+                                {expiry ? `（最早于 ${expiry} 失效）` : ""}，确认导入后会先转存到{brandName}存储。
                             </div>
                         </div>
                         {hasWarnings ? (

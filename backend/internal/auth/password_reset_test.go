@@ -38,7 +38,7 @@ func TestPasswordResetChangesPasswordConsumesCodeAndRevokesSessions(t *testing.T
 
 	var deliveredCode string
 	svc.SetMailSender(func(_ EmailSettingValue, recipient string, subject string, body string) error {
-		if recipient != user.Email || !strings.HasSuffix(subject, " 是你的影策密码重置验证码") || !strings.HasPrefix(subject, codeFromEmailBody(body)+" ") {
+		if recipient != user.Email || !strings.HasSuffix(subject, " 是你的"+DefaultBrandName+"密码重置验证码") || !strings.HasPrefix(subject, codeFromEmailBody(body)+" ") {
 			t.Fatalf("unexpected reset email: recipient=%q subject=%q", recipient, subject)
 		}
 		deliveredCode = codeFromEmailBody(body)
@@ -192,22 +192,25 @@ func TestPasswordResetDeliveryFailureRemovesUnusableCode(t *testing.T) {
 
 func TestSenderNameBrandsRegistrationAndPasswordResetEmails(t *testing.T) {
 	for _, tc := range []struct {
-		name     string
-		fromName string
-		wantName string
+		name          string
+		fromName      string
+		wantName      string
+		wantInherited bool
 	}{
-		{name: "default inherits appearance", fromName: DefaultBrandName, wantName: "HIMA Studio"},
-		{name: "empty inherits appearance", fromName: "", wantName: "HIMA Studio"},
-		{name: "custom sender overrides appearance", fromName: "Custom Canvas", wantName: "Custom Canvas"},
-		{name: "custom sender is trimmed", fromName: "  自定义工作台  ", wantName: "自定义工作台"},
+		{name: "default inherits appearance", fromName: DefaultBrandName, wantName: "HIMA Studio", wantInherited: true},
+		{name: "empty inherits appearance", fromName: "", wantName: "HIMA Studio", wantInherited: true},
+		{name: "legacy yingce inherits appearance", fromName: "影策", wantName: "HIMA Studio", wantInherited: true},
+		{name: "legacy kinovo inherits appearance", fromName: "KINOVO", wantName: "HIMA Studio", wantInherited: true},
+		{name: "custom sender overrides appearance", fromName: "Custom Canvas", wantName: "Custom Canvas", wantInherited: false},
+		{name: "custom sender is trimmed", fromName: "  自定义工作台  ", wantName: "自定义工作台", wantInherited: false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			assertRegistrationAndPasswordResetEmailBrand(t, tc.fromName, tc.wantName)
+			assertRegistrationAndPasswordResetEmailBrand(t, tc.fromName, tc.wantName, tc.wantInherited)
 		})
 	}
 }
 
-func assertRegistrationAndPasswordResetEmailBrand(t *testing.T, fromName, wantName string) {
+func assertRegistrationAndPasswordResetEmailBrand(t *testing.T, fromName, wantName string, wantInherited bool) {
 	t.Helper()
 	svc, db := newPasswordResetTestService(t)
 	_, emailSetting, err := svc.readEmailSetting()
@@ -226,6 +229,13 @@ func assertRegistrationAndPasswordResetEmailBrand(t *testing.T, fromName, wantNa
 		t.Fatal(err)
 	}
 	svc.host = brandHost{name: "HIMA Studio"}
+	publicSetting, err := svc.AdminEmailSetting(&model.User{ID: "brand-admin", Role: model.UserRoleAdmin, Status: model.UserStatusActive})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if publicSetting.FromName != wantName || publicSetting.FromNameInherited != wantInherited {
+		t.Fatalf("AdminEmailSetting() fromName=%q inherited=%v, want %q / %v", publicSetting.FromName, publicSetting.FromNameInherited, wantName, wantInherited)
+	}
 	passwordHash, err := HashPassword("strong-password")
 	if err != nil {
 		t.Fatal(err)

@@ -44,14 +44,29 @@ func RegisterAppearanceRoutes(r *gin.RouterGroup, svc *service.Service) {
 		ok(c, gin.H{"appearance": setting})
 	})
 
-	r.GET("/public/appearance/assets/:slot", func(c *gin.Context) {
+	serveAppearanceAsset := func(c *gin.Context) {
+		appearance, err := svc.Appearance()
+		if err != nil {
+			failService(c, err)
+			return
+		}
 		delivery, err := svc.PrepareAppearanceAssetDelivery(c.Param("slot"), resourceAccessOptions(c), c.GetHeader("Range"))
 		if err != nil {
 			failService(c, err)
 			return
 		}
-		serveResourceDelivery(c, delivery, "public, no-cache", "")
-	})
+		resource := delivery.Resource
+		if resource == nil && delivery.Stream != nil {
+			resource = delivery.Stream.Resource
+		}
+		serveResourceDeliveryWithOptions(c, delivery, resourceDeliveryOptions{
+			cacheControl: "public, no-cache",
+			etag:         appearanceAssetETag(resource, appearance.Revision),
+			modTime:      appearance.UpdatedAt,
+		})
+	}
+	r.GET("/public/appearance/assets/:slot", serveAppearanceAsset)
+	r.HEAD("/public/appearance/assets/:slot", serveAppearanceAsset)
 
 	r.GET("/admin/settings/appearance", func(c *gin.Context) {
 		actor, err := currentUser(c, svc)

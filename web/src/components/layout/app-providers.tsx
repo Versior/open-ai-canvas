@@ -26,7 +26,7 @@ import { appQueryClient } from "@/lib/query-client";
 import { isIsolatedPrevisRepro } from "@/lib/dev-repro";
 import { preloadableLazy } from "@/lib/preloadable-lazy";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
-import { applyAppearanceMetadata, useAppearanceStore } from "@/stores/use-appearance-store";
+import { applyAppearanceMetadata, hasStaleCacheAgainstSSR, useAppearanceStore } from "@/stores/use-appearance-store";
 import { useUserStore } from "@/stores/use-user-store";
 import { refreshPublicAppearance } from "@/services/appearance-bootstrap";
 import { i18n } from "@/i18n";
@@ -68,6 +68,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
     const theme = useActiveTheme();
     const dark = theme === "dark";
     const appearance = useAppearanceStore((state) => state.appearance);
+    const resolved = useAppearanceStore((state) => state.resolved);
     const skin = useEffectiveSkin();
     const locale = useLocaleStore((state) => state.locale);
 
@@ -92,10 +93,12 @@ export function AppProviders({ children }: { children: ReactNode }) {
     useLayoutEffect(() => {
         document.documentElement.classList.toggle("dark", dark);
         document.documentElement.style.colorScheme = theme;
+        if (!resolved && hasStaleCacheAgainstSSR(document)) return;
         applyThemePackCanvas(skin.id);
         applySkinTheme(skin, theme);
+        document.documentElement.style.removeProperty("background-color");
         applyAppearanceMetadata({ ...appearance, activeSkin: skin });
-    }, [appearance, dark, theme, skin]);
+    }, [appearance, dark, resolved, theme, skin]);
 
     // DEV 复现台必须是同源本地确定性场景：AuthSessionHydrator 会打 /api/auth/session，
     // ClientRootInit 会打 /api/model-catalog，没有后端时产生真实 502，与导演台无关却会污染判据。

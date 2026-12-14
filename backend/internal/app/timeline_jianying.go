@@ -43,7 +43,8 @@ func (s *Service) PrepareTimelineJianyingDraft(userID string, req TimelineJianyi
 		width, height = project.Width, project.Height
 	}
 	now := time.Now()
-	name := jianying.SafeName(fmt.Sprintf("%s-%s", jianying.SafeName(req.Name, "STAGE复刻", 60), now.In(dramaExportLocation).Format("0102-1504")), "STAGE复刻草稿", 80)
+	brand := s.exportBrandName()
+	name := jianying.SafeName(fmt.Sprintf("%s-%s", jianying.SafeName(req.Name, brand+"复刻", 60), now.In(dramaExportLocation).Format("0102-1504")), brand+"复刻草稿", 80)
 	draft := jianying.Draft{Name: name, Root: root, Width: width, Height: height, FPS: 30, Now: now, Placed: true}
 	archive := newDramaArchive(name + ".zip")
 	files := map[string]string{}
@@ -128,13 +129,17 @@ func (s *Service) PrepareTimelineJianyingDraft(userID string, req TimelineJianyi
 	if len(draft.Captions) > 0 {
 		archive.addData(name+"/字幕.srt", []byte(jianying.SRT(draft.Captions)))
 	}
-	archive.addData(name+"/导入说明.txt", []byte(timelineJianyingReadme(draft)))
+	archive.addData(name+"/导入说明.txt", []byte(timelineJianyingReadme(brand, draft)))
 	return archive, nil
 }
 
-func timelineJianyingReadme(draft jianying.Draft) string {
+func timelineJianyingReadme(brand string, draft jianying.Draft) string {
+	brand = strings.TrimSpace(brand)
+	if brand == "" {
+		brand = defaultAppearanceBrandName
+	}
 	var builder strings.Builder
-	builder.WriteString("STAGE 视频创作 · 剪映草稿\n\n")
+	builder.WriteString(brand + " 视频创作 · 剪映草稿\n\n")
 	builder.WriteString(jianyingImportSteps(draft))
 	builder.WriteString("\n主轨是成片的画面（保留原片的镜头已静音），音频轨分别是配音、原声和背景音乐，字幕轨是可编辑的文字。\n")
 	return builder.String()

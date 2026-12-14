@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"yingce/backend/internal/assets"
+	"yingce/backend/internal/model"
 	"yingce/backend/internal/service"
 
 	"github.com/gin-gonic/gin"
@@ -51,10 +52,35 @@ func resourceAccessOptions(c *gin.Context) service.ResourceAccessOptions {
 	}
 }
 
+type resourceDeliveryOptions struct {
+	cacheControl string
+	disposition  string
+	etag         string
+	modTime      time.Time
+}
+
+func appearanceAssetETag(resource *model.Resource, revision string) string {
+	if resource == nil || strings.TrimSpace(resource.ID) == "" {
+		return ""
+	}
+	rev := strings.TrimSpace(revision)
+	if rev == "" {
+		rev = "builtin"
+	}
+	return strconv.Quote(resource.ID + ":" + rev)
+}
+
 // serveResourceDelivery is the only HTTP byte/redirect executor. Authorization and
 // delivery selection happen in app; this function only applies the already-resolved
 // contract to an HTTP response.
 func serveResourceDelivery(c *gin.Context, delivery *service.ResourceDelivery, cacheControl string, disposition string) {
+	serveResourceDeliveryWithOptions(c, delivery, resourceDeliveryOptions{
+		cacheControl: cacheControl,
+		disposition:  disposition,
+	})
+}
+
+func serveResourceDeliveryWithOptions(c *gin.Context, delivery *service.ResourceDelivery, opts resourceDeliveryOptions) {
 	if delivery == nil || delivery.Access == nil {
 		fail(c, http.StatusServiceUnavailable, fmt.Errorf("资源分发结果无效"))
 		return
@@ -88,18 +114,27 @@ func serveResourceDelivery(c *gin.Context, delivery *service.ResourceDelivery, c
 		return
 	}
 	defer stream.Body.Close()
-	if cacheControl != "" {
-		c.Header("Cache-Control", cacheControl)
+	if opts.cacheControl != "" {
+		c.Header("Cache-Control", opts.cacheControl)
 	}
-	if disposition != "" {
-		c.Header("Content-Disposition", disposition)
+	if opts.disposition != "" {
+		c.Header("Content-Disposition", opts.disposition)
 	}
 	resource := stream.Resource
 	if !assets.InlineMediaType(resource.MimeType) {
-		if dispositionType, _, _ := mime.ParseMediaType(disposition); dispositionType != "attachment" {
+		if dispositionType, _, _ := mime.ParseMediaType(opts.disposition); dispositionType != "attachment" {
 			c.Header("Content-Disposition", "attachment")
 		}
 		c.Header("Content-Security-Policy", "sandbox; default-src 'none'")
+	}
+	if opts.etag != "" {
+		c.Header("ETag", opts.etag)
+		if (c.Request.Method == http.MethodGet || c.Request.Method == http.MethodHead) &&
+			(stream.StatusCode == 0 || (stream.StatusCode >= 200 && stream.StatusCode < 300)) &&
+			ifNoneMatch(c.GetHeader("If-None-Match"), opts.etag) {
+			c.Status(http.StatusNotModified)
+			return
+		}
 	}
 	mimeType := resource.MimeType
 	if mimeType == "" {
@@ -112,8 +147,12 @@ func serveResourceDelivery(c *gin.Context, delivery *service.ResourceDelivery, c
 		c.Header("Accept-Ranges", stream.AcceptRanges)
 	}
 	if seeker, ok := stream.Body.(io.ReadSeeker); ok {
+		modTime := resource.UpdatedAt
+		if !opts.modTime.IsZero() && opts.modTime.After(modTime) {
+			modTime = opts.modTime
+		}
 		c.Header("Content-Type", mimeType)
-		http.ServeContent(c.Writer, c.Request, resource.ID, resource.UpdatedAt, seeker)
+		http.ServeContent(c.Writer, c.Request, resource.ID, modTime, seeker)
 		return
 	}
 	if c.Request.Method == http.MethodHead {

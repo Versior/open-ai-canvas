@@ -32,8 +32,7 @@
     <path d="M22 44v712 M578 44v712" stroke="#fff" stroke-opacity=".55" stroke-width="3"/>
     <path d="M30 44v712 M570 44v712" stroke="#706d9c" stroke-opacity=".12" stroke-width="2"/>
     <path d="M34 55h532 M34 745h532" stroke="#8179aa" stroke-opacity=".3" stroke-width="2"/>
-    <text x="300" y="172" text-anchor="middle" fill="#30204f" font-family="Arial, sans-serif" font-size="76" font-weight="800" letter-spacing="8">STAGE</text>
-    <g transform="translate(300 398) scale(1.15)" fill="url(#ink)">
+    <g transform="translate(300 346) scale(1.15)" fill="url(#ink)">
       <path d="M0-142 26-54 0-28-26-54z"/>
       <path d="M0-142 26-54 0-28-26-54z" transform="rotate(45)"/>
       <path d="M0-142 26-54 0-28-26-54z" transform="rotate(90)"/>

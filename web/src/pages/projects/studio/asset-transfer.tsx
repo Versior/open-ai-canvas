@@ -10,6 +10,7 @@ import { previewDramaJianyingDraft, type JianyingDraftPreview } from "@/services
 import { formatBytes } from "@/lib/image-utils";
 import { applyDramaAssetImport, openDramaAssetPackage, planDramaAssetImport, type DramaAssetImportOptions, type DramaAssetImportPlan, type DramaAssetImportResult, type DramaAssetPackage } from "@/services/drama-asset-import";
 import { defaultJianyingDraftRoot, exportDramaAssetPackage, exportDramaJianyingDraft, jianyingDraftRootProblem, savedJianyingDraftRoot, saveJianyingDraftRoot } from "@/services/drama-export";
+import { useAppearanceStore } from "@/stores/use-appearance-store";
 
 /** 一键打包资产：全剧设定总会打包；剧集只能选已拆出分镜的。导出不消耗积分。 */
 export function AssetPackageModal({ open, projectId, episodes, onClose }: { open: boolean; projectId: string; episodes: DramaEpisodeRow[]; onClose: () => void }) {
@@ -101,6 +102,7 @@ const IMPORT_DEFAULTS: DramaAssetImportOptions = { castImages: true, castText: f
 /** 导入资产包：按设定类型与名称、集号与段号匹配当前作品，先预览再写入。 */
 export function AssetImportModal({ open, projectId, onClose }: { open: boolean; projectId: string; onClose: () => void }) {
     const { message } = App.useApp();
+    const brandName = useAppearanceStore((state) => state.appearance.brandName);
     const queryClient = useQueryClient();
     const inputRef = useRef<HTMLInputElement>(null);
     const [pkg, setPkg] = useState<DramaAssetPackage>();
@@ -182,7 +184,7 @@ export function AssetImportModal({ open, projectId, onClose }: { open: boolean; 
                 <header className="drama-composer-head">
                     <div className="min-w-0">
                         <strong>导入资产包</strong>
-                        <span>把 STAGE 导出的资产包套用到当前作品：按类型与名称匹配设定，按集号与段号匹配提示词。</span>
+                        <span>把 {brandName} 导出的资产包套用到当前作品：按类型与名称匹配设定，按集号与段号匹配提示词。</span>
                     </div>
                     <Button type="text" icon={<X className="size-4" />} aria-label="关闭" disabled={importing} onClick={close} />
                 </header>

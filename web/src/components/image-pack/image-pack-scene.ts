@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { useAppearanceStore } from "@/stores/use-appearance-store";
 import { cardGeometry, packet, packetFrontGeometry } from "./motion-geometry";
 import { cardPose, duration, layoutCards, packetPose, smooth } from "./motion-plan";
 
@@ -319,6 +320,7 @@ export function createImagePackScene(canvas: HTMLCanvasElement, images: readonly
         packetMap.needsUpdate = true;
         sealCanvas.getContext("2d")!.drawImage(packetCanvas, 0, 0, 600, 55, 0, 0, 600, 55);
         sealMap.needsUpdate = true;
+        const brandName = useAppearanceStore.getState().appearance.brandName;
         sourceImages.forEach((image, index) => {
             const surface = document.createElement("canvas");
             surface.width = 600;
@@ -332,7 +334,7 @@ export function createImagePackScene(canvas: HTMLCanvasElement, images: readonly
             ctx.drawImage(image, (600 - w) / 2, 40 + (758 - h) / 2, w, h);
             ctx.fillStyle = "#747b67";
             ctx.font = "14px sans-serif";
-            ctx.fillText("STAGE / YOUR CREATION", 24, 842);
+            ctx.fillText(`${brandName} / YOUR CREATION`, 24, 842, 552);
             ctx.fillStyle = "#2c3824";
             ctx.font = "bold 23px sans-serif";
             ctx.fillText(images[index].label, 24, 878, 485);

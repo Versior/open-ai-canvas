@@ -1,5 +1,5 @@
 import { getPublicAppearance, type PublicAppearance } from "@/services/api/appearance";
-import { commitPublicAppearance, DEFAULT_PUBLIC_APPEARANCE, useAppearanceStore } from "@/stores/use-appearance-store";
+import { commitPublicAppearance, useAppearanceStore } from "@/stores/use-appearance-store";
 
 const APPEARANCE_BOOTSTRAP_TIMEOUT_MS = 4_000;
 let refreshing: Promise<PublicAppearance | undefined> | undefined;
@@ -32,12 +32,22 @@ export async function resolvePublicAppearance(fetchAppearance: (signal: AbortSig
     try {
         return await fetchAppearance(controller.signal);
     } catch {
-        return DEFAULT_PUBLIC_APPEARANCE;
+        return useAppearanceStore.getState().appearance;
     } finally {
         clearTimeout(timer);
     }
 }
 
-export async function bootstrapAppearance(fetchAppearance?: (signal: AbortSignal) => Promise<PublicAppearance>) {
-    return commitPublicAppearance(await resolvePublicAppearance(fetchAppearance));
+export async function bootstrapAppearance(fetchAppearance: (signal: AbortSignal) => Promise<PublicAppearance> = getPublicAppearance) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), APPEARANCE_BOOTSTRAP_TIMEOUT_MS);
+    try {
+        return commitPublicAppearance(await fetchAppearance(controller.signal));
+    } catch {
+        // 弱网失败或超时时保留已有品牌缓存，只标记解析完成，绝不覆写为内置默认外观。
+        useAppearanceStore.setState({ resolved: true });
+        return useAppearanceStore.getState().appearance;
+    } finally {
+        clearTimeout(timer);
+    }
 }

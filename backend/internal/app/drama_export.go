@@ -211,8 +211,9 @@ func (s *Service) PrepareDramaJianyingDraft(userID, projectID, episodeID string,
 		return nil, BadAuthRequest("存在过期视频，请确认导出当前旧版本")
 	}
 	now := time.Now()
+	brand := s.exportBrandName()
 	// 后缀始终保留，长作品名和连续导出不会覆盖同一个草稿文件夹。
-	name := fmt.Sprintf("%s-第%02d集-%s-%s", jianying.SafeName(plan.Project.Name, "STAGE短剧", 40), plan.Episode.Number, now.In(dramaExportLocation).Format("20060102-150405"), newID()[:8])
+	name := fmt.Sprintf("%s-第%02d集-%s-%s", jianying.SafeName(plan.Project.Name, brand+"短剧", 40), plan.Episode.Number, now.In(dramaExportLocation).Format("20060102-150405"), newID()[:8])
 	draft := jianying.Draft{Name: name, Root: preview.DraftRoot, Width: plan.Width, Height: plan.Height, FPS: 30, Now: now, Captions: plan.Captions}
 	archive := newDramaArchive(name + ".zip")
 	for _, media := range plan.Media {
@@ -242,7 +243,7 @@ func (s *Service) PrepareDramaJianyingDraft(userID, projectID, episodeID string,
 			notes = append(notes, fmt.Sprintf("第 %d 段：%s", segment.Index+1, segment.Reason))
 		}
 	}
-	readme := dramaJianyingReadme(draft, notes)
+	readme := dramaJianyingReadme(brand, draft, notes)
 	if len(preview.Warnings) > 0 {
 		readme += "\n本次导出提示：\n- " + strings.Join(preview.Warnings, "\n- ") + "\n"
 	}
@@ -300,9 +301,22 @@ func (s *Service) dramaDraftCover(userID string, resourceID string) []byte {
 	return buffer.Bytes()
 }
 
-func dramaJianyingReadme(draft jianying.Draft, skipped []string) string {
+func (s *Service) exportBrandName() string {
+	if s != nil && s.repo != nil {
+		if brand := strings.TrimSpace(s.appearanceBrandName()); brand != "" {
+			return brand
+		}
+	}
+	return defaultAppearanceBrandName
+}
+
+func dramaJianyingReadme(brand string, draft jianying.Draft, skipped []string) string {
+	brand = strings.TrimSpace(brand)
+	if brand == "" {
+		brand = defaultAppearanceBrandName
+	}
 	var builder strings.Builder
-	builder.WriteString("STAGE 短剧 · 剪映草稿\n\n")
+	builder.WriteString(brand + " 短剧 · 剪映草稿\n\n")
 	builder.WriteString(jianyingImportSteps(draft))
 	if len(draft.Captions) > 0 {
 		builder.WriteString("台词字幕按分镜时长估算，与配音可能有偏差；需要精确对齐时可删除字幕轨，用剪映「识别字幕」重新生成。台词字幕.srt 可单独导入。\n")
@@ -422,7 +436,8 @@ func (s *Service) PrepareDramaAssetPackage(userID, projectID string, req DramaAs
 	}
 	settings := parseDramaSettings(productionRow.SettingsJSON)
 	now := time.Now()
-	root := jianying.SafeName(project.Name, "STAGE短剧", 60) + "-资产包"
+	brand := s.exportBrandName()
+	root := jianying.SafeName(project.Name, brand+"短剧", 60) + "-资产包"
 	archive := newDramaArchive(root + "-" + now.In(dramaExportLocation).Format("0102-1504") + ".zip")
 	manifest := dramaAssetManifest{
 		Format: DramaAssetPackageFormat, Version: dramaAssetPackageVersion, ExportedAt: now.In(dramaExportLocation).Format(time.RFC3339),

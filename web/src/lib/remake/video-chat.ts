@@ -1,5 +1,6 @@
 import { extractStudioJson } from "@/lib/ecommerce-studio/dossier-tasks";
 import { FASHION_VIDEO_TOOLS } from "@/lib/fashion/video-workflow";
+import { useAppearanceStore } from "@/stores/use-appearance-store";
 import { CREATIVE_SCENES, CREATIVE_TONES, type CreativeBrief } from "./creative";
 
 export const VIDEO_CHAT_INTENTS = [
@@ -15,8 +16,9 @@ export type VideoChatSettings = { intent: VideoChatIntent; brief: CreativeBrief;
 export type VideoChatContext = VideoChatSettings & { subject: { name: string; facts: string; images: number }; reference: string };
 
 export function buildVideoChatPrompt(context: VideoChatContext, turns: VideoChatTurn[]) {
+    const brandName = useAppearanceStore.getState().appearance.brandName;
     return [
-        "你是影策的视频导演。用简短自然的中文对话帮助用户明确拍法，一次只问当前最关键的一件事。不要输出菜单、长清单或营销话术。",
+        `你是${brandName}的视频导演。用简短自然的中文对话帮助用户明确拍法，一次只问当前最关键的一件事。不要输出菜单、长清单或营销话术。`,
         "只讨论和整理创作要求，不执行上传、解析、生成、收费或保存。不得声称任务已经完成。附件只能依据上下文里的已识别资料描述，不猜未提供的内容。",
         "用户要解析链接时提示直接发送视频链接。素材或模型缺失时如实说明。生成与剪辑由用户点击明确按钮执行。不要要求用户提供接口密钥。",
         "保留原有要求，仅修改用户本轮明确提出的内容。note 汇总具体拍摄要求，不能遗漏先前约束。无明确用途时保留当前 scene，不默认添加人物或口播。",

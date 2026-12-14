@@ -1,3 +1,4 @@
+import { useAppearanceStore } from "@/stores/use-appearance-store";
 import { packagingPath } from "./delivery";
 import { planPackagingPrint, type PrintOptions } from "./production";
 import type { PackagingLayout } from "./types";
@@ -7,7 +8,7 @@ export async function packagingProofPdf(name: string, layout: PackagingLayout, o
     const { PDFDocument, rgb, pushGraphicsState, popGraphicsState, rectangle, clip, endPath } = await import("pdf-lib");
     const pdf = await PDFDocument.create();
     pdf.setTitle(`${name} · 1:1 包装白样`);
-    pdf.setCreator("影策包装刀板");
+    pdf.setCreator(`${useAppearanceStore.getState().appearance.brandName}包装刀板`);
     pdf.setSubject("Vector white sample. Print at 100% actual size. Verify the 50 mm ruler.");
     const mm = 72 / 25.4;
     const gray = rgb(0.45, 0.45, 0.45);

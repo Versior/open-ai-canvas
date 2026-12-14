@@ -930,7 +930,7 @@ func (c *pluginRuntime) installLocked(data []byte, fileName string, checks ...fu
 		if errors.Is(err, zip.ErrFormat) || errors.Is(err, zip.ErrChecksum) || errors.Is(err, zip.ErrAlgorithm) {
 			return pluginInstallResult{}, WrapAppError(CodeInvalidArgument, "无法读取插件 ZIP 包，请重新选择完整的 .yingce-plugin 文件。", err)
 		}
-		return pluginInstallResult{}, WrapAppError(CodeInvalidArgument, "插件包校验失败，请检查根目录的 manifest.json 和所需文件。若使用 videoReferences，请确认当前影策后端支持该参考图布局。", err)
+		return pluginInstallResult{}, WrapAppError(CodeInvalidArgument, "插件包校验失败，请检查根目录的 manifest.json 和所需文件。若使用 videoReferences，请确认当前后端版本支持该参考图布局。", err)
 	}
 	manifest := pkg.Manifest
 	backend := strings.TrimSpace(manifest.Runtime.Backend)
@@ -976,7 +976,7 @@ func (c *pluginRuntime) installLocked(data []byte, fileName string, checks ...fu
 	}
 	c.mu.RUnlock()
 	if builtInPaymentConflict {
-		return pluginInstallResult{}, NewAppError(CodeConflict, "内置支付插件不能通过上传覆盖，请随影策版本更新。")
+		return pluginInstallResult{}, NewAppError(CodeConflict, "内置支付插件不能通过上传覆盖，请随平台版本更新。")
 	}
 	hash := pluginHash(data)
 	if exists && len(manifest.Contributes.Providers) != 0 && existing.Metadata.Version == manifest.Metadata.Version {
@@ -1069,7 +1069,7 @@ func checkBuiltInPluginReplacement(source string, previousRaw []byte, next proto
 	if !isBuiltInPluginSource(source) {
 		return nil
 	}
-	return NewAppError(CodeConflict, "内置插件不能通过上传覆盖，请随影策版本更新。")
+	return NewAppError(CodeConflict, "内置插件不能通过上传覆盖，请随平台版本更新。")
 }
 
 func (c *pluginRuntime) setEnabled(id string, enabled bool) (PluginView, error) {

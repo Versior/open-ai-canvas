@@ -14,6 +14,7 @@ import {
     normalizeAudioVoiceForConfig,
 } from "@/lib/audio-generation";
 import type { CanvasTheme } from "@/lib/canvas-theme";
+import { useAppearanceStore } from "@/stores/use-appearance-store";
 import type { AiConfig } from "@/stores/use-config-store";
 import type { CanvasAudioSettingKey } from "@/components/canvas/canvas-audio-settings-popover";
 import { canvasReferenceDisplayName, type CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
@@ -33,6 +34,7 @@ type AudioSettingsPanelProps = {
 
 export function AudioSettingsPanel({ config, referenceAudioLabels, references = [], onBindingsChange, onConfigChange, theme, showTitle = true, className = "w-[var(--panel-width-compact)] space-y-4" }: AudioSettingsPanelProps) {
     const listId = useId();
+    const brandName = useAppearanceStore((state) => state.appearance.brandName);
     const doubao = isDoubaoAudioConfig(config);
     const evoLinkSeed = isEvoLinkSeedAudioConfig(config);
     const qwenAudio = isEvoLinkQwenAudioConfig(config);
@@ -172,7 +174,7 @@ export function AudioSettingsPanel({ config, referenceAudioLabels, references = 
                 </fieldset>
                 {evoLinkSeed ? (
                     <p className="text-xs leading-5" style={{ color: theme.node.muted }}>
-                        在画布连接参考音频，提示词写清要说的台词与语气。第 1 段参考音频在提示词中写作 @audio1；未写时影策会自动补上。当前插件仅支持参考音频，不支持参考图片。
+                        在画布连接参考音频，提示词写清要说的台词与语气。第 1 段参考音频在提示词中写作 @audio1；未写时{brandName}会自动补上。当前插件仅支持参考音频，不支持参考图片。
                     </p>
                 ) : qwenAudio ? (
                     <label className="flex flex-col gap-2 text-xs" style={{ color: theme.node.muted }}>
@@ -185,7 +187,7 @@ export function AudioSettingsPanel({ config, referenceAudioLabels, references = 
                         <summary className="cursor-pointer">豆包提示词写法</summary>
                         <p className="leading-5">在节点的提示词输入框中写声音要求和台词，不是在这里填写。以下为写法建议，效果需试听确认。</p>
                         <p className="leading-5">建议结构：说话方式 + 情绪与节奏 + 要说的原文。默认自然语速、停顿简短，避免堆叠“缓慢、舒缓、娓娓道来”等要求。</p>
-                        <p className="leading-5">例如：用自然、亲切的语气说，正常语速，句间短暂停顿，不拖尾音。只说：“大家好，欢迎来到 STAGE 工作台。”</p>
+                        <p className="leading-5">例如：用自然、亲切的语气说，正常语速，句间短暂停顿，不拖尾音。只说：“大家好，欢迎来到 {brandName} 工作台。”</p>
                         <p className="leading-5">参考音频：连接素材后使用 @Audio1、@Audio2、@Audio3，编号与参考顺序对应。例如：参考 @Audio1 的音色，以正常语速说：“我们出发吧。”</p>
                         <p className="leading-5">参考图片：最多连接 1 张图片，写清要说的台词；不要与参考音频混用。</p>
                         <p className="leading-5">当前豆包协议没有独立发送声音指令、语言和方言参数；这些要求写入节点提示词，不保证每项都能精确执行。</p>

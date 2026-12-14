@@ -12,8 +12,9 @@ import { BrandFilm } from "@/components/brand/brand-film";
 import { SiteComplianceFooter } from "@/components/layout/site-compliance-footer";
 import { FullScreenLoader } from "@/components/ui/aceternity/full-screen-loader";
 import { useAuthLoginMode } from "@/hooks/use-auth-entry";
+import { usePageTitle } from "@/hooks/use-page-title";
 import { aceternityMotion } from "@/lib/aceternity-motion";
-import { authDialogLanding, authViewFromPath, rememberReferralCode, safeAuthNext } from "@/lib/auth-entry";
+import { authDialogLanding, authViewFromPath, rememberReferralCode, safeAuthNext, type AuthView } from "@/lib/auth-entry";
 import { useAuthDialogStore } from "@/stores/use-auth-dialog-store";
 import { brandStudioLabel, useAppearanceStore } from "@/stores/use-appearance-store";
 import { useThemeStore } from "@/stores/use-theme-store";
@@ -52,11 +53,21 @@ function AuthDialogRedirect() {
     return <Navigate to={signedIn ? next : authDialogLanding(next)} replace />;
 }
 
+const AUTH_VIEW_TITLE_KEYS: Record<AuthView, string> = {
+    login: "auth.login.submit",
+    register: "auth.register.submit",
+    recovery: "auth.panel.recoveryTitle",
+};
+
 function AuthPageScene() {
     const appearance = useAppearanceStore((state) => state.appearance);
     const theme = useThemeStore((state) => state.theme);
     const reducedMotion = useReducedMotion();
+    const { pathname } = useLocation();
+    const [params] = useSearchParams();
     const { t } = useTranslation();
+    const view = authViewFromPath(pathname) ?? "login";
+    usePageTitle(params.get("wechat_register") === "1" ? t("auth.wechat.completeTitle") : t(AUTH_VIEW_TITLE_KEYS[view]));
     return (
         <main className="auth-scene h-dvh min-h-0 overflow-y-auto lg:overflow-hidden">
             <div className="grid min-h-full lg:h-full lg:grid-cols-[minmax(0,1.32fr)_minmax(520px,1fr)]">

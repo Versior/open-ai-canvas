@@ -118,7 +118,10 @@ export default function AppearanceSettingsPage() {
             else setRefreshing(true);
             try {
                 const value = await getAdminAppearance();
-                if (requestVersion === requestVersionRef.current) applySetting(value);
+                if (requestVersion === requestVersionRef.current) {
+                    applySetting(value);
+                    commitPublicAppearance(value.public);
+                }
             } catch (error) {
                 if (requestVersion !== requestVersionRef.current) return;
                 const detail = error instanceof Error ? error.message : "读取外观配置失败";

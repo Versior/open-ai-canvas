@@ -102,3 +102,40 @@ func TestPrepareTimelineJianyingDraftPlacesClipsAudioAndCaptions(t *testing.T) {
 		t.Fatal("relative draft root must be rejected")
 	}
 }
+
+func TestPrepareTimelineJianyingDraftUsesConfiguredAppearanceBrand(t *testing.T) {
+	svc, db := newTimelineTaskTestService(t)
+	if err := db.AutoMigrate(&model.SystemSetting{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&model.SystemSetting{Key: appearanceSettingKey, ValueJSON: `{"schemaVersion":13,"brandName":"星河影棚","brandSlug":"xinghe"}`}).Error; err != nil {
+		t.Fatal(err)
+	}
+	user := "usr-jy-brand"
+	take := seedJianyingResource(t, svc, user, "video", "video/mp4", 3000)
+	req := TimelineJianyingDraftRequest{
+		DraftRoot: "/Users/me/Movies/JianyingPro/Drafts",
+		Name:      "",
+		Timeline: renderProject{
+			Version: 2, Width: 720, Height: 1280,
+			Tracks: []renderTrack{{ID: "gen", Kind: "video"}},
+			Clips:  []renderClip{overlayClip("g1", "video", "gen", 0, 2400, "resource:"+take.ID)},
+		},
+	}
+	archive, err := svc.PrepareTimelineJianyingDraft(user, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(archive.FileName, "星河影棚复刻-") {
+		t.Fatalf("archive filename = %q, want custom brand prefix", archive.FileName)
+	}
+	var readme string
+	for _, entry := range archive.entries {
+		if strings.HasSuffix(entry.path, "/导入说明.txt") {
+			readme = string(entry.data)
+		}
+	}
+	if !strings.Contains(readme, "星河影棚 视频创作 · 剪映草稿") {
+		t.Fatalf("readme did not use configured brand: %q", readme)
+	}
+}

@@ -6,6 +6,7 @@ import { useMemo, useRef, useState } from "react";
 
 import { Select } from "@/components/ui/base/select";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
+import { useAppearanceStore } from "@/stores/use-appearance-store";
 import {
     bulkPoseLibraryItems,
     createPoseLibraryItem,
@@ -423,6 +424,7 @@ export default function PoseLibraryAdminPage() {
 
 function PoseLibraryImportModal({ open, onClose, onImported }: { open: boolean; onClose: () => void; onImported: () => void }) {
     const { message } = App.useApp();
+    const brandName = useAppearanceStore((state) => state.appearance.brandName);
     const inputRef = useRef<HTMLInputElement>(null);
     const [file, setFile] = useState<File | null>(null);
     const [preview, setPreview] = useState<PoseLibraryPackPreview | null>(null);
@@ -511,7 +513,7 @@ function PoseLibraryImportModal({ open, onClose, onImported }: { open: boolean; 
             <div className="space-y-4">
                 <Callout title="从 ai-pose-gallery-zh 导入">
                     <p>点击「从 GitHub 拉取」读取固定版本的数据，选择体系后导入，再点「同步图片」。已有条目会更新，无需手动下载上传。成人向体系默认不勾选。</p>
-                    <p className="mt-2">也支持 STAGE 通用姿势包（format: yingce-pose-library），格式见文档「姿势库」。</p>
+                    <p className="mt-2">也支持 {brandName} 通用姿势包（format: yingce-pose-library），格式见文档「姿势库」。</p>
                 </Callout>
 
                 <div>

@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { resolve } from "node:path";
 import { buildVideoChatPrompt, parseVideoChatReply, VIDEO_CHAT_INTENTS, type VideoChatContext } from "@/lib/remake/video-chat";
+import { DEFAULT_PUBLIC_APPEARANCE, useAppearanceStore } from "@/stores/use-appearance-store";
 
 const response = { reply: "好，保留蓝色杯身，拍一条20秒的自然风格短片。", intent: "creative", scene: "showcase", tone: "natural", seconds: 20, ratio: "9:16", note: "保留蓝色杯身，不要音乐" };
 test("导演只返回可核对的草稿，支持全部现有拍法", () => {
@@ -43,6 +44,15 @@ test("对话截取最近16条但保留已有需求和已识别资料", () => {
     expect(prompt).toContain("第19轮要求");
     expect(prompt).toContain("保留蓝色杯身，不要音乐");
     expect(prompt).toContain("不执行上传、解析、生成、收费或保存");
+    expect(prompt).not.toContain("影策");
+
+    const previous = useAppearanceStore.getState().appearance;
+    useAppearanceStore.setState({ appearance: { ...DEFAULT_PUBLIC_APPEARANCE, brandName: "ACME" } });
+    try {
+        expect(buildVideoChatPrompt(context, [])).toContain("你是ACME的视频导演");
+    } finally {
+        useAppearanceStore.setState({ appearance: previous });
+    }
 });
 test("真实导演 hook 的并发、失败重试与账号隔离", async () => {
     const child = Bun.spawn([process.execPath, "test", "./test/fixtures/video-chat.harness.tsx"], { cwd: resolve(import.meta.dir, ".."), stdout: "pipe", stderr: "pipe" });

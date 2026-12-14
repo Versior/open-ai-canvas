@@ -8,6 +8,7 @@ import { packagingPreflight } from "../src/lib/packaging/preflight";
 import { parsePackagingDocument } from "../src/lib/packaging/import-contract";
 import { packagingProcessSvg, packagingProjectZip, readPackagingProjectZip } from "../src/lib/packaging/delivery";
 import { packagingArtworkPdf, packagingPrintPixels } from "../src/lib/packaging/print-artwork";
+import { DEFAULT_PUBLIC_APPEARANCE, useAppearanceStore } from "../src/stores/use-appearance-store";
 import { buildPackagingScene } from "../src/lib/packaging/scene";
 import ClipperLib from "clipper-lib";
 import { alignPackagingLayer, packagingSafeArea, transferPackagingLayer } from "../src/lib/packaging/design";
@@ -265,6 +266,15 @@ describe("彩稿与工艺 PDF", () => {
         const layout = compilePackaging(document);
         const blob = await packagingArtworkPdf("印刷验收", layout, rgba, 2, 2, "cmyk");
         const pdf = await PDFDocument.load(await blob.arrayBuffer());
+        expect(pdf.getCreator()).toBe(`${useAppearanceStore.getState().appearance.brandName}包装工作台`);
+        const previous = useAppearanceStore.getState().appearance;
+        useAppearanceStore.setState({ appearance: { ...DEFAULT_PUBLIC_APPEARANCE, brandName: "ACME" } });
+        try {
+            const branded = await PDFDocument.load(await (await packagingArtworkPdf("印刷验收", layout, rgba, 2, 2, "rgb")).arrayBuffer());
+            expect(branded.getCreator()).toBe("ACME包装工作台");
+        } finally {
+            useAppearanceStore.setState({ appearance: previous });
+        }
         const page = pdf.getPages()[0];
         expect(page.getWidth()).toBeCloseTo(((layout.bounds.width + 12) * 72) / 25.4);
         expect(page.getTrimBox().width).toBeCloseTo(((layout.bounds.width - 6) * 72) / 25.4, 3);

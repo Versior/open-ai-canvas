@@ -160,7 +160,7 @@ func (s *Service) StartLibTVOAuth(actor *model.User, req LibTVConnectStartReques
 		RedirectURI:  redirectURI,
 		CallbackMode: mode,
 		ExpiresAt:    expiresAt,
-		Hint:         libTVCallbackHint(mode, redirectURI),
+		Hint:         libTVCallbackHint(mode, redirectURI, s.brandName()),
 	}, nil
 }
 
@@ -197,7 +197,7 @@ func (s *Service) CompleteLibTVOAuthCallback(code, state, errorCode, errorDescri
 		}
 		return libTVOAuthHTML(false, err.Error()), status, nil
 	}
-	return libTVOAuthHTML(true, "已连接 LibTV 账号，可以关闭此页面，返回影策继续。"), http.StatusOK, nil
+	return libTVOAuthHTML(true, "已连接 LibTV 账号，可以关闭此页面，返回"+s.brandName()+"继续。"), http.StatusOK, nil
 }
 
 func (s *Service) DisconnectLibTV(actor *model.User) (*PublicLibTVSetting, error) {
@@ -306,7 +306,7 @@ func (s *Service) ensureLibTVClient(actor *model.User, originHint string, rt lib
 		if value.ClientID != "" && value.RedirectURI == candidate.URI && strings.TrimRight(value.Issuer, "/") == strings.TrimRight(meta.Issuer, "/") {
 			return candidate.URI, candidate.Mode, nil
 		}
-		registration, err := rt.registerClient(meta, candidate.URI)
+		registration, err := rt.registerClient(meta, candidate.URI, s.brandName())
 		if err != nil {
 			lastErr = err
 			if isLibTVDisallowedRedirect(err) {
@@ -335,13 +335,17 @@ type libTVRegisteredClient struct {
 	Issuer       string `json:"issuer"`
 }
 
-func (rt libTVRuntime) registerClient(meta libTVOAuthMetadata, redirectURI string) (libTVRegisteredClient, error) {
+func (rt libTVRuntime) registerClient(meta libTVOAuthMetadata, redirectURI string, brandName string) (libTVRegisteredClient, error) {
 	endpoint := strings.TrimSpace(meta.RegistrationEndpoint)
 	if endpoint == "" {
 		return libTVRegisteredClient{}, errors.New("LibTV 授权服务器未提供动态注册端点")
 	}
+	brandName = strings.TrimSpace(brandName)
+	if brandName == "" {
+		brandName = DefaultBrandName
+	}
 	payload, err := json.Marshal(map[string]any{
-		"client_name":                "影策 LibTV 画布导入",
+		"client_name":                brandName + " LibTV 画布导入",
 		"redirect_uris":              []string{redirectURI},
 		"grant_types":                []string{"authorization_code", "refresh_token"},
 		"response_types":             []string{"code"},
@@ -668,9 +672,22 @@ func parseLibTVCallbackURL(raw string) (string, string, error) {
 	return code, state, nil
 }
 
-func libTVCallbackHint(mode, redirectURI string) string {
+func (s *Service) brandName() string {
+	if s != nil && s.host != nil {
+		if brand := strings.TrimSpace(s.host.BrandName()); brand != "" {
+			return brand
+		}
+	}
+	return DefaultBrandName
+}
+
+func libTVCallbackHint(mode, redirectURI, brandName string) string {
 	if mode == libTVCallbackModeRedirect {
-		return "将打开 LibTV 授权页，请用微信扫码。完成后会自动回到影策。"
+		brandName = strings.TrimSpace(brandName)
+		if brandName == "" {
+			brandName = DefaultBrandName
+		}
+		return "将打开 LibTV 授权页，请用微信扫码。完成后会自动回到" + brandName + "。"
 	}
 	return "LibTV 目前只接受本机回环地址（http://127.0.0.1 或 localhost）作为 OAuth 回调，不接受公网 IP 或域名。请在微信扫码后，把浏览器地址栏中以 " + redirectURI + " 开头的完整地址粘贴回来。"
 }

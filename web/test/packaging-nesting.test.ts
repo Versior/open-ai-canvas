@@ -3,6 +3,7 @@ import { PDFArray, PDFDocument, PDFRawStream, decodePDFRawStream } from "pdf-lib
 import { compilePackaging } from "../src/lib/packaging/geometry";
 import { gridPackagingSheet, nestPackagingSheet, sheetPoint, verifyPackagingSheet, type NestingResponse } from "../src/lib/packaging/nesting";
 import { packagingSheetDxf, packagingSheetPdf, packagingSheetSvg } from "../src/lib/packaging/sheet-export";
+import { DEFAULT_PUBLIC_APPEARANCE, useAppearanceStore } from "../src/stores/use-appearance-store";
 import { newPackagingDocument, type PackagingLayout, type PackagingStructure, type Point } from "../src/lib/packaging/types";
 import type { SheetOptions } from "../src/lib/packaging/production";
 
@@ -225,6 +226,15 @@ describe("整张纸 1:1 结构交付", () => {
         const pdf = await PDFDocument.load(await (await packagingSheetPdf("整纸测试", layout, options, plan)).arrayBuffer());
         expect(pdf.getPageCount()).toBe(1);
         expect(pdf.getTitle()).toBe("整纸测试 · 1:1 整纸刀版");
+        expect(pdf.getCreator()).toBe(`${useAppearanceStore.getState().appearance.brandName}包装刀板`);
+        const previous = useAppearanceStore.getState().appearance;
+        useAppearanceStore.setState({ appearance: { ...DEFAULT_PUBLIC_APPEARANCE, brandName: "ACME" } });
+        try {
+            const branded = await PDFDocument.load(await (await packagingSheetPdf("整纸测试", layout, options, plan)).arrayBuffer());
+            expect(branded.getCreator()).toBe("ACME包装刀板");
+        } finally {
+            useAppearanceStore.setState({ appearance: previous });
+        }
         const page = pdf.getPages()[0];
         expect(page.getWidth() / (72 / 25.4)).toBeCloseTo(310, 8);
         expect(page.getHeight() / (72 / 25.4)).toBeCloseTo(310, 8);

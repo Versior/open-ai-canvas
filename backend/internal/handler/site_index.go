@@ -2,15 +2,19 @@ package handler
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"html"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"yingce/backend/internal/kernel"
 	"yingce/backend/internal/service"
 
 	"github.com/gin-gonic/gin"
@@ -23,9 +27,9 @@ const (
 	siteMetadataStart = "<!--site-metadata:start-->"
 	siteMetadataEnd   = "<!--site-metadata:end-->"
 
-	defaultSiteBrandName   = "影策"
-	defaultSiteTitle       = "影策"
-	defaultSiteDescription = "影策，面向 AI 影视与短剧创作的工作台。"
+	defaultSiteBrandName   = "STAGE"
+	defaultSiteTitle       = "STAGE"
+	defaultSiteDescription = "STAGE，多模态 AI 创作与内容生产工作台。"
 	defaultSiteIcon        = "/favicon.ico"
 	defaultSiteTouchIcon   = "/apple-touch-icon.png"
 )
@@ -72,9 +76,13 @@ func RegisterSiteIndexRoutes(r *gin.Engine, svc *service.Service) {
 	}
 	template := &indexTemplate{path: path}
 	serve := func(c *gin.Context) { serveSiteIndex(c, svc, template) }
+	serveIcon := func(c *gin.Context) { serveBrandIcon(c, svc) }
 	r.GET("/", serve)
+	r.HEAD("/", serve)
 	r.GET("/index.html", serve)
-	r.GET("/brand-icon", func(c *gin.Context) { serveBrandIcon(c, svc) })
+	r.HEAD("/index.html", serve)
+	r.GET("/brand-icon", serveIcon)
+	r.HEAD("/brand-icon", serveIcon)
 }
 
 func serveSiteIndex(c *gin.Context, svc *service.Service, template *indexTemplate) {
@@ -90,8 +98,15 @@ func serveSiteIndex(c *gin.Context, svc *service.Service, template *indexTemplat
 		appearance = nil
 	}
 	block := renderSiteMetadata(requestOrigin(c), siteCanonicalPath(c), appearance)
+	rendered := replaceSiteMetadata(body, block)
 	c.Header("Cache-Control", "no-cache, must-revalidate")
-	c.Data(http.StatusOK, "text/html; charset=utf-8", replaceSiteMetadata(body, block))
+	if c.Request.Method == http.MethodHead {
+		c.Header("Content-Type", "text/html; charset=utf-8")
+		c.Header("Content-Length", strconv.Itoa(len(rendered)))
+		c.Status(http.StatusOK)
+		return
+	}
+	c.Data(http.StatusOK, "text/html; charset=utf-8", rendered)
 }
 
 // siteCanonicalPath 取浏览器实际请求的路径：SPA 深链经 try_files 回落到
@@ -134,23 +149,103 @@ type siteMetadata struct {
 	description string
 	keywords    string
 	siteName    string
+	robots      string
 	canonical   string
+	revision    string
 	iconURL     string
+	darkIconURL string
 	touchIcon   string
 	themeColor  string
 	imageURL    string
 }
 
+func normalizeSitePath(path string) string {
+	path = strings.TrimSpace(path)
+	if path == "" || path == "/" {
+		return "/"
+	}
+	trimmed := strings.TrimRight(path, "/")
+	if trimmed == "" {
+		return "/"
+	}
+	return trimmed
+}
+
+func hasSitePathPrefix(path string, prefix string) bool {
+	return path == prefix || strings.HasPrefix(path, prefix+"/")
+}
+
+func sanitizeCanonicalPath(path string) string {
+	normalized := normalizeSitePath(path)
+	if hasSitePathPrefix(normalized, "/share/canvas") {
+		return "/share/canvas"
+	}
+	return path
+}
+
+func isNoIndexSitePath(path string) bool {
+	normalized := normalizeSitePath(path)
+	for _, prefix := range []string{
+		"/share", "/admin", "/settings", "/projects", "/canvas", "/teams",
+		"/tasks", "/assets", "/plugins", "/skills", "/wallet", "/referral", "/api",
+	} {
+		if hasSitePathPrefix(normalized, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+var sitePathTitlePrefixes = []struct {
+	prefix string
+	label  string
+}{
+	{prefix: "/welcome", label: "欢迎"},
+	{prefix: "/login", label: "登录"},
+	{prefix: "/register", label: "注册"},
+	{prefix: "/create", label: "创作"},
+	{prefix: "/studio", label: "电商生图台"},
+	{prefix: "/interior", label: "室内设计"},
+	{prefix: "/video-replication", label: "视频创作"},
+	{prefix: "/packaging", label: "包装刀板"},
+	{prefix: "/inspirations", label: "灵感广场"},
+}
+
+func sitePathTitlePrefix(path string) string {
+	normalized := normalizeSitePath(path)
+	for _, entry := range sitePathTitlePrefixes {
+		if hasSitePathPrefix(normalized, entry.prefix) {
+			return entry.label
+		}
+	}
+	return ""
+}
+
 func renderSiteMetadata(origin string, path string, appearance *service.PublicAppearanceSetting) string {
+	robots := "index,follow"
+	if isNoIndexSitePath(path) {
+		robots = "noindex,nofollow"
+	}
 	meta := siteMetadata{
 		title:       defaultSiteTitle,
 		description: defaultSiteDescription,
 		siteName:    defaultSiteBrandName,
-		canonical:   joinSiteOrigin(origin, path),
+		robots:      robots,
+		canonical:   joinSiteOrigin(origin, sanitizeCanonicalPath(path)),
 		iconURL:     defaultSiteIcon,
 		touchIcon:   defaultSiteTouchIcon,
 	}
 	if appearance != nil {
+		revision := strings.TrimSpace(appearance.Revision)
+		if revision == "" {
+			revision = "builtin"
+		}
+		meta.revision = revision
+		if value := strings.TrimSpace(appearance.BrandName); value != "" {
+			meta.siteName = value
+			meta.title = value
+			meta.description = value + "，多模态 AI 创作与内容生产工作台。"
+		}
 		if value := strings.TrimSpace(appearance.SEOTitle); value != "" {
 			meta.title = value
 		}
@@ -158,18 +253,21 @@ func renderSiteMetadata(origin string, path string, appearance *service.PublicAp
 			meta.description = value
 		}
 		meta.keywords = strings.TrimSpace(appearance.SEOKeywords)
-		if value := strings.TrimSpace(appearance.BrandName); value != "" {
-			meta.siteName = value
-		}
 		meta.themeColor = strings.TrimSpace(appearance.ActiveSkin.Tokens.Light.Canvas)
-		if appearance.LogoConfigured {
+		if appearance.LogoConfigured || appearance.DarkLogoConfigured {
 			// 图标走专用公开路径而不是 /api：robots.txt 屏蔽了 /api/，
 			// 爬虫不会去抓被 robots 规则排除的 favicon。
-			icon := "/brand-icon?v=" + strings.TrimSpace(appearance.Revision)
+			icon := "/brand-icon?v=" + url.QueryEscape(revision)
 			meta.iconURL = icon
 			meta.touchIcon = icon
 			meta.imageURL = joinSiteOrigin(origin, icon)
 		}
+		if appearance.DarkLogoConfigured {
+			meta.darkIconURL = "/brand-icon?theme=dark&v=" + url.QueryEscape(revision)
+		}
+	}
+	if prefix := sitePathTitlePrefix(path); prefix != "" {
+		meta.title = prefix + " - " + meta.title
 	}
 
 	var builder strings.Builder
@@ -179,7 +277,13 @@ func renderSiteMetadata(origin string, path string, appearance *service.PublicAp
 		builder.WriteString("\n")
 	}
 	line(`<meta name="description" content="%s" />`, html.EscapeString(meta.description))
-	line(`<meta name="robots" content="index,follow" />`)
+	line(`<meta name="robots" content="%s" />`, meta.robots)
+	if meta.revision != "" {
+		line(`<meta name="canvas-site-revision" content="%s" />`, html.EscapeString(meta.revision))
+	}
+	if meta.darkIconURL != "" {
+		line(`<meta name="canvas-site-dark-icon" content="%s" />`, html.EscapeString(meta.darkIconURL))
+	}
 	if isSiteColor(meta.themeColor) {
 		line(`<meta name="theme-color" content="%s" />`, meta.themeColor)
 	}
@@ -234,26 +338,54 @@ func isSiteColor(value string) bool {
 	return true
 }
 
+func isNotFoundAppError(err error) bool {
+	var appErr *kernel.AppError
+	return errors.As(err, &appErr) && appErr.Status == http.StatusNotFound
+}
+
 func serveBrandIcon(c *gin.Context, svc *service.Service) {
 	appearance, err := svc.Appearance()
 	if err != nil {
-		// 404 交给 nginx 回落到内置图标；500 会把错误页直接返回给爬虫。
+		// 数据库或配置读取异常时返回 503 + no-store，不落入 nginx 的 404 静态图标回退。
 		log.Printf("brand icon appearance lookup failed: %v", err)
+		c.Header("Cache-Control", "no-store")
+		c.Status(http.StatusServiceUnavailable)
+		return
+	}
+	if !appearance.LogoConfigured && !appearance.DarkLogoConfigured {
 		c.Status(http.StatusNotFound)
 		return
 	}
-	if !appearance.LogoConfigured {
-		c.Status(http.StatusNotFound)
-		return
+	primarySlot, fallbackSlot := service.AppearanceAssetLogo, service.AppearanceAssetDarkLogo
+	if strings.EqualFold(strings.TrimSpace(c.Query("theme")), "dark") {
+		primarySlot, fallbackSlot = service.AppearanceAssetDarkLogo, service.AppearanceAssetLogo
 	}
-	delivery, err := svc.PrepareAppearanceAssetDelivery(service.AppearanceAssetLogo, resourceAccessOptions(c), c.GetHeader("Range"))
+	delivery, err := svc.PrepareAppearanceAssetDelivery(primarySlot, resourceAccessOptions(c), c.GetHeader("Range"))
+	if err != nil && isNotFoundAppError(err) {
+		// 目标主题槽位为空时退回另一主题槽位。
+		delivery, err = svc.PrepareAppearanceAssetDelivery(fallbackSlot, resourceAccessOptions(c), c.GetHeader("Range"))
+	}
 	if err != nil {
-		// 只配置了深色 Logo 时 light slot 为空，退回深色槽位。
-		delivery, err = svc.PrepareAppearanceAssetDelivery(service.AppearanceAssetDarkLogo, resourceAccessOptions(c), c.GetHeader("Range"))
-	}
-	if err != nil {
-		c.Status(http.StatusNotFound)
+		if isNotFoundAppError(err) {
+			c.Status(http.StatusNotFound)
+			return
+		}
+		log.Printf("brand icon asset delivery failed: %v", err)
+		c.Header("Cache-Control", "no-store")
+		c.Status(http.StatusServiceUnavailable)
 		return
 	}
-	serveResourceDelivery(c, delivery, "public, max-age=86400", "")
+	cacheControl := "public, no-cache"
+	if strings.TrimSpace(c.Query("v")) != "" {
+		cacheControl = "public, max-age=86400"
+	}
+	resource := delivery.Resource
+	if resource == nil && delivery.Stream != nil {
+		resource = delivery.Stream.Resource
+	}
+	serveResourceDeliveryWithOptions(c, delivery, resourceDeliveryOptions{
+		cacheControl: cacheControl,
+		etag:         appearanceAssetETag(resource, appearance.Revision),
+		modTime:      appearance.UpdatedAt,
+	})
 }

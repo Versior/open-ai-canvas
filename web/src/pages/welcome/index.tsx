@@ -1,14 +1,19 @@
-import { ArrowDown, ArrowUpRight } from "lucide-react";
+import { ArrowDown, ArrowUpRight, ExternalLink } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { BrandFilm } from "@/components/brand/brand-film";
 import { BrandWordmark } from "@/components/brand/brand-logo";
-import { useAppearanceStore } from "@/stores/use-appearance-store";
+import { usePageTitle } from "@/hooks/use-page-title";
+import { brandStudioLabel, useAppearanceStore } from "@/stores/use-appearance-store";
 import { extendedWorkshops, showcases, stageBeats } from "./story";
 import "./welcome.css";
 
+const MIIT_FILING_URL = "https://beian.miit.gov.cn/";
+
 export default function WelcomePage() {
     const { t } = useTranslation();
-    const { brandName, footerCopyright } = useAppearanceStore((state) => state.appearance);
+    const appearance = useAppearanceStore((state) => state.appearance);
+    const { brandName, footerCopyright, icpFilingEnabled, icpFilingNumber } = appearance;
+    usePageTitle("");
 
     return (
         <div className="welcome-page">
@@ -39,7 +44,7 @@ export default function WelcomePage() {
                         <div className="welcome-hero-lockup">
                             <p className="welcome-stage-cue" aria-hidden="true">
                                 <span className="welcome-cue-dot" />
-                                <span>STAGE · VISUAL THEATER</span>
+                                <span>{`${brandStudioLabel(appearance)} · VISUAL THEATER`}</span>
                             </p>
                             <h1 id="welcome-title">{t("account.welcome.hero.headline")}</h1>
                             <p className="welcome-hero-subtitle">
@@ -190,7 +195,7 @@ export default function WelcomePage() {
                 </section>
             </main>
 
-            <footer className="welcome-footer">
+            <footer className="welcome-footer" aria-label={t("account.layout.footer.label")}>
                 <div className="welcome-footer-glow" aria-hidden="true" />
                 <div className="welcome-frame welcome-footer-inner">
                     <div className="welcome-footer-brand">
@@ -198,7 +203,18 @@ export default function WelcomePage() {
                         <span className="welcome-footer-sep" aria-hidden="true" />
                         <span>{t("account.welcome.footer")}</span>
                     </div>
-                    <p className="welcome-footer-copy">{footerCopyright}</p>
+                    <div className="welcome-footer-copy" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px 14px" }}>
+                        <span>{footerCopyright}</span>
+                        {icpFilingEnabled && icpFilingNumber ? (
+                            <>
+                                <span className="welcome-footer-sep" aria-hidden="true" />
+                                <a href={MIIT_FILING_URL} target="_blank" rel="noopener noreferrer" aria-label={t("account.layout.footer.icpLink", { number: icpFilingNumber })} style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
+                                    <span>{icpFilingNumber}</span>
+                                    <ExternalLink size={12} aria-hidden="true" />
+                                </a>
+                            </>
+                        ) : null}
+                    </div>
                 </div>
             </footer>
         </div>

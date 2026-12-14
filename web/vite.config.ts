@@ -38,6 +38,11 @@ export default defineConfig({
                 changeOrigin: true,
                 xfwd: true,
             },
+            "/brand-icon": {
+                target: apiProxyTarget,
+                changeOrigin: true,
+                xfwd: true,
+            },
         },
     },
     resolve: {

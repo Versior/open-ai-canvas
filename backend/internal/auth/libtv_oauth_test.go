@@ -465,6 +465,33 @@ func TestDisconnectLibTVClearsTokensAndDisablesImport(t *testing.T) {
 	}
 }
 
+func TestLibTVOAuthUsesDynamicHostBrandName(t *testing.T) {
+	fake := newLibTVFakeServer()
+	server := fake.start(t)
+	svc, _, admin := newLibTVTestService(t, server)
+	svc.host = brandHost{name: "星河影棚"}
+	t.Setenv("CANVAS_PUBLIC_BASE_URL", "http://127.0.0.1:3080")
+
+	start, err := svc.StartLibTVOAuth(admin, LibTVConnectStartRequest{Origin: "http://127.0.0.1:3080"})
+	if err != nil {
+		t.Fatalf("StartLibTVOAuth() error = %v", err)
+	}
+	if got, _ := fake.lastRegister["client_name"].(string); got != "星河影棚 LibTV 画布导入" {
+		t.Fatalf("client_name = %q, want dynamic brand", got)
+	}
+	if !strings.Contains(start.Hint, "回到星河影棚") || strings.Contains(start.Hint, "影策") {
+		t.Fatalf("Hint = %q, want dynamic brand", start.Hint)
+	}
+	state := mustQueryParam(t, start.AuthorizeURL, "state")
+	page, status, err := svc.CompleteLibTVOAuthCallback("auth-code", state, "", "")
+	if err != nil || status != http.StatusOK {
+		t.Fatalf("CompleteLibTVOAuthCallback() = %d %v", status, err)
+	}
+	if !strings.Contains(page, "返回星河影棚继续") || strings.Contains(page, "影策") {
+		t.Fatalf("callback HTML = %q, want dynamic brand", page)
+	}
+}
+
 func seedLibTVConnection(svc *Service, actorID, access, refresh string, expires time.Time) error {
 	_, value, err := svc.readLibTVSetting()
 	if err != nil {

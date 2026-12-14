@@ -345,8 +345,17 @@ func normalizeEmailSetting(value EmailSettingValue) EmailSettingValue {
 	return value
 }
 
+func isInheritedEmailSenderName(fromName string) bool {
+	switch strings.TrimSpace(fromName) {
+	case "", DefaultBrandName, "影策", "KINOVO":
+		return true
+	default:
+		return false
+	}
+}
+
 func (s *Service) publicEmailSetting(setting *model.SystemSetting, value EmailSettingValue) *PublicEmailSetting {
-	inherited := value.FromName == "" || value.FromName == DefaultBrandName
+	inherited := isInheritedEmailSenderName(value.FromName)
 	value = resolveEmailSender(value, s.host.BrandName())
 	result := &PublicEmailSetting{
 		Enabled: value.Enabled, Host: value.Host, Port: value.Port, Username: value.Username, Encryption: value.Encryption,
@@ -431,7 +440,7 @@ func validateRegistrationEmailDomain(email string, allowedDomains []string) erro
 }
 
 func resolveEmailSender(value EmailSettingValue, brandName string) EmailSettingValue {
-	if value.FromName == "" || value.FromName == DefaultBrandName {
+	if isInheritedEmailSenderName(value.FromName) {
 		value.FromName = brandName
 	}
 	return value

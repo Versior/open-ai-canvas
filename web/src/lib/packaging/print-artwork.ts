@@ -1,4 +1,5 @@
 import { PDFDocument, PDFName } from "pdf-lib";
+import { useAppearanceStore } from "@/stores/use-appearance-store";
 import type { PackagingLayout } from "./types";
 
 export type PackagingPrintColor = "rgb" | "cmyk" | "gray";
@@ -29,7 +30,7 @@ export async function packagingArtworkPdf(name: string, layout: PackagingLayout,
     if (width * height > 40_000_000 || rgba.length !== width * height * 4) throw new Error("印刷画幅超过 4000 万像素，请拆分生产版面");
     const pdf = await PDFDocument.create();
     pdf.setTitle(name);
-    pdf.setCreator("影策包装工作台");
+    pdf.setCreator(`${useAppearanceStore.getState().appearance.brandName}包装工作台`);
     pdf.setSubject(mode === "cmyk" ? "1:1 artwork; formula CMYK, no ICC or PDF/X; spot dieline overprint; verify with printer" : mode === "gray" ? "1:1 process plate; black is process coverage; no dieline" : "1:1 RGB review artwork with spot dieline");
     const context = pdf.context;
     const mm = 72 / 25.4,

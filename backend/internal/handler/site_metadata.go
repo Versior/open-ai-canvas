@@ -4,6 +4,7 @@ import (
 	"encoding/xml"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"yingce/backend/internal/service"
@@ -23,11 +24,17 @@ type sitemapURL struct {
 
 // RegisterSiteMetadataRoutes exposes crawler metadata outside the JSON API envelope.
 func RegisterSiteMetadataRoutes(r *gin.Engine, svc *service.Service) {
-	r.GET("/robots.txt", func(c *gin.Context) {
-		origin := requestOrigin(c)
-		c.Data(http.StatusOK, "text/plain; charset=utf-8", []byte(buildRobots(origin)))
-	})
-	r.GET("/sitemap.xml", func(c *gin.Context) {
+	serveRobots := func(c *gin.Context) {
+		body := []byte(buildRobots(requestOrigin(c)))
+		if c.Request.Method == http.MethodHead {
+			c.Header("Content-Type", "text/plain; charset=utf-8")
+			c.Header("Content-Length", strconv.Itoa(len(body)))
+			c.Status(http.StatusOK)
+			return
+		}
+		c.Data(http.StatusOK, "text/plain; charset=utf-8", body)
+	}
+	serveSitemap := func(c *gin.Context) {
 		features, err := svc.FeatureAvailability()
 		if err != nil {
 			failService(c, err)
@@ -43,8 +50,18 @@ func RegisterSiteMetadataRoutes(r *gin.Engine, svc *service.Service) {
 			return
 		}
 		c.Header("Cache-Control", "public, max-age=600")
+		if c.Request.Method == http.MethodHead {
+			c.Header("Content-Type", "application/xml; charset=utf-8")
+			c.Header("Content-Length", strconv.Itoa(len(body)))
+			c.Status(http.StatusOK)
+			return
+		}
 		c.Data(http.StatusOK, "application/xml; charset=utf-8", body)
-	})
+	}
+	r.GET("/robots.txt", serveRobots)
+	r.HEAD("/robots.txt", serveRobots)
+	r.GET("/sitemap.xml", serveSitemap)
+	r.HEAD("/sitemap.xml", serveSitemap)
 }
 
 func requestOrigin(c *gin.Context) string {
@@ -67,7 +84,7 @@ func requestOrigin(c *gin.Context) string {
 func buildRobots(origin string) string {
 	var builder strings.Builder
 	builder.WriteString("User-agent: *\nAllow: /\n")
-	for _, path := range []string{"/api/", "/admin", "/assets", "/canvas", "/projects", "/teams", "/tasks", "/settings", "/plugins", "/skills", "/wallet", "/referral"} {
+	for _, path := range []string{"/api/", "/admin", "/assets", "/canvas", "/projects", "/teams", "/tasks", "/settings", "/plugins", "/skills", "/wallet", "/referral", "/share/"} {
 		builder.WriteString("Disallow: ")
 		builder.WriteString(path)
 		builder.WriteByte('\n')

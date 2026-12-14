@@ -31,12 +31,12 @@
             html,
             body {
                 margin: 0;
-                background: #ffffff;
+                background: var(--background, #ffffff);
             }
             /* 与 globals.css 的 .dark --background 一致；暗色主题下切页或首屏不透出白底。 */
             html.dark,
             html.dark body {
-                background: #0f0f11;
+                background: var(--background, #0f0f11);
             }
             #boot-recovery {
                 position: fixed;
@@ -119,6 +119,82 @@
                 }
                 document.documentElement.classList.toggle("dark", theme === "dark");
                 document.documentElement.style.colorScheme = theme;
+            })();
+        </script>
+        <script>
+            (() => {
+                try {
+                    const mode = document.documentElement.classList.contains("dark") ? "dark" : "light";
+                    const safeUrl = (value) => (typeof value === "string" && ((value.startsWith("/") && !value.startsWith("//")) || value.startsWith("https://")) ? value : "");
+                    const safeColor = (value) => (typeof value === "string" && /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(value.trim()) ? value.trim() : "");
+                    const setIcon = (href) => {
+                        const icons = Array.from(document.querySelectorAll('link[rel~="icon"]'));
+                        let primary = icons[0];
+                        if (!primary) {
+                            primary = document.createElement("link");
+                            primary.rel = "icon";
+                            document.head.appendChild(primary);
+                        }
+                        primary.href = href;
+                        primary.removeAttribute("type");
+                        primary.removeAttribute("sizes");
+                        for (let i = 1; i < icons.length; i++) icons[i].remove();
+                        const touch = document.querySelector('link[rel="apple-touch-icon"]');
+                        if (touch) touch.href = href;
+                    };
+                    const applyCanvasBg = (rawBg) => {
+                        const bg = safeColor(rawBg);
+                        if (!bg) return;
+                        document.documentElement.style.backgroundColor = bg;
+                        document.documentElement.style.setProperty("--background", bg);
+                        let themeMeta = document.querySelector('meta[name="theme-color"]');
+                        if (!themeMeta) {
+                            themeMeta = document.createElement("meta");
+                            themeMeta.name = "theme-color";
+                            document.head.appendChild(themeMeta);
+                        }
+                        themeMeta.content = bg;
+                    };
+
+                    const ssrRevisionMeta = document.querySelector('meta[name="canvas-site-revision"]');
+                    if (ssrRevisionMeta) {
+                        const ssrRevision = (ssrRevisionMeta.getAttribute("content") || "").trim();
+                        if (mode === "dark") {
+                            const darkIcon = safeUrl(document.querySelector('meta[name="canvas-site-dark-icon"]')?.getAttribute("content") || "");
+                            if (darkIcon) setIcon(darkIcon);
+                        }
+                        // 服务端已按当前真实外观注入头部元数据：绝不用过期 localStorage 覆盖 title 或 icon，
+                        // 仅当缓存版本与服务端一致时提前应用自定义皮肤底色防止首帧底色闪烁。
+                        const raw = localStorage.getItem("yingce:site_head_cache");
+                        if (raw && ssrRevision) {
+                            const cached = JSON.parse(raw);
+                            if (cached && typeof cached === "object" && cached.revision === ssrRevision) {
+                                applyCanvasBg(mode === "dark" ? cached.darkCanvasBg : cached.lightCanvasBg);
+                            }
+                        }
+                        return;
+                    }
+
+                    const raw = localStorage.getItem("yingce:site_head_cache");
+                    if (!raw) return;
+                    const cached = JSON.parse(raw);
+                    if (!cached || typeof cached !== "object") return;
+                    const icons = Array.from(document.querySelectorAll('link[rel~="icon"]'));
+                    const firstHref = icons[0]?.getAttribute("href") || "";
+                    const isDefaultTitle = document.title === "STAGE" || document.title === "影策";
+                    const isDefaultIcon = !firstHref || firstHref === "/favicon.ico" || firstHref.startsWith("/favicon-");
+                    if (isDefaultTitle && typeof cached.title === "string" && cached.title.trim()) {
+                        document.title = cached.title.trim();
+                    }
+                    const rawIcon = mode === "dark" ? cached.darkIcon || cached.lightIcon : cached.lightIcon || cached.darkIcon;
+                    const safeIcon = safeUrl(rawIcon);
+                    if (isDefaultIcon && safeIcon) {
+                        setIcon(safeIcon);
+                    }
+                    applyCanvasBg(mode === "dark" ? cached.darkCanvasBg : cached.lightCanvasBg);
+                } catch {
+                    // 缓存缺失、损坏或存储受限时保持服务端渲染或默认元数据。
+                }
             })();
         </script>
     </head>

@@ -3,7 +3,8 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
 import { AGENT_AVATAR_STATES, DEFAULT_CANVAS_APPEARANCE, type AgentAvatarState, type CanvasAppearance } from "@/lib/canvas/agent-appearance";
-import { DEFAULT_CLASSIC_SKIN } from "@/lib/skin-themes";
+import { DEFAULT_CLASSIC_SKIN, type SkinDefinition } from "@/lib/skin-themes";
+import type { PublicAppearance } from "@/services/api/appearance";
 import { themePackFor } from "@/themes/registry";
 import { useAppearanceStore } from "./use-appearance-store";
 import { useUserStore } from "./use-user-store";
@@ -82,6 +83,13 @@ export const useAppearancePreferencesStore = create<AppearancePreferencesStore>(
 export function usePersonalAppearancePreferences() {
     const userId = useUserStore((state) => state.user?.id);
     return useAppearancePreferencesStore((state) => (userId && Object.hasOwn(state.byUser, userId) ? state.byUser[userId] : DEFAULT_PREFERENCES));
+}
+
+export function resolveEffectiveSkin(appearance: PublicAppearance = useAppearanceStore.getState().appearance): SkinDefinition {
+    const userId = useUserStore.getState().user?.id;
+    const byUser = useAppearancePreferencesStore.getState().byUser;
+    const preferences = userId && Object.hasOwn(byUser, userId) ? byUser[userId] : DEFAULT_PREFERENCES;
+    return personalSkin(preferences.skinId) ?? appearance.activeSkin;
 }
 
 export function useEffectiveSkin() {

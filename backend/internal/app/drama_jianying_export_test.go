@@ -225,3 +225,38 @@ func TestDramaSegmentCaptionsStayInsideAvailableClip(t *testing.T) {
 		t.Fatal("captions not serializable")
 	}
 }
+
+func TestDramaJianyingDraftUsesConfiguredAppearanceBrand(t *testing.T) {
+	svc, db := jianyingExportFixture(t)
+	if err := db.AutoMigrate(&model.SystemSetting{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&model.Project{}).Where("id = ?", "project").Update("name", "").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&model.SystemSetting{Key: appearanceSettingKey, ValueJSON: `{"schemaVersion":13,"brandName":"星河影棚","brandSlug":"xinghe"}`}).Error; err != nil {
+		t.Fatal(err)
+	}
+	req := DramaJianyingDraftRequest{DraftRoot: "/Users/editor/Drafts", Captions: true, AllowIncomplete: true, AllowStale: true}
+	preview, err := svc.PreviewDramaJianyingDraft("owner", "project", "episode", req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Revision = preview.Revision
+	archive, err := svc.PrepareDramaJianyingDraft("owner", "project", "episode", req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(archive.FileName, "星河影棚短剧-") {
+		t.Fatalf("archive filename = %q, want custom brand prefix", archive.FileName)
+	}
+	var readme string
+	for _, entry := range archive.entries {
+		if strings.HasSuffix(entry.path, "/导入说明.txt") {
+			readme = string(entry.data)
+		}
+	}
+	if !strings.Contains(readme, "星河影棚 短剧 · 剪映草稿") {
+		t.Fatalf("readme did not use configured brand: %q", readme)
+	}
+}

@@ -1,10 +1,17 @@
 import { translate } from "@/i18n";
-import { appearanceLogoURL, applyAppearanceMetadata, useAppearanceStore } from "@/stores/use-appearance-store";
+import { resolveEffectiveSkin } from "@/stores/use-appearance-preferences-store";
+import { applyAppearanceMetadata, registerFaviconBadgeRefresher, resolvedFaviconURL, useAppearanceStore } from "@/stores/use-appearance-store";
 import { useDocumentTitleStore } from "@/stores/use-document-title-store";
 
 let unseenCount = 0;
 let badgeRequest = 0;
 let listening = false;
+
+registerFaviconBadgeRefresher((targetDocument) => {
+    if (typeof document !== "undefined" && targetDocument === document && unseenCount > 0 && document.hidden) {
+        void applyFaviconBadge();
+    }
+});
 
 /**
  * 标签页在后台时记下完成数量：标题前缀「(2) 生成完成 ·」，图标右上角加一个成功色圆点。
@@ -24,8 +31,9 @@ function clearTabAttention() {
     unseenCount = 0;
     badgeRequest += 1;
     useDocumentTitleStore.getState().setAttention(0, "");
-    // 由外观元数据统一恢复标题与 favicon，避免这里保存一份可能过期的原始图标。
-    applyAppearanceMetadata(useAppearanceStore.getState().appearance);
+    // 由外观元数据统一恢复标题与 favicon，并保留当前用户的有效皮肤配色。
+    const appearance = useAppearanceStore.getState().appearance;
+    applyAppearanceMetadata({ ...appearance, activeSkin: resolveEffectiveSkin(appearance) });
 }
 
 function ensureVisibilityListener() {
@@ -38,7 +46,8 @@ function ensureVisibilityListener() {
 async function applyFaviconBadge() {
     const request = ++badgeRequest;
     const appearance = useAppearanceStore.getState().appearance;
-    const source = appearanceLogoURL(appearance, document.documentElement.classList.contains("dark") ? "dark" : "light");
+    const mode = document.documentElement.classList.contains("dark") ? "dark" : "light";
+    const source = resolvedFaviconURL(appearance, mode);
     try {
         const href = await faviconWithBadge(source, badgeColor());
         const favicon = document.querySelector<HTMLLinkElement>('link[rel~="icon"]');
@@ -65,7 +74,14 @@ function faviconWithBadge(source: string, color: string) {
                 canvas.height = size;
                 const context = canvas.getContext("2d");
                 if (!context) throw new Error("canvas unavailable");
-                context.drawImage(image, 0, 0, size, size);
+                const naturalWidth = image.naturalWidth || image.width || size;
+                const naturalHeight = image.naturalHeight || image.height || size;
+                const scale = Math.min(size / naturalWidth, size / naturalHeight);
+                const drawWidth = naturalWidth * scale;
+                const drawHeight = naturalHeight * scale;
+                const offsetX = (size - drawWidth) / 2;
+                const offsetY = (size - drawHeight) / 2;
+                context.drawImage(image, offsetX, offsetY, drawWidth, drawHeight);
                 context.beginPath();
                 context.arc(48, 16, 15, 0, Math.PI * 2);
                 context.fillStyle = "#ffffff";

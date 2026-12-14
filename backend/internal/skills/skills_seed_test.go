@@ -392,6 +392,13 @@ func TestBuiltinSkillPackageMetadataParser(t *testing.T) {
 	if metadata.Name != "测试" || metadata.Description != "描述" || metadata.Version != "1.0.0" || metadata.Tag != "drama" {
 		t.Fatalf("metadata = %#v", metadata)
 	}
+	normalized, err := normalizeBuiltinSkillMetadata("test-skill", metadata)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if normalized.Author != "官方" {
+		t.Fatalf("default builtin skill author = %q, want 官方", normalized.Author)
+	}
 	if _, err := parseBuiltinSkillMetadata([]byte("# no frontmatter")); err == nil {
 		t.Fatal("expected missing frontmatter error")
 	}

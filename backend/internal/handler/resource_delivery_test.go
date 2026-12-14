@@ -152,3 +152,38 @@ func TestServeResourceDeliveryHeadSkipsBody(t *testing.T) {
 		t.Fatalf("unexpected HEAD headers: %#v", recorder.Header())
 	}
 }
+
+func TestServeResourceDeliveryWithETagAndIfNoneMatch(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	oldTime := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
+	newTime := time.Date(2026, time.January, 5, 0, 0, 0, 0, time.UTC)
+	resource := &model.Resource{ID: "logo-1", MimeType: "image/png", UpdatedAt: oldTime}
+	etag := appearanceAssetETag(resource, "rev-2")
+
+	router := gin.New()
+	serve := func(c *gin.Context) {
+		serveResourceDeliveryWithOptions(c, &service.ResourceDelivery{
+			Resource: resource,
+			Access:   &assets.ResourceAccess{ResourceID: resource.ID, Delivery: assets.DeliveryLocal},
+			Stream:   &assets.ResourceStream{Resource: resource, Body: io.NopCloser(strings.NewReader("png-bytes")), StatusCode: http.StatusOK, ContentLength: 9},
+		}, resourceDeliveryOptions{cacheControl: "public, no-cache", etag: etag, modTime: newTime})
+	}
+	router.GET("/asset", serve)
+	router.HEAD("/asset", serve)
+
+	hitReq := httptest.NewRequest(http.MethodGet, "/asset", nil)
+	hitReq.Header.Set("If-None-Match", etag)
+	hitRec := httptest.NewRecorder()
+	router.ServeHTTP(hitRec, hitReq)
+	if hitRec.Code != http.StatusNotModified || hitRec.Body.Len() != 0 || hitRec.Header().Get("ETag") != etag {
+		t.Fatalf("matching If-None-Match = %d body=%d headers=%v", hitRec.Code, hitRec.Body.Len(), hitRec.Header())
+	}
+
+	missReq := httptest.NewRequest(http.MethodGet, "/asset", nil)
+	missReq.Header.Set("If-None-Match", `"logo-0:rev-1"`)
+	missRec := httptest.NewRecorder()
+	router.ServeHTTP(missRec, missReq)
+	if missRec.Code != http.StatusOK || missRec.Body.String() != "png-bytes" || missRec.Header().Get("ETag") != etag {
+		t.Fatalf("mismatched If-None-Match = %d %q headers=%v", missRec.Code, missRec.Body.String(), missRec.Header())
+	}
+}

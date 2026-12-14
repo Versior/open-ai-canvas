@@ -7,6 +7,7 @@ import { AuthLoginLink } from "@/components/auth/auth-login-link";
 import { ReadOnlyCanvasStage } from "@/components/canvas/read-only-canvas-stage";
 import { FullScreenLoader } from "@/components/ui/aceternity/full-screen-loader";
 import { WorkspaceState } from "@/components/layout/workspace-state";
+import { usePageTitle } from "@/hooks/use-page-title";
 import { canvasAppearanceBaseTheme, normalizeCanvasAppearance, type CanvasAppearance } from "@/lib/canvas/canvas-appearance";
 import { canvasThemes } from "@/lib/canvas-theme";
 import { getPublicCanvasShare, type PublicCanvasShareProject } from "@/services/api/canvas-share";
@@ -27,6 +28,7 @@ export default function SharedCanvasPage() {
     const [loadError, setLoadError] = useState("");
     const pack = useThemePack();
     const brandName = useAppearanceStore((state) => state.appearance.brandName);
+    usePageTitle(project?.title?.trim() || "分享画布");
 
     useEffect(() => {
         let active = true;

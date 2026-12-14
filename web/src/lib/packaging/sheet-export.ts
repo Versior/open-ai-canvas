@@ -1,4 +1,5 @@
 import { xmlText } from "@/lib/delivery-text";
+import { useAppearanceStore } from "@/stores/use-appearance-store";
 import { packagingDxf, packagingPath } from "./delivery";
 import { sheetPoint, verifyPackagingSheet, type PackagingSheetPlan } from "./nesting";
 import type { SheetOptions } from "./production";
@@ -51,7 +52,7 @@ export async function packagingSheetPdf(name: string, layout: PackagingLayout, o
     const { PDFDocument, rgb } = await import("pdf-lib");
     const pdf = await PDFDocument.create();
     pdf.setTitle(`${name} · 1:1 整纸刀版`);
-    pdf.setCreator("影策包装刀板");
+    pdf.setCreator(`${useAppearanceStore.getState().appearance.brandName}包装刀板`);
     pdf.setSubject(`${plan.placements.length} complete sets; ${options.width} x ${options.height} mm; CUT red, CREASE blue, BLEED green, REFERENCE gray. Structure only. Print at 100%.`);
     const mm = 72 / 25.4;
     const page = pdf.addPage([options.width * mm, options.height * mm]);
