@@ -6,7 +6,7 @@ import { AGENT_AVATAR_STATES, DEFAULT_CANVAS_APPEARANCE, type AgentAvatarState, 
 import { DEFAULT_CLASSIC_SKIN, type SkinDefinition } from "@/lib/skin-themes";
 import type { PublicAppearance } from "@/services/api/appearance";
 import { themePackFor } from "@/themes/registry";
-import { useAppearanceStore } from "./use-appearance-store";
+import { registerEffectiveSkinResolver, useAppearanceStore } from "./use-appearance-store";
 import { useUserStore } from "./use-user-store";
 
 export type PersonalAssistantAvatar = {
@@ -91,6 +91,8 @@ export function resolveEffectiveSkin(appearance: PublicAppearance = useAppearanc
     const preferences = userId && Object.hasOwn(byUser, userId) ? byUser[userId] : DEFAULT_PREFERENCES;
     return personalSkin(preferences.skinId) ?? appearance.activeSkin;
 }
+
+registerEffectiveSkinResolver(resolveEffectiveSkin);
 
 export function useEffectiveSkin() {
     const siteSkin = useAppearanceStore((state) => state.appearance.activeSkin);

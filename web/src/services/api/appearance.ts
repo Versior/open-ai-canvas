@@ -165,12 +165,14 @@ function appearanceEndpoint(scope: AppearanceAssetScope) {
 
 export function agentAvatarBundleFileURL(resourceId: string, file: string, scope: AppearanceAssetScope = "public", revision = "") {
     const normalizedRevision = revision.trim();
-    const query = normalizedRevision ? `?v=${encodeURIComponent(normalizedRevision)}` : "";
+    const shouldAppendVersion = Boolean(normalizedRevision && (scope === "public" || normalizedRevision !== "builtin"));
+    const query = shouldAppendVersion ? `?v=${encodeURIComponent(normalizedRevision)}` : "";
     return `${apiBaseURL.replace(/\/$/, "")}${appearanceEndpoint(scope)}/avatar/${encodeURIComponent(resourceId)}/${encodeURIComponent(file)}${query}`;
 }
 
 export function live2DModelURL(resourceId: string, entry: string, scope: AppearanceAssetScope = "public", revision = "") {
     const normalizedRevision = revision.trim();
-    const query = normalizedRevision ? `?v=${encodeURIComponent(normalizedRevision)}` : "";
+    const shouldAppendVersion = Boolean(normalizedRevision && (scope === "public" || normalizedRevision !== "builtin"));
+    const query = shouldAppendVersion ? `?v=${encodeURIComponent(normalizedRevision)}` : "";
     return `${apiBaseURL.replace(/\/$/, "")}${appearanceEndpoint(scope)}/live2d/${encodeURIComponent(resourceId)}/${entry.split("/").map(encodeURIComponent).join("/")}${query}`;
 }

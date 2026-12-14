@@ -6,8 +6,14 @@ import type { PublicAppearance } from "@/services/api/appearance";
 import { composeDocumentTitle } from "@/lib/document-title";
 import { applySkinTheme, DEFAULT_CLASSIC_SKIN, normalizeSkinDefinition, type SkinDefinition } from "@/lib/skin-themes";
 import { applyThemeBrandVariables, applyThemePackCanvas } from "@/themes/apply";
-import { resolveEffectiveSkin } from "@/stores/use-appearance-preferences-store";
 import { useDocumentTitleStore } from "@/stores/use-document-title-store";
+
+let effectiveSkinResolver: ((appearance: PublicAppearance) => SkinDefinition) | null = null;
+
+/** 由个人外观偏好模块单向注册皮肤解析器，避免 store 间循环依赖。 */
+export function registerEffectiveSkinResolver(resolver: (appearance: PublicAppearance) => SkinDefinition) {
+    effectiveSkinResolver = resolver;
+}
 
 export const DEFAULT_PUBLIC_APPEARANCE: PublicAppearance = {
     updates: DEFAULT_UPDATE_ANNOUNCEMENT,
@@ -302,7 +308,7 @@ function normalizeAppearanceCopy(value: unknown, fallback: string, allowEmpty = 
 
 export function commitPublicAppearance(value?: Partial<PublicAppearance> | null) {
     const appearance = normalizePublicAppearance(value);
-    const effectiveSkin = resolveEffectiveSkin(appearance);
+    const effectiveSkin = effectiveSkinResolver ? effectiveSkinResolver(appearance) : appearance.activeSkin;
     writeSiteHeadCache(appearance, effectiveSkin);
     applyThemePackCanvas(effectiveSkin.id);
     applyThemeBrandVariables(appearance.brandName);
