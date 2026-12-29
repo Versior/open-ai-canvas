@@ -4,16 +4,19 @@ import { Search } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 
+import { useMediaQuery } from "@/hooks/use-media-query";
 import { searchAdminNavigation, type AdminSearchEntry } from "../lib/navigation-search";
 import "./admin-global-search.css";
 
 export function AdminGlobalSearch({ entries }: { entries: readonly AdminSearchEntry[] }) {
     const navigate = useNavigate();
     const searchRef = useRef<GetRef<typeof AutoComplete>>(null);
+    const mobileViewport = useMediaQuery("(max-width: 1023px)");
     const [query, setQuery] = useState("");
     const results = searchAdminNavigation(entries, query);
 
     useEffect(() => {
+        if (mobileViewport) return;
         const onKeyDown = (event: KeyboardEvent) => {
             if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
                 event.preventDefault();
@@ -22,7 +25,7 @@ export function AdminGlobalSearch({ entries }: { entries: readonly AdminSearchEn
         };
         window.addEventListener("keydown", onKeyDown);
         return () => window.removeEventListener("keydown", onKeyDown);
-    }, []);
+    }, [mobileViewport]);
 
     return (
         <div className="admin-global-search" role="search" aria-label="后台页面搜索">

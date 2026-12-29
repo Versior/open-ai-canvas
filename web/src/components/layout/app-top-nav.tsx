@@ -34,12 +34,14 @@ export function AppWorkspaceShell({ children }: { children: ReactNode }) {
     const dramaStudio = pagePath !== "/projects/new" && /^\/projects\/[^/]+(?:\/e\/[^/]+)?$/.test(pagePath);
     const params = new URLSearchParams(search);
     const episodeCut = dramaStudio && pagePath.includes("/e/") && params.get("tab") === "final" && !["cast", "inbox", "settings"].includes(params.get("view") ?? "");
-    const hideChrome = pathname.startsWith("/admin") || /^\/canvas\/[^/]+/.test(pagePath) || dramaStudio;
+    const adminWorkspace = pathname === "/admin" || pathname.startsWith("/admin/");
+    const hideChrome = adminWorkspace || /^\/canvas\/[^/]+/.test(pagePath) || dramaStudio;
     const showGlobalTopBar = !hideChrome;
     const spatialWorkbench = isSpatialWorkbenchPath(pathname);
     const creationWorkspace = pagePath === "/" || pagePath === "/create";
     const studioAurora = !hideChrome && !spatialWorkbench && !creationWorkspace && !pathname.startsWith("/login") && !pathname.startsWith("/register");
     const teamWorkspace = pathname.startsWith("/teams/");
+    const paletteEnabled = !teamWorkspace && !adminWorkspace;
     const effectiveSidebarCollapsed = !mobileViewport && desktopSidebarCollapsed;
     const mobileDrawerOpen = mobileViewport && mobileSidebarExpanded && !hideChrome;
 
@@ -95,8 +97,8 @@ export function AppWorkspaceShell({ children }: { children: ReactNode }) {
 
     // ⌘K / Ctrl+K 全局呼出搜索面板。
     useEffect(() => {
+        if (!paletteEnabled) return;
         const handler = (event: KeyboardEvent) => {
-            if (teamWorkspace) return;
             if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
                 event.preventDefault();
                 setPaletteOpen((open) => !open);
@@ -104,7 +106,7 @@ export function AppWorkspaceShell({ children }: { children: ReactNode }) {
         };
         window.addEventListener("keydown", handler);
         return () => window.removeEventListener("keydown", handler);
-    }, [teamWorkspace]);
+    }, [paletteEnabled]);
 
     useEffect(() => {
         const handleWorkspaceNavigation = (rawEvent: Event) => {
@@ -155,13 +157,13 @@ export function AppWorkspaceShell({ children }: { children: ReactNode }) {
                             {showGlobalTopBar ? <WorkspaceTopBar sidebarOpen={mobileViewport ? mobileSidebarExpanded : !effectiveSidebarCollapsed} onToggleSidebar={toggleSidebar} /> : null}
                             <ModelSetupGuide
                                 compact={showGlobalTopBar && (mobileViewport || !creationWorkspace)}
-                                hidden={episodeCut || pathname === "/login" || pathname === "/register" || pathname === "/packaging" || pathname.startsWith("/admin") || pathname.startsWith("/teams")}
+                                hidden={episodeCut || pathname === "/login" || pathname === "/register" || pathname === "/packaging" || adminWorkspace || pathname.startsWith("/teams")}
                             />
                             <div className={cn("relative z-10 min-h-0 min-w-0 flex-1 overflow-hidden", showGlobalTopBar && "workspace-route-content")}>{children}</div>
                         </div>
                     </div>
 
-                    {paletteOpen && !teamWorkspace ? (
+                    {paletteOpen && paletteEnabled ? (
                         <Suspense fallback={null}>
                             <WorkspaceCommandPalette open onClose={() => setPaletteOpen(false)} />
                         </Suspense>
