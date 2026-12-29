@@ -9,6 +9,7 @@ import { ImagePackProgress } from "@/components/image-pack/image-pack-progress";
 import { SegmentedControl } from "@/components/ui/base/segmented-control/segmented-control";
 import { AntTooltip as Tooltip } from "@/components/ui/base/tooltip/ant-tooltip";
 import { RelativeTime } from "@/components/ui/product/relative-time";
+import { canCancelGenerationTask } from "@/lib/generation-task-display";
 import { cn } from "@/lib/utils";
 import type { GenerationTask } from "@/services/api/task-center";
 import type { WorkbenchKind, WorkbenchTool } from "@/services/api/workbench";
@@ -21,6 +22,7 @@ export type GalleryTile =
     | { type: "output"; key: string; output: WorkbenchOutput; task: GenerationTask }
     | { type: "active"; key: string; task: GenerationTask; slot: number }
     | { type: "loading"; key: string; task: GenerationTask }
+    | { type: "preview-error"; key: string; task: GenerationTask; partial: boolean; reload: () => void }
     | { type: "failed"; key: string; task: GenerationTask }
     | { type: "pending"; key: string; state: "submitting" | "unsubmitted"; error?: string };
 
@@ -211,7 +213,7 @@ function ProgressTile({ tile, actions, busy }: { tile: Extract<GalleryTile, { ty
             <span className="wb-tile-progress" aria-hidden>
                 <span style={{ transform: `translateX(${progress - 100}%)` }} />
             </span>
-            {tile.slot === 0 ? (
+            {tile.slot === 0 && canCancelGenerationTask(task) ? (
                 <Tooltip title="取消这个任务">
                     <button type="button" className="wb-tile-cancel" data-icon-only aria-label="取消任务" disabled={busy} onClick={() => actions.cancelTask(task)}>
                         {busy ? <LoaderCircle className="wb-spin" /> : <X />}
@@ -228,14 +230,14 @@ function FailedTile({ task, actions, busy }: { task: GenerationTask; actions: Ga
         <div className={cn("wb-tile is-failed image-pack-notice", cancelled && "is-cancelled")}>
             <span className="wb-tile-state">
                 <ImagePackNoticeArtwork icon={cancelled ? CircleStop : CircleAlert} tone={cancelled ? "neutral" : "error"} />
-                <strong>{cancelled ? "已取消" : "生成失败"}</strong>
+                <strong>{cancelled ? "已取消" : task.canRecoverMedia ? "保存失败" : "生成失败"}</strong>
                 {!cancelled && task.error ? (
                     <small className="wb-tile-error" title={task.error}>
                         {task.error}
                     </small>
                 ) : null}
                 <Button size="small" icon={busy ? <LoaderCircle className="wb-spin" /> : <RotateCcw />} disabled={busy} onClick={() => actions.retryTask(task)}>
-                    重新生成
+                    {task.canRecoverMedia ? "重试保存" : "重新生成"}
                 </Button>
             </span>
         </div>
@@ -250,6 +252,15 @@ export function WorkbenchGalleryTile({ batch, tile, kind, actions, busy }: { bat
             <ProgressTile tile={tile} actions={actions} busy={busy} />
         ) : tile.type === "failed" ? (
             <FailedTile task={tile.task} actions={actions} busy={busy} />
+        ) : tile.type === "preview-error" ? (
+            <div className="wb-tile is-failed">
+                <span className="wb-tile-state">
+                    <strong>{tile.partial ? "图片详情暂时无法载入" : "作品已生成，预览暂时无法载入"}</strong>
+                    <Button size="small" icon={<RotateCcw />} onClick={tile.reload}>
+                        重新载入
+                    </Button>
+                </span>
+            </div>
         ) : tile.type === "loading" ? (
             <div className="wb-tile is-active" aria-busy="true">
                 <span className="wb-tile-shimmer" aria-hidden />
@@ -269,7 +280,7 @@ export function WorkbenchGalleryTile({ batch, tile, kind, actions, busy }: { bat
             succeeded={tile.type === "output" || tile.type === "loading"}
             label={<ImagePackProgress task={tile.type === "active" ? tile.task : { status: "running", stage: "submitting" }} />}
             pendingActions={
-                tile.type === "active" && tile.slot === 0 ? (
+                tile.type === "active" && tile.slot === 0 && canCancelGenerationTask(tile.task) ? (
                     <button type="button" className="wb-tile-cancel" aria-label="取消任务" disabled={busy} onClick={() => actions.cancelTask(tile.task)}>
                         <X />
                     </button>
@@ -295,8 +306,8 @@ const BatchCard = memo(function BatchCard({ batch, kind, actions, busyTaskIds }:
                 ? `${counts.done} / ${counts.total} 已完成`
                 : `${counts.total} ${unit}`;
     const menuItems = [
-        ...(counts.active ? [{ key: "cancel", label: "取消未完成的任务" }] : []),
-        ...(counts.failed ? [{ key: "retry", label: "重新生成失败项" }] : []),
+        ...(batch.tasks.some(canCancelGenerationTask) ? [{ key: "cancel", label: "取消待提交的任务" }] : []),
+        ...(counts.failed ? [{ key: "retry", label: "重试失败项" }] : []),
         ...(batch.resumable ? [{ key: "resume", label: `继续提交剩余 ${batch.resumable} 个` }] : []),
         ...(batch.localOnly && !batch.submitting ? [{ key: "dismiss", label: "移除这组记录" }] : []),
     ];

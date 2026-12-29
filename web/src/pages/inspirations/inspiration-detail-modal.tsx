@@ -40,7 +40,7 @@ export function InspirationDetailModal({
             footer={null}
             flush
             className="inspiration-detail-modal"
-            focusTriggerAfterClose={!usingPrompt}
+            focusable={{ focusTriggerAfterClose: !usingPrompt }}
             afterOpenChange={(visible) => {
                 if (visible) setUsingPrompt(false);
             }}

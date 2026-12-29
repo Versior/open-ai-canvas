@@ -1,4 +1,4 @@
-import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from "react";
 import { Button, Popconfirm, Switch } from "antd";
 import { AntTooltip as Tooltip } from "@/components/ui/base/tooltip/ant-tooltip";
 import { Film, Image as ImageIcon, Layers, LoaderCircle, Maximize2, Minus, Play, Plus, Rows3, Sparkles, Table2, Trash2, Upload } from "lucide-react";
@@ -11,6 +11,7 @@ import {
     BATCH_REFERENCE_HANDLE_TOP,
     MAX_BATCH_REFERENCE_COLUMNS,
     MIN_BATCH_REFERENCE_COLUMNS,
+    batchGenerationRows,
     batchPromptForRow,
     batchReferenceColumns,
     batchReferenceHandleId,
@@ -18,6 +19,8 @@ import {
     batchTextColumns,
     batchRowReady as rowReady,
 } from "@/lib/canvas/canvas-batch-table";
+import { batchImageCountIssue } from "@/lib/canvas/canvas-batch-image-model";
+import { useGenerationBatchLimit } from "@/lib/generation-batch-limit";
 import type { CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
 import type { CanvasTheme } from "@/lib/canvas-theme";
 import type { CanvasBatchOperation, CanvasBatchRow, CanvasBatchTableData, CanvasConnection, CanvasGenerationBatch, CanvasGenerationBatchItem, CanvasNodeData } from "@/types/canvas";
@@ -28,7 +31,8 @@ import { sameBatchReferenceNode } from "@/lib/canvas/canvas-batch-row-equality";
 import { CanvasFunctionGenerationSettings } from "./canvas-function-generation-settings";
 import { CanvasFunctionTextAssist } from "./canvas-function-text-assist";
 import { useEffectiveConfig } from "@/stores/use-config-store";
-import { CANVAS_SCREEN_CONTROL_INVERSE_SCALE, CANVAS_SCREEN_CONTROL_SCALE, registerCanvasScreenControl } from "@/lib/canvas/canvas-live-viewport";
+import { CANVAS_SCREEN_CONTROL_INVERSE_SCALE, registerCanvasScreenControl } from "@/lib/canvas/canvas-live-viewport";
+import { batchTableContentScale } from "@/lib/canvas/canvas-panel-layout.mjs";
 import "./canvas-function-card.css";
 
 type ReferenceCell = { rowId: string; columnIndex: number };
@@ -112,6 +116,8 @@ export function CanvasBatchTableNodeContent({
     const globalConfig = useEffectiveConfig();
     const table = node.metadata?.batchTable || { operation: "try_on" as const, concurrency: 10, rows: [] };
     const generationSettings = table.generationSettings || {};
+    const count = generationSettings.count ?? "1";
+    const countIssue = batchImageCountIssue(count, useGenerationBatchLimit());
     const referenceColumns = useMemo(() => batchReferenceColumns(table), [table.referenceColumns]);
     const textColumns = useMemo(() => batchTextColumns(table), [table.textColumns]);
     const globalPrompt = table.globalPrompt || "";
@@ -125,7 +131,8 @@ export function CanvasBatchTableNodeContent({
     const connectedImageCount = connectedImageNodes.length;
     const completed = table.rows.filter((row) => hasNodeMedia(row.outputNodeId ? nodeById.get(row.outputNodeId) : undefined)).length;
     const storyboardTable = table.contentKind === "storyboard";
-    const unfinishedReadyCount = table.rows.filter((row) => rowReady(row, table, nodeById) && !hasNodeMedia(row.outputNodeId ? nodeById.get(row.outputNodeId) : undefined)).length;
+    const unfinished = useMemo(() => batchGenerationRows(node, nodeById), [node, nodeById]);
+    const unfinishedImageCount = countIssue ? 0 : unfinished.length * Number(count);
     const gridTemplateColumns = `68px repeat(${referenceColumns.length}, 90px) ${textColumns.length ? `repeat(${textColumns.length}, minmax(168px, 0.75fr)) ` : ""}minmax(280px, 1fr) 92px 84px`;
     const inputSurface = theme.node.panel;
     const [draggingColumnId, setDraggingColumnId] = useState<string | null>(null);
@@ -293,7 +300,13 @@ export function CanvasBatchTableNodeContent({
     });
 
     return (
-        <div data-canvas-batch-table data-canvas-no-zoom data-canvas-wheel-scroll className="canvas-batch-workbench relative flex h-full w-full flex-col overflow-visible text-xs" style={{ color: theme.node.text }}>
+        <div
+            data-canvas-batch-table
+            data-canvas-no-zoom
+            data-canvas-wheel-scroll
+            className="canvas-batch-workbench canvas-function-surface absolute left-0 top-0 flex flex-col overflow-visible text-xs"
+            style={{ "--canvas-function-scale": batchTableContentScale(node), color: theme.node.text } as CSSProperties}
+        >
             {!readOnly ? <BatchReferenceHandles columns={referenceColumns} theme={theme} onConnectStart={onConnectStart} onConnectDrop={onConnectDrop} /> : null}
 
             <div ref={headerRef} className="canvas-batch-workbench-header shrink-0 overflow-hidden rounded-t-[inherit]">
@@ -325,9 +338,9 @@ export function CanvasBatchTableNodeContent({
                                     按列填充
                                 </Button>
                             </Tooltip>
-                            <Button size="small" type={storyboardTable ? "default" : "primary"} className="canvas-batch-run-btn" icon={<Play className="size-3.5" />} disabled={!unfinishedReadyCount} onClick={() => onGenerate()}>
+                            <Button size="small" type={storyboardTable ? "default" : "primary"} className="canvas-batch-run-btn" icon={<Play className="size-3.5" />} disabled={!unfinishedImageCount} onClick={() => onGenerate()}>
                                 {storyboardTable ? "只生成分镜图" : "生成未完成项"}
-                                {unfinishedReadyCount ? ` · ${unfinishedReadyCount}` : ""}
+                                {unfinishedImageCount ? ` · ${unfinishedImageCount} 张` : ""}
                             </Button>
                             {storyboardTable && onCreateStoryboard ? (
                                 <Tooltip title="把分镜表转成视频脚本，在脚本里生成首帧、视频并合并成片">
@@ -342,14 +355,17 @@ export function CanvasBatchTableNodeContent({
 
                 {/* 第二层：模型与规格 + 并发 & 参考列控制带 */}
                 <div className="canvas-batch-control-strip flex flex-wrap items-center gap-2 px-3.5 py-2" onPointerDown={(event) => event.stopPropagation()}>
-                    {!storyboardTable ? (
+                    {!storyboardTable || !readOnly ? (
                         <div className="min-w-0 flex-1">
                             <CanvasFunctionGenerationSettings
                                 variant="compact"
                                 disabled={readOnly}
                                 config={globalConfig}
-                                values={generationSettings}
+                                values={{ ...generationSettings, count }}
+                                cameraControl={generationSettings.cameraControl}
+                                onCameraControlChange={readOnly ? undefined : (cameraControl) => onPatchTable({ generationSettings: { cameraControl } })}
                                 referenceCount={Math.max(1, connectedImageCount)}
+                                orderReferenceCounts={unfinished.map((row) => row.inputNodeIds.filter(Boolean).length)}
                                 onChange={(patch) => !readOnly && onPatchTable({ generationSettings: { ...generationSettings, ...patch } })}
                             />
                         </div>
@@ -875,8 +891,8 @@ function BatchReferenceHandle({
                     top: BATCH_REFERENCE_HANDLE_TOP + index * BATCH_REFERENCE_HANDLE_GAP,
                     width: 36,
                     // 缩小时按相邻端口间距分配命中范围，避免重叠抢占。
-                    height: `min(36px, calc(${BATCH_REFERENCE_HANDLE_GAP}px / ${CANVAS_SCREEN_CONTROL_INVERSE_SCALE}))`,
-                    transform: `translate(-50%, -50%) ${CANVAS_SCREEN_CONTROL_SCALE}`,
+                    height: `min(36px, calc(${BATCH_REFERENCE_HANDLE_GAP}px * var(--canvas-function-scale) / ${CANVAS_SCREEN_CONTROL_INVERSE_SCALE}))`,
+                    transform: `translate(-50%, -50%) scale(calc(${CANVAS_SCREEN_CONTROL_INVERSE_SCALE} / var(--canvas-function-scale)))`,
                 }}
                 onPointerEnter={(event) => {
                     setHovered(true);

@@ -309,6 +309,55 @@ async function runChecks() {
             return route.fulfill({ json: { code: 0, msg: "", data } });
         };
     const checkMode = process.argv[3];
+    if (checkMode === "group-history") {
+        const draft = {
+            ...structuredClone(project),
+            id: "group-history",
+            nodes: [0, 1].map((i) => ({ id: `text-${i}`, title: `段落 ${i}`, type: "text", position: { x: 120 + 320 * i, y: 160 }, width: 260, height: 160, metadata: { content: `文本 ${i}` } })),
+        };
+        await context.route(/^https?:/, fixture(draft));
+        await page.goto(`${origin}/canvas/${draft.id}`, { waitUntil: "domcontentloaded" });
+        await page.locator('[data-node-id="text-0"]').waitFor();
+        await page.keyboard.press("Control+a");
+        await page.getByRole("button", { name: "创建背板", exact: true }).click();
+        const frame = page.locator(".canvas-frame-node");
+        await frame.waitFor();
+        await waitForSave(() => draft.nodes.length === 3, "背板应写入项目");
+        const before = structuredClone(draft.nodes);
+        const id = before.find((n) => n.type === "frame").id;
+        assert.equal(before.filter((n) => n.parentId === id).length, 2);
+        const b = await frame.boundingBox();
+        await page.mouse.move(b.x + b.width / 2, b.y + 14);
+        await page.mouse.down();
+        await page.mouse.move(b.x + b.width / 2 + 82, b.y + 75, { steps: 10 });
+        await page.mouse.up();
+        const positions = () => draft.nodes.map((n) => n.position);
+        await waitForSave(() => draft.nodes.find((n) => n.id === id).position.x !== before.find((n) => n.id === id).position.x, "背板拖动应持久化");
+        const delta = draft.nodes.map((n, i) => [n.position.x - before[i].position.x, n.position.y - before[i].position.y]);
+        assert.deepEqual(delta, [delta[0], delta[0], delta[0]]);
+        const after = structuredClone(positions());
+        await page.keyboard.press("Control+z");
+        await waitForSave(() => positions()[0].x === before[0].position.x, "撤销拖动");
+        assert.deepEqual(
+            positions(),
+            before.map((n) => n.position),
+        );
+        await page.keyboard.press("Control+Shift+z");
+        await waitForSave(() => positions()[0].x === after[0].x, "重做拖动");
+        assert.deepEqual(positions(), after);
+        await page.keyboard.press("Control+a");
+        await page.keyboard.press("Control+c");
+        await page.keyboard.press("Control+v");
+        await waitForSave(() => draft.nodes.length === 6, "粘贴背板和两个子节点");
+        const copy = draft.nodes.find((n) => n.type === "frame" && n.id !== id);
+        assert.equal(draft.nodes.filter((n) => n.parentId === copy.id).length, 2);
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await frame.nth(1).waitFor();
+        assert.deepEqual(unexpected, []);
+        assert.deepEqual(pageErrors, []);
+        console.log("PASS Chrome: group drag, undo, redo, copy, paste and reload preserve both child nodes.");
+        return;
+    }
     if (checkMode === "function-task-details") {
         const id = "function-task-details";
         const samples = [
@@ -864,7 +913,7 @@ async function runChecks() {
     console.log("PASS Chrome: strict region blocks an untested model and keyboard submission; reference redraw stays disabled while a protection rectangle exists, available only after undo.");
 
     const rail = page.getByRole("navigation", { name: "画布工作区菜单" });
-    const create = rail.getByRole("button", { name: "更多节点", exact: true });
+    const create = rail.getByRole("button", { name: "添加节点", exact: true });
     await create.click({ timeout: 3500 });
     const palette = page.getByRole("region", { name: "创建节点" });
     const search = palette.getByRole("searchbox");

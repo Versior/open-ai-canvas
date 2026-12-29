@@ -584,6 +584,8 @@ export type DramaModelOption = {
     maxVideoSeconds?: number;
     videoDuration?: VideoCapabilityConfig["duration"];
     maxAudios?: number;
+    /** 仅视频模型：最少参考图数（含首帧），缺省时无需参考图。 */
+    minReferenceImages?: number;
     /** 仅视频模型：能使用上一段尾帧续接。 */
     tailFrameChain?: boolean;
     /** 仅视频模型：能准确给出的作品画幅；不含作品画幅的模型不能用于该作品。 */

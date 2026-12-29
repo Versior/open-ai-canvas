@@ -24,7 +24,10 @@ const { createRoot } = await import("react-dom/client");
 const { App } = await import("antd");
 const { MemoryRouter } = await import("react-router");
 const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
-const { WorkspaceWalletModal } = await import("../../src/components/layout/workspace-wallet-modal");
+const { WorkspaceWalletHost, WorkspaceWalletModal } = await import("../../src/components/layout/workspace-wallet-modal");
+const { WorkspaceCommandPalette } = await import("../../src/components/layout/workspace-command-palette");
+const { useAuthDialogStore } = await import("../../src/stores/use-auth-dialog-store");
+const { useGlobalAgentStore } = await import("../../src/stores/use-global-agent-store");
 const { apiClient } = await import("../../src/services/api/request");
 
 afterAll(() => dom.happyDOM.abort());
@@ -57,6 +60,7 @@ const income: WalletHistoryEntry = {
 
 async function renderWallet(initialTab: "income" | "history" | "topup" = "history", { creditsEnabled = true, failProductsOnce = false, failStorage = false } = {}) {
     const requests: WalletRequest[] = [];
+    const redemptions: (() => void)[] = [];
     apiClient.defaults.adapter = async (request) => {
         const response = (data: unknown) => ({ status: 200, statusText: "OK", headers: {}, config: request, data: { code: 0, data } });
         if (request.url === "/wallet") {
@@ -88,6 +92,8 @@ async function renderWallet(initialTab: "income" | "history" | "topup" = "histor
             });
         }
         switch (request.url) {
+            case "/wallet/redeem":
+                return new Promise((resolve) => redemptions.push(() => resolve(response({ account: { userId: "member" } }))));
             case "/payments/products":
                 if (failProductsOnce) {
                     failProductsOnce = false;
@@ -124,6 +130,7 @@ async function renderWallet(initialTab: "income" | "history" | "topup" = "histor
     });
     return {
         requests,
+        redemptions,
         close: async () => {
             await act(async () => root.unmount());
             queryClient.clear();
@@ -137,6 +144,38 @@ async function clickButton(label: string) {
     expect(button).toBeDefined();
     expect(button!.disabled).toBe(false);
     await act(async () => button!.click());
+}
+
+for (const label of ["积分中心", "打开 Agent"]) {
+    test(`guest command requests login for ${label}`, async () => {
+        const host = document.createElement("div");
+        document.body.append(host);
+        const root = createRoot(host);
+        const client = new QueryClient();
+        try {
+            await act(async () =>
+                root.render(
+                    <MemoryRouter>
+                        <QueryClientProvider client={client}>
+                            <WorkspaceWalletHost />
+                            <WorkspaceCommandPalette open onClose={() => {}} />
+                        </QueryClientProvider>
+                    </MemoryRouter>,
+                ),
+            );
+            const button = [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')].find((item) => item.textContent?.includes(label));
+            expect(button).toBeDefined();
+            await act(async () => button!.click());
+            expect(useAuthDialogStore.getState()).toMatchObject({ open: true, view: "login" });
+            expect(useGlobalAgentStore.getState().open).toBe(false);
+        } finally {
+            await act(async () => root.unmount());
+            useAuthDialogStore.getState().closeDialog();
+            useGlobalAgentStore.getState().reset();
+            client.clear();
+            host.remove();
+        }
+    });
 }
 
 test("without credits, storage errors do not imply a zero quota or offer redemption", async () => {
@@ -208,6 +247,7 @@ test("income sits before expenses, paginates separately and ignores late respons
         expect(document.body.textContent).toContain("实际消耗 0.003904 积分");
         await clickButton("下一页");
         expect(modal.requests[1]).toMatchObject({ type: "expenses", page: 2 });
+        expect(document.body.textContent).not.toContain("实际消耗 0.003904 积分");
 
         await clickButton("充值记录");
         expect(modal.requests[2]).toMatchObject({ type: "income", page: 1 });
@@ -221,6 +261,7 @@ test("income sits before expenses, paginates separately and ignores late respons
 
         await clickButton("下一页");
         expect(modal.requests[3]).toMatchObject({ type: "income", page: 2 });
+        expect(document.body.textContent).not.toContain("充值渠道：微信支付");
         await act(async () => modal.requests[3]!.reply([{ ...income, id: "redeem", type: "redeem" }], 21));
         expect(document.body.textContent).toContain("兑换码充值");
         expect(document.body.textContent).toContain("第 2 / 2 页");
@@ -231,6 +272,34 @@ test("income sits before expenses, paginates separately and ignores late respons
         await act(async () => modal.requests[4]!.reply([]));
         expect(document.body.textContent).toContain("提交生成任务后，消费与结算记录会显示在这里。");
         expect(document.body.textContent).not.toContain("还没有充值记录");
+    } finally {
+        await modal.close();
+    }
+});
+
+test("redeeming twice with Enter sends one request and refreshes the currently open history", async () => {
+    const modal = await renderWallet();
+    try {
+        await act(async () => modal.requests[0]!.reply([]));
+        await clickButton("兑换");
+        const input = document.querySelector<HTMLInputElement>(".workspace-wallet-redeem-row input")!;
+        await act(async () => {
+            Object.getOwnPropertyDescriptor(dom.HTMLInputElement.prototype, "value")!.set!.call(input, "a".repeat(32));
+            input.dispatchEvent(new window.Event("input", { bubbles: true }));
+        });
+        for (let i = 0; i < 2; i++) {
+            await act(async () => {
+                input.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+                input.dispatchEvent(new window.KeyboardEvent("keyup", { key: "Enter", bubbles: true }));
+            });
+        }
+        expect(modal.redemptions).toHaveLength(1);
+        await clickButton("充值记录");
+        await act(async () => modal.requests[1]!.reply([]));
+        await act(async () => modal.redemptions[0]!());
+        expect(modal.requests[2]).toMatchObject({ type: "income", page: 1 });
+        await act(async () => modal.requests[2]!.reply([{ ...income, type: "redeem" }]));
+        expect(document.body.textContent).toContain("兑换码充值");
     } finally {
         await modal.close();
     }

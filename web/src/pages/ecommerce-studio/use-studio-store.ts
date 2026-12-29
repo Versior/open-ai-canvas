@@ -99,22 +99,25 @@ export const useStudioStore = create<StudioStore>((set, get) => {
         confirmed.set(id, latest.revision);
         const rebuilt = { ...replay(id, latest), revision: latest.revision };
         const unsaved = Boolean(pending.get(id)?.length) || timers.has(id);
-        set((state) => ({ products: sortProducts(state.products.map((item) => (item.id === id ? rebuilt : item))), saveStates: { ...state.saveStates, [id]: unsaved ? "dirty" : "saved" } }));
+        set((state) => {
+            const saveState = unsaved && state.saveStates[id] === "error" ? "error" : unsaved ? "dirty" : "saved";
+            return { products: sortProducts(state.products.map((item) => (item.id === id ? rebuilt : item))), saveStates: { ...state.saveStates, [id]: saveState } };
+        });
     }
 
-    async function rebase(id: string, scope: string) {
+    async function rebase(id: string, scope: string, generation: number) {
         let latest: StudioProduct;
         try {
             latest = await getStudioProduct(id);
         } catch (error) {
-            if (getActiveUserScope() !== scope) return;
+            if (generation !== session || getActiveUserScope() !== scope) return;
             if (errorStatus(error) === 404) {
                 dropLocal(id, "这个商品已在其他窗口删除");
                 return;
             }
             throw error;
         }
-        if (getActiveUserScope() !== scope) return;
+        if (generation !== session || getActiveUserScope() !== scope) return;
         adoptServerVersion(id, latest);
         if (pending.get(id)?.length) schedule(id, true);
     }
@@ -155,13 +158,16 @@ export const useStudioStore = create<StudioStore>((set, get) => {
                 const attempts = conflicts.get(id) || 0;
                 if (errorReason(error) === STUDIO_PRODUCT_CONFLICT && attempts < MAX_CONFLICT_RETRIES) {
                     conflicts.set(id, attempts + 1);
-                    await rebase(id, scope);
+                    await rebase(id, scope, generation);
                     return;
                 }
-                set((state) => ({ saveStates: { ...state.saveStates, [id]: "error" }, saveErrors: { ...state.saveErrors, [id]: error instanceof Error ? error.message : "保存失败" } }));
                 throw error;
             }
-        })();
+        })().catch((error) => {
+            if (generation !== session || getActiveUserScope() !== scope) return;
+            set((state) => ({ saveStates: { ...state.saveStates, [id]: "error" }, saveErrors: { ...state.saveErrors, [id]: error instanceof Error ? error.message : "保存失败" } }));
+            throw error;
+        });
         inflight.set(id, task);
         try {
             await task;
@@ -284,15 +290,19 @@ export const useStudioStore = create<StudioStore>((set, get) => {
         },
         async refresh(id) {
             const scope = get().scope;
+            const generation = session;
             if (!get().products.some((item) => item.id === id)) return;
             // 还没有保存成功过的新商品，服务端必然取不到，不发这次请求。
             if (!confirmed.get(id)) return;
             try {
                 const latest = await getStudioProduct(id);
-                if (getActiveUserScope() !== scope) return;
+                // 刷新结果可能已包含刚写入、响应仍在路上的修改，等保存确认后只重放剩余操作。
+                const saving = inflight.get(id);
+                if (saving) await saving;
+                if (generation !== session || getActiveUserScope() !== scope || !confirmed.has(id)) return;
                 adoptServerVersion(id, latest);
             } catch (error) {
-                if (getActiveUserScope() !== scope) return;
+                if (generation !== session || getActiveUserScope() !== scope) return;
                 // 从没写到服务器的新商品取不到是正常的；保存过的商品取不到说明已在别处删除。
                 if (errorStatus(error) === 404 && confirmed.get(id)) dropLocal(id, "这个商品已在其他窗口删除");
                 else if (errorStatus(error) !== 404) throw error;

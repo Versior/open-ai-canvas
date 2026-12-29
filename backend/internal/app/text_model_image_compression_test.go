@@ -8,6 +8,7 @@ import (
 	"image/color"
 	"image/png"
 	"math/rand"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,6 +19,7 @@ import (
 	"gorm.io/gorm/logger"
 	_ "modernc.org/sqlite"
 	"yingce/backend/internal/model"
+	"yingce/backend/internal/outbound/outboundtest"
 	"yingce/backend/internal/repository"
 )
 
@@ -237,9 +239,12 @@ func TestHydrateGenerationMediaRejectsUnreachableImageWithOriginalMessage(t *tes
 // 看图的图片必然内联真实像素：签名 URL 交付会让上游取回原始字节，压缩随之失效。
 // hydrateGenerationMedia 会用 imageOnly 覆盖 preferURL，这条守卫是给直接传组合策略的调用方兜底。
 func TestHydrateProviderMediaRejectsImageOnlyWithPreferredObjectURL(t *testing.T) {
-	s, db := textModelTestService(t)
+	outboundtest.PublicDNS(t, "oss.example.com", "test-bucket.oss.example.com")
+	s, db := newStorageAccessBatchTestService(t)
+	const endpoint = "https://oss.example.com"
+	seedOSSEnabled(t, db, "user", endpoint)
 	original := textModelTestNoisyPNG(t, 1400, 1000, false)
-	if err := db.Create(&model.Resource{ID: "ref-oss", UserID: "user", Kind: "image", Status: model.ResourceStatusReady, Provider: "aliyun", Bucket: "private-bucket", ObjectKey: "users/user/image/ref-oss.png", MimeType: "image/png", Size: int64(len(original)), Width: 1400, Height: 1000}).Error; err != nil {
+	if err := db.Create(&model.Resource{ID: "ref-oss", UserID: "user", Kind: "image", Status: model.ResourceStatusReady, Provider: "aliyun", Endpoint: endpoint, Bucket: "test-bucket", ObjectKey: "users/user/image/ref-oss.png", MimeType: "image/png", Size: int64(len(original)), Width: 1400, Height: 1000}).Error; err != nil {
 		t.Fatal(err)
 	}
 	media := providerMedia{StorageKey: "resource:ref-oss", MimeType: "image/png"}
@@ -253,10 +258,11 @@ func TestHydrateProviderMediaRejectsImageOnlyWithPreferredObjectURL(t *testing.T
 	// 去掉 imageOnly（普通生成任务）时仍按原协议优先公网地址，不受这条守卫影响。
 	plain := providerMedia{StorageKey: "resource:ref-oss", MimeType: "image/png"}
 	if err := s.hydrateProviderMedia("user", &plain, providerMediaHydrationPolicy{preferURL: true}); err != nil {
-		t.Skipf("本用例夹具未配置对象存储密钥，公网地址分支无法在此验证：%v", err)
+		t.Fatal(err)
 	}
-	if plain.URL == "" || plain.DataURL != "" {
-		t.Fatalf("non-vision hydration lost its preferred object URL: %#v", plain)
+	parsed, err := url.Parse(plain.URL)
+	if err != nil || parsed.Host != "test-bucket.oss.example.com" || parsed.Path != "/users/user/image/ref-oss.png" || parsed.Query().Get("Signature") == "" || plain.DataURL != "" {
+		t.Fatal("non-vision hydration must use the signed object URL without inline data")
 	}
 }
 

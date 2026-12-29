@@ -168,9 +168,8 @@ export default function AdminPaymentsPage() {
     const [orderProviderFilter, setOrderProviderFilter] = useState("all");
     const [orderTimeField, setOrderTimeField] = useState<"created" | "paid" | "credited">("created");
     const [orderDates, setOrderDates] = useState<[Dayjs | null, Dayjs | null] | null>(null);
-    const [appliedOrders, setAppliedOrders] = useState<PaymentOrderFilters>({ timeField: "created" });
     const [ordersReady, setOrdersReady] = useState(false);
-    const orderRequest = useRef<AbortController | null>(null);
+    const orderRequest = useRef<{ controller: AbortController; page: number; pageSize: number } | null>(null);
     const [ordersLoading, setOrdersLoading] = useState(false);
     const [orderActionId, setOrderActionId] = useState("");
 
@@ -182,7 +181,6 @@ export default function AdminPaymentsPage() {
     const [runProviderFilter, setRunProviderFilter] = useState("all");
     const [runStatusFilter, setRunStatusFilter] = useState("all");
     const [runDates, setRunDates] = useState<[Dayjs | null, Dayjs | null] | null>(null);
-    const [appliedRuns, setAppliedRuns] = useState<PaymentReconciliationFilters>({});
     const [runsReady, setRunsReady] = useState(false);
     const runRequest = useRef<AbortController | null>(null);
     const [runningBill, setRunningBill] = useState(false);
@@ -256,45 +254,54 @@ export default function AdminPaymentsPage() {
         }
     };
 
-    const loadOrders = async (page = orderPage, pageSize = orderPageSize, filters = appliedOrders) => {
-        orderRequest.current?.abort();
+    // 查单结果可能在翻页期间返回，刷新应沿用正在请求的分页。
+    const loadOrders = async (page = orderRequest.current?.page ?? orderPage, pageSize = orderRequest.current?.pageSize ?? orderPageSize) => {
+        orderRequest.current?.controller.abort();
         const controller = new AbortController();
-        orderRequest.current = controller;
+        orderRequest.current = { controller, page, pageSize };
         setOrdersLoading(true);
         setOrdersReady(false);
         try {
-            const result = await listAdminPaymentOrders({ ...filters, page, pageSize }, controller.signal);
+            const result = await listAdminPaymentOrders({ ...orderFilters, page, pageSize }, controller.signal);
             if (controller.signal.aborted) return;
+            orderRequest.current = { controller, page: result.page, pageSize: result.pageSize };
             setOrders(result.orders);
             setOrderTotal(result.total);
             setOrderPage(result.page);
             setOrderPageSize(result.pageSize);
-            setAppliedOrders(filters);
             setOrdersReady(true);
         } catch (error) {
-            if (!controller.signal.aborted) message.error(error instanceof Error ? error.message : "读取支付订单失败");
+            if (controller.signal.aborted) return;
+            setOrders([]);
+            setOrderTotal(0);
+            setOrderPage(page);
+            setOrderPageSize(pageSize);
+            message.error(error instanceof Error ? error.message : "读取支付订单失败");
         } finally {
             if (!controller.signal.aborted) setOrdersLoading(false);
         }
     };
 
-    const loadRuns = async (page = runPage, pageSize = runPageSize, filters = appliedRuns) => {
+    const loadRuns = async (page = runPage, pageSize = runPageSize) => {
         runRequest.current?.abort();
         const controller = new AbortController();
         runRequest.current = controller;
         setRunsLoading(true);
         setRunsReady(false);
         try {
-            const result = await listAdminPaymentReconciliations({ ...filters, page, pageSize }, controller.signal);
+            const result = await listAdminPaymentReconciliations({ ...runFilters, page, pageSize }, controller.signal);
             if (controller.signal.aborted) return;
             setRuns(result.runs);
             setRunTotal(result.total);
             setRunPage(result.page);
             setRunPageSize(result.pageSize);
-            setAppliedRuns(filters);
             setRunsReady(true);
         } catch (error) {
-            if (!controller.signal.aborted) message.error(error instanceof Error ? error.message : "读取对账记录失败");
+            if (controller.signal.aborted) return;
+            setRuns([]);
+            setRunTotal(0);
+            setRunPage(page);
+            message.error(error instanceof Error ? error.message : "读取对账记录失败");
         } finally {
             if (!controller.signal.aborted) setRunsLoading(false);
         }
@@ -303,18 +310,18 @@ export default function AdminPaymentsPage() {
     useEffect(() => {
         void loadBase();
         return () => {
-            orderRequest.current?.abort();
+            orderRequest.current?.controller.abort();
             runRequest.current?.abort();
             detailRequest.current?.abort();
         };
     }, []);
 
     useEffect(() => {
-        void loadOrders(1, orderPageSize, orderFilters);
+        void loadOrders(1);
     }, [orderFilters]);
 
     useEffect(() => {
-        void loadRuns(1, runPageSize, runFilters);
+        void loadRuns(1);
     }, [runFilters]);
 
     const refresh = async () => {
@@ -322,6 +329,12 @@ export default function AdminPaymentsPage() {
         else if (activeTab === "reconciliation") await loadRuns();
         else await loadBase();
     };
+
+    // 查单、关单和对账可能晚于筛选或翻页完成，按当前列表刷新。
+    const currentLists = useRef({ loadOrders, loadRuns });
+    useEffect(() => {
+        currentLists.current = { loadOrders, loadRuns };
+    });
 
     const openProvider = (provider: AdminPaymentProvider) => {
         providerForm.resetFields();
@@ -464,7 +477,7 @@ export default function AdminPaymentsPage() {
         try {
             await queryAdminPaymentOrder(order.id);
             message.success("已向支付渠道查单");
-            await loadOrders();
+            await currentLists.current.loadOrders();
         } catch (error) {
             message.error(error instanceof Error ? error.message : "查单失败");
         } finally {
@@ -483,7 +496,7 @@ export default function AdminPaymentsPage() {
                 try {
                     await closeAdminPaymentOrder(order.id);
                     message.success("订单状态已更新");
-                    await loadOrders();
+                    await currentLists.current.loadOrders();
                 } catch (error) {
                     message.error(error instanceof Error ? error.message : "关单失败");
                     throw error;
@@ -504,11 +517,10 @@ export default function AdminPaymentsPage() {
             } else {
                 message.success(result.run.recoveredItems ? `对账完成，自动补发 ${result.run.recoveredItems} 笔` : "对账完成");
             }
-            await loadRuns(1, runPageSize);
         } catch (error) {
             message.error(error instanceof Error ? error.message : "执行对账失败");
-            await loadRuns(1, runPageSize);
         } finally {
+            await currentLists.current.loadRuns(1);
             setRunningBill(false);
         }
     };
@@ -531,7 +543,11 @@ export default function AdminPaymentsPage() {
             setDetailPageSize(response.pageSize);
             setDetailReady(true);
         } catch (error) {
-            if (!controller.signal.aborted) message.error(error instanceof Error ? error.message : "读取对账明细失败");
+            if (controller.signal.aborted) return;
+            setDetailItems([]);
+            setDetailTotal(0);
+            setDetailPage(page);
+            message.error(error instanceof Error ? error.message : "读取对账明细失败");
         } finally {
             if (!controller.signal.aborted) setDetailLoading(false);
         }
@@ -961,15 +977,15 @@ export default function AdminPaymentsPage() {
                                     <span title="导出筛选后的全部订单，最多 10000 行">
                                         <AdminExportButton
                                             label="导出 CSV"
-                                            disabled={!ordersReady || ordersLoading || orderTotal === 0}
-                                            exportFile={() => exportAdminPaymentOrders(appliedOrders)}
+                                            disabled={!ordersReady || ordersLoading || orderTotal === 0 || orderKeyword !== debouncedOrderKeyword}
+                                            exportFile={() => exportAdminPaymentOrders(orderFilters)}
                                             fileName={() => `支付订单-${dayjs().format("YYYYMMDD-HHmmss")}.csv`}
                                         />
                                     </span>
                                 }
                                 table={{ rowKey: "id", loading: ordersLoading, columns: orderColumns, dataSource: orders, pagination: false, tableLayout: "fixed", scroll: { x: 1110 } }}
-                                empty={<AdminTableEmpty filtered={hasOrderFilters} title="没有支付订单" />}
-                                footer={<PaginationBar alwaysShow current={orderPage} pageSize={orderPageSize} total={orderTotal} onChange={(page, size) => void loadOrders(size !== orderPageSize ? 1 : page, size, orderFilters)} />}
+                                empty={<AdminTableEmpty filtered={hasOrderFilters} title={ordersReady ? "没有支付订单" : "订单读取失败，请刷新重试"} />}
+                                footer={<PaginationBar alwaysShow current={orderPage} pageSize={orderPageSize} total={orderTotal} onChange={(page, size) => void loadOrders(size !== orderPageSize ? 1 : page, size)} />}
                             />
                         ),
                     },
@@ -1026,14 +1042,14 @@ export default function AdminPaymentsPage() {
                                             <AdminExportButton
                                                 label="导出汇总 CSV"
                                                 disabled={!runsReady || runsLoading || runTotal === 0}
-                                                exportFile={() => exportAdminPaymentReconciliations(appliedRuns)}
+                                                exportFile={() => exportAdminPaymentReconciliations(runFilters)}
                                                 fileName={() => `支付对账汇总-${dayjs().format("YYYYMMDD-HHmmss")}.csv`}
                                             />
                                         </span>
                                     }
                                     table={{ rowKey: "id", loading: runsLoading, columns: runColumns, dataSource: runs, pagination: false, scroll: { x: 1000 } }}
-                                    empty={<AdminTableEmpty filtered={hasRunFilters} title="还没有对账记录" />}
-                                    footer={<PaginationBar alwaysShow current={runPage} pageSize={runPageSize} total={runTotal} onChange={(page, size) => void loadRuns(size !== runPageSize ? 1 : page, size, runFilters)} />}
+                                    empty={<AdminTableEmpty filtered={hasRunFilters} title={runsReady ? "还没有对账记录" : "对账记录读取失败，请刷新重试"} />}
+                                    footer={<PaginationBar alwaysShow current={runPage} pageSize={runPageSize} total={runTotal} onChange={(page, size) => void loadRuns(size !== runPageSize ? 1 : page, size)} />}
                                 />
                             </div>
                         ),
@@ -1105,7 +1121,7 @@ export default function AdminPaymentsPage() {
 
             <AdminDrawer
                 title={providerDrawer ? `配置 ${providerDrawer.name}` : "配置支付渠道"}
-                width={620}
+                size={620}
                 open={Boolean(providerDrawer)}
                 destroyOnHidden
                 onClose={() => !providerSaving && setProviderDrawer(undefined)}
@@ -1179,7 +1195,7 @@ export default function AdminPaymentsPage() {
 
             <AdminDrawer
                 title={productDrawer ? "编辑商品" : "新增商品"}
-                width={520}
+                size={520}
                 open={productDrawer !== undefined}
                 destroyOnHidden
                 onClose={() => !productSaving && setProductDrawer(undefined)}
@@ -1368,7 +1384,7 @@ export default function AdminPaymentsPage() {
                                     </div>
                                 }
                                 table={{ rowKey: "id", loading: detailLoading, columns: detailColumns, dataSource: detailItems, pagination: false, scroll: { x: 950 } }}
-                                empty={<AdminTableEmpty title={detailRun?.status === "failed" ? "本次对账未生成明细" : "账单没有交易记录"} />}
+                                empty={<AdminTableEmpty title={!detailReady ? "对账明细读取失败，请刷新重试" : detailRun?.status === "failed" ? "本次对账未生成明细" : "账单没有交易记录"} />}
                                 footer={
                                     <PaginationBar
                                         alwaysShow

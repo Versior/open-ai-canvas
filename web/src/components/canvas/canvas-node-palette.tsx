@@ -52,11 +52,13 @@ export function useCanvasNodePalette({ commands, viewport, onCreate, disabled }:
     const available = useMemo(
         () =>
             commands.flatMap((c) => {
-                const def = c.section === "node" && getNodeDefinition(c.id);
+                if (c.section !== "node" && c.section !== "workflow") return [];
+                const def = getNodeDefinition(c.id);
+                if (def && !def.showInCreateMenu) return [];
                 const tool = isStudioType(c.id) ? studioTools[c.id] : undefined;
                 const libraryName = tool && "searchAlias" in tool ? tool.searchAlias : undefined;
                 const summary = tool?.detail || EXTRA_FUNCTION_HINTS[c.id] || "";
-                return def && def.showInCreateMenu ? [{ ...c, label: libraryName || c.label, alias: libraryName ? c.label : undefined, summary, group: def.plugin ? "插件" : def.paletteGroup || "基础" }] : [];
+                return [{ ...c, label: libraryName || c.label, alias: libraryName ? c.label : undefined, summary, group: def?.plugin ? "插件" : def?.paletteGroup || "基础", draggable: !!def }];
             }),
         [commands],
     );
@@ -225,7 +227,12 @@ export function CanvasNodePalette({ available: all, recent, disabled, buttonProp
                         )}
                         <div className={functionsOnly ? "canvas-library-grid" : undefined}>
                             {entries.map((command) => (
-                                <button key={command.id} {...buttonProps(command)} className="canvas-palette-card" data-function-group={functionsOnly ? command.group : undefined}>
+                                <button
+                                    key={command.id}
+                                    {...(command.draggable ? buttonProps(command) : { type: "button" as const, onClick: command.onClick })}
+                                    className="canvas-palette-card"
+                                    data-function-group={functionsOnly ? command.group : undefined}
+                                >
                                     {functionsOnly ? (
                                         <>
                                             <span className="canvas-library-art" aria-hidden>
@@ -253,7 +260,7 @@ export function CanvasNodePalette({ available: all, recent, disabled, buttonProp
                                                     {command.badge}
                                                 </span>
                                             )}
-                                            <GripVertical className="canvas-palette-grip" aria-hidden />
+                                            {command.draggable && <GripVertical className="canvas-palette-grip" aria-hidden />}
                                         </>
                                     )}
                                 </button>

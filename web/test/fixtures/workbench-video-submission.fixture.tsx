@@ -3,6 +3,7 @@ import { mock } from "bun:test";
 import { Window } from "happy-dom";
 import type { AiConfig } from "../../src/stores/use-config-store";
 import type { ModelQuoteRequest } from "../../src/services/api/logical-models";
+import type { GenerationTask } from "../../src/services/api/task-center";
 const dom = new Window({ url: "http://localhost/" });
 for (const [key, value] of Object.entries({
     window: dom,
@@ -25,8 +26,51 @@ const { createRoot } = await import("react-dom/client");
 const { MemoryRouter } = await import("react-router");
 const antd = await import("antd");
 const errors: string[] = [];
-const app = { message: { error: (v: string) => errors.push(v), warning: (v: string) => errors.push(v), success() {} }, modal: {} };
-mock.module("antd", () => ({ ...antd, App: { useApp: () => app } }));
+const successes: string[] = [];
+let confirmCancel: (() => Promise<void>) | undefined;
+const app = {
+    message: { error: (v: string) => errors.push(v), warning: (v: string) => errors.push(v), success: (v: string) => successes.push(v) },
+    modal: {
+        confirm: ({ onOk }: { onOk: () => Promise<void> }) => {
+            confirmCancel = onOk;
+        },
+    },
+};
+mock.module("antd", () => ({
+    ...antd,
+    App: { useApp: () => app },
+    Dropdown: ({ menu }: { menu: { items: { key: string }[]; onClick: (item: { key: string }) => void } }) => menu.items.map((item) => <button key={item.key} data-menu={item.key} onClick={() => menu.onClick(item)} />),
+}));
+const taskApi = await import("@/services/api/task-center");
+const tasks: GenerationTask[] = [];
+const actions: string[] = [];
+const reads = new Map<string, number>();
+const imageUrls = ["/preview/first.png", "/preview/second.png", "/preview/third.png"];
+mock.module("@/services/api/task-center", () => ({
+    ...taskApi,
+    queryGenerationTask: async (id: string) => {
+        const count = (reads.get(id) || 0) + 1;
+        reads.set(id, count);
+        const task = tasks.find((item) => item.id === id);
+        if ((id === "offline" || id === "images") && count === 1) throw new Error("读取失败");
+        if (id === "images") return { ...task, resultJson: JSON.stringify({ images: imageUrls }) };
+        if (task?.status === "succeeded" && count > 1) return { ...task, resultJson: JSON.stringify({ video: { url: "https://example.invalid/video.mp4" } }) };
+        return task;
+    },
+    cancelGenerationTask: async (id: string) => {
+        actions.push("cancel:" + id);
+        throw new Error("第三方请求已提交，任务不可取消");
+    },
+    recoverGenerationTaskMedia: async (id: string) => {
+        actions.push("save:" + id);
+        if (id === "refunded") throw new Error("原任务已退款，请联系管理员处理作品");
+        return { id, status: "queued" };
+    },
+    retryGenerationTask: async (id: string) => {
+        actions.push("retry:" + id);
+        throw new Error("作品已生成，请使用重试保存");
+    },
+}));
 const stores = await import("../../src/stores/use-config-store");
 let config: AiConfig;
 mock.module("@/stores/use-config-store", () => ({ ...stores, useEffectiveConfig: () => config }));
@@ -35,7 +79,7 @@ const requests: Parameters<typeof api.createWorkbenchTask>[0][] = [];
 mock.module("@/services/api/workbench", () => ({
     ...api,
     listWorkbenchTools: async () => ({ tools: [] }),
-    listWorkbenchTasks: async () => [],
+    listWorkbenchTasks: async () => tasks,
     createWorkbenchTask: async (input: Parameters<typeof api.createWorkbenchTask>[0]) => {
         requests.push(input);
         throw new Error("transport boundary reached");
@@ -133,6 +177,99 @@ try {
             await act(async () => root.unmount());
             host.remove();
         }
+    }
+    const common = { type: "canvas_video", prompt: "测试视频", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), attempts: 1, clientContext: { batchId: "mixed", batchCount: 3 } };
+    tasks.push({ ...common, id: "pending", status: "queued" }, { ...common, id: "submitted", status: "running", providerRequestId: "upstream" }, { ...common, id: "generated", status: "failed", mediaStage: "download", canRecoverMedia: true });
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    try {
+        await act(async () =>
+            root.render(
+                <MemoryRouter>
+                    <WorkbenchPage kind="video" />
+                </MemoryRouter>,
+            ),
+        );
+        await act(async () => host.querySelector<HTMLButtonElement>('[data-menu="cancel"]')!.click());
+        assert.ok(confirmCancel);
+        await act(async () => confirmCancel!());
+        assert.ok(errors.includes("第三方请求已提交，任务不可取消"));
+        assert.ok(host.querySelector(".wb-tile.is-failed button")?.textContent?.includes("重试保存"));
+        await act(async () => host.querySelector<HTMLButtonElement>(".wb-tile.is-failed button")!.click());
+        assert.deepEqual({ actions, successes, cancelButtons: host.querySelectorAll(".wb-tile-cancel").length }, { actions: ["cancel:pending", "save:generated"], successes: ["正在恢复作品保存"], cancelButtons: 1 });
+    } finally {
+        await act(async () => root.unmount());
+        host.remove();
+    }
+    tasks.length = 0;
+    actions.length = 0;
+    successes.length = 0;
+    errors.length = 0;
+    tasks.push(
+        { ...common, id: "offline", status: "succeeded" },
+        { ...common, id: "empty", status: "succeeded", resultJson: "{}" },
+        { ...common, id: "missing", status: "succeeded" },
+        { ...common, id: "ready", status: "failed", canRecoverMedia: true },
+        { ...common, id: "refunded", status: "failed", canRecoverMedia: true },
+        { ...common, id: "unsubmitted", status: "failed" },
+    );
+    const gallery = createRoot(host);
+    document.body.append(host);
+    try {
+        await act(async () =>
+            gallery.render(
+                <MemoryRouter>
+                    <WorkbenchPage kind="video" />
+                </MemoryRouter>,
+            ),
+        );
+        const reload = [...host.querySelectorAll<HTMLButtonElement>(".wb-tile button")].filter((button) => button.textContent?.includes("重新载入"));
+        assert.equal(reload.length, 3);
+        for (const button of reload) await act(async () => button.click());
+        assert.equal(host.querySelectorAll('[aria-label="预览视频"]').length, 3);
+        for (const id of ["offline", "empty", "missing"]) assert.equal(reads.get(id), 2);
+        assert.equal(actions.length, 0);
+        assert.equal(requests.length, 0);
+        await act(async () => host.querySelector<HTMLButtonElement>('[data-menu="retry"]')!.click());
+        assert.deepEqual(actions, ["save:ready", "save:refunded"]);
+        assert.deepEqual(successes, []);
+        assert.equal(errors.length, 1);
+        assert.match(errors[0], /已重试 1 个.*1 个未执行.*原任务已退款/);
+    } finally {
+        await act(async () => gallery.unmount());
+        host.remove();
+    }
+    tasks.length = 0;
+    actions.length = 0;
+    const image = { ...common, type: "canvas_image", status: "succeeded" as const, clientContext: undefined };
+    tasks.push({ ...image, id: "images", prompt: "多图任务", previewUrl: imageUrls[0] }, { ...image, id: "other-image", prompt: "另一个批次", previewUrl: "/preview/other.png" });
+    const images = createRoot(host);
+    document.body.append(host);
+    try {
+        await act(async () =>
+            images.render(
+                <MemoryRouter>
+                    <WorkbenchPage kind="image" />
+                </MemoryRouter>,
+            ),
+        );
+        const batch = host.querySelector<HTMLElement>('article[aria-label="多图任务"]')!;
+        const previews = () => [...batch.querySelectorAll('div[aria-label="预览图片"] img')].map((element) => element.getAttribute("src"));
+        assert.deepEqual(previews(), imageUrls.slice(0, 1));
+        const reload = [...host.querySelectorAll<HTMLButtonElement>(".wb-tile button")].filter((button) => button.textContent?.includes("重新载入"));
+        assert.equal(reload.length, 1);
+        assert.ok(batch.contains(reload[0]));
+        await act(async () => reload[0].click());
+        assert.deepEqual(previews(), imageUrls);
+        assert.equal(host.querySelectorAll(".wb-tile.is-failed").length, 0);
+        assert.equal(reads.get("images"), 2);
+        assert.equal(reads.get("other-image"), 1);
+        assert.equal(actions.length, 0);
+        assert.equal(requests.length, 0);
+    } finally {
+        await act(async () => images.unmount());
+        host.remove();
     }
     console.log("workbench video submission: passed");
 } finally {

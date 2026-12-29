@@ -899,21 +899,6 @@ export default function CreatePage() {
         }
     };
 
-    // 灵感库「用这个创意创作」跳过来时把提示词和类型带上。
-    // 用完立刻清掉路由状态：留着的话，用户前进后退回到这一页会被重复填充一次。
-    const inspirationHandoff = location.state as { inspirationPrompt?: string; inspirationMode?: CreationMode } | null;
-    useEffect(() => {
-        const handoffPrompt = inspirationHandoff?.inspirationPrompt;
-        if (!handoffPrompt) return;
-        invalidateComposerUndo();
-        if (inspirationHandoff?.inspirationMode) selectMode(inspirationHandoff.inspirationMode);
-        setPrompt(handoffPrompt);
-        navigate(".", { replace: true, state: null });
-        window.requestAnimationFrame(() => composerFocusRef.current?.focus());
-        // selectMode 每次渲染都是新函数，放进依赖会让本效果反复触发；靠 state 置空来收敛即可。
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [inspirationHandoff, navigate]);
-
     const setComposerRatio = (value: string) => {
         setRatio(value);
         if (mode === "image") rememberImageSettings({ ratio: value });
@@ -1836,6 +1821,48 @@ export default function CreatePage() {
         restoreMessageDraft(previous);
     };
 
+    const startPrompt = (nextMode: CreationMode, nextPrompt: string) => {
+        invalidateComposerUndo();
+        setHomeMode("generate");
+        setAgentMode(false);
+        selectMode(nextMode);
+        setPrompt(nextPrompt);
+        threadScrollRef.current?.scrollTo({ top: 0, behavior: reducedMotion ? "auto" : "smooth" });
+        window.requestAnimationFrame(() => composerFocusRef.current?.focus({ preventScroll: true }));
+    };
+    // 浮动输入条与完整创作区共用同一份提示词；回到顶部后接着在完整创作区里编辑。
+    const returnToComposer = () => {
+        threadScrollRef.current?.scrollTo({ top: 0, behavior: reducedMotion ? "auto" : "smooth" });
+        window.requestAnimationFrame(() => composerFocusRef.current?.focus({ preventScroll: true }));
+    };
+
+    const applyLandingChange = (change: LandingChange, append = false) => {
+        setPendingChange(null);
+        const next = change.prompt === undefined ? prompt : append ? `${prompt}\n\n${change.prompt}` : change.prompt;
+        startPrompt(change.mode, next);
+    };
+    const requestLandingChange = (change: LandingChange) => {
+        if (busy || referenceDropBusy || referenceReplacementBusy) {
+            toast.info(t("create.landing.waitForComposer"));
+            return;
+        }
+        if ((change.prompt !== undefined && prompt.trim() && change.prompt !== prompt) || (attachments.length && change.mode !== mode)) {
+            setPendingChange(change);
+            return;
+        }
+        applyLandingChange(change);
+    };
+
+    const inspirationHandoff = location.state as { inspirationPrompt?: string; inspirationMode?: CreationMode; inspirationTitle?: string } | null;
+    useEffect(() => {
+        if (!conversationReady || !composerPreferencesInitialized || !inspirationHandoff?.inspirationPrompt) return;
+        const { inspirationPrompt, inspirationMode = mode, inspirationTitle = t("nav.tools.inspiration") } = inspirationHandoff;
+        // 从独立灵感库返回时也可能恢复了草稿，沿用首页的替换、追加与参考素材确认。
+        if (landingHome) requestLandingChange({ mode: inspirationMode, title: inspirationTitle, prompt: inspirationPrompt });
+        else startPrompt(inspirationMode, inspirationPrompt);
+        navigate(".", { replace: true, state: null });
+    }, [conversationReady, composerPreferencesInitialized, inspirationHandoff, navigate]);
+
     if ((!hydrated || !activeConversation) && conversationStorageError) {
         return (
             <div className="grid h-full place-items-center">
@@ -1883,38 +1910,6 @@ export default function CreatePage() {
         maxReferences > 0 &&
         !attachments.some((attachment) => creationAttachmentKind(attachment) === "image") &&
         activeConversation.messages.some((message) => message.mode === "image" && message.status === "done" && (message.resultStorageKeys?.length || message.resultUrls?.length));
-    const startPrompt = (nextMode: CreationMode, nextPrompt: string) => {
-        invalidateComposerUndo();
-        setHomeMode("generate");
-        setAgentMode(false);
-        selectMode(nextMode);
-        setPrompt(nextPrompt);
-        threadScrollRef.current?.scrollTo({ top: 0, behavior: reducedMotion ? "auto" : "smooth" });
-        window.requestAnimationFrame(() => composerFocusRef.current?.focus({ preventScroll: true }));
-    };
-    // 浮动输入条与完整创作区共用同一份提示词；回到顶部后接着在完整创作区里编辑。
-    const returnToComposer = () => {
-        threadScrollRef.current?.scrollTo({ top: 0, behavior: reducedMotion ? "auto" : "smooth" });
-        window.requestAnimationFrame(() => composerFocusRef.current?.focus({ preventScroll: true }));
-    };
-
-    const applyLandingChange = (change: LandingChange, append = false) => {
-        setPendingChange(null);
-        const next = change.prompt === undefined ? prompt : append ? `${prompt}\n\n${change.prompt}` : change.prompt;
-        startPrompt(change.mode, next);
-    };
-    const requestLandingChange = (change: LandingChange) => {
-        if (busy || referenceDropBusy || referenceReplacementBusy) {
-            toast.info(t("create.landing.waitForComposer"));
-            return;
-        }
-        if ((change.prompt !== undefined && prompt.trim() && change.prompt !== prompt) || (attachments.length && change.mode !== mode)) {
-            setPendingChange(change);
-            return;
-        }
-        applyLandingChange(change);
-    };
-
     const composerProps = {
         mode,
         prompt,

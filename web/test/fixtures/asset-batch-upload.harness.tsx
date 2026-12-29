@@ -48,6 +48,7 @@ mock.module("../../src/stores/use-asset-store", () => ({ useAssetStore: (selecto
 mock.module("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
 const { act } = await import("react");
+const { setActiveUserScope } = await import("../../src/lib/user-scope");
 const { createRoot } = await import("react-dom/client");
 const { App, ConfigProvider } = await import("antd");
 const { AssetBatchUploadModal } = await import("../../src/pages/assets/asset-batch-upload-modal");
@@ -160,6 +161,27 @@ test("上传及同步收尾期间锁定文件和分类，重复点击不会产�
     expect(completions).toBe(1);
     expect(addAsset.mock.calls[0][0].folderId).toBe("folder-a");
     expect(document.querySelectorAll(".batch-upload-item")).toHaveLength(0);
+});
+
+test("切换账号后停止整批上传，排队中的文件不会进入新账号", async () => {
+    const transfer = deferred<typeof uploaded>();
+    setActiveUserScope("upload-a");
+    try {
+        uploadImage.mockImplementation(() => transfer.promise);
+        await render();
+        for (let index = 0; index < 5; index++) await choose("photo-" + index + ".png");
+        await act(async () => start().click());
+        expect(uploadImage).toHaveBeenCalledTimes(4);
+        setActiveUserScope("upload-b");
+        await act(async () => transfer.reject(new DOMException("账号已切换", "AbortError")));
+        await finishMicrotasks();
+        expect(uploadImage).toHaveBeenCalledTimes(4);
+        expect(addAsset).not.toHaveBeenCalled();
+        expect(sync).not.toHaveBeenCalled();
+        expect(completions).toBe(0);
+    } finally {
+        setActiveUserScope(null);
+    }
 });
 
 test("失败项保留并只重试失败文件，成功关闭后新批次采用当前目录", async () => {

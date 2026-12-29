@@ -5,6 +5,7 @@ import { StatusBadge } from "@/components/ui/base/badges";
 import { FileImage, UploadCloud, X } from "lucide-react";
 
 import { ASSET_ASSIGNABLE_CATEGORY_OPTIONS, type AssetCategory } from "@/lib/asset-category";
+import { captureUserSession } from "@/lib/user-scope";
 import { uploadImage } from "@/services/image-storage";
 import { localSavedRemotePendingMessage, saveRemoteUserDataNow } from "@/services/user-data-sync";
 import { flushAssetStorePersistence, useAssetStore } from "@/stores/use-asset-store";
@@ -62,20 +63,27 @@ export function AssetBatchUploadModal({ open, defaultFolderId, folders, onClose,
         if (uploadingRef.current) return;
         const pending = items.filter((item) => item.status === "queued" || item.status === "error");
         if (!pending.length) return;
+        const session = captureUserSession();
         uploadingRef.current = true;
         setUploading(true);
         setDragging(false);
         let cursor = 0;
         const worker = async () => {
-            while (cursor < pending.length) {
+            while (!session.signal.aborted && cursor < pending.length) {
                 const item = pending[cursor++];
                 setItems((current) => current.map((entry) => (entry.id === item.id ? { ...entry, status: "uploading", percent: 10, error: undefined } : entry)));
                 try {
                     // uploadImage 已从本地文件读取尺寸，不再回读远端地址。
-                    const uploaded = await uploadImage(item.file, (loaded, total) => {
-                        const percent = total > 0 ? Math.min(95, Math.max(10, Math.round((loaded / total) * 95))) : 10;
-                        setItems((current) => current.map((entry) => (entry.id === item.id && entry.status === "uploading" ? { ...entry, percent } : entry)));
-                    });
+                    const uploaded = await uploadImage(
+                        item.file,
+                        (loaded, total) => {
+                            const percent = total > 0 ? Math.min(95, Math.max(10, Math.round((loaded / total) * 95))) : 10;
+                            setItems((current) => current.map((entry) => (entry.id === item.id && entry.status === "uploading" ? { ...entry, percent } : entry)));
+                        },
+                        undefined,
+                        { expectedScope: session.scope, signal: session.signal },
+                    );
+                    if (session.signal.aborted) return;
                     addAsset({
                         kind: "image",
                         title: item.file.name.replace(/\.[^.]+$/, ""),
@@ -90,6 +98,7 @@ export function AssetBatchUploadModal({ open, defaultFolderId, folders, onClose,
                     setItems((current) => current.map((entry) => (entry.id === item.id ? { ...entry, status: "done", percent: 100 } : entry)));
                     succeeded++;
                 } catch (error) {
+                    if (session.signal.aborted) return;
                     failed++;
                     setItems((current) => current.map((entry) => (entry.id === item.id ? { ...entry, status: "error", error: error instanceof Error ? error.message : t("library.assets.batch.uploadFailed") } : entry)));
                 }
@@ -100,14 +109,17 @@ export function AssetBatchUploadModal({ open, defaultFolderId, folders, onClose,
         let syncError: unknown = null;
         try {
             await Promise.all(Array.from({ length: Math.min(4, pending.length) }, () => worker()));
+            if (session.signal.aborted) return;
             if (succeeded) {
                 // flush 可能抛出此前其他生成任务遗留的写入失败，不能让它卡住本次上传的收尾。
                 await flushAssetStorePersistence().catch((error) => {
                     syncError = error;
                 });
+                if (session.signal.aborted) return;
                 await saveRemoteUserDataNow([]).catch((error) => {
                     syncError ??= error;
                 });
+                if (session.signal.aborted) return;
             }
             if (syncError) message.warning(localSavedRemotePendingMessage(t("library.assets.batch.partialLocal"), syncError));
             // 有失败项时保留队列；成功的新批次不携带旧文件和目录选择。

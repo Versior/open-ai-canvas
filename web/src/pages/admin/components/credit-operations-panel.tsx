@@ -102,7 +102,7 @@ export default function CreditOperationsPanel({ users, activeOperation, onOperat
     }, [debouncedKeyword, orderStatus, page, pageSize]);
 
     useEffect(() => {
-        if (policyLoadedRef.current && activeOperation !== "policy") return;
+        if (stoppingGifts || (policyLoadedRef.current && activeOperation !== "policy")) return;
         let active = true;
         setLoadingPolicy(true);
         setPolicyLoaded(false);
@@ -114,7 +114,6 @@ export default function CreditOperationsPanel({ users, activeOperation, onOperat
                 setPolicy(policy);
                 setPolicyLoaded(true);
                 policyLoadedRef.current = true;
-                policyForm.setFieldsValue(toPolicyFormValues(policy));
             })
             .catch((error) => {
                 if (active) {
@@ -128,7 +127,7 @@ export default function CreditOperationsPanel({ users, activeOperation, onOperat
         return () => {
             active = false;
         };
-    }, [activeOperation, message, policyForm, policyReloadKey]);
+    }, [activeOperation, message, policyReloadKey, stoppingGifts]);
 
     useEffect(() => {
         if (activeOperation !== "adjustment") return;
@@ -190,7 +189,6 @@ export default function CreditOperationsPanel({ users, activeOperation, onOperat
             setPolicy(result.policy);
             setPolicyLoaded(true);
             policyLoadedRef.current = true;
-            policyForm.setFieldsValue(toPolicyFormValues(result.policy));
             setPendingPolicy(null);
             message.success("积分策略已保存；赠送额度只作用于后续注册和签到，不会追溯或收回历史积分");
             onOperationChange(null);
@@ -234,7 +232,6 @@ export default function CreditOperationsPanel({ users, activeOperation, onOperat
                 return;
             }
             setPolicy(latestPolicy);
-            policyForm.setFieldsValue(toPolicyFormValues(latestPolicy));
             setPolicyLoaded(true);
             policyLoadedRef.current = true;
             if (latestPolicy.signupBonusMicrocredits === 0 && latestPolicy.checkinBonusMicrocredits === 0) {
@@ -247,7 +244,6 @@ export default function CreditOperationsPanel({ users, activeOperation, onOperat
                 checkinBonusMicrocredits: 0,
             });
             setPolicy(result.policy);
-            policyForm.setFieldsValue(toPolicyFormValues(result.policy));
             message.success("已停止后续注册和签到赠送；不会收回已发放的历史积分");
         } catch (error) {
             message.error(error instanceof Error ? error.message : "停止注册和签到赠送失败");
@@ -643,6 +639,7 @@ export default function CreditOperationsPanel({ users, activeOperation, onOperat
                 destroyOnHidden
                 mask={{ closable: !savingPolicy && !loadingPolicy && !pendingPolicy }}
                 keyboard={!savingPolicy && !loadingPolicy && !pendingPolicy}
+                focusable={{ trap: !pendingPolicy }}
                 footer={
                     <div className="flex justify-end gap-2">
                         <Button disabled={savingPolicy || loadingPolicy || Boolean(pendingPolicy)} onClick={() => onOperationChange(null)}>
@@ -663,7 +660,7 @@ export default function CreditOperationsPanel({ users, activeOperation, onOperat
                         正在读取积分策略…
                     </div>
                 ) : (
-                    <Form form={policyForm} layout="vertical" requiredMark={false} initialValues={{ modelMultipliers: [] }} onFinish={submitPolicy}>
+                    <Form form={policyForm} layout="vertical" requiredMark={false} preserve={false} initialValues={policyLoaded && policy ? toPolicyFormValues(policy) : { modelMultipliers: [] }} onFinish={submitPolicy}>
                         <section className="admin-credit-drawer-section">
                             <div className="admin-credit-drawer-section-heading">
                                 <h3>基础规则</h3>
@@ -764,6 +761,7 @@ export default function CreditOperationsPanel({ users, activeOperation, onOperat
                 destroyOnHidden
                 mask={{ closable: !adjusting && !pendingAdjustment }}
                 keyboard={!adjusting && !pendingAdjustment}
+                focusable={{ trap: !pendingAdjustment }}
                 footer={
                     <div className="flex justify-end gap-2">
                         <Button disabled={adjusting} onClick={() => onOperationChange(null)}>

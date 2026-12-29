@@ -108,6 +108,19 @@ let root: ReturnType<typeof createRoot>;
 let host: HTMLDivElement;
 let requestSpy: ReturnType<typeof spyOn<typeof apiClient, "request">> | null = null;
 
+async function renderTasksPage() {
+    await act(async () => {
+        root.render(
+            <MemoryRouter initialEntries={["/tasks"]}>
+                <App>
+                    <TasksPage />
+                </App>
+            </MemoryRouter>,
+        );
+        await flushMicrotasks();
+    });
+}
+
 beforeEach(() => {
     dom.localStorage.clear();
     useUserStore.setState({
@@ -149,6 +162,46 @@ describe("reconcileTaskSummaries", () => {
 });
 
 describe("TasksPage R3 并发与重试修复", () => {
+    test("不同画布同名时，整组重试只提交所选画布的任务", async () => {
+        dom.localStorage.setItem("task-center-group.u-1", "1");
+        const tasks = [makeTask({ id: "first", projectId: "removed-a", updatedAt: "2026-12-01T08:02:00.000Z" }), makeTask({ id: "second", projectId: "removed-b" })];
+        const submissions: string[] = [];
+        requestSpy = spyOn(apiClient, "request").mockImplementation((async (config) => {
+            if (config.url === "/tasks") return envelope(tasks);
+            const task = tasks.find((item) => config.url === `/tasks/${item.id}` || config.url === `/tasks/${item.id}/retry`)!;
+            if (config.url?.endsWith("/retry")) {
+                submissions.push(task.id);
+                return envelope({ ...task, status: "queued" });
+            }
+            return envelope(task);
+        }) as typeof apiClient.request);
+        await renderTasksPage();
+        const retryButtons = host.querySelectorAll<HTMLButtonElement>(".task-center-group-retry");
+        await act(async () => {
+            retryButtons[0].click();
+            await flushMicrotasks();
+        });
+        expect(submissions).toEqual(["first"]);
+        expect(retryButtons).toHaveLength(2);
+    });
+
+    test("点击重试保存后即使检查点已失效也不能提交重新生成", async () => {
+        const task = makeTask({ id: "media", canRecoverMedia: true, mediaStage: "download" });
+        const submissions: string[] = [];
+        requestSpy = spyOn(apiClient, "request").mockImplementation((async (config) => {
+            if (config.url === "/tasks") return envelope([task]);
+            if (config.url === "/tasks/media") return envelope({ ...task, canRecoverMedia: false });
+            submissions.push(config.url!);
+            throw new Error("该任务没有可恢复的作品，请先核对上游结果");
+        }) as typeof apiClient.request);
+        await renderTasksPage();
+        await act(async () => {
+            host.querySelector<HTMLButtonElement>('button[aria-label="重试保存"]')!.click();
+            await flushMicrotasks();
+        });
+        expect(submissions).toEqual(["/tasks/media/recover-media"]);
+    });
+
     test("失效检查点（mediaStage 有值但 canRecoverMedia 为 false）走 retry 而非 recover-media，且快速连点防重入", async () => {
         const staleCheckpointTask = makeTask({ id: "stale-1", status: "failed", mediaStage: "local_save", canRecoverMedia: false, prompt: "失效检查点任务" });
         const recoverableTask = makeTask({ id: "recover-1", status: "failed", mediaStage: "local_save", canRecoverMedia: true, prompt: "可恢复任务" });
@@ -166,16 +219,7 @@ describe("TasksPage R3 并发与重试修复", () => {
             throw new Error(`Unexpected request: ${key}`);
         }) as typeof apiClient.request);
 
-        await act(async () => {
-            root.render(
-                <MemoryRouter initialEntries={["/tasks"]}>
-                    <App>
-                        <TasksPage />
-                    </App>
-                </MemoryRouter>,
-            );
-            await flushMicrotasks();
-        });
+        await renderTasksPage();
 
         const retryBtn = host.querySelector<HTMLButtonElement>('button[aria-label="重试任务"]')!;
         expect(retryBtn).not.toBeNull();
@@ -227,16 +271,7 @@ describe("TasksPage R3 并发与重试修复", () => {
             throw new Error(`Unexpected request: ${key}`);
         }) as typeof apiClient.request);
 
-        await act(async () => {
-            root.render(
-                <MemoryRouter initialEntries={["/tasks"]}>
-                    <App>
-                        <TasksPage />
-                    </App>
-                </MemoryRouter>,
-            );
-            await flushMicrotasks();
-        });
+        await renderTasksPage();
 
         const groupRetryBtn = host.querySelector<HTMLButtonElement>(".task-center-group-retry")!;
         expect(groupRetryBtn).not.toBeNull();
@@ -271,16 +306,7 @@ describe("TasksPage R3 并发与重试修复", () => {
             throw new Error(`Unexpected request: ${config.method} ${config.url}`);
         }) as typeof apiClient.request);
 
-        await act(async () => {
-            root.render(
-                <MemoryRouter initialEntries={["/tasks"]}>
-                    <App>
-                        <TasksPage />
-                    </App>
-                </MemoryRouter>,
-            );
-            await flushMicrotasks();
-        });
+        await renderTasksPage();
 
         const titleButtons = Array.from(host.querySelectorAll<HTMLButtonElement>(".task-center-row-title"));
         const btnA = titleButtons.find((button) => button.textContent?.includes("任务A摘要"))!;
@@ -349,16 +375,7 @@ describe("TasksPage R3 并发与重试修复", () => {
             throw new Error(`Unexpected request: ${config.method} ${config.url}`);
         }) as typeof apiClient.request);
 
-        await act(async () => {
-            root.render(
-                <MemoryRouter initialEntries={["/tasks"]}>
-                    <App>
-                        <TasksPage />
-                    </App>
-                </MemoryRouter>,
-            );
-            await flushMicrotasks();
-        });
+        await renderTasksPage();
 
         // 打开新建任务弹窗（operation 改成 compare_versions 避免校验外部 AI 配置）
         const newTaskBtn = Array.from(host.querySelectorAll<HTMLButtonElement>("button")).find((button) => button.textContent?.includes("新建任务"))!;
@@ -464,12 +481,16 @@ describe("TasksPage R3 并发与重试修复", () => {
             });
             expect(listDeferreds).toHaveLength(3);
 
-            // 让 3 个请求全部返回：只有最后一个 epoch 允许挂 1 个轮询 timer
+            // 最新请求最先到，之前的两个请求不得覆盖它或另起轮询。
             await act(async () => {
-                for (const item of listDeferreds) item.resolve(envelope([]));
+                listDeferreds[2].resolve(envelope([makeTask({ prompt: "最新轮询" })]));
+                await flushMicrotasks();
+                listDeferreds[1].resolve(envelope([]));
+                listDeferreds[0].resolve(envelope([]));
                 await flushMicrotasks();
             });
             expect(activePollTimers.size).toBe(1);
+            expect(host.textContent).toContain("最新轮询");
         } finally {
             setTimeoutSpy.mockRestore();
             clearTimeoutSpy.mockRestore();

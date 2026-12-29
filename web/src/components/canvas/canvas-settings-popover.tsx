@@ -96,7 +96,7 @@ export function CanvasSettingsPopover({ label, summary, children, placement = "t
             event.preventDefault();
             event.stopPropagation();
             change(false);
-            popoverRef.current?.nativeElement?.focus({ preventScroll: true });
+            triggerWrapRef.current?.querySelector("button")?.focus({ preventScroll: true });
         };
         window.addEventListener("pointerdown", closeOnOutsidePointer, true);
         window.addEventListener("keydown", escape, true);

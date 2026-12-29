@@ -206,15 +206,19 @@ export function AllChannelModelsPanel({
             (current) => {
                 const next = new URLSearchParams(current);
                 Object.entries(patch).forEach(([key, value]) => {
-                    if (!value || value === "all") next.delete(key);
+                    if (!value || (value === "all" && key !== "displayGroup" && key !== "q")) next.delete(key);
                     else next.set(key, value);
                 });
                 return next;
             },
             { replace: true },
         );
-        setPage(1);
     };
+
+    useEffect(() => {
+        setPage(1);
+        setSelectedIds([]);
+    }, [capability, channelFilter, groupFilter, keyword, status]);
 
     useEffect(() => {
         let active = true;
@@ -250,6 +254,7 @@ export function AllChannelModelsPanel({
         const query = keyword.trim().toLowerCase();
         return items
             .filter((item) => {
+                if (groupFilter && (item.displayName?.trim() || "未分类") !== groupFilter) return false;
                 if (query && !`${item.modelKey} ${item.providerModelKey} ${modelGroupName(item.modelKey, item.displayName)} ${item.channelLabel || ""}`.toLowerCase().includes(query)) return false;
                 if (capability !== "all" && item.capability !== capability) return false;
                 if (channelFilter !== "all" && item.channelId !== channelFilter) return false;
@@ -265,7 +270,7 @@ export function AllChannelModelsPanel({
                 (left, right) =>
                     modelGroupName(left.modelKey, left.displayName).localeCompare(modelGroupName(right.modelKey, right.displayName), "zh-CN") || left.modelKey.localeCompare(right.modelKey) || left.channelName.localeCompare(right.channelName, "zh-CN"),
             );
-    }, [capability, channelFilter, health, items, keyword, status]);
+    }, [capability, channelFilter, groupFilter, health, items, keyword, status]);
 
     const paged = filtered.slice((page - 1) * pageSize, page * pageSize);
     const enabledCount = filtered.filter((item) => item.enabled && item.channelEnabled).length;
@@ -354,24 +359,14 @@ export function AllChannelModelsPanel({
     return (
         <div className="admin-all-models">
             <div className="flex flex-wrap items-center gap-2 py-3" role="group" aria-label="模型展示分组">
-                <Button
-                    size="small"
-                    type={!groupFilter ? "primary" : "default"}
-                    onClick={() => {
-                        setSelectedIds([]);
-                        updateFilter({ displayGroup: "" });
-                    }}
-                >
+                <Button size="small" type={!groupFilter ? "primary" : "default"} onClick={() => updateFilter({ displayGroup: "" })}>
                     全部分组 ({items.length})
                 </Button>
                 {groupNames.map((group) => {
                     const count = groupCounts.get(group) ?? 0;
                     const active = groupFilter === group;
                     const deletable = canDeleteDisplayGroup(group, count, savedGroupOrder, loading, loadError);
-                    const selectGroup = () => {
-                        setSelectedIds([]);
-                        updateFilter({ displayGroup: group });
-                    };
+                    const selectGroup = () => updateFilter({ displayGroup: group });
                     if (!deletable) {
                         return (
                             <Button key={group} size="small" type={active ? "primary" : "default"} onClick={selectGroup}>

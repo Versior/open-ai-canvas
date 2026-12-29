@@ -61,13 +61,37 @@ const mocks = {
             remoteAssets.set(asset.id, structuredClone(asset));
             return { asset };
         },
-        upsertRemoteCanvasProject: async project => {
-            remoteProject = { ...project, revision: (project.revision || 0) + 1 };
-            return { project: remoteProject };
+        applyRemoteCanvasOperations: async (id, request) => {
+            assert.equal(id, remoteProject.id);
+            // open 从本地草稿首次创建；重新打开后只更新已有节点的生成信息。
+            const creating = request.operations[0]?.type === 'create_canvas';
+            if (creating) assert.equal(input.scenario, 'open');
+            else assert.equal(request.baseRevision, remoteProject.revision);
+            const project = structuredClone(remoteProject);
+            for (const op of structuredClone(request.operations)) {
+                if (op.type === 'create_canvas') {
+                    assert.equal(op.id, id);
+                    Object.assign(project, op.patch, { revision: 0, nodes: [] });
+                } else if (op.type === 'create_node') {
+                    assert(!project.nodes.some(node => node.id === op.node.id));
+                    project.nodes.push(op.node);
+                } else {
+                    assert.equal(op.type, 'patch_node');
+                    const node = project.nodes.find(item => item.id === op.id);
+                    assert(node);
+                    for (const [key, value] of Object.entries(op.patch)) {
+                        assert.match(key, /^metadata[.][^.]+$/);
+                        node.metadata[key.slice('metadata.'.length)] = value;
+                    }
+                }
+            }
+            project.revision++;
+            remoteProject = project;
+            return { project: { id, revision: project.revision }, mutationId: request.mutationId };
         },
     },
     '@/services/image-storage': { resolveImageUrl: async (key) => `https://display.example/${key}?signature=first` },
-    '@/services/file-storage': { resolveMediaUrl: async (_key, url) => url },
+    '@/services/file-storage': { resolveMediaUrl: async (_key, url) => url, resolveVideoMediaUrl: async (_key, url) => url },
     '@/services/resource-blob-cache': { getCachedResourceBlob: async () => new Blob(['fixture']) },
 };
 const modules = new Map();
@@ -75,7 +99,7 @@ function load(file) {
     if (modules.has(file)) return modules.get(file).exports;
     const module = { exports: {} };
     modules.set(file, module);
-    let source = fs.readFileSync(file, 'utf8');
+    let source = fs.readFileSync(file, 'utf8').replaceAll('import.meta.env', '({})');
     const mutations = {
         adoption: ['/services/project-asset-sync.ts', 'if (!asset && options.node.metadata?.assetId)', 'if (false)'],
         managed: ['/services/project-asset-sync.ts', 'if ((options.taskId || options.node.metadata?.taskId) && options.node.metadata?.storageKey?.startsWith("resource:"))', 'if (false)'],
@@ -196,9 +220,16 @@ async function run() {
                 remoteBefore.data.storageKey = 'resource:remote-replacement';
             } else remoteBefore.title = '遠端改過的標題';
             remoteAssets.set(id, structuredClone(remoteBefore));
+            const localBefore = JSON.parse(JSON.stringify(assets.useAssetStore.getState().assets[0]));
+            assert.equal(localBefore.title, localPatch.title);
+            assert.deepEqual(localBefore.tags, localPatch.tags);
+            if (input.scenario === 'edit-resource-conflict') assert.equal(localBefore.data.storageKey, 'resource:local-replacement');
             for (let retry = 0; retry < 2; retry++) {
-                await assert.rejects(sync.saveRemoteUserDataNow(), /素材远端版本已变化/, 'both edited must surface the normal asset conflict');
-                assert.equal(assets.useAssetStore.getState().assets[0].title, localPatch.title, 'conflict must preserve local edits');
+                await sync.saveRemoteUserDataNow();
+                const backups = [...durable.keys()].filter(key => key.startsWith(`yingce:canvas-recovery:asset:${id}:`) && key.endsWith(':user:media-user'));
+                assert.equal(backups.length, 1, 'conflict must persist one recovery copy across repeated saves');
+                assert.deepEqual(JSON.parse(durable.get(backups[0])).asset, localBefore, 'recovery must preserve all local edits');
+                assert.deepEqual(assets.useAssetStore.getState().assets, [remoteBefore], 'conflict must adopt the cloud asset');
                 assert.deepEqual(remoteAssets.get(id), remoteBefore, 'conflict must preserve remote edits');
                 assert.equal(uploadedAssets.length, 0, 'conflict must not PUT');
             }

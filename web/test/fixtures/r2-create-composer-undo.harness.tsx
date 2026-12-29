@@ -93,10 +93,10 @@ async function waitForTextarea() {
     throw new Error(`CreatePage did not render textarea. HTML: ${host.innerHTML.slice(0, 400)}`);
 }
 
-async function mountCreatePage() {
+async function mountCreatePage(state?: Record<string, string>) {
     await act(async () => {
         root.render(
-            <MemoryRouter initialEntries={["/create"]}>
+            <MemoryRouter initialEntries={[{ pathname: "/create", state }]}>
                 <QueryClientProvider client={queryClient}>
                     <ConfigProvider theme={{ token: { motion: false } }}>
                         <App>
@@ -185,6 +185,21 @@ afterEach(async () => {
 });
 
 afterAll(() => dom.happyDOM.abort());
+
+test("returning from the inspiration library asks before replacing a landing draft", async () => {
+    await mountCreatePage();
+    await typePrompt("原草稿");
+    await act(async () => root.render(null));
+    await mountCreatePage();
+    expect(getPromptTextarea().value).toBe("原草稿");
+    await act(async () => root.render(null));
+    await mountCreatePage({ inspirationTitle: "微距", inspirationMode: "image", inspirationPrompt: "花朵特写" });
+    expect(getPromptTextarea().value).toBe("原草稿");
+    const append = [...document.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.includes("追加到末尾"));
+    expect(append).toBeDefined();
+    await act(async () => append!.click());
+    expect(getPromptTextarea().value).toBe("原草稿\n\n花朵特写");
+});
 
 test("allows undo immediately after clearing in the same account and draft", async () => {
     await mountCreatePage();

@@ -849,7 +849,7 @@ export default function InspirationsPage() {
                         <LibTVGalleryContent />
                     </Suspense>
                 ) : (
-                    <InspirationHall onUse={(item) => navigate("/create", { state: { inspirationMode: item.mode, inspirationPrompt: fillablePrompt(item) } })} />
+                    <InspirationHall onUse={(item) => navigate("/create", { state: { inspirationMode: item.mode, inspirationTitle: item.title, inspirationPrompt: fillablePrompt(item) } })} />
                 )}
             </div>
         </WorkspacePage>

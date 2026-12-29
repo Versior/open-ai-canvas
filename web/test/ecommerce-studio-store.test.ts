@@ -5,12 +5,15 @@ import type { StudioProduct } from "@/lib/ecommerce-studio/types";
 // 假服务端：按商品 revision 比较交换，和后端 SaveEcommerceStudioProduct 的规则一致。
 const server = new Map<string, StudioProduct>();
 const saves: { id: string; expected: number }[] = [];
+let saveResponse: Promise<void> | undefined;
+let readFailure: Error | undefined;
 const copy = <T>(value: T): T => structuredClone(value);
 
 mock.module("@/services/api/ecommerce-studio", () => ({
     STUDIO_PRODUCT_CONFLICT: "studio_product_conflict",
     getStudioWorkspace: async () => ({ revision: 1, products: [...server.values()].map(copy) }),
     getStudioProduct: async (id: string) => {
+        if (readFailure) throw readFailure;
         const product = server.get(id);
         if (!product) throw Object.assign(new Error("商品不存在"), { status: 404 });
         return copy(product);
@@ -21,6 +24,7 @@ mock.module("@/services/api/ecommerce-studio", () => ({
         if (current !== expected) throw Object.assign(new Error("商品已被修改"), { status: 409, reason: "studio_product_conflict" });
         const saved = { ...copy(product), revision: current + 1 };
         server.set(product.id, saved);
+        await saveResponse;
         return { revision: 1, product: copy(saved) };
     },
     deleteStudioProduct: async (id: string) => {
@@ -52,6 +56,28 @@ const local = (id: string) => useStudioStore.getState().products.find((product) 
 const state = (id: string) => useStudioStore.getState().saveStates[id];
 
 describe("ecommerce studio store", () => {
+    test("refreshing while the save response is pending keeps the agent revision and applies the local edit only once", async () => {
+        const id = "store_delayed";
+        seed(id);
+        await useStudioStore.getState().load(true);
+        const response = Promise.withResolvers<void>();
+        saveResponse = response.promise;
+        try {
+            useStudioStore.getState().update(id, (product) => ({ ...product, name: product.name + " 350ml" }), { immediate: true });
+            await settle(() => server.get(id)?.revision === 2);
+            agentWrites(id, (product) => ({ ...product, style: "warm" }));
+            const refresh = useStudioStore.getState().refresh(id);
+            await Promise.resolve();
+            response.resolve();
+            await refresh;
+            await useStudioStore.getState().flush(id);
+            expect(local(id)).toMatchObject({ name: "陶瓷马克杯 350ml", style: "warm", revision: 3 });
+        } finally {
+            response.resolve();
+            saveResponse = undefined;
+        }
+    });
+
     test("a save that lost the race replays local edits on top of the agent's version", async () => {
         seed("store_race");
         await useStudioStore.getState().load(true);
@@ -65,6 +91,29 @@ describe("ecommerce studio store", () => {
         expect(saved.dossier?.category).toBe("马克杯");
         expect(local("store_race")?.revision).toBe(3);
         expect(saves.filter((save) => save.id === "store_race").map((save) => save.expected)).toEqual([1, 2]);
+    });
+
+    test("a failed conflict read keeps the local edit retryable until it is merged and saved", async () => {
+        const id = "store_retry_read";
+        seed(id);
+        const store = useStudioStore.getState();
+        await store.load(true);
+        store.update(id, (product) => ({ ...product, name: product.name + " 350ml" }));
+        agentWrites(id, (product) => ({ ...product, style: "warm" }));
+        readFailure = new Error("读取商品失败");
+        try {
+            await expect(store.flush(id)).rejects.toThrow("读取商品失败");
+        } finally {
+            readFailure = undefined;
+        }
+        expect(state(id)).toBe("error");
+        expect(useStudioStore.getState().saveErrors[id]).toBe("读取商品失败");
+        await store.refresh(id);
+        expect(state(id)).toBe("error");
+        expect(local(id)?.name).toBe("陶瓷马克杯 350ml");
+        await store.flush(id);
+        expect(state(id)).toBe("saved");
+        expect(server.get(id)).toMatchObject({ name: "陶瓷马克杯 350ml", style: "warm", revision: 3 });
     });
 
     test("refresh adopts the agent's change and keeps edits that are not saved yet", async () => {

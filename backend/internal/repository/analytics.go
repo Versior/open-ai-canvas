@@ -229,11 +229,21 @@ func (r *Repository) APICallLogTasks(ids []string) ([]model.Task, error) {
 	return tasks, err
 }
 
+// 重试沿用任务 ID。计费任务以本轮订单为准，免费任务从本轮首次领取开始匹配。
+// 旧任务可能没有 started_at，只有未重试的任务可继续使用历史日志。
+func (r *Repository) currentTaskProviderLogs() *gorm.DB {
+	return r.db.Model(&model.ApiCallLog{}).
+		Joins("JOIN tasks ON tasks.id = api_call_logs.task_id AND tasks.user_id = api_call_logs.user_id").
+		Where("api_call_logs.request_kind = 'create' AND api_call_logs.provider_request_id <> ''").
+		Where("COALESCE(api_call_logs.billing_order_id, '') = COALESCE(tasks.billing_order_id, '')").
+		Where("(tasks.billing_order_id <> '' OR COALESCE(tasks.route_run, 0) = 0 OR api_call_logs.created_at >= tasks.started_at)").
+		Order("api_call_logs.created_at desc")
+}
+
 func (r *Repository) LatestProviderRequestIDForTask(taskID string) (string, error) {
 	var log model.ApiCallLog
-	err := r.db.Select("provider_request_id").
-		Where("task_id = ? AND request_kind = 'create' AND provider_request_id <> ''", taskID).
-		Order("created_at desc").
+	err := r.currentTaskProviderLogs().Select("api_call_logs.provider_request_id").
+		Where("api_call_logs.task_id = ?", taskID).
 		First(&log).Error
 	return strings.TrimSpace(log.ProviderRequestID), err
 }
@@ -248,9 +258,8 @@ func (r *Repository) LatestProviderRequestIDsForTasks(taskIDs []string) (map[str
 		return result, nil
 	}
 	var logs []model.ApiCallLog
-	err := r.db.Select("task_id", "provider_request_id", "created_at").
-		Where("task_id IN ? AND request_kind = 'create' AND provider_request_id <> ''", taskIDs).
-		Order("created_at desc").
+	err := r.currentTaskProviderLogs().Select("api_call_logs.task_id", "api_call_logs.provider_request_id").
+		Where("api_call_logs.task_id IN ?", taskIDs).
 		Find(&logs).Error
 	if err != nil {
 		return nil, err

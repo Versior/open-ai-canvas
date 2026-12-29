@@ -229,12 +229,18 @@ function DramaCreateForm({ draft, recommendation }: { draft: DramaDraft; recomme
         const catalog = catalogQuery.data;
         if (!catalog) return undefined;
         const { defaults } = catalog;
-        // 没手动选视频模型时按当前画幅与衔接方式挑：目录默认值给不出就换第一个给得出的，都不行留空并说明原因。
+        // 与服务端 preferredDramaOption 一致：按作品画幅与衔接方式筛选，优先选空镜也能用的模型。
         // 分辨率不参与挑选：先选模型，模型给不出旧分辨率时按模型默认出片。
         const videoOptions = catalog.options.video || [];
         const fitting = videoOptions.filter((option) => dramaVideoOptionFits(option, aspectRatio, videoContinuity));
-        const video = models.video || fitting.find((option) => dramaChoiceKey(option.choice) === dramaChoiceKey(defaults.video))?.choice || fitting[0]?.choice || {};
-        return { ...models, text: models.text || defaults.text, image: models.image || defaults.image, video };
+        const defaultVideo = fitting.find((option) => (option.minReferenceImages ?? 0) === 0)?.choice ?? fitting[0]?.choice ?? {};
+        // 草稿会把未选择的模型序列化为 {}，只有完整的模型标识才代表已选。
+        return {
+            ...models,
+            text: models.text && dramaChoiceKey(models.text) ? models.text : defaults.text,
+            image: models.image && dramaChoiceKey(models.image) ? models.image : defaults.image,
+            video: models.video && dramaChoiceKey(models.video) ? models.video : defaultVideo,
+        };
     }, [aspectRatio, catalogQuery.data, models, videoContinuity]);
     const videoOption = catalogQuery.data?.options.video?.find((option) => dramaChoiceKey(option.choice) === dramaChoiceKey(resolvedModels?.video));
     // 角色参考图用单独指定的模型，没有就用默认图片模型；参考图方案按它检查角色画幅。
@@ -303,7 +309,7 @@ function DramaCreateForm({ draft, recommendation }: { draft: DramaDraft; recomme
             JSON.stringify(resolvedModels || {}),
         ],
         queryFn: ({ signal }) => estimateDrama({ chapterCount: selectedIndexes.length, wordCount: selectedWords, settings, episodeMode }, signal),
-        enabled: Boolean(analysis && resolvedModels && selectedIndexes.length),
+        enabled: Boolean(analysis && dramaChoiceKey(resolvedModels?.video) && selectedIndexes.length),
         staleTime: 30_000,
     });
     const estimate = estimateQuery.data;
@@ -518,7 +524,7 @@ function DramaCreateForm({ draft, recommendation }: { draft: DramaDraft; recomme
                             <Button size="middle" icon={<FileUp className="size-4" />} onClick={() => fileInputRef.current?.click()}>
                                 上传文件
                             </Button>
-                            <Button className="drama-import-next" type="primary" size="middle" disabled={!pasteText.trim()} icon={<ArrowRight className="size-4" />} iconPosition="end" onClick={() => loadText(pasteText)}>
+                            <Button className="drama-import-next" type="primary" size="middle" disabled={!pasteText.trim()} icon={<ArrowRight className="size-4" />} iconPlacement="end" onClick={() => loadText(pasteText)}>
                                 下一步：配置制作
                             </Button>
                         </div>
@@ -550,7 +556,7 @@ function DramaCreateForm({ draft, recommendation }: { draft: DramaDraft; recomme
                                             清空内容
                                         </Button>
                                     )}
-                                    <Button className="drama-import-next" type="primary" size="small" disabled={!pasteText.trim()} icon={<ArrowRight className="size-3.5" />} iconPosition="end" onClick={() => loadText(pasteText)}>
+                                    <Button className="drama-import-next" type="primary" size="small" disabled={!pasteText.trim()} icon={<ArrowRight className="size-3.5" />} iconPlacement="end" onClick={() => loadText(pasteText)}>
                                         下一步
                                     </Button>
                                 </div>
@@ -925,7 +931,12 @@ function DramaCreateForm({ draft, recommendation }: { draft: DramaDraft; recomme
                             <div className="drama-compose-models-head">
                                 <Cpu className="size-4 text-[var(--workspace-accent)]" />
                                 <strong>制作模型</strong>
-                                <span>{catalogQuery.isLoading ? "正在读取可用模型…" : "已自动选好，可按需更换"}</span>
+                                {catalogQuery.isLoading ? <span>正在读取可用模型…</span> : null}
+                                {catalogQuery.isError ? (
+                                    <Button type="link" size="small" loading={catalogQuery.isFetching} onClick={() => void catalogQuery.refetch()}>
+                                        重新读取模型
+                                    </Button>
+                                ) : null}
                             </div>
                             {(Object.keys(CAPABILITY_LABEL) as DramaCapability[]).map((capability) => (
                                 <div key={capability} className="drama-compose-model-row">
@@ -1038,6 +1049,14 @@ function DramaCreateForm({ draft, recommendation }: { draft: DramaDraft; recomme
                             <div className="text-[var(--fs-tiny)] text-foreground/50">开工只消耗文本模型费用；剧本、设定与段提示词确认后，再逐集生成参考图与视频</div>
                         ) : reviewMode === "sample" && estimate?.priced ? (
                             <div className="text-[var(--fs-tiny)] text-foreground/50">先做第 1 集样片，约 {formatCredits(estimate.sampleMicrocredits)} 积分，确认后再跑全剧</div>
+                        ) : null}
+                        {estimateQuery.isError ? (
+                            <div role="alert" className="text-[var(--fs-tiny)] text-[var(--status-error)]">
+                                {estimateQuery.error.message}
+                                <Button type="link" size="small" loading={estimateQuery.isFetching} onClick={() => void estimateQuery.refetch()}>
+                                    重新估算
+                                </Button>
+                            </div>
                         ) : null}
                         {estimate?.note ? <div className="text-[var(--fs-micro)] text-foreground/40">{estimate.note}</div> : null}
                         {!selectedIndexes.length ? <div className="text-[var(--fs-tiny)] text-[var(--status-error)]">请至少选择 1 章</div> : null}

@@ -550,7 +550,7 @@ export default function AdminOfficialAssetsPage() {
             <Modal
                 title={editing ? `编辑官方素材` : "上传官方素材"}
                 open={formOpen}
-                destroyOnClose
+                destroyOnHidden
                 footer={null}
                 width={640}
                 onCancel={() => {

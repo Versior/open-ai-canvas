@@ -1,5 +1,5 @@
 import { AutoComplete, Input } from "antd";
-import type { InputRef } from "antd";
+import type { GetRef } from "antd";
 import { Search } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
@@ -9,7 +9,7 @@ import "./admin-global-search.css";
 
 export function AdminGlobalSearch({ entries }: { entries: readonly AdminSearchEntry[] }) {
     const navigate = useNavigate();
-    const inputRef = useRef<InputRef>(null);
+    const searchRef = useRef<GetRef<typeof AutoComplete>>(null);
     const [query, setQuery] = useState("");
     const results = searchAdminNavigation(entries, query);
 
@@ -17,7 +17,7 @@ export function AdminGlobalSearch({ entries }: { entries: readonly AdminSearchEn
         const onKeyDown = (event: KeyboardEvent) => {
             if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
                 event.preventDefault();
-                inputRef.current?.focus();
+                searchRef.current?.focus();
             }
         };
         window.addEventListener("keydown", onKeyDown);
@@ -27,6 +27,7 @@ export function AdminGlobalSearch({ entries }: { entries: readonly AdminSearchEn
     return (
         <div className="admin-global-search" role="search" aria-label="后台页面搜索">
             <AutoComplete<string, { value: string; label: ReactNode; disabled?: boolean }>
+                ref={searchRef}
                 value={query}
                 onChange={setQuery}
                 allowClear
@@ -51,7 +52,7 @@ export function AdminGlobalSearch({ entries }: { entries: readonly AdminSearchEn
                     navigate(path);
                 }}
             >
-                <Input ref={inputRef} aria-label="搜索后台页面" placeholder="快速跳转页面…" prefix={<Search className="size-3.5 text-[var(--admin-text-muted)]" aria-hidden="true" />} suffix={!query ? <kbd className="admin-kbd">⌘K</kbd> : undefined} />
+                <Input aria-label="搜索后台页面" placeholder="快速跳转页面…" prefix={<Search className="size-3.5 text-[var(--admin-text-muted)]" aria-hidden="true" />} suffix={!query ? <kbd className="admin-kbd">⌘K</kbd> : undefined} />
             </AutoComplete>
         </div>
     );

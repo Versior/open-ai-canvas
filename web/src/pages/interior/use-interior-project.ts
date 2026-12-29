@@ -155,11 +155,12 @@ export function useInteriorProjects(userId: string) {
                 saveFailedRef.current = false;
                 return;
             }
-            await flush();
-            if (dirtyRef.current && !saveFailedRef.current) await flush();
+            do {
+                await flush();
+            } while (isCurrent() && currentRef.current && dirtyRef.current && !saveFailedRef.current);
             if (saveFailedRef.current) throw new InteriorUnsavedError();
         },
-        [flush],
+        [flush, isCurrent],
     );
 
     /** 修改当前项目文档；projectId 不是当前项目时忽略，避免切换项目后旧任务写错地方。 */
@@ -198,10 +199,16 @@ export function useInteriorProjects(userId: string) {
         [update],
     );
 
+    const beginNavigation = useCallback(() => {
+        // 旧的读取已失效，它的 finally 不再负责关闭加载状态。
+        setProjectLoading(false);
+        return ++navigationRef.current;
+    }, []);
+
     const open = useCallback(
         async (projectId: string, discardUnsaved = false) => {
             if (!isCurrent()) return;
-            const navigation = ++navigationRef.current;
+            const navigation = beginNavigation();
             await ensureSaved(discardUnsaved);
             if (!isCurrent() || navigation !== navigationRef.current) return;
             setProjectLoading(true);
@@ -209,14 +216,9 @@ export function useInteriorProjects(userId: string) {
             try {
                 const project = withDocument(await getInteriorProject(projectId));
                 if (!isCurrent() || navigation !== navigationRef.current) return;
-                // 若读取目标项目期间旧项目刚好收到后台任务写回，先落盘旧项目再切换，避免任务结果静默丢失。
-                window.clearTimeout(timerRef.current);
-                timerRef.current = undefined;
-                if (!discardUnsaved && dirtyRef.current) {
-                    await flush();
-                    if (!isCurrent() || navigation !== navigationRef.current) return;
-                    if (saveFailedRef.current) throw new InteriorUnsavedError();
-                }
+                // 读取目标项目期间可能已开始保存旧项目，此时 dirtyRef 已清空，仍需等待保存队列。
+                await ensureSaved();
+                if (!isCurrent() || navigation !== navigationRef.current) return;
                 revisionRef.current = project.revision;
                 baseRef.current = project.document;
                 deletedRoundsRef.current = new Set();
@@ -227,41 +229,47 @@ export function useInteriorProjects(userId: string) {
                 setSaveError("");
                 window.localStorage.setItem(lastProjectKey, project.id);
             } catch (error) {
+                if (error instanceof InteriorUnsavedError && isCurrent() && navigation === navigationRef.current) throw error;
                 if (isCurrent() && navigation === navigationRef.current) setProjectError({ projectId, message: errorText(error, "项目读取失败") });
             } finally {
                 if (isCurrent() && navigation === navigationRef.current) setProjectLoading(false);
             }
         },
-        [ensureSaved, isCurrent, lastProjectKey, setLocal],
+        [beginNavigation, ensureSaved, isCurrent, lastProjectKey, setLocal],
     );
 
     const create = useCallback(
         async (name: string, kind: InteriorProjectKind, discardUnsaved = false) => {
             if (!isCurrent()) throw new DOMException("账号已切换", "AbortError");
-            const navigation = ++navigationRef.current;
+            const navigation = beginNavigation();
             await ensureSaved(discardUnsaved);
             if (!isCurrent()) throw new DOMException("账号已切换", "AbortError");
+            if (navigation !== navigationRef.current) throw new DOMException("项目已切换", "AbortError");
             const project = withDocument(await createInteriorProject({ name, kind, document: emptyInteriorDocument() }));
-            if (!isCurrent() || navigation !== navigationRef.current) throw new DOMException("项目已切换", "AbortError");
-            window.clearTimeout(timerRef.current);
-            timerRef.current = undefined;
-            if (!discardUnsaved && dirtyRef.current) {
-                await flush();
-                if (!isCurrent() || navigation !== navigationRef.current) throw new DOMException("项目已切换", "AbortError");
+            if (!isCurrent()) throw new DOMException("账号已切换", "AbortError");
+            setProjects((list) => [summaryOf(project), ...(list || [])]);
+            if (navigation !== navigationRef.current) throw new DOMException("项目已切换", "AbortError");
+            try {
+                await ensureSaved();
+            } catch (error) {
+                // 服务端已创建成功，避免调用方按新建前的保存失败流程再次创建。
+                if (error instanceof InteriorUnsavedError) throw new Error("项目已新建，当前项目仍有未保存的记录，请重试保存后从项目列表打开新项目");
+                throw error;
             }
+            if (!isCurrent() || navigation !== navigationRef.current) throw new DOMException("项目已切换", "AbortError");
             revisionRef.current = project.revision;
             baseRef.current = project.document;
             deletedRoundsRef.current = new Set();
             dirtyRef.current = false;
             saveFailedRef.current = false;
-            setProjects((list) => [summaryOf(project), ...(list || [])]);
             setLocal(project);
             setSaveState("saved");
+            setSaveError("");
             setProjectError(null);
             window.localStorage.setItem(lastProjectKey, project.id);
             return project;
         },
-        [ensureSaved, isCurrent, lastProjectKey, setLocal],
+        [beginNavigation, ensureSaved, isCurrent, lastProjectKey, setLocal],
     );
 
     const rename = useCallback(
@@ -305,7 +313,7 @@ export function useInteriorProjects(userId: string) {
         async (projectId: string) => {
             if (!isCurrent()) return;
             const removingCurrent = currentRef.current?.id === projectId;
-            const navigation = removingCurrent ? ++navigationRef.current : navigationRef.current;
+            const navigation = removingCurrent ? beginNavigation() : navigationRef.current;
             if (removingCurrent) {
                 window.clearTimeout(timerRef.current);
                 timerRef.current = undefined;
@@ -319,21 +327,19 @@ export function useInteriorProjects(userId: string) {
                 if (!(error instanceof ApiError && error.status === 404)) throw error;
             }
             if (!isCurrent()) return;
-            let nextProjectId: string | undefined;
-            setProjects((list) => {
-                const rest = (list || []).filter((item) => item.id !== projectId);
-                nextProjectId = rest[0]?.id;
-                return rest;
-            });
+            setProjects((list) => (list || []).filter((item) => item.id !== projectId));
             if (currentRef.current?.id === projectId && navigation === navigationRef.current) {
                 dirtyRef.current = false;
                 saveFailedRef.current = false;
                 setLocal(null);
+                setSaveState("saved");
+                setSaveError("");
                 window.localStorage.removeItem(lastProjectKey);
+                const nextProjectId = projects?.find((item) => item.id !== projectId)?.id;
                 if (nextProjectId) await open(nextProjectId);
             }
         },
-        [isCurrent, lastProjectKey, open, setLocal],
+        [beginNavigation, isCurrent, lastProjectKey, open, projects, setLocal],
     );
 
     const retrySave = useCallback(() => {

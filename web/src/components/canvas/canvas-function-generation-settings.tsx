@@ -90,7 +90,7 @@ export function CanvasFunctionGenerationSettings({
     const needs = orderReferenceCounts?.length ? { references: Math.max(...orderReferenceCounts), referenceCounts: orderReferenceCounts, transparent: requireTransparent } : undefined;
     const orderConfig = { ...settings, count: String(countPerRow) };
     const review = needs && reviewBatchImageOrder(orderConfig, needs, effectiveCountLimit);
-    const countIssue = showCount ? batchImageCountIssue(settings.count, effectiveCountLimit) : "";
+    const countIssue = showCount ? batchImageCountIssue(variant === "compact" ? (values.count ?? settings.count) : settings.count, effectiveCountLimit) : "";
     const orderIssue = countIssue || review?.issue || "";
 
     const modelMeta = useMemo(() => {
@@ -218,7 +218,7 @@ export function CanvasFunctionGenerationSettings({
                     <CanvasImageSettingsPopover
                         disabled={disabled}
                         config={settings}
-                        referenceCounts={[Math.max(0, referenceCount)]}
+                        referenceCounts={needs?.referenceCounts ?? [Math.max(0, referenceCount)]}
                         countLimit={effectiveCountLimit}
                         showCount={showCount}
                         showTransparent={showTransparent && !requireTransparent}
@@ -226,7 +226,17 @@ export function CanvasFunctionGenerationSettings({
                         buttonClassName="canvas-node-composer-settings-trigger [&>span]:min-w-0 [&_.lucide]:!size-3"
                         onConfigChange={updateSetting}
                     />
+                    {onCameraControlChange ? <CanvasCameraControlPopover compact theme={theme} cameraControl={cameraControl} onCameraControlChange={onCameraControlChange} /> : null}
                 </div>
+                {needs &&
+                    !disabled &&
+                    (orderIssue ? (
+                        <span role="alert" className="text-xs text-destructive">
+                            {orderIssue}
+                        </span>
+                    ) : (
+                        <CanvasBatchImageEstimate config={orderConfig} referenceCounts={needs.referenceCounts} />
+                    ))}
             </div>
         );
     }
@@ -280,7 +290,7 @@ export function CanvasFunctionGenerationSettings({
                         showCount={showCount}
                         showTransparent={showTransparent && !requireTransparent}
                         showTitle={false}
-                        placement="rightTop"
+                        placement="topLeft"
                         buttonClassName="canvas-node-composer-settings-trigger canvas-function-spec-trigger [&>span]:min-w-0 [&_.lucide]:!size-3"
                         onConfigChange={updateSetting}
                     />

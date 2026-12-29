@@ -76,6 +76,33 @@ func TestDramaDurationOptionsFollowDeclaredSelection(t *testing.T) {
 	}
 }
 
+func TestDramaEstimateNeedsAvailableVideoModel(t *testing.T) {
+	service, db := newTimelineTaskTestService(t)
+	user := model.User{ID: "usr-draft", Username: "draft", Status: model.UserStatusActive}
+	if err := db.Create(&user).Error; err != nil {
+		t.Fatal(err)
+	}
+	request := NewDramaEstimateRequest()
+	request.ChapterCount = 2
+	_, err := service.EstimateDrama(user.ID, request)
+	if GetModelErrorCode(err) != ErrCodeInvalidModelSelection || !strings.Contains(err.Error(), "视频模型") {
+		t.Fatalf("missing video contract should be an actionable model choice error, got %v", err)
+	}
+}
+
+func TestDramaEstimateRejectsUnsupportedFixedSegment(t *testing.T) {
+	service, _ := newDramaTestService(t)
+	request := NewDramaEstimateRequest()
+	request.Settings.Models = fakeDramaModels
+	request.Settings.Storyboard.SegmentMode = production.SegmentFixed
+	request.Settings.Storyboard.SegmentSeconds = 7
+	_, err := service.EstimateDrama("usr-drama", request)
+	var appErr *AppError
+	if !errors.As(err, &appErr) || appErr.Status != 400 || !strings.Contains(appErr.Message, "分段") {
+		t.Fatalf("expected a segment settings error for 7 seconds with 5/10s tiers, got %v", err)
+	}
+}
+
 func TestDramaEstimateUsesRecommendedTimingAndSelectedVideoContract(t *testing.T) {
 	const userID = "usr-drama"
 	service, upstream := newDramaTestService(t)

@@ -374,8 +374,8 @@ export function CanvasWorkspacePanel({
             </button>
             {tab === "nodes" && <CanvasWorkspaceNodeListPanel nodes={nodes} config={config} results={results} query={query} deferredQuery={deferredQuery} selectedNodeIds={selectedNodeIds} onQueryChange={setQuery} onFocus={onFocus} />}
             {tab === "assets" && <CanvasWorkspaceAssetPanel onInsert={onInsertAssets} onManage={onAssets} onProjectAssets={onProjectAssets} onOpenCharacters={onOpenCharacters} />}
-            {tab === "functions" && <CanvasNodePalette {...tools} functionsOnly />}
-            {actions && tab !== "functions" && tab !== "assets" && tab !== "nodes" && tab !== "tasks" && tab !== "history" && (
+            {(tab === "functions" || tab === "create") && <CanvasNodePalette key={tab} {...tools} functionsOnly={tab === "functions"} />}
+            {actions && tab !== "functions" && tab !== "create" && tab !== "assets" && tab !== "nodes" && tab !== "tasks" && tab !== "history" && (
                 <CanvasWorkspaceActions tab={tab} title={entries.find((entry) => entry.id === tab)?.label ?? ""} actions={actions} nodes={nodes} onAssets={onAssets} onProjectAssets={onProjectAssets} onFocus={onFocus} onTab={pinTab} onRun={run} />
             )}
             {(tab === "tasks" || history) && (

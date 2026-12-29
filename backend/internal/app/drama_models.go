@@ -502,7 +502,7 @@ func (s *Service) dramaVideoProfile(choice DramaModelChoice) (dramaVideoProfile,
 		}
 		return s.dramaVideoProfileForModel(row)
 	}
-	return dramaVideoProfile{}, errors.New("请选择视频模型")
+	return dramaVideoProfile{}, InvalidModelSelection("请选择视频模型")
 }
 
 func (s *Service) dramaVideoProfileForModel(row *model.ChannelModel) (dramaVideoProfile, error) {
@@ -620,7 +620,7 @@ func (s *Service) EstimateDrama(userID string, req DramaEstimateRequest) (DramaE
 	limits := settings.Storyboard.SegmentLimits(profile.Durations)
 	segmentSeconds, err := limits.TargetRequestSeconds(profile.Durations)
 	if err != nil {
-		return DramaEstimate{}, err
+		return DramaEstimate{}, BadAuthRequest(err.Error())
 	}
 	segmentsPerEpisode := max(1, int(math.Ceil(float64(settings.EpisodeSeconds)/float64(segmentSeconds))))
 	casts := min(60, 12+episodes/3)

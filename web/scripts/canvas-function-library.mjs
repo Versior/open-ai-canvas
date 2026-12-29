@@ -8,17 +8,17 @@ export const functionGroups = {
 };
 
 export function functionLibrary(page) {
-    const library = page.getByRole("group", { name: "功能节点库", exact: true });
+    const library = page.getByRole("navigation", { name: "画布工作区菜单", exact: true });
     return { trigger: library.getByRole("button", { name: "功能节点", exact: true }), panel: page.getByRole("region", { name: "选择功能节点", exact: true }) };
 }
 
 export async function addFunctionNode(page, label) {
     const { trigger, panel } = functionLibrary(page);
-    if ((await trigger.getAttribute("aria-expanded")) !== "true") await trigger.click();
+    if ((await trigger.getAttribute("aria-pressed")) !== "true") await trigger.click();
     await panel.getByRole("searchbox").fill(label);
     const name = { "AI 抠图": "去除背景", "PSD 拆分": "AI 图层拆分" }[label] || label;
     await panel.getByRole("button", { name: `添加${name}节点`, exact: true }).click();
-    if ((await trigger.getAttribute("aria-expanded")) === "true") await trigger.click();
+    if ((await trigger.getAttribute("aria-pressed")) === "true") await trigger.click();
 }
 
 // Older project snapshots can still contain these cards and their original wires.

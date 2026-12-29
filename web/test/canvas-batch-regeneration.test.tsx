@@ -269,6 +269,46 @@ describe("batch regeneration result ownership", () => {
         expect(regenerated.metadata!.mediaVersions?.map((version) => version.media.storageKey)).toEqual(["resource:old"]);
     });
 
+    test("批量表只统计新行的实际出图张数，排除已完成、正在生成和需单独重试的行", () => {
+        const { table, nodes, input, output } = fixture();
+        const running: CanvasNodeData = { ...output, id: "running", metadata: { status: "loading" } };
+        const failed: CanvasNodeData = { ...output, id: "failed", metadata: { status: "error" } };
+        const batch: CanvasGenerationBatch = {
+            id: "batch",
+            projectId: "test",
+            sourceNodeId: table.id,
+            mode: "batch_image",
+            status: "running",
+            createdAt: "",
+            updatedAt: "",
+            items: [{ id: "item", rowId: "active", nodeId: running.id, retryCount: 0, status: "running" }],
+        };
+        table.metadata!.generationBatches = [batch];
+        const data = table.metadata!.batchTable!;
+        data.generationSettings = { count: "2" };
+        const fresh = { id: "fresh", enabled: true, inputNodeIds: [input.id], prompt: "新增任务" };
+        data.rows.push(fresh, { ...fresh, id: "active", outputNodeId: running.id }, { ...fresh, id: "retry", outputNodeId: failed.id });
+        const markup = renderToStaticMarkup(
+            <CanvasBatchTableNodeContent
+                node={table}
+                nodes={[...nodes, running, failed]}
+                connections={[]}
+                batch={batch}
+                theme={canvasThemes.light}
+                onPatchTable={noop}
+                onAddRow={noop}
+                onRemoveRow={noop}
+                onUpdateRow={noop}
+                onFillRows={noop}
+                onGenerate={noop}
+                onRetryItem={noop}
+                onAddReferenceColumn={noop}
+                onConnectStart={noop}
+            />,
+        );
+        expect(markup.match(/生成未完成项 · \d+[^<]*/)?.[0]).toBe("生成未完成项 · 2 张");
+    });
+
     test("old thumbnails do not hide waiting, running or failed task status", () => {
         const state = fixture();
         for (const [status, label] of [

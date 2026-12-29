@@ -518,16 +518,16 @@ export async function checkStoryboardTableOrder({ page, context, origin, project
 export async function checkBatchTableWiring({ browser, contextOptions, observe, origin, project, fixture, waitForSave, files, sourceId }) {
     const data = { ...structuredClone(project), id: "batch-table-wiring", viewport: { x: 65, y: 100, k: 0.3 } };
     const original = data.nodes[0];
-    original.position = { x: 170, y: 410 };
+    original.position = { x: 0, y: 410 };
     data.nodes.push({
         ...original,
         id: "second",
         title: "第二张参考图",
-        position: { x: 170, y: 990 },
+        position: { x: 0, y: 990 },
         metadata: { ...original.metadata, assetId: undefined, storageKey: "resource:second-reference", generationType: "text", prompt: "普通图片的描述" },
     });
     files.set("second-reference", files.get(sourceId));
-    const context = await browser.newContext({ ...contextOptions, viewport: { width: 1920, height: 960 }, reducedMotion: "reduce" });
+    const context = await browser.newContext({ ...contextOptions, viewport: { width: 2400, height: 960 }, reducedMotion: "reduce" });
     try {
         const page = await context.newPage();
         observe(page);
@@ -539,7 +539,7 @@ export async function checkBatchTableWiring({ browser, contextOptions, observe, 
         await page.goto(`${origin}/canvas/${data.id}`, { waitUntil: "domcontentloaded" });
         const rail = page.getByRole("navigation", { name: "画布工作区菜单" });
         const palette = page.getByRole("region", { name: "创建节点" });
-        const create = rail.getByRole("button", { name: "更多节点", exact: true });
+        const create = rail.getByRole("button", { name: "添加节点", exact: true });
         await create.click();
         await palette.getByRole("searchbox").fill("批量创作表");
         await palette.getByRole("button", { name: "添加批量创作表节点", exact: true }).click();
@@ -618,11 +618,12 @@ export async function checkBatchTableWiring({ browser, contextOptions, observe, 
         await page.keyboard.insertText("保留原件比例");
         await waitForSave(() => row().prompt === "保留原件比例", "键盘修改的行提示词应保存");
         await node.getByRole("textbox", { name: "全局提示词", exact: true }).fill("保留圆领和袖长");
-        await node.locator('button[aria-haspopup="listbox"]').click();
+        const header = node.locator(".canvas-batch-control-strip .canvas-function-generation-settings");
+        await header.locator('button[aria-haspopup="listbox"]').click();
         const models = page.getByRole("listbox");
         await models.getByRole("button", { name: /回环试穿/ }).click();
         await models.getByRole("option", { name: /已验双图/ }).click();
-        const settings = node.locator(".canvas-generation-settings-trigger");
+        const settings = header.locator(".canvas-generation-settings-trigger");
         const popup = page.getByRole("region", { name: "图像设置", exact: true });
         await settings.click();
         await popup.getByRole("button", { name: "高", exact: true }).click();
@@ -711,7 +712,18 @@ export async function checkBatchCellAlignment({ browser, contextOptions, observe
             const body = table.locator("[data-batch-scroll]");
             const originalHeader = await body.evaluate((el) => el.offsetTop);
             await table.getByRole("switch", { name: "启用任务 2" }).click();
-            await page.waitForFunction((height) => document.querySelector('[data-node-id="table"] [data-batch-scroll]')?.offsetTop < height, originalHeader, { timeout: 3500 });
+            await table.locator(".canvas-batch-workbench-header").evaluate((el) => {
+                el.style.paddingBottom = "24px";
+            });
+            await page.waitForFunction(
+                (height) => {
+                    const scroll = document.querySelector('[data-node-id="table"] [data-batch-scroll]');
+                    const lines = document.querySelector('[data-batch-cell-connections="table"]');
+                    return scroll?.offsetTop > height && lines && Math.abs(lines.getBoundingClientRect().top - (scroll.getBoundingClientRect().top + 36)) < 2;
+                },
+                originalHeader,
+                { timeout: 3500 },
+            );
             const resized = await offsets();
             assert.ok(Math.abs(resized.row) < 2 && Math.abs(resized.clip) < 2, `生成设置高度变化时参考格连线也必须对齐 ${JSON.stringify(resized)}`);
             console.log(`PASS Chrome: batch-cell alignment after scroll and a header resize at ${zoom * 100}% zoom: ${JSON.stringify({ before, after, resized, fontHeight })}`);
@@ -737,12 +749,12 @@ export async function checkFunctionCard({ page, context, browser, contextOptions
                 height: el.clientHeight,
                 children: [...el.children].map((c) => [c.tagName, c.offsetHeight]),
             }));
-            assert.ok(layout.excess <= 1 && layout.rail === "none", `空的局改节点应完整放下且不画原生轨道：${JSON.stringify(layout)}`);
+            assert.ok(layout.excess <= 1, `空的局改节点应完整放下：${JSON.stringify(layout)}`);
             if (process.env.CANVAS_ATLAS_PREVIEW) {
                 const { trigger, panel } = functionLibrary(p);
                 await trigger.click();
                 await panel.getByRole("searchbox").fill("");
-                const lib = await p.locator(".canvas-library-popout").boundingBox(),
+                const lib = await panel.boundingBox(),
                     tile = await card.boundingBox();
                 const x = Math.floor(Math.min(lib.x, tile.x)),
                     y = Math.floor(Math.min(lib.y, tile.y));
@@ -772,7 +784,7 @@ export async function checkFunctionCard({ page, context, browser, contextOptions
             const range = document.createRange();
             const title = el.querySelector("header strong,header h2");
             range.selectNodeContents(title);
-            return { text: range.getBoundingClientRect().height, control: el.querySelector("select").getBoundingClientRect().height, overflow: el.scrollWidth - el.clientWidth };
+            return { text: range.getBoundingClientRect().height, control: el.querySelector("footer button").getBoundingClientRect().height, overflow: el.scrollWidth - el.clientWidth };
         });
     const before = await metrics();
     const resize = node.locator('[data-resize-corner="bottom-right"]');
@@ -816,11 +828,11 @@ export async function checkFunctionCard({ page, context, browser, contextOptions
         draft.nodes.push({ id: type, type, title, position: { x: 570, y: 140 }, width: 388, height: 580, metadata: {} });
         await withProject(draft, async (p) => {
             const region = p.getByRole("region", { name: `${title}工作区`, exact: true });
-            const picker = region.getByRole("combobox", { name: "从画布连接原图", exact: true });
-            await picker.selectOption("source", { timeout: 5000 });
+            const source = p.locator('[data-node-id="source"]');
+            await source.hover();
+            await source.getByRole("button", { name: /^输出连接点/ }).dragTo(p.locator(`[data-node-id="${type}"]`).getByRole("button", { name: /^输入连接点/ }));
             await waitForSave(() => draft.connections.some((edge) => edge.fromNodeId === "source" && edge.toNodeId === type), `${title}应保存从卡片接入的画布连线`);
-            if (type === "studio-psd") assert.ok(await region.getByRole("button", { name: "配置图层拆分", exact: true }).isEnabled());
-            else assert.ok(await region.getByRole("combobox", { name: "同款服装原图", exact: true }).locator('option[value="source"]').count());
+            await region.locator('.canvas-function-source[data-connected="true"]').getByText(project.nodes[0].title, { exact: true }).waitFor();
         });
     }
     async function withProject(draft, inspect, theme = "dark") {
@@ -876,8 +888,8 @@ async function checkLibraryCards({ project, withProject, waitForSave }) {
                 const el = page.locator(`[data-node-id="${node.id}"]`),
                     card = el.getByRole("region", { name: `${cardTitle}工作区`, exact: true });
                 await card.getByRole("heading", { name: cardTitle, exact: true }).click();
-                assert.equal(await card.locator("header svg[data-function-art]").getAttribute("data-function-art"), node.type, "节点应沿用功能库中该工具的图形");
-                if (["局部修改", "印花提取"].includes(name)) assert.equal(await card.locator("header svg.fabric-plate").count(), 1, `${name}卡头应保留功能库的布面图案`);
+                assert.equal(await card.getAttribute("data-tool"), node.type);
+                assert.equal(await card.locator("header .canvas-function-icon svg").count(), 1, `${name}卡头应展示工具图标`);
                 const metrics = () =>
                     card.evaluate((el) => {
                         const title = document.createRange();
@@ -890,7 +902,7 @@ async function checkLibraryCards({ project, withProject, waitForSave }) {
                         const topBefore = action.getBoundingClientRect().top;
                         const overflowY = bodyScroll.scrollHeight - bodyScroll.clientHeight;
                         bodyScroll.scrollTop = bodyScroll.scrollHeight;
-                        const reachable = (overflowY < 2 || bodyScroll.scrollTop >= overflowY - 1) && getComputedStyle(bodyScroll).scrollbarWidth === "none" && Math.abs(action.getBoundingClientRect().top - topBefore) < 1;
+                        const reachable = (overflowY < 2 || bodyScroll.scrollTop >= overflowY - 1) && Math.abs(action.getBoundingClientRect().top - topBefore) < 1;
                         const visible = action.getBoundingClientRect(),
                             body = el.getBoundingClientRect();
                         action.scrollIntoView({ block: "nearest", inline: "nearest", container: "nearest" });
@@ -902,7 +914,7 @@ async function checkLibraryCards({ project, withProject, waitForSave }) {
                 const before = await metrics();
                 if (name === "印花提取") {
                     await card.locator('[aria-label="生成设置"] button[aria-haspopup="listbox"]').waitFor();
-                    await card.getByRole("button", { name: /^生成 \d+ 张$/ }).waitFor();
+                    await card.getByRole("button", { name: /^开始生成( \d+ 张)?$/ }).waitFor();
                 }
                 if (name === "局部修改") {
                     assert.equal(await page.evaluate(() => document.documentElement.classList.contains("dark")), false);

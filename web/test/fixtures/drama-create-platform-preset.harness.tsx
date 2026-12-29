@@ -56,6 +56,11 @@ const recommended: DramaRecommendedSettingsPreset = {
     },
 };
 const models: DramaModels = { text: { logicalModelId: "account-text" }, image: { logicalModelId: "account-image" }, video: { logicalModelId: "account-video" } };
+const landscapeVideo = { logicalModelId: "landscape-video" };
+const videoOptions = [
+    { choice: models.video, label: "账号视频", minReferenceImages: 1, tailFrameChain: true, videoRatios: ["9:16", "16:9"] },
+    { choice: landscapeVideo, label: "横屏视频", tailFrameChain: true, videoRatios: ["16:9"] },
+];
 const draft: DramaDraft = {
     projectId: "draft-one",
     name: "旧项目",
@@ -84,15 +89,22 @@ const draft: DramaDraft = {
 };
 const recommendedPath = "/dramas/settings-presets/recommended";
 const fetched: string[] = [];
+const estimatedVideos: DramaModels["video"][] = [];
 const submitted: CreateDramaInput[] = [];
 let failReading: boolean;
+let noVideo: boolean;
+let failEstimate: boolean;
+let currentDraft: DramaDraft;
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 let client: InstanceType<typeof QueryClient>;
 
 beforeEach(() => {
     failReading = false;
-    fetched.length = submitted.length = 0;
+    noVideo = false;
+    failEstimate = false;
+    currentDraft = draft;
+    fetched.length = submitted.length = estimatedVideos.length = 0;
     host = document.createElement("div");
     document.body.appendChild(host);
     root = createRoot(host);
@@ -106,11 +118,16 @@ beforeEach(() => {
             if (failReading) throw new Error("推荐读取失败");
             return respond(recommended);
         }
-        if (path === "/dramas/models") return respond({ defaults: models, options: { text: [], image: [], video: [{ choice: models.video, label: "账号视频", tailFrameChain: true, videoRatios: ["9:16", "16:9"] }] } });
+        if (path === "/dramas/models" && noVideo) return respond({ defaults: { ...models, video: {} }, options: { text: [], image: [], video: [] } });
+        if (path === "/dramas/models") return respond({ defaults: models, options: { text: [], image: [], video: videoOptions } });
         if (path === "/dramas/asset-schemes") return respond({ schemes: [{ mode: "fourview", name: "四视图", ratio: "4:3", characterPrompt: "人物设定" }], scenePrompt: "场景参考", propPrompt: "道具参考" });
         if (path === "/skills/recommendations") return respond({ industries: [] });
-        if (path === "/dramas/estimate") return respond({ episodes: 1, shots: 12, maxMicrocredits: 10_000_000 });
-        if (path === "/dramas/draft-one/draft" && request.method === "get") return respond(draft);
+        if (path === "/dramas/estimate") {
+            estimatedVideos.push(JSON.parse(request.data).settings.models.video);
+            if (failEstimate) throw new Error("分段范围不符合当前模型档位");
+            return respond({ episodes: 1, shots: 12, maxMicrocredits: 10_000_000 });
+        }
+        if (path === "/dramas/draft-one/draft" && request.method === "get") return respond(currentDraft);
         if (path === "/dramas" || path === "/dramas/draft-one/draft") {
             submitted.push(JSON.parse(request.data));
             return respond({ project: { id: "draft-one" }, production: {}, episodes: [] });
@@ -181,12 +198,42 @@ test("旧草稿的分镜、预算、单独模型和显式留空技能随提交�
     await openPage(true);
     expect(host.textContent).toContain("编辑草稿");
     expect(fetched).not.toContain(recommendedPath);
+    expect(estimatedVideos).toEqual([models.video]);
     await click("保存为草稿");
     expect(submitted[0]).toMatchObject({
         settings: { episodeSeconds: 56, novelDialogueMode: "verbatim", episodeMode: "auto", storyboard: draft.settings.storyboard, models: draft.settings.models, worldNotes: draft.settings.worldNotes, referenceLimit: 4, concurrency: 2 },
         budgetMicrocredits: draft.budgetMicrocredits,
     });
     expect(submitted[0].settings?.scriptSkill).toBeUndefined();
+});
+
+test("缺少视频模型时允许留存草稿，跳过依赖时长档位的报价", async () => {
+    noVideo = true;
+    await openPage();
+    expect(host.textContent).toContain("还没有可用的剧情段视频模型");
+    expect(host.textContent).not.toContain("已自动选好");
+    expect(fetched).not.toContain("/dramas/estimate");
+    await click("保存为草稿");
+    expect(submitted[0].start).toBe(false);
+});
+
+test("横屏旧草稿未选模型时，估算和保存优先采用无需参考图的视频模型并保留预算", async () => {
+    currentDraft = { ...draft, settings: { ...draft.settings, models: { text: {}, image: {}, video: {} } } };
+    await openPage(true);
+    expect(estimatedVideos).toEqual([landscapeVideo]);
+    await click("保存为草稿");
+    expect(submitted[0]).toMatchObject({ settings: { models: { ...models, video: landscapeVideo } }, budgetMicrocredits: draft.budgetMicrocredits });
+});
+
+test("短剧预估错误可见且可重试，重试不会开工", async () => {
+    failEstimate = true;
+    await openPage();
+    expect(host.textContent).toContain("分段范围不符合当前模型档位");
+    failEstimate = false;
+    await click("重新估算");
+    expect(host.textContent).not.toContain("分段范围不符合当前模型档位");
+    expect(host.querySelector('input[aria-label="预算上限"]')?.getAttribute("value")).toBe("10");
+    expect(submitted).toHaveLength(0);
 });
 
 test("首次读取推荐失败可以重试，空白入口也显示推荐名称", async () => {

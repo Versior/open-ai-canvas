@@ -101,6 +101,50 @@ async function withDom<T>(run: (dom: Window, triggerResize: (width: number, heig
 }
 
 describe("packaging UI R2 regressions", () => {
+    test("saved projection changes participate in dirty state and undo, transient viewport controls do not", async () => {
+        await withDom(async (dom) => {
+            const { act } = await import("react");
+            const { createRoot } = await import("react-dom/client");
+            const { MemoryRouter } = await import("react-router");
+            const { usePackagingProject } = await import("@/pages/packaging/use-packaging-project");
+            const { apiClient } = await import("@/services/api/request");
+            const adapter = apiClient.defaults.adapter;
+            apiClient.defaults.adapter = async (config) => ({ status: 200, statusText: "OK", headers: {}, config, data: { code: 0, data: { templates: [baseDoc.template], materials: [baseDoc.material] } } });
+            let state!: ReturnType<typeof usePackagingProject>;
+            function Probe() {
+                state = usePackagingProject();
+                return null;
+            }
+            const root = createRoot(dom.document.createElement("div"));
+            try {
+                await act(async () =>
+                    root.render(
+                        <MemoryRouter>
+                            <Probe />
+                        </MemoryRouter>,
+                    ),
+                );
+                expect(state.status).toBe("ready");
+                await act(async () => state.applyPreset("包装", baseDoc));
+                await act(async () => state.updateView({ fold: 0.5, dimensions: true, layout: "model" }));
+                expect(state.dirty).toBe(false);
+                expect(state.canUndo).toBe(false);
+                await act(async () => state.updateView({ projection: "orthographic" }));
+                expect(state.dirty).toBe(true);
+                await act(async () => state.undo());
+                expect(state.project?.document.view).toMatchObject({ projection: "perspective", fold: 0.5 });
+                expect(state.dirty).toBe(false);
+                await act(async () => state.updateView({ background: "light", shadows: false }));
+                expect(state.dirty).toBe(true);
+                await act(async () => state.updateView({ background: "dark", shadows: true }));
+                expect(state.dirty).toBe(false);
+            } finally {
+                await act(async () => root.unmount());
+                apiClient.defaults.adapter = adapter;
+            }
+        });
+    });
+
     test("PackagingDelivery unlocks export buttons when imageRevision advances on mutated images Map and degrades safely on preflight error", async () => {
         await withDom(async (dom) => {
             const { act } = await import("react");

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { addFunctionNode, functionGroups } from "./canvas-function-library.mjs";
+import { addFunctionNode, functionGroups, functionLibrary } from "./canvas-function-library.mjs";
 
 export async function checkImageSettingsMatrix({ browser, contextOptions, origin, project, fixture, observe }) {
     let scrolled = false;
@@ -53,6 +53,7 @@ export async function checkImageSettingsMatrix({ browser, contextOptions, origin
                     bottom: box.bottom,
                     width: box.width,
                     toolbarBottom,
+                    anchor: [anchor.top, anchor.bottom],
                     placement: box.bottom <= anchor.top + 1 ? "above" : box.top >= anchor.bottom - 1 ? "below" : "overlap",
                     overflow: el.scrollHeight - el.clientHeight,
                 };
@@ -182,8 +183,8 @@ export async function checkFunctionOverview({ browser, contextOptions, origin, p
                     "20% 时屏内功能面板不依赖悬停或选中",
                 );
                 for (const [title, action] of [
-                    ["服装工艺细节", /^生成 \d+ 张$/],
-                    ["虚拟试穿", /^生成 \d+ 张$/],
+                    ["服装工艺细节", "开始生成"],
+                    ["虚拟试穿", "开始生成"],
                     ["局部修改", "编辑选区"],
                 ]) {
                     const card = p.getByRole("region", { name: `${title}工作区`, exact: true });
@@ -263,14 +264,20 @@ export async function checkCreationZoom({ browser, contextOptions, origin, fixtu
             const data = { ...structuredClone(project), id: `creation-${k * 100}`, nodes: [], connections: [], viewport: { x: 0, y: 0, k: 1 } };
             await ctx.route(/^https?:/, fixture(data));
             const p = await ctx.newPage();
+            const renderErrors = [];
+            p.on("pageerror", (error) => renderErrors.push(error.message));
+            p.on("console", (message) => {
+                if (message.type() === "error" && /Encountered two children with the same key|Maximum update depth exceeded/.test(message.text())) renderErrors.push(message.text());
+            });
             p.setDefaultTimeout(10000);
             await p.goto(`${origin}/canvas/${data.id}`, { waitUntil: "domcontentloaded" });
             const rail = p.getByRole("navigation", { name: "画布工作区菜单" });
             await rail.waitFor();
             if (k !== 1) {
                 await p.getByRole("button", { name: "精确缩放", exact: true }).click();
-                const range = p.getByRole("slider", { name: "精确缩放画布" });
+                const range = p.getByRole("textbox", { name: "缩放百分比" });
                 await range.fill(String(Math.round(k * 100)));
+                await range.press("Enter");
                 await range.press("Escape");
             }
             const scaleOnScreen = () => p.waitForFunction((z) => Math.abs(Number(getComputedStyle(document.querySelector("[data-canvas-viewport]")).getPropertyValue("--canvas-committed-scale")) - z) < 0.0001, k);
@@ -282,7 +289,11 @@ export async function checkCreationZoom({ browser, contextOptions, origin, fixtu
             };
             const closeEnough = (val, want, label) => assert.ok(Math.abs(val - want) < 2, `${k}: ${label} ${val} != ${want}`);
             // Direct shortcut, then the connector menu; both must read the *current* zoom, not the initial one.
-            await rail.getByRole("button", { name: "添加文本节点" }).press("Enter");
+            const create = rail.getByRole("button", { name: "添加节点", exact: true });
+            const palette = p.getByRole("region", { name: "创建节点" });
+            await create.click();
+            await palette.getByRole("button", { name: "添加文本节点" }).press("Enter");
+            await create.click();
             const text = nodeOf("text").first();
             closeEnough((await rect(text)).width, 340, "text screen width");
             await text.hover();
@@ -292,8 +303,10 @@ export async function checkCreationZoom({ browser, contextOptions, origin, fixtu
             const image = data.nodes.find((n) => n.id === data.connections[0].toNodeId);
             assert.equal(image.type, "image");
             closeEnough(image.width * k, 720, "connected image width");
-            const video = rail.getByRole("button", { name: "添加视频节点" }),
-                b = await rect(video);
+            await create.click();
+            const video = palette.getByRole("button", { name: "添加视频节点" });
+            await video.scrollIntoViewIfNeeded();
+            const b = await rect(video);
             const point = await p.locator("[data-canvas-viewport]").evaluate((el) => {
                 const box = el.getBoundingClientRect();
                 for (const v of [0.22, 0.75, 0.12, 0.88, 0.46])
@@ -343,7 +356,7 @@ export async function checkCreationZoom({ browser, contextOptions, origin, fixtu
                 closeEnough(during.height, box.height + 12, "drag height follows pointer");
                 closeEnough(duringTitle, height * (during.width / box.width), "drag title scale");
                 await p.mouse.up();
-                await waitForSave(() => data.nodes.some((n) => n.type === "pose-variation" && n.metadata?.manualSize), "manual drag saved");
+                await waitForSave(() => data.nodes.some((n) => n.type === "pose-variation" && n.metadata?.manualSize && Math.abs(n.width * k - during.width) < 2), "manual drag saved");
                 closeEnough((await rect(heading)).height, duringTitle, "title after release");
                 await p.reload({ waitUntil: "domcontentloaded" });
                 await card.waitFor();
@@ -351,6 +364,7 @@ export async function checkCreationZoom({ browser, contextOptions, origin, fixtu
                 closeEnough((await rect(node)).width, during.width, "saved drag width");
                 closeEnough((await rect(heading)).height, duringTitle, "saved drag title");
             }
+            assert.deepEqual(renderErrors, []);
             console.log(`PASS Chrome ${Math.round(k * 100)}%: left shortcut, connector, centered drag, saved/reopened function card ${Math.round(width)}px, heading ${height.toFixed(1)}px`);
         } finally {
             await ctx.close();
@@ -380,15 +394,19 @@ export async function checkPalette({ browser, contextOptions, origin, fixture, p
             const rail = p.getByRole("navigation", { name: "画布工作区菜单" });
             await rail.waitFor({ timeout: 45000 });
             assert.equal(await p.getByRole("complementary", { name: "画布工作区" }).count(), 0);
-            const basics = rail.getByRole("group", { name: "常用创作工具" });
+            const create = rail.getByRole("button", { name: "添加节点", exact: true });
+            await create.click();
+            const basics = p.getByRole("region", { name: "创建节点" });
+            await basics.waitFor();
             for (const label of ["文本", "视频", "音频"]) assert.equal(await basics.getByRole("button", { name: `添加${label}节点` }).count(), 1);
-            for (const label of Object.values(functionGroups).flat()) assert.equal(await rail.getByRole("button", { name: `添加${label}节点` }).count(), 0, "电商功能只在独立库");
-            const trigger = rail.getByRole("group", { name: "功能节点库", exact: true }).getByRole("button", { name: "功能节点", exact: true });
+            for (const label of Object.values(functionGroups).flat()) assert.equal(await basics.getByRole("button", { name: `添加${label}节点` }).count(), 0, "电商功能只在独立库");
+            for (const label of ["文件夹", "世界引擎", "工作流", "角色卡"]) assert.equal(await basics.getByRole("button", { name: label, exact: true }).count(), 1, label);
+            const { trigger } = functionLibrary(p);
             await trigger.click();
-            const library = p.getByRole("complementary", { name: "功能节点面板", exact: true });
+            const library = p.getByRole("complementary", { name: "画布工作区", exact: true });
             await library.waitFor();
             const [shell, panel, corner] = await Promise.all([rail.boundingBox(), library.boundingBox(), p.locator(".canvas-workspace-corner").boundingBox()]);
-            const gap = panel.x - (shell.x + shell.width);
+            const gap = touch ? Math.max(shell.y - (panel.y + panel.height), panel.y - (shell.y + shell.height)) : panel.x - (shell.x + shell.width);
             const right = panel.x + panel.width;
             if (process.env.CANVAS_PALETTE_LAYOUT_PREVIEW) {
                 const guide = p.getByRole("button", { name: "关闭模型配置引导", exact: true });
@@ -422,14 +440,17 @@ export async function checkPalette({ browser, contextOptions, origin, fixture, p
                     .sort(),
             );
             console.log(`${p.viewportSize().width}px: panel ${panel.width} × ${panel.height}px; tallest tool row ${Math.max(...rows.map((r) => r.height))}px`);
-            assert.ok(panel.width <= 336 && panel.y + panel.height <= p.viewportSize().height + 1, "面板不能超出视口");
+            assert.ok(panel.width <= (touch ? p.viewportSize().width - 16 : 380) && panel.y + panel.height <= p.viewportSize().height + 1, "面板不能超出视口");
             assert.ok(
                 rows.every((r) => r.height >= (touch ? 44 : 40) && r.inline && r.fits),
                 "图文行应可点击且不截断名称",
             );
-            assert.deepEqual(await catalog.getByRole("heading").allTextContents(), Object.keys(functionGroups), "默认列表应按实际用途分区");
-            const diagramTypes = await catalog.locator('button svg[data-function-art][aria-hidden="true"]').evaluateAll((svg) => svg.map((s) => s.dataset.functionArt));
-            assert.equal(new Set(diagramTypes).size, Object.values(functionGroups).flat().length, "每个工具都有对应的操作示意");
+            assert.deepEqual(await catalog.locator("h3 > span").allTextContents(), Object.keys(functionGroups), "默认列表应按实际用途分区");
+            assert.deepEqual(
+                await catalog.locator("h3 > small").allTextContents(),
+                Object.values(functionGroups).map((group) => String(group.length)),
+            );
+            assert.equal(await catalog.locator('button .canvas-library-art[aria-hidden="true"] svg').count(), Object.values(functionGroups).flat().length, "每个工具都有对应图标");
             assert.equal(await catalog.evaluate((el) => getComputedStyle(el).scrollbarWidth), "none");
             if (!touch && process.env.CANVAS_PALETTE_PREVIEW) await library.screenshot({ path: process.env.CANVAS_PALETTE_PREVIEW });
             for (const label of ["一键详情页", "印花提取", "局部修改", "万物迁移", "模特换装", "动作裂变"]) {
@@ -470,8 +491,7 @@ export async function checkPalette({ browser, contextOptions, origin, fixture, p
             }
             const expectedTools = touch ? 1 : 2;
             await waitForSave(() => data.nodes.filter((n) => n.type === "object-transfer").length === expectedTools, "左栏点击或合法放置须只新建一个草稿");
-            assert.equal(await p.getByRole("complementary", { name: "画布工作区" }).count(), 0);
-            const create = rail.getByRole("button", { name: "更多节点", exact: true });
+            assert.equal(await library.count(), touch ? 0 : 1);
             const open = async () => {
                 try {
                     if (touch) await create.tap({ timeout: 45000 });
@@ -588,18 +608,15 @@ export async function checkPalette({ browser, contextOptions, origin, fixture, p
             palette = library.getByRole("region", { name: "选择功能节点" });
             await select("最近");
             assert.deepEqual(await labels(), ["添加AI 图层拆分节点", "添加去除背景节点", "添加万物迁移节点"]);
-            // Mobile collapses rail labels to icons; both shortcuts must stay actionable.
-            for (const name of ["分镜脚本", "更多节点"]) {
-                if ((await trigger.getAttribute("aria-expanded")) !== "true") await trigger.click();
-                const label = touch ? rail.getByRole("button", { name: new RegExp(name) }) : rail.getByText(name, { exact: true });
+            for (const label of [create, basics.getByRole("button", { name: "添加分镜脚本节点" })]) {
                 await label.scrollIntoViewIfNeeded();
                 const box = await label.boundingBox();
-                const position = { x: box.width - 2, y: box.height / 2 };
+                const position = { x: box.width - 8, y: box.height / 2 };
                 if (touch) await label.tap({ position });
                 else await label.click({ position });
-                if (name === "分镜脚本") await waitForSave(() => data.nodes.filter((n) => n.type === "script").length === 1, "点击末字应只创建一个分镜脚本");
-                else await p.getByRole("region", { name: "创建节点", exact: true }).waitFor();
             }
+            await waitForSave(() => data.nodes.filter((n) => n.type === "script").length === 1, "点击末字应只创建一个分镜脚本");
+            if (!touch) await create.click();
             await library.waitFor({ state: "hidden" });
             console.log(`PASS ${p.viewportSize().width}px: rail gap ${gap}px, popout right ${right}px, both rail labels actionable at their right edge`);
             assert.deepEqual(writes, []);

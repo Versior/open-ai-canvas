@@ -44,6 +44,7 @@ try {
     page.on("pageerror", (error) => errors.push(error.message));
     await page.addInitScript(() => {
         window.textureCopies = 0;
+        window.textureXs = [];
         const read = CanvasRenderingContext2D.prototype.getImageData;
         CanvasRenderingContext2D.prototype.getImageData = function (...args) {
             const result = read.apply(this, args);
@@ -54,7 +55,7 @@ try {
         CanvasRenderingContext2D.prototype.fill = function (...args) {
             if (this.canvas.width === 2048 && this.fillStyle === "#294e4a") {
                 const matrix = this.getTransform();
-                window.textureX = matrix.e / matrix.a;
+                window.textureXs.push(matrix.e / matrix.a);
             }
             return fill.apply(this, args);
         };
@@ -70,13 +71,15 @@ try {
         .evaluate((rect) => {
             const local = rect.getBBox(),
                 matrix = rect.getScreenCTM();
-            const p = new DOMPoint(local.x + local.width * 0.46, local.y + local.height * 0.54).matrixTransform(matrix);
+            const p = new DOMPoint(local.x + local.width * 0.46, local.y + local.height * 0.12).matrixTransform(matrix);
+            if (document.elementFromPoint(p.x, p.y) !== rect) throw new Error("拖动起点未命中样品底色图层");
             return { x: p.x, y: p.y };
         });
     const artworkX = () => page.locator(".pkg-art-image svg").first().getAttribute("x").then(Number);
     const startX = await artworkX();
-    const originalTextureX = await page.evaluate(() => window.textureX);
-    assert.ok(Number.isFinite(originalTextureX));
+    // 样品正面、背面和顶面共用底色，每轮绘制中正面在前。
+    const originalTextureXs = await page.evaluate(() => window.textureXs.slice(-3));
+    assert.equal(originalTextureXs.length, 3);
     await page.mouse.move(point.x, point.y);
     await page.mouse.down();
     await page.evaluate(() => {
@@ -103,7 +106,7 @@ try {
     const finish = await page.evaluate(() => ({ time: performance.now(), reads: window.textureCopies }));
     await page.mouse.up();
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    const result = await page.evaluate(() => ({ ...window.probe, textureReads: window.textureCopies, textureX: window.textureX }));
+    const result = await page.evaluate(() => ({ ...window.probe, textureReads: window.textureCopies, textureXs: window.textureXs.slice(-3) }));
     const finalX = await artworkX();
     assert.notEqual(liveX, startX, "2D must move before release");
     assert.equal(finalX, liveX);
@@ -127,7 +130,8 @@ try {
         assert.equal(readsDuring, 0);
         assert.ok(result.textureReads > finish.reads);
     }
-    assert.ok(Math.abs(result.textureX - originalTextureX - (finalX - startX)) < 0.01, "the 3D texture and the dieline must move the same distance in millimeters");
+    assert.ok(Math.abs(result.textureXs[0] - originalTextureXs[0] - (finalX - startX)) < 0.01, "the 3D texture and the dieline must move the same distance in millimeters");
+    assert.deepEqual(result.textureXs.slice(1), originalTextureXs.slice(1));
     await page.getByRole("button", { name: "保存", exact: true }).click();
     await page.waitForFunction(() => document.body.textContent.includes("已保存到服务器"));
     assert.equal(saved.document.artworks.find((art) => art.id === "sample-base").x, finalX);

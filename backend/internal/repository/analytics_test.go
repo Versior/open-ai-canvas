@@ -234,31 +234,47 @@ func TestLatestProviderRequestIDsForTasksReturnsNewestPerTask(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&model.ApiCallLog{}); err != nil {
+	if err := db.AutoMigrate(&model.Task{}, &model.ApiCallLog{}); err != nil {
 		t.Fatal(err)
 	}
 	base := time.Now().Add(-time.Hour)
+	started := base.Add(time.Minute)
+	for _, task := range []model.Task{
+		{ID: "task-1", RouteRun: 1, StartedAt: &started},
+		{ID: "task-2", BillingOrderID: "current-order", RouteRun: 2},
+		{ID: "task-3"},
+		{ID: "retry-queued", RouteRun: 1},
+		{ID: "retry-running", RouteRun: 1, StartedAt: &started},
+	} {
+		if err := db.Create(&task).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, log := range []model.ApiCallLog{
 		{ID: "old-task-1", TaskID: "task-1", RequestKind: "create", ProviderRequestID: "provider-old", CreatedAt: base},
 		{ID: "new-task-1", TaskID: "task-1", RequestKind: "create", ProviderRequestID: "provider-new", CreatedAt: base.Add(2 * time.Minute)},
-		{ID: "task-2", TaskID: "task-2", RequestKind: "create", ProviderRequestID: "provider-2", CreatedAt: base.Add(time.Minute)},
+		{ID: "task-2", TaskID: "task-2", BillingOrderID: "current-order", RequestKind: "create", ProviderRequestID: "provider-2", CreatedAt: base.Add(time.Minute)},
+		{ID: "late-old-order", TaskID: "task-2", BillingOrderID: "old-order", RequestKind: "create", ProviderRequestID: "old-attempt", CreatedAt: base.Add(2 * time.Minute)},
 		{ID: "empty", TaskID: "task-3", RequestKind: "create", CreatedAt: base},
 		{ID: "poll", TaskID: "task-1", RequestKind: "poll", ProviderRequestID: "trace", CreatedAt: base.Add(3 * time.Minute)},
 		{ID: "upload", TaskID: "task-3", RequestKind: "upload", ProviderRequestID: "asset", CreatedAt: base.Add(time.Minute)},
+		{ID: "old-queued", TaskID: "retry-queued", RequestKind: "create", ProviderRequestID: "old-attempt", CreatedAt: base},
+		{ID: "old-running", TaskID: "retry-running", RequestKind: "create", ProviderRequestID: "old-attempt", CreatedAt: base},
+		{ID: "other-owner", UserID: "other", TaskID: "task-1", RequestKind: "create", ProviderRequestID: "other-id", CreatedAt: base.Add(4 * time.Minute)},
 	} {
 		if err := db.Create(&log).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
-	ids, err := New(db).LatestProviderRequestIDsForTasks([]string{"task-1", "task-2", "task-3"})
+	ids, err := New(db).LatestProviderRequestIDsForTasks([]string{"task-1", "task-2", "task-3", "retry-queued", "retry-running"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if ids["task-1"] != "provider-new" || ids["task-2"] != "provider-2" {
 		t.Fatalf("unexpected provider IDs: %#v", ids)
 	}
-	if _, ok := ids["task-3"]; ok {
-		t.Fatalf("empty provider ID should be omitted: %#v", ids)
+	if len(ids) != 2 {
+		t.Fatalf("empty and previous provider IDs should be omitted: %#v", ids)
 	}
 	if id, err := New(db).LatestProviderRequestIDForTask("task-1"); err != nil || id != ids["task-1"] {
 		t.Fatalf("single recovery ID = %q, err=%v", id, err)

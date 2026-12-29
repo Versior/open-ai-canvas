@@ -12,6 +12,8 @@ import { PackagingHistory, type PackagingSnapshot } from "@/lib/packaging/histor
 import { packagingResourceIds, reflowPackagingLayers } from "@/lib/packaging/layers";
 import { packagingSampleDocument } from "@/lib/packaging/sample";
 
+const designViewKeys = ["projection", "finish", "light", "background", "shadows"] as const;
+
 export function usePackagingProject() {
     const requireLogin = useRequireLogin();
     const userId = useUserStore((s) => s.user?.id);
@@ -36,7 +38,7 @@ export function usePackagingProject() {
     const comparableDocument = (document: PackagingDocument) => ({
         ...document,
         // 视口临时状态（折叠进度、开合、并排/刀版/3D 视图、辅助线）不构成需要重新保存的设计修改。
-        view: { projection: document.view.projection, finish: document.view.finish, light: document.view.light },
+        view: designViewKeys.map((key) => document.view[key]),
     });
     const matchesSaved = (value: PackagingSnapshot) =>
         savedSnapshot.current?.name === value.name && (savedSnapshot.current.document === value.document || JSON.stringify(comparableDocument(savedSnapshot.current.document)) === JSON.stringify(comparableDocument(value.document)));
@@ -130,6 +132,10 @@ export function usePackagingProject() {
         const previous = currentProject.current;
         if (!previous) return;
         const next: PackagingProject = { ...previous, document: { ...previous.document, view: { ...previous.document.view, ...patch } } };
+        if (designViewKeys.some((key) => previous.document.view[key] !== next.document.view[key])) {
+            edit(() => next);
+            return;
+        }
         currentProject.current = next;
         setProject(next);
     };

@@ -436,6 +436,9 @@
     touch-action: pan-y;
     user-select: none;
 }
+.canvas-palette-card:not(:has(.canvas-palette-grip, .canvas-library-art)) {
+    cursor: pointer;
+}
 .canvas-palette-results {
     flex: 1 1 auto;
     min-height: 0;

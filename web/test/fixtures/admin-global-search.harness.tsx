@@ -58,6 +58,13 @@ test("搜索并点击跳转，输入被清空；无结果不会跳转；Enter �
             ),
         );
         const input = host.querySelector<HTMLInputElement>('[aria-label="搜索后台页面"]')!;
+        for (const modifier of ["metaKey", "ctrlKey"]) {
+            const shortcut = new KeyboardEvent("keydown", { key: "k", [modifier]: true, cancelable: true });
+            await act(async () => window.dispatchEvent(shortcut));
+            expect(shortcut.defaultPrevented).toBe(true);
+            expect(document.activeElement).toBe(input);
+            await act(async () => input.blur());
+        }
         const type = async (value: string) => {
             await act(async () => {
                 input.focus();

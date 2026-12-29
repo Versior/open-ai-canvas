@@ -1216,8 +1216,13 @@ html:not(.dark) .canvas-function-card {
 /* ==========================================================================
    局部修改预览区（LocalEdit）
    ========================================================================== */
-.canvas-function-body > :is(.local-edit-guide, .local-edit-source) {
+.canvas-function-body > .local-edit-source {
     flex: 1 0 auto;
+    margin: 0;
+}
+.canvas-function-body > .local-edit-guide {
+    flex: 1 1 auto;
+    min-height: 106px;
     margin: 0;
 }
 .local-edit-guide,

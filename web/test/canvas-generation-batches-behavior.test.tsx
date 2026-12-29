@@ -227,6 +227,17 @@ async function mountQueue(initial: CanvasNodeData[], realExecutor = false, conne
     };
 }
 
+test("空画布和无批次画布的调度检查保留当前节点快照", async () => {
+    const initial: CanvasNodeData[] = [];
+    const queue = await mountQueue(initial);
+    expect(queue.api().nodes).toBe(initial);
+    const nodes = [image("ordinary")];
+    await act(async () => queue.api().write(nodes));
+    await act(async () => queue.tick());
+    expect(queue.api().nodes).toBe(nodes);
+    expect(queue.submitted).toEqual([]);
+});
+
 test("停止批次时取消本地等待项，保留原单和确认期间已收到的任务", async () => {
     const source = { ...table, type: CanvasNodeType.ProductDetailPage };
     const waiting = image("waiting");

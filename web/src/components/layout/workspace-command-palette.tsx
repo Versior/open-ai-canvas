@@ -6,6 +6,7 @@ import { useNavigate } from "react-router";
 import { navigationTools } from "@/constant/navigation-tools";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { Kbd } from "@/components/ui/base/kbd";
+import { useRequireLogin } from "@/hooks/use-require-login";
 import { cn } from "@/lib/utils";
 import { openWorkspaceWallet } from "@/lib/workspace-wallet";
 import { useUserStore } from "@/stores/use-user-store";
@@ -23,6 +24,7 @@ export function WorkspaceCommandPalette({ open, onClose }: { open: boolean; onCl
     const navigate = useNavigate();
     const features = useUserStore((state) => state.features);
     const canUseSkills = useSkillLibraryAccess();
+    const requireLogin = useRequireLogin();
     const guest = useUserStore((state) => !state.user);
     const [query, setQuery] = useState("");
     const [highlight, setHighlight] = useState(0);
@@ -50,9 +52,16 @@ export function WorkspaceCommandPalette({ open, onClose }: { open: boolean; onCl
             ...(features.creditsEnabled ? [{ ...toolEntry("wallet"), run: () => openWorkspaceWallet() }] : []),
             toolEntry("settings", "/settings"),
             // 与 ⌘/Ctrl+J 相同：打开平台 Agent 面板。
-            { id: "agent", title: t("shell.palette.agent"), icon: Bot, run: () => useGlobalAgentStore.getState().openAgent() },
+            {
+                id: "agent",
+                title: t("shell.palette.agent"),
+                icon: Bot,
+                run: () => {
+                    if (requireLogin()) useGlobalAgentStore.getState().openAgent();
+                },
+            },
         ];
-    }, [commands, features, t, i18n.language, guest, canUseSkills]);
+    }, [commands, features, t, i18n.language, guest, canUseSkills, requireLogin]);
 
     const filtered = useMemo(() => {
         const keyword = query.trim().toLowerCase();

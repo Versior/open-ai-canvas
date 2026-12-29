@@ -110,7 +110,16 @@ test("工作区悬停只预览，点击才固定，触控、按键、移出与�
             <main className="canvas-main-with-workspace">
                 <CanvasWorkspacePanel
                     functionImageTaskIds={new Set()}
-                    palette={{ commands: [], viewport: { current: null }, disabled: false, onCreate: () => true }}
+                    palette={{
+                        commands: actions.commands,
+                        viewport: { current: null },
+                        disabled: false,
+                        onCreate: (type) => {
+                            expect(type).toBe("image");
+                            creates++;
+                            return true;
+                        },
+                    }}
                     projectId="project-2"
                     actions={actions}
                     nodes={[]}
@@ -171,8 +180,15 @@ test("工作区悬停只预览，点击才固定，触控、按键、移出与�
         expect(document.activeElement).toBe(nodes);
         expect(useGlobalAgentStore.getState().canvasWorkspaceMinWidth).toBe(0);
         await settle(() => enter(create));
-        await act(async () => host.querySelector<HTMLButtonElement>(".canvas-workspace-action-list button")!.click());
+        await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="添加图片节点"]')!.click());
         expect(creates).toBe(1);
+        expect(create.getAttribute("aria-pressed")).toBe("true");
+        await act(async () => create.click());
+        expect(host.querySelector("aside")).toBeNull();
+        await settle(() => enter(trigger("commands")));
+        const imageCommand = Array.from(host.querySelectorAll<HTMLButtonElement>(".canvas-workspace-action-list button")).find((button) => button.textContent === "图片");
+        await act(async () => imageCommand!.click());
+        expect(creates).toBe(2);
         expect(host.querySelector("aside")).toBeNull();
         const editor = trigger("editor");
         await settle(() => enter(editor));

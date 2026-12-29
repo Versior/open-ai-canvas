@@ -196,6 +196,7 @@ export default function LogsPage() {
                         刷新
                     </Button>
                     <AdminExportButton
+                        disabled={loading || keyword !== debouncedKeyword || Boolean(loadError)}
                         exportFile={() => exportAdminApiLogs(queryFilters)}
                         fileName={() => `请求明细-${new Date().toISOString().slice(0, 10)}.csv`}
                         label="导出"
@@ -354,7 +355,8 @@ export default function LogsPage() {
                         <AdminExportButton
                             type="primary"
                             size="small"
-                            exportFile={() => exportAdminApiLogs({ recordType, ids: selectedIds })}
+                            disabled={keyword !== debouncedKeyword}
+                            exportFile={() => exportAdminApiLogs({ ...queryFilters, ids: selectedIds })}
                             fileName={() => `请求明细-已选${selectedIds.length}条.csv`}
                             label="导出已选"
                             successMessage={`已导出选中的 ${selectedIds.length} 条请求明细`}

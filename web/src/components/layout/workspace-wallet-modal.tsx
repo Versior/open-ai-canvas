@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Button, Input, Skeleton } from "antd";
 import { ChevronDown, ChevronLeft, ChevronRight, CircleAlert, Coins, CreditCard, HardDrive, History, RefreshCw, TicketCheck, WalletCards } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { useTranslation } from "react-i18next";
 
@@ -15,6 +15,7 @@ import { PaymentOrdersPanel, paymentOrdersQueryKey } from "@/components/payment/
 import { AppModal } from "@/components/ui/product/app-modal";
 import { formatCredits } from "@/constant/credits";
 import { useAccountFileStorageUsage } from "@/hooks/use-account-file-storage-usage";
+import { useRequireLogin } from "@/hooks/use-require-login";
 import { accountFileStorageUsageQueryKey, accountStorageMeter } from "@/lib/account-storage-usage";
 import { progressFillStyle } from "@/lib/progress-fill";
 import { estimatePaymentCharge, paymentOptionsFromProviders, type PaymentOption } from "@/lib/payment-options";
@@ -52,6 +53,7 @@ export function WorkspaceWalletHost() {
     useMembershipBoundary();
     const creditsEnabled = useUserStore((state) => state.features.creditsEnabled);
     const loggedIn = useUserStore((state) => Boolean(state.user));
+    const requireLogin = useRequireLogin();
     const { pathname, search } = useLocation();
     const navigate = useNavigate();
     const [open, setOpen] = useState(false);
@@ -65,11 +67,12 @@ export function WorkspaceWalletHost() {
 
     useEffect(() => {
         const handleOpen = (raw: Event) => {
+            if (!requireLogin()) return;
             applyOpen((raw as CustomEvent<WorkspaceWalletOpenDetail>).detail || {});
         };
         window.addEventListener(WORKSPACE_WALLET_OPEN_EVENT, handleOpen);
         return () => window.removeEventListener(WORKSPACE_WALLET_OPEN_EVENT, handleOpen);
-    }, []);
+    }, [requireLogin]);
 
     useEffect(() => {
         if (pathname !== "/wallet") return;
@@ -153,6 +156,10 @@ export function WorkspaceWalletModal({
     const selectedOption = useMemo(() => paymentOptions.find((item) => item.key === selectedOptionKey), [paymentOptions, selectedOptionKey]);
     const activeTab: WalletModalTab = creditsEnabled || tab === "orders" ? tab : "topup";
     const historyType = activeTab === "income" ? "income" : "expenses";
+    const currentHistory = useRef<WalletHistoryType>(historyType);
+    useLayoutEffect(() => {
+        currentHistory.current = historyType;
+    }, [historyType]);
     const wallet = walletResult?.data;
     const historyWallet = walletResult?.type === historyType ? wallet : undefined;
 
@@ -225,7 +232,7 @@ export function WorkspaceWalletModal({
 
     const announceWalletUpdated = async () => {
         setPage(1);
-        await reloadWallet(1);
+        await reloadWallet(1, currentHistory.current);
         window.dispatchEvent(new CustomEvent("wallet:updated"));
     };
 
@@ -266,6 +273,7 @@ export function WorkspaceWalletModal({
     }, [open, pendingPaymentOrderId]);
 
     const redeem = async () => {
+        if (redeeming) return;
         const normalized = code.trim().toLowerCase();
         if (normalized.length !== 32) {
             message.error(t("account.wallet.redeemCodeInvalid"));
@@ -519,7 +527,15 @@ export function WorkspaceWalletModal({
                                         <TicketCheck />
                                     </div>
                                     <div className="workspace-wallet-redeem-row">
-                                        <Input size="large" value={code} maxLength={32} placeholder={t("account.wallet.redeemPlaceholder")} onChange={(event) => setCode(event.target.value.replace(/\s/g, ""))} onPressEnter={() => void redeem()} />
+                                        <Input
+                                            size="large"
+                                            value={code}
+                                            disabled={redeeming}
+                                            maxLength={32}
+                                            placeholder={t("account.wallet.redeemPlaceholder")}
+                                            onChange={(event) => setCode(event.target.value.replace(/\s/g, ""))}
+                                            onPressEnter={() => void redeem()}
+                                        />
                                         <Button size="large" loading={redeeming} disabled={code.trim().length !== 32} onClick={() => void redeem()}>
                                             {t("account.wallet.redeemSubmit")}
                                         </Button>
@@ -547,7 +563,7 @@ export function WorkspaceWalletModal({
                                             </div>
                                             <Button onClick={() => void reloadWallet(page)}>{t("common.retry")}</Button>
                                         </div>
-                                    ) : walletLoading && !historyWallet ? (
+                                    ) : walletLoading && historyWallet?.page !== page ? (
                                         <Skeleton active paragraph={{ rows: 6 }} />
                                     ) : historyWallet?.entries.length ? (
                                         <div className="workspace-wallet-ledger">

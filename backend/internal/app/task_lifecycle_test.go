@@ -10,6 +10,50 @@ import (
 	"yingce/backend/internal/model"
 )
 
+func TestRetryImageTaskIgnoresPreviousProviderIDAndAllowsQueuedRefund(t *testing.T) {
+	s, db := imageAdmissionTaskService(t)
+	created, err := s.CreateTask("user", imageAdmissionTaskRequest())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&model.ApiCallLog{
+		ID: newID(), UserID: "user", TaskID: created.ID, BillingOrderID: created.BillingOrderID,
+		RequestKind: "create", ProviderRequestID: "previous-provider-id", Status: model.ApiCallStatusFailed,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&model.Task{}).Where("id = ?", created.ID).Updates(map[string]any{
+		"status": model.TaskStatusFailed, "provider_request_id": "previous-provider-id",
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := s.repo.RefundBillingOrder(created.BillingOrderID, "上游生成失败"); err != nil {
+		t.Fatal(err)
+	}
+	retried, err := s.RetryTask("user", created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if retried.BillingOrderID == "" || retried.BillingOrderID == created.BillingOrderID {
+		t.Fatal("retry must reserve a new order")
+	}
+	detail, err := s.Task("user", created.ID)
+	if err != nil || detail.ProviderRequestID != "" {
+		t.Errorf("queued retry detail: %+v, err=%v", detail, err)
+	}
+	list, err := s.TasksWithOptions("user", TaskListOptions{ActiveOnly: true})
+	if err != nil || len(list) != 1 || list[0].ProviderRequestID != "" {
+		t.Errorf("queued retry list: %+v, err=%v", list, err)
+	}
+	if _, err := s.CancelTask(context.Background(), "user", created.ID); err != nil {
+		t.Fatal(err)
+	}
+	account, err := s.repo.CreditAccount("user")
+	if err != nil || account.AvailableMicrocredits != 10000 || account.ReservedMicrocredits != 0 {
+		t.Fatalf("cancelled retry left a hold: %+v, err=%v", account, err)
+	}
+}
+
 func TestRetryImageTaskRejectsWhenStorageFullBeforeBillingReserve(t *testing.T) {
 	s, db := imageAdmissionTaskService(t)
 	created, err := s.CreateTask("user", imageAdmissionTaskRequest())

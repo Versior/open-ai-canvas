@@ -94,27 +94,30 @@ export default function DatabaseBackupSettingsPage() {
         return pending;
     }, []);
 
-    const load = useCallback(async () => {
-        readController.current?.abort();
-        const controller = new AbortController();
-        readController.current = controller;
-        setLoading(true);
-        setError("");
-        try {
-            const result = await getDatabaseBackupSettings(controller.signal);
-            if (controller.signal.aborted || !mounted.current) return;
-            setData(result);
-            setDraft(draftFrom(result));
-            form.setFieldsValue(draftFrom(result));
-            form.setFields([]);
-            setTestResult("");
-            await refreshHistory();
-        } catch (cause) {
-            if (!controller.signal.aborted && mounted.current) setError(cause instanceof Error ? cause.message : "读取数据库备份配置失败");
-        } finally {
-            if (!controller.signal.aborted && mounted.current) setLoading(false);
-        }
-    }, [form, refreshHistory]);
+    const load = useCallback(
+        async (source: "initial" | "refresh" = "initial") => {
+            readController.current?.abort();
+            const controller = new AbortController();
+            readController.current = controller;
+            setLoading(true);
+            setError("");
+            try {
+                const result = await getDatabaseBackupSettings(controller.signal);
+                if (controller.signal.aborted || !mounted.current) return;
+                const nextDraft = draftFrom(result);
+                setData(result);
+                setDraft(nextDraft);
+                if (source === "refresh") form.setFieldsValue(nextDraft);
+                setTestResult("");
+                await refreshHistory();
+            } catch (cause) {
+                if (!controller.signal.aborted && mounted.current) setError(cause instanceof Error ? cause.message : "读取数据库备份配置失败");
+            } finally {
+                if (!controller.signal.aborted && mounted.current) setLoading(false);
+            }
+        },
+        [form, refreshHistory],
+    );
 
     useEffect(() => {
         mounted.current = true;
@@ -192,10 +195,10 @@ export default function DatabaseBackupSettingsPage() {
     const refresh = () => {
         if (busy) return;
         if (!dirty) {
-            void load();
+            void load("refresh");
             return;
         }
-        modal.confirm({ title: "放弃调整并重新读取？", content: "当前草稿将被服务端已保存配置替换。", okText: "放弃并刷新", cancelText: "继续编辑", onOk: () => load() });
+        modal.confirm({ title: "放弃调整并重新读取？", content: "当前草稿将被服务端已保存配置替换。", okText: "放弃并刷新", cancelText: "继续编辑", onOk: () => load("refresh") });
     };
 
     const save = async () => {

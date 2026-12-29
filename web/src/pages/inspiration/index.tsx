@@ -146,7 +146,7 @@ export function LibTVGalleryContent() {
                 {error && !isFetchNextPageError && (
                     <Alert
                         type="error"
-                        message="加载失败"
+                        title="加载失败"
                         description={error instanceof Error ? error.message : "请求出错"}
                         action={
                             <Button size="small" onClick={handleRetry} loading={isFetching}>

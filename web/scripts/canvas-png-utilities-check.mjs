@@ -100,7 +100,7 @@ export async function checkPngUtilities({ page, context, browser, contextOptions
         }
         if (type === "product-white-check") {
             await button.click();
-            const report = card.getByRole("status");
+            const report = card.getByRole("group", { name: "商品白底检查内容" }).getByRole("status");
             await report.getByText("四边并非全纯白").waitFor();
             assert.match(await report.innerText(), /共 24 个边缘像素/);
             assert.deepEqual(await report.locator("dd").allTextContents(), ["0", "0", "0", "24"]);
@@ -127,7 +127,7 @@ export async function checkPngUtilities({ page, context, browser, contextOptions
                 }
         } else if (type === "print-density-300") {
             assert.match(file.suggestedFilename(), /300ppi\.png$/);
-            assert.match(await card.getByRole("status").innerText(), /0\.7 × 0\.5 mm/);
+            assert.match(await card.getByRole("group", { name: "印花印刷尺寸内容" }).getByRole("status").innerText(), /0\.7 × 0\.5 mm/);
             const png = decode(bytes, { checkCrc: true });
             assert.deepEqual([png.width, png.height, png.channels, png.resolution], [8, 6, 4, { x: 11811, y: 11811, unit: 1 }]);
             assert.deepEqual(Array.from(png.data), Array.from(data));
@@ -207,14 +207,16 @@ export async function checkPngUtilities({ page, context, browser, contextOptions
         current = register(isolated, sample);
         await page.goto(`${origin}/canvas/${isolated.id}`, { waitUntil: "domcontentloaded" });
         const card = mode("region", { name: "商品白底检查工作区" });
-        assert.equal(await card.getByRole("status").count(), 0);
+        const report = card.getByRole("group", { name: "商品白底检查内容" }).getByRole("status");
+        await card.waitFor();
+        assert.equal(await report.count(), 0);
         await card.getByRole("button", { name: "检查四边" }).click();
         if (id === "white-jpeg") {
-            await card.getByText("四边均为纯白").waitFor();
+            await report.getByText("四边均为纯白").waitFor();
             assert.deepEqual(await card.locator("dd").allTextContents(), ["24", "0", "0", "0"]);
         } else {
             await card.getByRole("alert").waitFor();
-            assert.equal(await card.getByRole("status").count(), 0);
+            assert.equal(await report.count(), 0);
             assert.ok(await card.getByRole("button", { name: "检查四边" }).isEnabled());
         }
     }

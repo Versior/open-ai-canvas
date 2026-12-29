@@ -124,6 +124,7 @@ export default function TasksPage() {
     const detailReqIdRef = useRef(0);
     const detailOpenRef = useRef(false);
     const pollEpochRef = useRef(0);
+    const listReqIdRef = useRef(0);
     const canvasById = useMemo(() => new Map(projects.map((project) => [project.id, project])), [projects]);
     const domainProjectNameById = useMemo(() => new Map(domainProjects.map((item) => [item.project.id, item.project.name])), [domainProjects]);
     const projectOptions = useMemo(
@@ -203,7 +204,7 @@ export default function TasksPage() {
         try {
             if (blocked.length) message.warning(t("library.tasks.row.retryBlocked"));
             for (const task of retryable) {
-                await runAction(task.id, true);
+                await runAction(task, true);
             }
         } finally {
             retryingGroupRef.current = "";
@@ -221,12 +222,12 @@ export default function TasksPage() {
             creditsEnabled={creditsEnabled}
             actingId={actingId}
             onOpen={() => void openTaskDetail(task)}
-            onRetry={() => void runAction(task.id)}
+            onRetry={() => void runAction(task)}
             onPreview={() => task.previewUrl && setMediaPreview({ url: task.previewUrl, kind: task.previewKind === "video" ? "video" : "image", title: task.prompt || formatTaskKind(task) })}
         />
     );
 
-    const renderTaskGridCard = (task: GenerationTask) => <TaskGridCard key={task.id} task={task} effectiveConfig={effectiveConfig} actingId={actingId} onOpen={() => void openTaskDetail(task)} onRetry={() => void runAction(task.id)} />;
+    const renderTaskGridCard = (task: GenerationTask) => <TaskGridCard key={task.id} task={task} effectiveConfig={effectiveConfig} actingId={actingId} onOpen={() => void openTaskDetail(task)} onRetry={() => void runAction(task)} />;
 
     useEffect(() => {
         if (!user || !shortDramaEnabled) {
@@ -278,21 +279,24 @@ export default function TasksPage() {
 
     const loadTasks = useCallback(
         async (showLoading = false) => {
+            const reqId = ++listReqIdRef.current;
             if (!user) {
+                setLoading(false);
                 setTasks([]);
                 return [];
             }
             if (showLoading) setLoading(true);
             try {
                 const next = await listGenerationTasks();
+                if (reqId !== listReqIdRef.current) return undefined;
                 setTasks((current) => reconcileTaskSummaries(current, next));
                 void syncCompletedCanvasTasks(next);
                 return next;
             } catch (error) {
-                if (showLoading) message.error(error instanceof Error ? error.message : t("library.tasks.page.loadFailed"));
+                if (showLoading && reqId === listReqIdRef.current) message.error(error instanceof Error ? error.message : t("library.tasks.page.loadFailed"));
                 return undefined;
             } finally {
-                if (showLoading) setLoading(false);
+                if (reqId === listReqIdRef.current) setLoading(false);
             }
         },
         [message, syncCompletedCanvasTasks, t, user],
@@ -379,12 +383,13 @@ export default function TasksPage() {
         document.addEventListener("visibilitychange", handleVisibility);
         return () => {
             pollEpochRef.current += 1;
+            listReqIdRef.current += 1;
             cancelTimer();
             document.removeEventListener("visibilitychange", handleVisibility);
         };
     }, [loadTasks]);
 
-    const runAction = async (id: string, fromGroup = false) => {
+    const runAction = async ({ id, canRecoverMedia }: GenerationTask, fromGroup = false) => {
         if (actingIdRef.current || (!fromGroup && retryingGroupRef.current)) return;
         actingIdRef.current = id;
         setActingId(id);
@@ -394,10 +399,13 @@ export default function TasksPage() {
                 message.warning(t("library.tasks.row.retryBlocked"));
                 return;
             }
-            const savingMedia = Boolean(currentTask.canRecoverMedia);
+            // 用户选择重试保存时，即使检查点刚刚失效，也只能走原作品恢复接口。
+            const savingMedia = Boolean(canRecoverMedia || currentTask.canRecoverMedia);
             const next = currentTask.status === "queued" || currentTask.status === "running" || currentTask.status === "succeeded" ? currentTask : savingMedia ? await recoverGenerationTaskMedia(id) : await retryGenerationTask(id, currentTask.type);
+            listReqIdRef.current += 1;
+            setLoading(false);
             setTasks((items) => items.map((item) => (item.id === id ? next : item)));
-            setDetailTask((current) => (current?.id === id ? { ...current, ...next } : current));
+            setDetailTask((current) => (current?.id === id ? next : current));
             setStatusFilter("active");
             setPage(1);
             message.success(next.status === "succeeded" ? t("library.tasks.page.taskCompleted") : savingMedia ? t("library.tasks.page.recoveringMedia") : t("library.tasks.page.taskQueued"));
@@ -478,7 +486,9 @@ export default function TasksPage() {
                         metadata: { videoEditOperation: values.operation },
                     },
                 });
-                setTasks((items) => [task, ...items]);
+                listReqIdRef.current += 1;
+                setLoading(false);
+                setTasks((items) => [task, ...items.filter((item) => item.id !== task.id)]);
             }
             setStatusFilter("active");
             setPage(1);
@@ -710,7 +720,7 @@ export default function TasksPage() {
                 modelName={detailTask ? formatModelName(effectiveConfig, detailTask) : ""}
                 creditsEnabled={creditsEnabled}
                 onClose={closeTaskDetail}
-                onRetry={(task) => void runAction(task.id)}
+                onRetry={(task) => void runAction(task)}
                 onQueryProvider={(task) => void queryProviderTask(task)}
                 onExportDiagnostics={(task) => navigate(`/settings?section=diagnostics&taskId=${encodeURIComponent(task.id)}${task.projectId ? `&projectId=${encodeURIComponent(task.projectId)}` : ""}`)}
                 onPreviewMedia={setMediaPreview}
@@ -801,7 +811,7 @@ function groupTasksByCanvas(tasks: GenerationTask[], canvasById: Map<string, { t
     const byKey = new Map<string, TaskGroup>();
     for (const task of tasks) {
         const context = getTaskCanvasContext(task, canvasById, projectNameById);
-        const key = `${context.projectName}\u0000${context.canvasName}`;
+        const key = task.projectId ? "canvas:" + task.projectId : "unbound";
         let group = byKey.get(key);
         if (!group) {
             group = { key, title: context.canvasName, projectName: context.projectName, tasks: [] };

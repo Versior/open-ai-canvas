@@ -1,5 +1,6 @@
 import { compilePackaging } from "./geometry";
 import { packagingPanelBounds } from "./production";
+import { measurePackagingText, packagingTextLayout } from "./typography";
 import { newPackagingDocument, type PackagingArtwork, type PackagingMaterial, type PackagingTemplate } from "./types";
 
 export type PackagingShowcaseTheme = {
@@ -129,6 +130,15 @@ export function packagingThemedSampleDocument(template: PackagingTemplate, mater
         }
     }
 
+    // 模板长宽比和示例文案各异，按导出预检的字形度量缩小超框的示例文字。
+    if (typeof globalThis.document !== "undefined") {
+        for (const art of artworks) {
+            if (art.content?.kind !== "text") continue;
+            const layout = packagingTextLayout(art, measurePackagingText(art));
+            const scale = Math.min(art.width / layout.width!, art.height / layout.height);
+            if (scale < 1) art.content.fontSize = layout.fontSize * scale * 0.98;
+        }
+    }
     document.artworks = artworks;
     document.surface = {
         ...document.surface!,

@@ -228,8 +228,9 @@ export function useCanvasGenerationBatches({ projectId, projectLoaded, nodes, no
                 const batch = nodesRef.current.flatMap((node) => node.metadata?.generationBatches || []).find((candidate) => candidate.id === batchId);
                 if (!batch || batch.userScope !== activeScope) controller.abort();
             }
-            setNodes((current) =>
-                current.map((sourceNode) => {
+            setNodes((current) => {
+                let hasChanges = false;
+                const nextNodes = current.map((sourceNode) => {
                     let changed = false;
                     const batches = sourceNode.metadata?.generationBatches?.map((batch) => {
                         if (batch.projectId !== projectId || batch.userScope === activeScope) return batch;
@@ -244,9 +245,12 @@ export function useCanvasGenerationBatches({ projectId, projectLoaded, nodes, no
                         const nextBatch = { ...batch, items, updatedAt: new Date().toISOString() };
                         return { ...nextBatch, status: generationBatchStatus(nextBatch) };
                     });
-                    return changed ? { ...sourceNode, metadata: { ...sourceNode.metadata, generationBatches: batches } } : sourceNode;
-                }),
-            );
+                    if (!changed) return sourceNode;
+                    hasChanges = true;
+                    return { ...sourceNode, metadata: { ...sourceNode.metadata, generationBatches: batches } };
+                });
+                return hasChanges ? nextNodes : current;
+            });
         },
         [nodesRef, projectId, setNodes],
     );

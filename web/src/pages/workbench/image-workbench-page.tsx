@@ -13,6 +13,7 @@ import { AppModal } from "@/components/ui/product/app-modal/app-modal";
 import { normalizeCanvasNodeMentionTokens, type CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
 import { audioUploadTitleFromFileName } from "@/lib/audio-upload-title";
 import { createClientUUID } from "@/lib/client-id";
+import { canCancelGenerationTask } from "@/lib/generation-task-display";
 import { togglePromptPhrase } from "@/lib/prompt-phrases";
 import { imageQualityLabel } from "@/lib/image-quality";
 import { imageResolutionUsesQuality } from "@/lib/image-size-presets";
@@ -25,7 +26,7 @@ import { resolveBrowserMediaDownloadHref, startBrowserDownload } from "@/service
 import { prepareBackendGenerationTask } from "@/services/api/generation-task";
 import { quoteModel } from "@/services/api/logical-models";
 import { resourceStorageKey, uploadResourceFile } from "@/services/api/resources";
-import { cancelGenerationTask, createGenerationTask, queryGenerationTask, retryGenerationTask, type GenerationTask } from "@/services/api/task-center";
+import { cancelGenerationTask, createGenerationTask, queryGenerationTask, recoverGenerationTaskMedia, retryGenerationTask, type GenerationTask } from "@/services/api/task-center";
 import { capabilitySupportedModes, createWorkbenchTask, listWorkbenchTasks, listWorkbenchTools, resolveWorkbenchResourceURL, type WorkbenchKind, type WorkbenchPromptPreset, type WorkbenchReferenceSlot, type WorkbenchTool } from "@/services/api/workbench";
 import { useCreationPreferencesStore } from "@/stores/use-creation-preferences-store";
 import { logicalModelIDForConfig, modelDisplayName, modelOptionName, resolveModelChannel, resolveModelRequestConfig, selectableModelsByCapability, useConfigStore, useEffectiveConfig } from "@/stores/use-config-store";
@@ -530,6 +531,23 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
         },
         [pumpDetails],
     );
+    const reloadPreview = useCallback(
+        (task: GenerationTask) => {
+            detailFailedRef.current.delete(task.id);
+            setDetailErrors((current) => {
+                const next = new Set(current);
+                next.delete(task.id);
+                return next;
+            });
+            setDetails((current) => {
+                const next = { ...current };
+                delete next[task.id];
+                return next;
+            });
+            requestDetails([{ id: task.id, version: task.updatedAt }]);
+        },
+        [requestDetails],
+    );
     useEffect(
         () => () => {
             // 离开页面后不再继续排队读取详情。
@@ -598,11 +616,17 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
                         tiles.push({ type: "output", key: `${task.id}:slot:${output.index}`, output, task });
                         outputs.push(output);
                     }
+                    const detailLoaded = detail?.status === "succeeded";
+                    // 图片列表只返回首图，历史任务在读取详情前无法确定总张数。
+                    const incompleteImages = kind === "image" && (taskOutputs.length < expected || (!local && !detail));
+                    if ((!taskOutputs.length && detailLoaded) || (detailErrors.has(task.id) && (!taskOutputs.length || incompleteImages))) {
+                        counts.done += expected;
+                        tiles.push({ type: "preview-error", key: `${task.id}:preview-error`, task, partial: taskOutputs.length > 0, reload: () => reloadPreview(task) });
+                        return;
+                    }
                     counts.done += taskOutputs.length;
-                    const detailLoaded = Boolean(detail?.resultJson);
                     const missing = detailLoaded || detailErrors.has(task.id) ? 0 : Math.max(0, expected - taskOutputs.length);
                     for (let slot = 0; slot < missing; slot += 1) tiles.push({ type: "loading", key: `${task.id}:slot:${taskOutputs.length + slot}`, task });
-                    if (detailLoaded && !taskOutputs.length) tiles.push({ type: "failed", key: `${task.id}:slot:0`, task: { ...task, status: "failed", error: "作品已生成，但暂时无法载入预览" } });
                     if (detailLoaded) counts.total += taskOutputs.length - expected;
                     return;
                 }
@@ -660,7 +684,7 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
         }
         for (const local of localBatches) if (!used.has(local.id)) result.push(build(null, local));
         return result.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
-    }, [detailErrors, details, groups, kind, localBatches, measuredRatios, taskModelLabel, tools]);
+    }, [detailErrors, details, groups, kind, localBatches, measuredRatios, reloadPreview, taskModelLabel, tools]);
 
     // ---------- 场景与提示词 ----------
     // 提示词为空，或仍是当前预设原文（用户没改过），切换时可以直接替换；改过的内容先确认再动。
@@ -1181,8 +1205,10 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
         try {
             applyTaskUpdate(await cancelGenerationTask(task.id));
             if (notify) message.success("任务已取消");
+            return true;
         } catch (error) {
             message.error(errorMessage(error, "取消任务失败"));
+            return false;
         } finally {
             markTaskBusy(task.id, false);
         }
@@ -1191,13 +1217,14 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
     const retryTask = async (task: GenerationTask, notify = true) => {
         markTaskBusy(task.id, true);
         try {
-            applyTaskUpdate(await retryGenerationTask(task.id, task.type));
-            if (notify) message.success("已重新提交");
+            const next = task.canRecoverMedia ? await recoverGenerationTaskMedia(task.id) : await retryGenerationTask(task.id, task.type);
+            applyTaskUpdate(next);
+            if (notify) message.success(task.canRecoverMedia ? "正在恢复作品保存" : "已重新提交");
             pollKickRef.current();
-            return true;
         } catch (error) {
-            message.error(errorMessage(error, "重新生成失败"));
-            return false;
+            const reason = errorMessage(error, task.canRecoverMedia ? "重试保存失败" : "重新生成失败");
+            if (notify) message.error(reason);
+            return reason;
         } finally {
             markTaskBusy(task.id, false);
         }
@@ -1348,17 +1375,20 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
                 batch.toolName || "",
             ),
         cancelBatch: (batch) => {
-            const active = batch.tasks.filter(isActiveWorkbenchTask);
+            const active = batch.tasks.filter(canCancelGenerationTask);
             if (!active.length) return;
             modal.confirm({
-                title: `取消这组 ${active.length} 个未完成的任务？`,
-                content: "已完成的作品会保留；未完成的任务停止生成，费用按任务计费规则处理。",
+                title: `取消这组中尚未提交上游的 ${active.length} 个任务？`,
+                content: "已提交上游的任务会继续生成，费用按任务计费规则处理。",
                 okText: "取消任务",
                 cancelText: "返回",
                 okButtonProps: { danger: true },
                 onOk: async () => {
-                    for (const task of active) await cancelTask(task, false);
-                    message.success("已取消未完成的任务");
+                    let cancelled = 0;
+                    for (const task of active) {
+                        if (await cancelTask(task, false)) cancelled += 1;
+                    }
+                    if (cancelled) message.success(`已取消 ${cancelled} 个任务`);
                 },
             });
         },
@@ -1366,10 +1396,14 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
             const failed = batch.tasks.filter((task) => task.status === "failed" || task.status === "cancelled");
             let retried = 0;
             for (const task of failed) {
-                if (!(await retryTask(task, false))) break;
+                const reason = await retryTask(task, false);
+                if (reason !== undefined) {
+                    message.error(`已重试 ${retried} 个任务，1 个失败，${failed.length - retried - 1} 个未执行。${reason}`);
+                    return;
+                }
                 retried += 1;
             }
-            if (retried) message.success(`已重新提交 ${retried} 个任务`);
+            if (retried) message.success(`已重试 ${retried} 个任务`);
         },
         resume: (batch) => {
             const local = localBatchesRef.current.find((item) => `batch:${item.id}` === batch.key);
