@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import localforage from "localforage";
 import { scopedStorageKey, setActiveUserScope } from "@/lib/user-scope";
 import { apiClient } from "@/services/api/request";
-import { buildCanvasOperations, deleteCanvasProjectsWithRemoteSync, loadCanvasProjectForEditing, prepareCanvasForCloudAction, resetRemoteUserDataSync, syncRemoteUserData } from "@/services/user-data-sync";
+import { buildCanvasOperations, deleteCanvasProjectsWithRemoteSync, initializeRemoteUserDataSession, loadCanvasProjectForEditing, prepareCanvasForCloudAction, resetRemoteUserDataSync, syncRemoteUserData } from "@/services/user-data-sync";
 import { CANVAS_STORE_KEY, canvasDraftNavigationState, flushCanvasStorePersistence, useCanvasStore, withCanvasStorePersistenceSuppressed } from "@/stores/canvas/use-canvas-store";
 import { flushAssetStorePersistence, useAssetStore } from "@/stores/use-asset-store";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
@@ -116,6 +116,7 @@ test("保存千图拖动不为比较坐标反复读取完整媒体，仍与其�
     reads = 0;
     const moved = initial.map((item) => ({ ...item, position: { ...item.position, x: item.position.x + 96 } }));
     store.updateProject(id, { nodes: moved });
+    await Promise.resolve();
     const publishReads = reads;
     await flushCanvasStorePersistence();
     const flushReads = reads - publishReads;
@@ -136,7 +137,8 @@ test.each([
     const id = store.createProject("日志边界");
     await flushCanvasStorePersistence();
     store.updateProject(id, { nodes: [node("image", { prompt })] });
-    expect([...local.keys()].some((key) => key.includes("canvas_store_journal"))).toBe(expectedJournal);
+    await Promise.resolve();
+    expect([...disk.keys()].some((key) => key.includes("canvas_store_journal"))).toBe(expectedJournal);
     await flushCanvasStorePersistence();
     const saved = JSON.parse(disk.get(scopedStorageKey(CANVAS_STORE_KEY, scope)) as string).state.projects[0];
     expect(saved.nodes[0].metadata.prompt === prompt).toBe(true);
@@ -208,17 +210,17 @@ test("explicit save retains an empty canvas and a rejected cloud submission reta
     expect(useCanvasStore.getState().projects.filter((project) => project.id === submitted)).toHaveLength(1);
 });
 
-test("remote synchronization excludes untouched drafts across repeated syncs", async () => {
-    await syncRemoteUserData(scope);
+test("session initialization excludes untouched drafts across repeated syncs", async () => {
+    await initializeRemoteUserDataSession(scope);
     const store = useCanvasStore.getState();
     const id = store.createDraftProject();
-    await syncRemoteUserData(scope);
+    await initializeRemoteUserDataSession(scope);
     expect(store.getDraftProject(id)).not.toBeNull();
-    expect(requests.every((request) => request === "get /user-data/snapshot")).toBe(true);
+    expect(requests).toEqual([]);
 });
 
 test("concurrent first cloud saves create exactly one canvas using the editor ID", async () => {
-    await syncRemoteUserData(scope);
+    await initializeRemoteUserDataSession(scope);
     const store = useCanvasStore.getState();
     const id = store.createDraftProject("Cloud draft");
     let creates = 0;

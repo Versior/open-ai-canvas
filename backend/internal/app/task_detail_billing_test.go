@@ -21,7 +21,7 @@ func TestTaskDetailBillingUsesOwnerAndSettledAmount(t *testing.T) {
 	if err := db.Create(&order).Error; err != nil {
 		t.Fatal(err)
 	}
-	detail, err := svc.TaskWithBilling("owner", task.ID)
+	detail, err := svc.Task("owner", task.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,13 +39,13 @@ func TestTaskDetailBillingUsesOwnerAndSettledAmount(t *testing.T) {
 	if public["id"] != task.ID || public["billing"] == nil || strings.Contains(string(raw), "fake-private-key") {
 		t.Fatal("detail changed existing JSON shape or leaked protected input")
 	}
-	if _, err := svc.TaskWithBilling("other-user", task.ID); err == nil {
+	if _, err := svc.Task("other-user", task.ID); err == nil {
 		t.Fatal("another user could read task billing")
 	}
 	if err := db.Model(&order).Updates(map[string]any{"status": model.BillingStatusRefunded, "actual_amount_microcredits": 0, "refunded_amount_microcredits": 1000000}).Error; err != nil {
 		t.Fatal(err)
 	}
-	detail, err = svc.TaskWithBilling("owner", task.ID)
+	detail, err = svc.Task("owner", task.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

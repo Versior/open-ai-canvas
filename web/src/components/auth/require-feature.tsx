@@ -18,7 +18,8 @@ type FeatureKey =
     | "videoWorkbenchEnabled"
     | "ecommerceStudioEnabled"
     | "videoReplicationEnabled"
-    | "interiorEnabled";
+    | "interiorEnabled"
+    | "localBridgeEnabled";
 
 const featureNames: Record<FeatureKey, string> = {
     shortDramaEnabled: "短剧创作",
@@ -32,6 +33,7 @@ const featureNames: Record<FeatureKey, string> = {
     ecommerceStudioEnabled: "电商生图台",
     videoReplicationEnabled: "视频创作",
     interiorEnabled: "室内设计",
+    localBridgeEnabled: "本地连接",
 };
 
 export function RequireFeature({ feature, children }: { feature: FeatureKey; children: ReactNode }) {

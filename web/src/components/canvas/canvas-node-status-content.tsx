@@ -132,7 +132,7 @@ export function LoadingContent({ node, theme, onOpenTaskDetails, insidePack }: P
     const className = insidePack ? "canvas-gen-state" : "canvas-node-state canvas-gen-state";
     if (kind === "image" && !workflow && !metadata?.experimentalLayerPlan && !diagnostic)
         return (
-            <div className={className} data-phase={phase} data-saving={phase === "saving" ? generationTaskSavingState(metadata?.taskStage) : undefined} style={canvasGenerationStateStyle(theme)}>
+            <div className={className} data-canvas-node-state="loading" data-phase={phase} data-saving={phase === "saving" ? generationTaskSavingState(metadata?.taskStage) : undefined} style={canvasGenerationStateStyle(theme)}>
                 <ImagePackProgress task={{ ...displayTask, progress: progress ?? undefined, createdAt: startedAt }} phase={phase} />
                 <TaskDetailButton node={node} onOpenTaskDetails={onOpenTaskDetails} />
             </div>
@@ -224,7 +224,7 @@ export function ErrorContent({
     const actionProps = { type: "button" as const, onMouseDown: stopCanvasPointer, onPointerDown: stopCanvasPointer };
     const canMutate = !contentReadOnly && !node.metadata?.locked;
     return (
-        <div className="canvas-node-state canvas-gen-state is-failure image-pack-notice" data-tone={view.tone} style={canvasGenerationStateStyle(theme)}>
+        <div className="canvas-node-state canvas-gen-state is-failure image-pack-notice" data-canvas-node-state="error" data-tone={view.tone} style={canvasGenerationStateStyle(theme)}>
             <ImagePackNoticeArtwork icon={Icon} tone={view.tone} />
             <span className="canvas-gen-copy">
                 <span className="canvas-gen-title">{view.title}</span>

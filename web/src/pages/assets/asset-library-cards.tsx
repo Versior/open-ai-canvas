@@ -9,12 +9,13 @@ import { AssetLibraryCard, AssetLibraryCardMedia } from "@/components/assets/ass
 import { type AssetKind } from "@/stores/use-asset-store";
 import { AssetMediaPreview } from "@/components/asset-media-preview";
 import { AudioPreviewBar, CharacterAssetCover } from "@/components/assets/asset-rich-cover";
+import { RelativeTime } from "@/components/ui/product/relative-time";
 import { useAudioSampleRate } from "@/hooks/use-audio-sample-rate";
 import { translate } from "@/i18n";
 import { arkCertificationBadgeKey, arkCertificationExpired, type ArkLibraryProgress } from "@/lib/ark-assets";
 import { assetCategoryLabel } from "@/lib/asset-category";
 import { type LibraryAsset, assetKindIcons } from "./asset-library-format";
-import { assetKindLabel, assetProjectLabel, assetSummary, assetSummaryDetail, formatAssetClock, formatAssetTime } from "./asset-library-format";
+import { assetKindLabel, assetProjectLabel, assetSummary, assetSummaryDetail, formatAssetClock } from "./asset-library-format";
 
 export function formatExpirationHint(updatedAt: string, retentionDays: number) {
     if (!retentionDays || retentionDays <= 0) return "永久保留";
@@ -104,17 +105,22 @@ export function AssetCard({
     const isCompactMeta = !isTrash && asset.kind !== "text" && asset.kind !== "audio";
     const metaHint = [assetSummaryDetail(asset), asset.source, project !== "未关联项目" ? project : ""].filter(Boolean).join(" · ");
     return (
-        <AssetLibraryCard selected={selected} className="assets-content-card">
-            <AssetCover asset={asset} selected={selected} isTrash={isTrash} onSelect={onSelect} onOpen={handleCardClick} menuItems={menuItems} arkProgress={arkProgress} />
+        <AssetLibraryCard selected={selected} className={selectionMode ? "assets-content-card is-selecting" : "assets-content-card"}>
+            <AssetCover asset={asset} selected={selected} selectionMode={selectionMode} isTrash={isTrash} onSelect={onSelect} onOpen={handleCardClick} menuItems={menuItems} arkProgress={arkProgress} />
             <div className="assets-content-card-meta-wrap">
-                <button type="button" className="asset-collection-body assets-content-card-body text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--workspace-accent)]" onClick={handleCardClick}>
+                <button
+                    type="button"
+                    aria-pressed={selectionMode ? selected : undefined}
+                    className="asset-collection-body assets-content-card-body text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--workspace-accent)]"
+                    onClick={handleCardClick}
+                >
                     <div className="assets-content-card-title-row">
                         <h2 className="assets-content-card-title" title={asset.title}>
                             {asset.title}
                         </h2>
                     </div>
                     {isTrash ? (
-                        <div className="mt-1 flex items-center gap-1 text-[var(--fs-tiny)] font-medium text-amber-600 dark:text-amber-400" title={formatExpirationDate(asset.updatedAt, retentionDays)}>
+                        <div className="mt-1 flex items-center gap-1 text-[var(--fs-tiny)] font-medium text-[var(--status-warning)]" title={formatExpirationDate(asset.updatedAt, retentionDays)}>
                             <AlertTriangle className="size-3 shrink-0" />
                             <span>{formatExpirationHint(asset.updatedAt, retentionDays)}</span>
                         </div>
@@ -131,9 +137,7 @@ export function AssetCard({
                                 <KindIcon aria-hidden />
                                 <span className="truncate">{summary || assetKindLabel(asset.kind, asset.category)}</span>
                             </span>
-                            <time className="asset-collection-date" dateTime={asset.updatedAt}>
-                                {formatAssetTime(asset.updatedAt)}
-                            </time>
+                            <RelativeTime className="asset-collection-date truncate" value={asset.updatedAt} />
                         </div>
                     ) : (
                         <div className="assets-content-card-footer">
@@ -141,9 +145,7 @@ export function AssetCard({
                                 <KindIcon aria-hidden />
                                 {assetKindLabel(asset.kind, asset.category)}
                             </span>
-                            <time className="asset-collection-date" dateTime={asset.updatedAt}>
-                                {formatAssetTime(asset.updatedAt)}
-                            </time>
+                            <RelativeTime className="asset-collection-date truncate" value={asset.updatedAt} />
                         </div>
                     )}
                 </button>
@@ -164,6 +166,7 @@ export function isKnownAssetKind(kind: unknown): kind is AssetKind {
 export function AssetCover({
     asset,
     selected,
+    selectionMode = false,
     isTrash = false,
     onSelect,
     onOpen,
@@ -172,6 +175,7 @@ export function AssetCover({
 }: {
     asset: LibraryAsset;
     selected: boolean;
+    selectionMode?: boolean;
     isTrash?: boolean;
     onSelect: (selected: boolean, range?: boolean) => void;
     onOpen: (event: MouseEvent<HTMLButtonElement>) => void;
@@ -189,7 +193,7 @@ export function AssetCover({
     const visualMedia = asset.kind === "image" || asset.kind === "video";
     return (
         <AssetLibraryCardMedia className={isLight ? "assets-cover is-light" : "assets-cover"}>
-            <button type="button" className="assets-cover-link" onClick={onOpen} aria-label={`查看素材：${asset.title}`}>
+            <button type="button" className="assets-cover-link" onClick={onOpen} aria-pressed={selectionMode ? selected : undefined} aria-label={`${selectionMode ? "选择" : "查看"}素材：${asset.title}`}>
                 {asset.kind === "audio" ? (
                     <AudioWaveCover asset={asset} />
                 ) : asset.kind === "entity" && (asset.category === "environment" || asset.category === "prop") ? (
@@ -246,7 +250,7 @@ export function AssetCover({
                 aria-label={`选择 ${asset.title}`}
             />
             <Dropdown trigger={["click"]} menu={{ items: menuItems }}>
-                <button type="button" className="assets-cover-more" aria-label="更多素材操作" title="更多操作">
+                <button type="button" className="assets-cover-more" aria-label={`${translate("library.assets.page.moreActions")}：${asset.title}`} title="更多操作">
                     <MoreHorizontal className="size-4" />
                 </button>
             </Dropdown>
@@ -282,7 +286,7 @@ function AudioAssetSummary({ asset }: { asset: LibraryAsset & { kind: "audio" } 
     const sampleRate = useAudioSampleRate(asset.data.storageKey, asset.data.url);
     const summary = assetSummary(asset, sampleRate);
     return (
-        <div className="asset-collection-summary mt-1 truncate tabular-nums" title={assetSummaryDetail(asset, sampleRate)}>
+        <div className="asset-collection-summary truncate tabular-nums" title={assetSummaryDetail(asset, sampleRate)}>
             {summary}
         </div>
     );

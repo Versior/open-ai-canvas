@@ -5,7 +5,7 @@ import { App } from "antd";
 
 import { buildNodeGenerationContext, hydrateNodeGenerationContext } from "@/components/canvas/canvas-node-generation";
 import type { CanvasNodeGenerationMode } from "@/components/canvas/canvas-node-prompt-panel";
-import { buildGenerationConfig, isGenerationCanceled } from "@/lib/canvas/canvas-project-generation";
+import { buildGenerationConfig, buildVideoDraftUpgradeConfig, isGenerationCanceled } from "@/lib/canvas/canvas-project-generation";
 import { canvasReferenceImageDimensions } from "@/lib/canvas/canvas-reference-image-size";
 import { canvasGenerationPromptMetadata, canvasGenerationRequestFingerprint, runCanvasGenerationSubmissionOnce } from "@/lib/canvas/canvas-generation-submission";
 import { canvasVideoOperation } from "@/lib/canvas/canvas-video-reference-mode";
@@ -176,7 +176,9 @@ export function useCanvasGenerationExecutor({
                     try {
                         confirmedConfig = readConfirmedConfig();
                         if (confirmedConfig && mode !== "image") throw Error("此功能节点只支持图片模型");
-                        generationConfig = confirmedConfig ?? buildGenerationConfig(effectiveConfig, sourceNode, mode, undefined, false, referenceImageSize);
+                        generationConfig =
+                            confirmedConfig ??
+                            (mode === "video" && options?.videoDraftFinalResolution ? buildVideoDraftUpgradeConfig(effectiveConfig, sourceNode) : buildGenerationConfig(effectiveConfig, sourceNode, mode, undefined, false, referenceImageSize));
                     } catch (error) {
                         failPreflight(error);
                         return;

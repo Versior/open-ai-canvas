@@ -469,7 +469,11 @@ func (s *Service) transcribeVideoTeardown(ctx context.Context, task *model.Task,
 		return none("读取视频音轨失败")
 	}
 	defer file.Close()
-	wavPath, cleanup, err := prepareWhisperWav(ctx, file, mimeType)
+	ffmpegBinary, err := renderFfmpegBinary()
+	if err != nil {
+		return none("音频预处理依赖未安装（需要 ffmpeg）")
+	}
+	wavPath, cleanup, err := prepareWhisperWav(ctx, file, mimeType, ffmpegBinary)
 	if cleanup != nil {
 		defer cleanup()
 	}

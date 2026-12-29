@@ -7,6 +7,7 @@ const dom = new Window({ url: "http://localhost/" });
 const failingUrls = new Set<string>();
 const delayedImages = new Map<string, FakeImage[]>();
 const cancelledUrls: string[] = [];
+const imageDimensions = new Map<string, { width: number; height: number }>();
 class FakeImage {
     onload: ((event: Event) => void) | null = null;
     onerror: (() => void) | null = null;
@@ -26,8 +27,9 @@ class FakeImage {
     finish() {
         if (failingUrls.has(this.current)) return this.onerror?.();
         this.complete = true;
-        this.naturalWidth = 1824;
-        this.naturalHeight = 1024;
+        const size = imageDimensions.get(this.current);
+        this.naturalWidth = size?.width ?? 1824;
+        this.naturalHeight = size?.height ?? 1024;
         this.onload?.(new Event("load"));
     }
     removeAttribute(attribute: string) {
@@ -65,11 +67,23 @@ const { canvasThemes } = await import("../src/lib/canvas-theme");
 
 const accessRequests: unknown[] = [];
 let nextAccessUrl = "https://cdn.example.com/fresh.png";
+let nextAccessVariant: "original" | "thumbnail" = "original";
+let nextAccessDimensions: { originalWidth?: number; originalHeight?: number } = {};
 const previousAdapter = apiClient.defaults.adapter;
 apiClient.defaults.adapter = async (config) => {
-    const payload = JSON.parse(String(config.data || "[]")) as Array<{ resourceId: string }>;
+    const payload = JSON.parse(String(config.data || "[]")) as Array<{ resourceId: string; variant?: "original" | "thumbnail" }>;
     accessRequests.push(...payload);
-    const items = payload.map((item) => ({ access: { resourceId: item.resourceId, url: nextAccessUrl, delivery: "cdn", actualVariant: "original", requestedVariant: "original", issuedAt: new Date().toISOString() } }));
+    const items = payload.map((item) => ({
+        access: {
+            resourceId: item.resourceId,
+            url: nextAccessUrl,
+            delivery: "cdn",
+            actualVariant: nextAccessVariant,
+            requestedVariant: item.variant || "original",
+            issuedAt: new Date().toISOString(),
+            ...nextAccessDimensions,
+        },
+    }));
     return { config, status: 200, statusText: "OK", headers: {}, data: { code: 0, data: { items } } };
 };
 
@@ -86,8 +100,11 @@ beforeEach(() => {
     failingUrls.clear();
     delayedImages.clear();
     cancelledUrls.length = 0;
+    imageDimensions.clear();
     accessRequests.length = 0;
     nextAccessUrl = "https://cdn.example.com/fresh.png";
+    nextAccessVariant = "original";
+    nextAccessDimensions = {};
 });
 
 test("远景无图时保留任务详情；重生失败时旧图不能盖住错误或重试入口", async () => {
@@ -411,7 +428,7 @@ test("GIF 节点在完整和概览模式均请求原图，静态图片继续使�
     }
 });
 
-test("开包期间解码图片不提前改变节点尺寸，结束后再按原比例回写", async () => {
+test("开包期间解码图片不提前改变原图尺寸，结束后回写原图信息并保留节点尺寸", async () => {
     const { CanvasNodeActionContext } = await import("../src/components/canvas/canvas-node-action-context");
     const host = document.createElement("div");
     document.body.append(host);
@@ -432,8 +449,168 @@ test("开包期间解码图片不提前改变节点尺寸，结束后再按原�
     await act(async () => render(false));
     expect(updates).toHaveLength(1);
     expect(updates[0].metadata?.naturalWidth).toBe(1824);
-    expect(updates[0].width / updates[0].height).toBeCloseTo(1824 / 1024, 2);
+    expect(updates[0].metadata?.naturalHeight).toBe(1024);
+    expect(updates[0]).toMatchObject({ width: node.width, height: node.height, position: node.position });
     expect(host.querySelector("img")?.getAttribute("src")).toBe(src);
     await act(async () => root.unmount());
     host.remove();
+});
+
+async function mountImageNode(initialNode: CanvasNodeData) {
+    const { CanvasNodeActionContext } = await import("../src/components/canvas/canvas-node-action-context");
+    let node = initialNode;
+    const updates: CanvasNodeData[] = [];
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const actions = {
+        updateMediaNode: (_id: string, updater: (current: CanvasNodeData) => CanvasNodeData) => {
+            const next = updater(node);
+            if (next !== node) {
+                node = next;
+                updates.push(next);
+            }
+        },
+    };
+    await act(async () => {
+        root.render(
+            <CanvasNodeActionContext.Provider value={actions}>
+                <ImageContent renderLOD="full" node={node} theme={canvasThemes.dark} isBatchRoot={false} batchCount={0} batchExpanded={false} />
+            </CanvasNodeActionContext.Provider>,
+        );
+    });
+    await settle();
+    return {
+        host,
+        getNode: () => node,
+        updates,
+        unmount: () => act(() => root.unmount()),
+    };
+}
+
+test("thumbnail 返回可信原图尺寸 1024x1024 时，512 缩略图不覆写且保留节点布局", async () => {
+    nextAccessUrl = "https://cdn.example.com/thumb-1024.png";
+    nextAccessVariant = "thumbnail";
+    nextAccessDimensions = { originalWidth: 1024, originalHeight: 1024 };
+    imageDimensions.set(nextAccessUrl, { width: 512, height: 512 });
+
+    const view = await mountImageNode({
+        id: "img-1024",
+        type: CanvasNodeType.Image,
+        title: "方图",
+        position: { x: 120, y: 80 },
+        width: 300,
+        height: 300,
+        metadata: { storageKey: "resource:r1024", content: "", naturalWidth: 1024, naturalHeight: 1024 },
+    });
+
+    expect(accessRequests).toEqual([expect.objectContaining({ resourceId: "r1024", variant: "thumbnail" })]);
+    expect(view.host.querySelector("img")?.getAttribute("src")).toBe(nextAccessUrl);
+    expect(view.getNode().metadata?.naturalWidth).toBe(1024);
+    expect(view.getNode().metadata?.naturalHeight).toBe(1024);
+    expect(view.getNode().width).toBe(300);
+    expect(view.getNode().height).toBe(300);
+    expect(view.getNode().position.x).toBe(120);
+    expect(view.getNode().position.y).toBe(80);
+    expect(view.updates).toHaveLength(0);
+    await view.unmount();
+});
+
+test("thumbnail 返回可信原图尺寸 2160x3840 时纠正 metadata 且不改变已有布局", async () => {
+    nextAccessUrl = "https://cdn.example.com/thumb-2160x3840.png";
+    nextAccessVariant = "thumbnail";
+    nextAccessDimensions = { originalWidth: 2160, originalHeight: 3840 };
+    imageDimensions.set(nextAccessUrl, { width: 288, height: 512 });
+
+    const view = await mountImageNode({
+        id: "img-2160",
+        type: CanvasNodeType.Image,
+        title: "竖图",
+        position: { x: 20, y: 40 },
+        width: 240,
+        height: 426,
+        metadata: { storageKey: "resource:r2160", content: "", naturalWidth: 288, naturalHeight: 512 },
+    });
+
+    expect(view.getNode().metadata?.naturalWidth).toBe(2160);
+    expect(view.getNode().metadata?.naturalHeight).toBe(3840);
+    expect(view.getNode().width).toBe(240);
+    expect(view.getNode().height).toBe(426);
+    expect(view.getNode().position.x).toBe(20);
+    expect(view.getNode().position.y).toBe(40);
+    await view.unmount();
+});
+
+test("thumbnail 缺失可信原图尺寸时不把 512 写入 metadata，保持未知", async () => {
+    nextAccessUrl = "https://cdn.example.com/thumb-unknown.png";
+    nextAccessVariant = "thumbnail";
+    nextAccessDimensions = {};
+    imageDimensions.set(nextAccessUrl, { width: 512, height: 512 });
+
+    const view = await mountImageNode({
+        id: "img-unknown",
+        type: CanvasNodeType.Image,
+        title: "未知原图尺寸",
+        position: { x: 0, y: 0 },
+        width: 320,
+        height: 320,
+        metadata: { storageKey: "resource:r-unknown", content: "" },
+    });
+
+    expect(view.host.querySelector("img")?.getAttribute("src")).toBe(nextAccessUrl);
+    expect(view.getNode().metadata?.naturalWidth).toBeUndefined();
+    expect(view.getNode().metadata?.naturalHeight).toBeUndefined();
+    expect(view.updates).toHaveLength(0);
+    await view.unmount();
+});
+
+test("actualVariant 为 original 且无可信尺寸时，允许按原图解码尺寸更新", async () => {
+    nextAccessUrl = "https://cdn.example.com/orig-2160x3840.png";
+    nextAccessVariant = "original";
+    nextAccessDimensions = {};
+    imageDimensions.set(nextAccessUrl, { width: 2160, height: 3840 });
+
+    const view = await mountImageNode({
+        id: "img-orig",
+        type: CanvasNodeType.Image,
+        title: "原图回退",
+        position: { x: 10, y: 10 },
+        width: 240,
+        height: 426,
+        metadata: { storageKey: "resource:r-orig", content: "" },
+    });
+
+    expect(view.getNode().metadata?.naturalWidth).toBe(2160);
+    expect(view.getNode().metadata?.naturalHeight).toBe(3840);
+    expect(view.getNode().width).toBe(240);
+    expect(view.getNode().height).toBe(426);
+    await view.unmount();
+});
+
+test("LibTV 导入节点跳过 fitToImage，不覆盖自带尺寸", async () => {
+    nextAccessUrl = "https://cdn.example.com/libtv-thumb.png";
+    nextAccessVariant = "thumbnail";
+    nextAccessDimensions = { originalWidth: 1024, originalHeight: 1024 };
+    imageDimensions.set(nextAccessUrl, { width: 512, height: 512 });
+
+    const view = await mountImageNode({
+        id: "img-libtv",
+        type: CanvasNodeType.Image,
+        title: "LibTV",
+        position: { x: 0, y: 0 },
+        width: 300,
+        height: 200,
+        metadata: {
+            storageKey: "resource:r-libtv",
+            content: "",
+            naturalWidth: 1920,
+            naturalHeight: 1080,
+            importSource: { provider: "libtv" },
+        },
+    });
+
+    expect(view.getNode().metadata?.naturalWidth).toBe(1920);
+    expect(view.getNode().metadata?.naturalHeight).toBe(1080);
+    expect(view.updates).toHaveLength(0);
+    await view.unmount();
 });

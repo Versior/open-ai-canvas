@@ -1,5 +1,7 @@
 import { Popover } from "antd";
-import { ChevronRight, ChevronsUpDown, CircleUserRound, Clock3, Home, ImagePlay, Images, LibraryBig, Package, PanelLeftClose, PanelLeftOpen, ScanSearch, Sofa, Store, UsersRound, Video, Wallet } from "lucide-react";
+import { ChevronRight, ChevronsUpDown, CircleUserRound, Clock3, Home, ImagePlay, Images, LibraryBig, Link2, MonitorSmartphone, Package, PanelLeftClose, PanelLeftOpen, ScanSearch, Sofa, Store, UsersRound, Video, Wallet } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { mediaParseQuery } from "@/services/api/media-parse";
 import { LayoutGroup, motion, useReducedMotion } from "motion/react";
 import { useEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
@@ -19,6 +21,7 @@ import { preloadWorkspaceRoute } from "@/lib/workspace-route-modules";
 import { useUserStore, type FeatureAvailability } from "@/stores/use-user-store";
 import { useSkillLibraryAccess } from "@/lib/skill-access";
 import { useAppearanceStore } from "@/stores/use-appearance-store";
+import { useThemePack } from "@/themes/use-theme-pack";
 import { WorkspaceAccountCard } from "./workspace-account-card";
 import { WorkspaceSidebarCheckin } from "./workspace-sidebar-checkin";
 import { WorkspaceSidebarStorageMeter } from "./workspace-sidebar-storage-meter";
@@ -37,6 +40,7 @@ export type WorkspaceNavItem = {
     to?: string;
     shortcut?: string;
     badge?: string | number;
+    studioBadge?: "New" | "Hot";
     action?: "search" | "logout";
     children?: WorkspaceNavItem[];
 };
@@ -47,6 +51,24 @@ type WorkspaceNavGroup = {
     items: WorkspaceNavItem[];
 };
 
+const studioToolBadges: Record<string, WorkspaceNavItem["studioBadge"]> = {
+    canvas: "New",
+    projects: "Hot",
+    skills: "New",
+    plugins: "New",
+    "toolbox-video": "New",
+    "toolbox-media-parse": "New",
+    ecommerce: "Hot",
+};
+
+function studioNavGroups(groups: WorkspaceNavGroup[]) {
+    const [workspace, ...tools] = groups;
+    const mainIds = ["home", "canvas", "assets"];
+    const primary = mainIds.flatMap((id) => workspace.items.filter((item) => item.id === id));
+    const remaining = workspace.items.filter((item) => !mainIds.includes(item.id));
+    return [{ items: primary }, { items: remaining }, ...tools].filter((group) => group.items.length).map((group) => ({ ...group, items: group.items.map((item) => ({ ...item, studioBadge: studioToolBadges[item.id] })) }));
+}
+
 // 收起侧栏时只显示短名称。
 const COLLAPSED_TITLE_KEYS: Record<string, string> = {
     inspiration: "nav.collapsed.inspiration",
@@ -56,6 +78,7 @@ const COLLAPSED_TITLE_KEYS: Record<string, string> = {
     assets: "nav.collapsed.assets",
     skills: "nav.collapsed.skills",
     plugins: "nav.collapsed.plugins",
+    bridge: "本地",
     tasks: "nav.collapsed.tasks",
     "video-replication": "nav.collapsed.videoReplication",
     "ecommerce-studio": "nav.collapsed.ecommerceStudio",
@@ -69,7 +92,7 @@ function toolItem(slug: NavigationToolSlug, to: string, t: TFunction): Workspace
     return { id: slug, title: tool ? t(tool.labelKey) : slug, icon: tool?.icon, to };
 }
 
-function buildNav(features: FeatureAvailability, t: TFunction, guest: boolean, canUseSkills: boolean): { groups: WorkspaceNavGroup[]; footer: WorkspaceNavItem[] } {
+function buildNav(features: FeatureAvailability, t: TFunction, guest: boolean, canUseSkills: boolean, showParser: boolean): { groups: WorkspaceNavGroup[]; footer: WorkspaceNavItem[] } {
     const studioItems: WorkspaceNavItem[] = [
         ...(guest || features.shortDramaEnabled ? [{ ...toolItem("projects", "/projects", t), title: t("nav.sidebar.projects") }] : []),
         ...(guest || features.videoReplicationEnabled ? [{ id: "video-replication", title: t("nav.sidebar.videoReplication"), icon: ScanSearch, to: "/video-replication" }] : []),
@@ -93,9 +116,11 @@ function buildNav(features: FeatureAvailability, t: TFunction, guest: boolean, c
             items: [
                 ...(guest || features.imageWorkbenchEnabled ? [{ id: "toolbox-image", title: t("nav.sidebar.toolboxImage"), icon: ImagePlay, to: "/toolbox/image" }] : []),
                 ...(guest || features.videoWorkbenchEnabled ? [{ id: "toolbox-video", title: t("nav.sidebar.toolboxVideo"), icon: Video, to: "/toolbox/video" }] : []),
+                ...(showParser ? [{ id: "toolbox-media-parse", title: t("nav.pageTitles.mediaParse"), icon: Link2, to: "/toolbox/media-parse" }] : []),
                 ...(guest || canUseSkills ? [{ ...toolItem("skills", "/skills", t), title: t("nav.sidebar.skills") }] : []),
                 ...(guest || features.pluginCenterEnabled ? [{ ...toolItem("plugins", "/plugins", t), title: t("nav.sidebar.plugins") }] : []),
                 toolItem("inspiration", "/inspiration", t),
+                ...(features.localBridgeEnabled ? [{ id: "bridge", title: "本地连接", collapsedTitle: "本地", icon: MonitorSmartphone, to: "/bridge" }] : []),
                 ...(guest || features.taskCenterEnabled ? [{ id: "tasks", title: t("nav.sidebar.history"), icon: Clock3, to: "/tasks" }] : []),
             ],
         },
@@ -237,6 +262,11 @@ function NavItem({
                 <span className="app-workspace-nav-title truncate">{collapsed ? collapsedTitle : item.title}</span>
             </span>
             <span className="app-workspace-nav-meta flex shrink-0 items-center gap-2">
+                {!collapsed && item.studioBadge ? (
+                    <span className="clear-studio-tool-badge" data-label={item.studioBadge}>
+                        {item.studioBadge}
+                    </span>
+                ) : null}
                 {item.shortcut ? <Kbd className="hidden group-hover:inline-flex">{item.shortcut}</Kbd> : null}
                 {item.badge !== undefined ? <span className="flex min-w-5 items-center justify-center rounded-full bg-primary/10 px-2 py-0.5 text-[var(--fs-tiny)] font-medium tabular-nums text-primary">{item.badge}</span> : null}
                 {hasChildren ? <ChevronRight className={cn("size-3.5 shrink-0 text-foreground/40 transition-transform duration-200", isOpen && "rotate-90")} strokeWidth={2} /> : null}
@@ -376,12 +406,15 @@ export function WorkspaceSidebarNav({ collapsed, onNavigate, onOpenSearch, onExp
     const { pathname } = useLocation();
     const [searchParams] = useSearchParams();
     const features = useUserStore((state) => state.features);
+    const studio = useThemePack()?.id === "clear-studio";
     const user = useUserStore((state) => state.user);
     const { handleLogout } = useWorkspaceLogout();
     const { t, i18n } = useTranslation();
     const canUseSkills = useSkillLibraryAccess();
-    const personalNav = useMemo(() => buildNav(features, t, !user, canUseSkills), [features, t, i18n.language, user, canUseSkills]);
     const teamId = features.teamsEnabled ? teamIdFromPath(pathname) : undefined;
+    const { data: parser } = useQuery({ ...mediaParseQuery, enabled: !!user && !teamIdFromPath(pathname) });
+    const showParser = !!user && parser?.enabled === true;
+    const personalNav = useMemo(() => buildNav(features, t, !user, canUseSkills, showParser), [features, t, i18n.language, user, canUseSkills, showParser]);
     const base = teamId ? `/teams/${encodeURIComponent(teamId)}` : "";
     const { groups, footer } = teamId
         ? {
@@ -441,8 +474,8 @@ export function WorkspaceSidebarNav({ collapsed, onNavigate, onOpenSearch, onExp
                 >
                     <div ref={sectionsRef} className="app-workspace-sidebar-sections">
                         <nav className="app-workspace-sidebar-navigation" aria-label={t("nav.sections.create")}>
-                            {groups.map((group) => (
-                                <NavGroup key={("heading" in group && group.heading) || "core"} group={group} activeId={activeId} onNavigate={onNavigate} onOpenSearch={onOpenSearch} onLogout={() => void handleLogout()} collapsed={collapsed} />
+                            {(studio && !teamId ? studioNavGroups(groups) : groups).map((group) => (
+                                <NavGroup key={("heading" in group && group.heading) || group.items[0]?.id} group={group} activeId={activeId} onNavigate={onNavigate} onOpenSearch={onOpenSearch} onLogout={() => void handleLogout()} collapsed={collapsed} />
                             ))}
                         </nav>
                         {!collapsed && user && !teamId ? <WorkspaceSidebarHistory key={user.id} userId={user.id} onNavigate={onNavigate} /> : null}

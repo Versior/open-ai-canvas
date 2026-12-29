@@ -2,8 +2,9 @@ import { useNavigate, useSearchParams } from "react-router";
 import { preconnect } from "react-dom";
 import { fillablePrompt } from "@/lib/inspirations/resolve";
 import { App, Button, Dropdown } from "antd";
+import { ChartNoAxesColumnIncreasing, ChevronDown, Download, Heart, Import, MoreHorizontal, Pencil, Play, Plus, RotateCcw, SlidersHorizontal, Trash2, WandSparkles } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { ListSearchInput } from "@/components/ui/base/list-search-input";
-import { ChevronDown, Download, Heart, Import, MoreHorizontal, Pencil, Play, Plus, RotateCcw, SlidersHorizontal, Trash2 } from "lucide-react";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { WorkspacePage } from "@/components/layout/workspace-page";
@@ -14,7 +15,7 @@ import { Tooltip } from "@/components/ui/base/tooltip";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { catalogIdOf, inspirationSources, type CreationInspiration, type InspirationSourceId } from "@/lib/inspirations/catalog";
 import { bindCanvasVideoHoverPreview } from "@/lib/canvas/canvas-video-hover-preview";
-import { isFreshInspiration, localDayKey, orderInspirationsByLatest } from "@/lib/inspirations/daily-order";
+import { isFreshInspiration, localDayKey, orderInspirationsByLatest, orderInspirationsForToday } from "@/lib/inspirations/daily-order";
 import { isCustomInspiration, resolveInspirations } from "@/lib/inspirations/resolve";
 import { loadInspirationCatalog, type InspirationCatalog } from "@/services/inspiration-catalog";
 import { useInspirationStore, type InspirationDraft } from "@/stores/use-inspiration-store";
@@ -40,7 +41,7 @@ const VIEW_OPTIONS: { label: string; value: ViewFilter }[] = [
     { label: "收藏", value: "favorites" },
     { label: "已隐藏", value: "hidden" },
 ];
-const SORT_OPTIONS = [
+const SORT_OPTIONS: { label: string; value: SortKey }[] = [
     { label: "默认顺序", value: "daily" },
     { label: "最新上架", value: "latest" },
     { label: "按标题", value: "title" },
@@ -79,10 +80,11 @@ function downloadText(text: string, fileName: string) {
     URL.revokeObjectURL(url);
 }
 
-export function InspirationHall({ onUse, creationMode, embedded = false }: { onUse: (item: CreationInspiration) => void; creationMode?: CreationInspiration["mode"]; embedded?: boolean }) {
+export function InspirationHall({ onUse, landing = false, creationMode, embedded = false }: { onUse: (item: CreationInspiration) => void; landing?: boolean; creationMode?: CreationInspiration["mode"]; embedded?: boolean }) {
     const requireLogin = useRequireLogin();
     const user = useUserStore((state) => state.user);
     const { message, modal } = App.useApp();
+    const { t } = useTranslation();
     const inspirationSourcesVisible = useUserStore((state) => !state.user || state.features.inspirationSourcesVisible);
 
     const savedCustom = useInspirationStore((state) => state.custom);
@@ -284,19 +286,22 @@ export function InspirationHall({ onUse, creationMode, embedded = false }: { onU
             if (modeFilter !== "all" && item.mode !== modeFilter) return false;
             if (category !== "all" && (item.category?.trim() ?? "") !== category) return false;
             if (!keyword) return true;
-            const haystack = [item.title, item.description, item.category, categoryLabel(item), ...(item.tags ?? [])].join(" ").toLowerCase();
+            const haystack = [item.title, item.description, item.promptZh, item.prompt, item.category, categoryLabel(item), ...(item.tags ?? [])].join(" ").toLowerCase();
             return haystack.includes(keyword);
         });
         if (sort === "title") return [...filtered].sort((left, right) => left.title.localeCompare(right.title, "zh-Hans-CN"));
-        // 「最新上架」：自建条目固定在最前，内置条目上新的排在前面。
-        if (sort === "latest") {
-            const own = filtered.filter((item) => isCustomInspiration(catalogIdOf(item)));
-            const builtIn = filtered.filter((item) => !isCustomInspiration(catalogIdOf(item)));
-            return [...own, ...orderInspirationsByLatest(builtIn, dayKey)];
-        }
-        if (!embedded) return filtered;
-        return filtered.sort((left, right) => ranks.get(catalogIdOf(left))! - ranks.get(catalogIdOf(right))!);
-    }, [embedded, view, resolved, hiddenItems, debouncedSearch, favorites, source, modeFilter, category, sort, categoryLabel, dayKey]);
+        // 自建条目固定在最前，刚建好的条目不会被打散到后面几页；内置条目按当天顺序轮换，上新排在前面。
+        const own = filtered.filter((item) => isCustomInspiration(catalogIdOf(item)));
+        const builtIn = filtered.filter((item) => !isCustomInspiration(catalogIdOf(item)));
+        if (sort === "latest") return [...own, ...orderInspirationsByLatest(builtIn, dayKey)];
+        if (!landing) return embedded ? filtered.sort((left, right) => ranks.get(catalogIdOf(left))! - ranks.get(catalogIdOf(right))!) : filtered;
+        const now = Date.now();
+        const daily = orderInspirationsForToday(builtIn, dayKey, now);
+        if (view !== "all" || source !== "all" || category !== "all" || modeFilter !== "all" || keyword) return [...own, ...daily];
+        // 首页首行优先展示随版本发布的封面，避免首屏依赖外部图床。自建与上新仍排在前面。
+        const firstRow = new Set(daily.filter((item) => isFreshInspiration(item, now) || item.image.startsWith("/")).slice(0, 6));
+        return [...own, ...firstRow, ...daily.filter((item) => !firstRow.has(item))];
+    }, [view, resolved, hiddenItems, debouncedSearch, favorites, source, modeFilter, category, sort, categoryLabel, dayKey, embedded, landing]);
     const freshCount = useMemo(() => {
         const now = Date.now();
         return visible.filter((item) => isFreshInspiration(item, now)).length;
@@ -409,8 +414,10 @@ export function InspirationHall({ onUse, creationMode, embedded = false }: { onU
         [importPayload, message, requireLogin],
     );
 
-    const advancedFilterCount = Number(source !== "all") + Number(category !== "all") + Number(view !== "all") + Number(sort !== "daily");
+    const scopeFilterCount = Number(source !== "all") + Number(category !== "all") + Number(view !== "all");
+    const advancedFilterCount = scopeFilterCount + Number(sort !== "daily");
     const hasFilters = Boolean(advancedFilterCount || modeFilter !== "all" || search.trim());
+    const hasExtraFilters = Boolean(scopeFilterCount || modeFilter === "image" || modeFilter === "text" || search.trim());
     const resetFilters = () => {
         setSource("all");
         setModeFilter(creationMode ?? "all");
@@ -421,9 +428,42 @@ export function InspirationHall({ onUse, creationMode, embedded = false }: { onU
     };
 
     return (
-        <section ref={sectionRef} id="creation-inspirations" className="inspiration-hall" aria-label="单次创作灵感">
+        <section ref={sectionRef} id="creation-inspirations" className="inspiration-hall" aria-label={landing ? "精选灵感" : "单次创作灵感"} data-filters-open={filtersOpen}>
             {!embedded ? (
                 <header className="inspiration-hall-header inspiration-hall-toolbar">
+                    {landing && (
+                        <div className="inspiration-hall-showcase">
+                            <div className="inspiration-hall-title-row">
+                                <ChartNoAxesColumnIncreasing size={18} aria-hidden="true" />
+                                <button type="button" aria-pressed={modeFilter !== "video"} onClick={() => setModeFilter("all")}>
+                                    精选灵感
+                                </button>
+                                <button type="button" aria-pressed={modeFilter === "video"} onClick={() => setModeFilter("video")} title="查看视频提示词和案例封面">
+                                    样片剧场
+                                </button>
+                            </div>
+                            <SegmentedControl options={SORT_OPTIONS} value={sort} onChange={setSort} ariaLabel="灵感排序" className="inspiration-hall-sorts" />
+                            <button
+                                type="button"
+                                className="inspiration-hall-more"
+                                aria-expanded={filtersOpen}
+                                aria-controls="inspiration-hall-actions"
+                                onClick={(event) => {
+                                    setFiltersOpen(!filtersOpen);
+                                    if (filtersOpen) return;
+                                    const focus = event.detail === 0 || window.matchMedia("(pointer: fine)").matches;
+                                    window.requestAnimationFrame(() => {
+                                        const hall = sectionRef.current;
+                                        hall?.scrollIntoView({ block: "start", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+                                        if (focus) hall?.querySelector<HTMLInputElement>(".inspiration-hall-search input")?.focus({ preventScroll: true });
+                                    });
+                                }}
+                            >
+                                <SlidersHorizontal size={14} aria-hidden />
+                                {t(filtersOpen ? "create.landing.hideFilters" : hasExtraFilters ? "create.landing.filtered" : "create.landing.searchFilters")}
+                            </button>
+                        </div>
+                    )}
                     <div className="inspiration-hall-lead">
                         <SegmentedControl options={modeOptions} value={modeFilter} onChange={(value) => setModeFilter(value as ModeFilter)} ariaLabel="按创作类型筛选灵感" className="inspiration-hall-modes" />
                         {catalog && hydrated ? (
@@ -432,7 +472,7 @@ export function InspirationHall({ onUse, creationMode, embedded = false }: { onU
                             </span>
                         ) : null}
                     </div>
-                    <div className="inspiration-hall-actions">
+                    <div id="inspiration-hall-actions" className="inspiration-hall-actions">
                         <ListSearchInput placeholder="搜索标题或提示词…" aria-label="搜索灵感" value={search} onValueChange={setSearch} className="inspiration-hall-search" />
                         <Button
                             type="text"
@@ -515,7 +555,7 @@ export function InspirationHall({ onUse, creationMode, embedded = false }: { onU
                             ariaLabel="按分类筛选灵感"
                         />
                     </div>
-                    <div className="inspiration-hall-field">
+                    <div className="inspiration-hall-field inspiration-hall-sort-field">
                         <span>排序</span>
                         <Select options={SORT_OPTIONS} value={sort} onChange={(value) => setSort(value as SortKey)} ariaLabel="灵感排序" />
                     </div>
@@ -546,6 +586,7 @@ export function InspirationHall({ onUse, creationMode, embedded = false }: { onU
                                         favorite={!embedded && favorites.includes(id)}
                                         hidden={!embedded && view === "hidden"}
                                         onOpen={() => setDetail(item)}
+                                        onUse={landing ? () => handleUse(item) : undefined}
                                         onToggleFavorite={embedded ? undefined : () => toggleFavorite(id)}
                                         onRestore={
                                             embedded
@@ -639,6 +680,7 @@ export function InspirationCard({
     favorite = false,
     hidden = false,
     onOpen,
+    onUse,
     onToggleFavorite,
     onRestore,
     onEdit,
@@ -648,6 +690,7 @@ export function InspirationCard({
     favorite?: boolean;
     hidden?: boolean;
     onOpen: () => void;
+    onUse?: () => void;
     onToggleFavorite?: () => void;
     onRestore?: () => void;
     onEdit?: () => void;
@@ -656,9 +699,10 @@ export function InspirationCard({
     const [previewProgress, setPreviewProgress] = useState<number | null>(null);
     const [coverRatio, setCoverRatio] = useState(4 / 3);
     const [menuOpen, setMenuOpen] = useState(false);
+    const { t } = useTranslation();
     const cardRef = useRef<HTMLElement>(null);
     const coverRef = useRef<HTMLSpanElement>(null);
-    const managed = Boolean(onToggleFavorite || onRestore || onEdit || onDelete);
+    const managed = Boolean(onUse || onToggleFavorite || onRestore || onEdit || onDelete);
     const favoriteLabel = favorite ? "取消收藏" : "收藏";
     useEffect(() => {
         const card = cardRef.current;
@@ -719,6 +763,13 @@ export function InspirationCard({
             </button>
             {managed ? (
                 <div className={`inspiration-card-actions${favorite || menuOpen ? " is-visible" : ""}`}>
+                    {onUse && !hidden && (
+                        <Tooltip title={t("create.inspiration.useIdea")}>
+                            <button type="button" data-icon-only className="inspiration-card-action" aria-label={t("create.landing.usePrompt", { title: item.title, mode: t(`create.mode.${item.mode}`) })} onClick={onUse}>
+                                <WandSparkles className="size-4" aria-hidden />
+                            </button>
+                        </Tooltip>
+                    )}
                     {onToggleFavorite ? (
                         <Tooltip title={favoriteLabel}>
                             <button type="button" data-icon-only className="inspiration-card-action" aria-label={`${favoriteLabel}：${item.title}`} aria-pressed={favorite} onClick={onToggleFavorite}>

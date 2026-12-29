@@ -111,10 +111,21 @@ func (w *taskWorkerCoordinator) processTimelineRender(task *model.Task, ctx cont
 	fileName := fmt.Sprintf("timeline-render-%s.mp4", time.Now().Format("20060102-150405"))
 	outWidth, outHeight := plan.size()
 	phaseStart = time.Now()
-	resource, _, err := s.storeResource(task.UserID, "media", fileName, "video/mp4", stat.Size(), outWidth, outHeight, durationMs, file, nil, false)
+	reservationID, err := s.reserveGeneratedResourceQuota(task.UserID, stat.Size())
+	if err != nil {
+		return w.failTimelineTask(task, "保存成片失败", renderSaveFailureMessage(err))
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			s.releaseUserUploadQuota(task.UserID, reservationID, stat.Size())
+		}
+	}()
+	resource, _, err := s.storeResource(task.UserID, "media", fileName, "video/mp4", stat.Size(), outWidth, outHeight, durationMs, file, nil, false, reservationID)
 	if err != nil || resource == nil {
 		return w.failTimelineTask(task, "保存成片失败", renderSaveFailureMessage(err))
 	}
+	committed = true
 	s.logInfo(task.UserID, task.ID, fmt.Sprintf("成片写入资源耗时 %.2fs", time.Since(phaseStart).Seconds()), "")
 
 	result := timelineRenderOutput{

@@ -234,10 +234,10 @@ export type InstallGitHubSkillInput = {
     autoUpdate?: boolean;
 };
 
-export function listSkills(input: ListSkillsInput = {}, session?: "public") {
+export function listSkills(input: ListSkillsInput = {}, session?: "public" | AbortSignal) {
     const params = serializeApiParams(compactApiParams(input as ApiParams));
     if (session === "public") return http.get<SkillList>(`/public/skills?${params.toString()}`, { session });
-    return withSkillLibraryAccess(() => http.get<SkillList>(`/skills?${params.toString()}`));
+    return withSkillLibraryAccess(() => http.get<SkillList>(`/skills?${params.toString()}`, { signal: session }));
 }
 
 export function listSkillLibraryCategories(scope: "mine" | "created" = "mine") {

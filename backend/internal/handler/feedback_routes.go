@@ -3,6 +3,7 @@ package handler
 import (
 	"net/http"
 	"time"
+	"yingce/backend/internal/model"
 
 	"yingce/backend/internal/service"
 
@@ -16,19 +17,15 @@ const (
 
 func RegisterFeedbackRoutes(r *gin.RouterGroup, svc *service.Service) {
 	// 用户提交反馈
-	r.POST("/feedbacks", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.POST("/feedbacks", withUser(svc, func(c *gin.Context, user *model.User) {
 		if !enforceRateLimit(c, "feedback-submit:"+user.ID, feedbackSubmitPerMinute, time.Minute) {
 			return
 		}
 
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 64<<10)
 		var req service.SubmitFeedbackRequest
 		if err := c.ShouldBindJSON(&req); err != nil {
-			fail(c, http.StatusBadRequest, err)
+			failBind(c, err)
 			return
 		}
 
@@ -39,15 +36,10 @@ func RegisterFeedbackRoutes(r *gin.RouterGroup, svc *service.Service) {
 		}
 
 		ok(c, fb)
-	})
+	}))
 
 	// 用户查看自己的反馈列表（我的收件箱）
-	r.GET("/feedbacks/my", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.GET("/feedbacks/my", withUser(svc, func(c *gin.Context, user *model.User) {
 
 		list, err := svc.MyFeedbacks(user)
 		if err != nil {
@@ -56,15 +48,10 @@ func RegisterFeedbackRoutes(r *gin.RouterGroup, svc *service.Service) {
 		}
 
 		ok(c, list)
-	})
+	}))
 
 	// 上传反馈附件（支持图片与视频）
-	r.POST("/feedbacks/attachments", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.POST("/feedbacks/attachments", withUser(svc, func(c *gin.Context, user *model.User) {
 		if !enforceRateLimit(c, "feedback-attachment-upload:"+user.ID, feedbackAttachmentUploadPerMinute, time.Minute) {
 			return
 		}
@@ -89,15 +76,10 @@ func RegisterFeedbackRoutes(r *gin.RouterGroup, svc *service.Service) {
 		}
 
 		ok(c, attachment)
-	})
+	}))
 
 	// 管理员获取全量反馈列表
-	r.GET("/admin/feedbacks", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.GET("/admin/feedbacks", withUser(svc, func(c *gin.Context, user *model.User) {
 
 		page, limit, err := parsePaginationQuery(c, 20)
 		if err != nil {
@@ -128,19 +110,15 @@ func RegisterFeedbackRoutes(r *gin.RouterGroup, svc *service.Service) {
 		}
 
 		ok(c, result)
-	})
+	}))
 
 	// 管理员更新处理状态及回复
-	r.PATCH("/admin/feedbacks/:id", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.PATCH("/admin/feedbacks/:id", withUser(svc, func(c *gin.Context, user *model.User) {
 
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 64<<10)
 		var req service.AdminUpdateFeedbackRequest
 		if err := c.ShouldBindJSON(&req); err != nil {
-			fail(c, http.StatusBadRequest, err)
+			failBind(c, err)
 			return
 		}
 
@@ -151,15 +129,10 @@ func RegisterFeedbackRoutes(r *gin.RouterGroup, svc *service.Service) {
 		}
 
 		ok(c, fb)
-	})
+	}))
 
 	// 管理员归档反馈
-	r.POST("/admin/feedbacks/:id/archive", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.POST("/admin/feedbacks/:id/archive", withUser(svc, func(c *gin.Context, user *model.User) {
 
 		fb, err := svc.AdminArchiveFeedback(user, c.Param("id"), true)
 		if err != nil {
@@ -168,15 +141,10 @@ func RegisterFeedbackRoutes(r *gin.RouterGroup, svc *service.Service) {
 		}
 
 		ok(c, fb)
-	})
+	}))
 
 	// 管理员取消归档
-	r.POST("/admin/feedbacks/:id/unarchive", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.POST("/admin/feedbacks/:id/unarchive", withUser(svc, func(c *gin.Context, user *model.User) {
 
 		fb, err := svc.AdminArchiveFeedback(user, c.Param("id"), false)
 		if err != nil {
@@ -185,15 +153,10 @@ func RegisterFeedbackRoutes(r *gin.RouterGroup, svc *service.Service) {
 		}
 
 		ok(c, fb)
-	})
+	}))
 
 	// 管理员删除反馈
-	r.DELETE("/admin/feedbacks/:id", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.DELETE("/admin/feedbacks/:id", withUser(svc, func(c *gin.Context, user *model.User) {
 
 		if err := svc.AdminDeleteFeedback(user, c.Param("id")); err != nil {
 			failService(c, err)
@@ -201,5 +164,5 @@ func RegisterFeedbackRoutes(r *gin.RouterGroup, svc *service.Service) {
 		}
 
 		ok(c, gin.H{"ok": true})
-	})
+	}))
 }

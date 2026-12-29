@@ -42,8 +42,9 @@ test("浅色静止轮廓覆盖有无分类的缩放面板，但不覆盖普通�
 
 test("function nodes have their own group inside the left navigation, not a floating launcher", () => {
     const panel = source("components/canvas/canvas-workspace-panel.tsx");
-    const rail = panel.match(/<nav[^>]*aria-label="画布左侧菜单"[\s\S]*?<\/nav>/)?.[0] ?? "";
-    assert.match(rail, /aria-label="功能节点库"/);
+    const rail = panel.match(/<nav[^>]*aria-label="画布工作区菜单"[\s\S]*?<\/nav>/)?.[0] ?? "";
+    assert.match(rail, /entries.map/);
+    assert.match(panel, /id: "functions", label: "功能节点"/);
     assert.match(panel, /tab === "functions"[^\n]*functionsOnly/);
     assert.equal(studioTools["studio-cutout"].searchAlias, "去除背景");
     assert.equal(studioTools["studio-psd"].searchAlias, "AI 图层拆分");
@@ -62,8 +63,8 @@ test("去除背景和 AI 图层拆分在同一首屏功能分组，而不是两�
 
 test("the short-drama editor also renders the shared function-node launcher", () => {
     const project = source("pages/canvas/project.tsx");
-    assert.match(project, /\{dramaCanvas && workspacePanel\}/);
-    assert.match(project, /\{!dramaCanvas && workspacePanel\}/);
+    assert.match(project, /<CanvasWorkspacePanel\s+functionsOnly=\{dramaCanvas\}/);
+    assert.match(source("components/canvas/canvas-workspace-panel.tsx"), /if \(functionsOnly\) return id === "functions"/);
 });
 
 test("mounted function panels do not depend on hover or zoom level; the world still culls nodes", () => {
@@ -180,6 +181,6 @@ test("区域修改与审批把实际原图数传给画质选择器，普通画�
 
 test("画布连线在静止状态保持可见，不依赖悬停或 Leafer 首帧", () => {
     const world = source("pages/canvas/canvas-project-world-layers.tsx");
-    assert.match(world, /visualMode="full"/);
+    assert.match(world, /visualMode=\{[^}]*"bulk" : "full"\}/);
     assert.equal(world.includes('visualMode="hover-only"'), false);
 });

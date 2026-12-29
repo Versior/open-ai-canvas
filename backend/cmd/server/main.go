@@ -123,8 +123,10 @@ func run(ctx context.Context) error {
 	} else {
 		slog.Info("industry taxonomy ready", "shipped", report.Shipped, "inserted", report.Inserted, "installed", report.AlreadyInstalled)
 	}
+	// 旧存储迁移按失败关闭设计：解析或写入失败时不能写入完成标记，也不能继续对外
+	// 提供仍带 data: 内联媒体的旧数据，因此这里直接拒绝启动而不是降级运行。
 	if summary, err := svc.MigrateLegacyStorage(); err != nil {
-		slog.Warn("storage migration skipped after error", "error", err)
+		return fmt.Errorf("存储迁移失败，拒绝启动：%w", err)
 	} else if summary.Backup != "" {
 		slog.Info("storage migration completed", "tasks", summary.Tasks, "assets", summary.Assets, "projects", summary.Projects, "backup", summary.Backup)
 	}
@@ -161,8 +163,9 @@ func run(ctx context.Context) error {
 	}
 	httpServer := &http.Server{Handler: r, ReadHeaderTimeout: 10 * time.Second}
 	svc.StartWorker()
-	// 启动后回填存量视频的播放副本转码（幂等，无待处理项或进程取消即退出）。
-	go svc.BackfillPlaybackTranscodes(ctx)
+	// 启动后回填存量视频的播放副本转码（幂等，无待处理项即退出）。回填登记在后台
+	// Worker 中，随 ctx 取消、由 StopWorker 等待，panic 由 Worker 与回填自身恢复。
+	svc.BackfillPlaybackTranscodes(ctx)
 	// 启动后为本地存储中尺寸未知的存量视频补探测宽高（有界、幂等；对象存储视频在短剧投送时按需修复）。
 	go svc.BackfillVideoResourceDimensions(ctx)
 	status.markStarted()
@@ -285,6 +288,9 @@ func cors() (gin.HandlerFunc, error) {
 		return nil, err
 	}
 	policy.trustedProxies = trustedProxies
+	if policy.allowAny {
+		slog.Warn("CANVAS_CORS_ORIGINS 包含 *，只有同源和明确允许的来源可携带凭证")
+	}
 	return func(c *gin.Context) {
 		if isPublicCacheableResourceCORSRequest(c) {
 			// 匿名只读媒体签名接口不依赖 Cookie 鉴权；固定输出 ACAO:* 并省略 Vary: Origin，

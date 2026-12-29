@@ -83,6 +83,9 @@ func protocolRequestFromInput(input canvasGenerationInput) protocol.GenerationRe
 	}
 	if input.Mode == "image" && input.ImageCapability != nil {
 		request.ImageParameterSchema = input.ImageCapability.Parameters
+		if input.ImageCapability.Interactions.Supported {
+			request.Extra["imageInteractions"] = true
+		}
 	}
 	for _, message := range input.TextHistory {
 		role := strings.ToLower(strings.TrimSpace(message.Role))

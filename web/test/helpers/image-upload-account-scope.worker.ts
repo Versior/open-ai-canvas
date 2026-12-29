@@ -29,7 +29,9 @@ Object.defineProperty(globalThis, "window", {
     },
 });
 
+const { readFileAsDataUrl } = await import("@/lib/image-utils");
 mock.module("@/lib/image-utils", () => ({
+    readFileAsDataUrl,
     readImageMeta: async () => {
         markDecodeStarted();
         await decodeGate;

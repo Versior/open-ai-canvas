@@ -59,10 +59,6 @@ mock.module("localforage", () => ({
     },
 }));
 
-mock.module("@/lib/image-utils", () => ({
-    readImageMeta: async () => ({ width: 1200, height: 800, mimeType: "image/png" }),
-}));
-
 const { apiClient } = await import("../../src/services/api/request");
 apiClient.defaults.adapter = async () => {
     markRequestStarted();

@@ -4,15 +4,15 @@ import { assetStorageUsageQueryKey, AssetStorageUsage } from "./asset-storage-us
 import { readFileAsDataUrl, readImageMeta, formatBytes } from "@/lib/image-utils";
 import { uploadMediaFile } from "@/services/file-storage";
 import { exportAssets, readAssetPackage } from "./asset-transfer";
-import { WorkspacePage, CollectionGrid, PageHeader, PaginationBar } from "@/components/layout/workspace-page";
-import { Trash2, RotateCcw, Plus, Images, FolderOpen, FileUp, Upload, Download, MoreHorizontal, LayoutGrid, FolderPlus, PencilLine, AlertTriangle, ShieldCheck } from "lucide-react";
+import { WorkspacePage, CollectionGrid, PaginationBar } from "@/components/layout/workspace-page";
+import { Trash2, RotateCcw, Plus, Images, FolderOpen, FileUp, Upload, Download, MoreHorizontal, LayoutGrid, FolderPlus, PencilLine, AlertTriangle, ShieldCheck, ChevronDown, ListChecks, ListFilter } from "lucide-react";
 import { ListSearchInput } from "@/components/ui/base/list-search-input";
 import { CollectionToolbar } from "@/components/layout/collection-toolbar";
 import { Select } from "@/components/ui/base/select";
 import { AssetFilterGroup, AssetsBatchBar, AssetsEmptyState, AssetDrawer } from "./asset-library-panels";
 import { DeleteButton } from "@/components/ui/base/buttons/delete-button";
 import { cn } from "@/lib/utils";
-import { WorkspaceNoResultsState, WorkspaceState } from "@/components/layout/workspace-state";
+import { WorkspaceErrorState, WorkspaceLoadingState, WorkspaceNoResultsState, WorkspaceState } from "@/components/layout/workspace-state";
 import { AssetCard } from "./asset-library-cards";
 import { resourceStorageTitle, resourceStorageLabel } from "@/lib/canvas/resource-storage-status";
 import { AssetBatchUploadModal } from "./asset-batch-upload-modal";
@@ -44,6 +44,7 @@ import { ASSET_GRID_DENSITY_KEY, type LibraryAsset } from "./asset-library-forma
 import { selectAssetIds } from "./asset-library-selection";
 import "./assets-library.css";
 import { TeamAssetShareModal } from "@/components/assets/team-asset-share-modal";
+import "./asset-browser.css";
 
 export { ASSET_GRID_DENSITY_KEY, type LibraryAsset, assetKindIcons } from "./asset-library-format";
 
@@ -170,6 +171,7 @@ export default function AssetsPage() {
     const [kindFilter, setKindFilter] = useState<AssetKind | "all">("all");
     const [categoryFilter, setCategoryFilter] = useState<AssetCategory | "all">("all");
     const [folderFilter, setFolderFilter] = useState<AssetFolderFilter>("all");
+    const [filtersExpanded, setFiltersExpanded] = useState(false);
     const [page, setPage] = useState(1);
     const [pageSize, setPageSize] = useState(40);
     const [gridDensity, setGridDensity] = useState<AssetGridDensity>(readAssetGridDensity);
@@ -269,11 +271,28 @@ export default function AssetsPage() {
     const allFilteredSelected = visibleAssetIds.length > 0 && visibleAssetIds.every((id) => selectedIds.includes(id));
     const selectionMode = selecting || selectedIds.length > 0;
     const totalAssets = useRemotePage ? remoteTotal : filteredAssets.length;
-    const kindCounts = useMemo(
-        () => assetCountMap(kindOptions, useRemotePage ? assetPageQuery.data?.kindCounts : undefined, viewMode === "trash" ? trashAssets : activeAssets, (asset) => asset.kind),
-        [activeAssets, assetPageQuery.data?.kindCounts, trashAssets, useRemotePage, viewMode],
-    );
-    const folderCounts = assetPageQuery.data?.folderCounts || {};
+    const folderSelectOptions = useMemo(() => [{ label: t("library.assets.uncategorized"), value: "" }, ...folders.map((folder) => ({ label: folder.name, value: folder.id }))], [folders, t]);
+    // 分页响应不会合并到本地素材库，三个维度的统计必须和当前列表使用同一来源。
+    const facets = useRemotePage ? assetPageQuery.data : undefined;
+    const kindCounts = useMemo(() => assetCountMap(kindOptions, facets?.kindCounts, validAssets, (asset) => asset.kind), [facets?.kindCounts, validAssets]);
+    const categoryCounts = useMemo(() => assetCountMap(categoryOptions, facets?.categoryCounts, validAssets, (asset) => asset.category || "other"), [facets?.categoryCounts, validAssets]);
+    const folderCounts = useMemo(() => assetCountMap(folderSelectOptions, facets?.folderCounts, validAssets, (asset) => asset.folderId || ""), [folderSelectOptions, facets?.folderCounts, validAssets]);
+    const hasFilters = Boolean(keyword || kindFilter !== "all" || categoryFilter !== "all" || folderFilter !== "all");
+    const filterSummary = [
+        viewMode === "trash" && t("library.picker.recycleBin"),
+        kindFilter !== "all" && kindOptions.find((option) => option.value === kindFilter)?.label,
+        categoryFilter !== "all" && categoryOptions.find((option) => option.value === categoryFilter)?.label,
+        folderFilter === "uncategorized" ? t("library.assets.uncategorized") : folders.find((folder) => folder.id === folderFilter)?.name,
+    ]
+        .filter(Boolean)
+        .join(" · ");
+    const resetFilters = () => {
+        setKeyword("");
+        setKindFilter("all");
+        setCategoryFilter("all");
+        setFolderFilter("all");
+        setPage(1);
+    };
 
     useEffect(() => {
         const maxPage = Math.max(1, Math.ceil(totalAssets / pageSize));
@@ -297,8 +316,6 @@ export default function AssetsPage() {
         setSelectedIds((current) => selectAssetIds(current, visibleAssetIds, id, selected, anchorId));
         selectionAnchor.current = id;
     };
-
-    const folderSelectOptions = useMemo(() => [{ label: t("library.assets.uncategorized"), value: "" }, ...folders.map((folder) => ({ label: folder.name, value: folder.id }))], [folders, t]);
 
     const invalidateAssetLibrary = async () => {
         await Promise.all([queryClient.invalidateQueries({ queryKey: ASSET_LIBRARY_QUERY_KEY }), queryClient.invalidateQueries({ queryKey: ASSET_FOLDER_QUERY_KEY })]);
@@ -772,7 +789,7 @@ export default function AssetsPage() {
 
     return (
         <>
-            <WorkspacePage grid className="library-page assets-library-page canvas-library-page">
+            <WorkspacePage grid className="library-page assets-library-page canvas-library-page asset-browser">
                 <header className="assets-library-header">
                     <div className="assets-header-main">
                         <div className="assets-header-identity">
@@ -851,7 +868,15 @@ export default function AssetsPage() {
 
                 <div className="collection-content assets-collection-content">
                     <div className="assets-collection-layout">
-                        <aside className="assets-collection-filters" aria-label={t("library.assets.page.myFolders")}>
+                        <button type="button" className="asset-filter-toggle" aria-expanded={filtersExpanded} aria-controls="asset-browser-filters" onClick={() => setFiltersExpanded((open) => !open)}>
+                            <ListFilter aria-hidden className="size-4 shrink-0" />
+                            {t("library.assets.page.filters")}
+                            <span className="min-w-0 flex-1 truncate text-right" title={filterSummary}>
+                                {filterSummary}
+                            </span>
+                            <ChevronDown aria-hidden className="size-4 shrink-0" />
+                        </button>
+                        <aside id="asset-browser-filters" className="assets-collection-filters" aria-label={t("library.assets.page.myFolders")}>
                             <div className="assets-collection-filter-scroll">
                                 <section className="collection-filter-group assets-folder-filter">
                                     <div className="collection-folder-heading">
@@ -901,14 +926,15 @@ export default function AssetsPage() {
                                                 <FolderOpen className="size-4" />
                                                 {t("library.assets.uncategorized")}
                                             </span>
-                                            <span className="assets-filter-count">{folderCounts[""] ?? activeAssets.filter((asset) => !asset.folderId).length}</span>
+                                            <span className="assets-filter-count">{folderCounts.get("")}</span>
                                         </button>
                                         {folders.map((folder) => (
                                             <div key={folder.id} className="assets-folder-row">
                                                 <button
                                                     type="button"
                                                     aria-pressed={folderFilter === folder.id && viewMode === "library"}
-                                                    className={cn("assets-filter-item min-w-0 flex-1", folderFilter === folder.id && viewMode === "library" && "is-active")}
+                                                    title={folder.name}
+                                                    className={cn("assets-filter-item asset-folder-choice min-w-0 flex-1", folderFilter === folder.id && viewMode === "library" && "is-active")}
                                                     onClick={() => {
                                                         setViewMode("library");
                                                         setFolderFilter(folder.id);
@@ -919,7 +945,7 @@ export default function AssetsPage() {
                                                         <FolderOpen className="size-4" />
                                                         <span className="truncate">{folder.name}</span>
                                                     </span>
-                                                    <span className="assets-filter-count">{folderCounts[folder.id] ?? activeAssets.filter((asset) => asset.folderId === folder.id).length}</span>
+                                                    <span className="assets-filter-count">{folderCounts.get(folder.id)}</span>
                                                 </button>
                                                 <button
                                                     type="button"
@@ -956,7 +982,7 @@ export default function AssetsPage() {
                                         <Trash2 className="size-4" />
                                         {t("library.picker.recycleBin")}
                                     </span>
-                                    <span className="assets-filter-count">{trashAssets.length}</span>
+                                    <span className="assets-filter-count">{viewMode === "trash" ? kindCounts.get("all") : trashAssets.length}</span>
                                 </button>
                             </div>
                             <div className="assets-library-storage">
@@ -969,7 +995,7 @@ export default function AssetsPage() {
                                 )}
                             </div>
                         </aside>
-                        <section className="assets-library-results">
+                        <section className="assets-library-results asset-browser-results" aria-busy={assetPageQuery.isFetching}>
                             <div className="assets-stage-controls">
                                 <div className="assets-stage-tabs-row">
                                     <AssetFilterGroup
@@ -996,14 +1022,8 @@ export default function AssetsPage() {
                                     </div>
                                 </div>
                                 <CollectionToolbar
-                                    active={Boolean(keyword || kindFilter !== "all" || categoryFilter !== "all" || folderFilter !== "all")}
-                                    onReset={() => {
-                                        setKeyword("");
-                                        setKindFilter("all");
-                                        setCategoryFilter("all");
-                                        setFolderFilter("all");
-                                        setPage(1);
-                                    }}
+                                    active={hasFilters}
+                                    onReset={resetFilters}
                                     trailing={
                                         <>
                                             <Select
@@ -1021,7 +1041,8 @@ export default function AssetsPage() {
                                                     setSelectedIds([]);
                                                     selectionAnchor.current = undefined;
                                                 }}
-                                                disabled={batchWorking}
+                                                icon={<ListChecks />}
+                                                disabled={batchWorking || (!selectionMode && visibleAssets.length === 0)}
                                             >
                                                 {selectionMode ? t("library.assets.page.exitSelection") : t("library.assets.page.batchSelect")}
                                             </Button>
@@ -1042,7 +1063,7 @@ export default function AssetsPage() {
                                         aria-label={t("library.assets.batch.category")}
                                         value={categoryFilter}
                                         className="assets-category-select"
-                                        options={categoryOptions}
+                                        options={categoryOptions.map((option) => ({ ...option, label: `${option.label} (${categoryCounts.get(option.value) ?? 0})` }))}
                                         onChange={(value) => {
                                             setCategoryFilter(value as AssetCategory | "all");
                                             setPage(1);
@@ -1062,7 +1083,7 @@ export default function AssetsPage() {
                                 <AssetsBatchBar
                                     count={selectedIds.length}
                                     isTrash={viewMode === "trash"}
-                                    allSelected={allFilteredSelected}
+                                    allSelected={visibleAssets.length === 0 || allFilteredSelected}
                                     busy={batchWorking}
                                     pageLoading={assetPageQuery.isFetching}
                                     onSelectAll={() => setSelectedIds((current) => Array.from(new Set([...current, ...visibleAssetIds])))}
@@ -1077,9 +1098,11 @@ export default function AssetsPage() {
                                     onDelete={() => setBatchDeleteOpen(true)}
                                 />
                             ) : null}
-                            {assetPageQuery.isPending && userId && !validAssets.length ? (
-                                <WorkspaceState icon="assets" compact title={t("common.loading")} />
-                            ) : validAssets.length === 0 && totalAssets === 0 && !keyword && kindFilter === "all" && categoryFilter === "all" && folderFilter === "all" ? (
+                            {visibleAssets.length === 0 && assetPageQuery.isLoading ? (
+                                <WorkspaceLoadingState />
+                            ) : visibleAssets.length === 0 && assetPageQuery.isError ? (
+                                <WorkspaceErrorState compact description={assetPageQuery.error.message} onRetry={() => void assetPageQuery.refetch()} />
+                            ) : validAssets.length === 0 && totalAssets === 0 && !hasFilters ? (
                                 viewMode === "trash" ? (
                                     <WorkspaceState icon="assets" compact title={t("library.picker.recycleBinEmpty")} description={t("library.assets.trash.emptyDescription")} />
                                 ) : (
@@ -1088,19 +1111,7 @@ export default function AssetsPage() {
                             ) : (
                                 <>
                                     {visibleAssets.length === 0 ? (
-                                        <WorkspaceNoResultsState
-                                            icon="assets"
-                                            compact
-                                            query={keyword}
-                                            description={t("library.assets.page.noResults")}
-                                            onClear={() => {
-                                                setKeyword("");
-                                                setKindFilter("all");
-                                                setCategoryFilter("all");
-                                                setFolderFilter("all");
-                                                setPage(1);
-                                            }}
-                                        />
+                                        <WorkspaceNoResultsState icon="assets" compact query={keyword} description={t("library.assets.page.noResults")} onClear={resetFilters} />
                                     ) : (
                                         <CollectionGrid className="library-grid assets-library-grid" style={{ "--collection-grid-min-width": `${assetGridCardMinWidth[gridDensity]}px` } as React.CSSProperties}>
                                             {visibleAssets.map((asset) => (

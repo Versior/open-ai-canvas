@@ -180,7 +180,7 @@ func (s *Service) validateFeedbackAttachments(userID, raw string) (string, error
 		default:
 			return "", kernel.BadAuthRequest("反馈附件仅支持图片或视频资源")
 		}
-		name := truncateRunes(firstNonEmptyString(strings.TrimSpace(item.Name), res.ID), 200)
+		name := truncateRunes(firstNonEmpty(strings.TrimSpace(item.Name), res.ID), 200)
 		size := res.Size
 		if size <= 0 && item.Size > 0 {
 			size = item.Size
@@ -191,7 +191,7 @@ func (s *Service) validateFeedbackAttachments(userID, raw string) (string, error
 			Type:     kind,
 			URL:      "/api/resources/" + res.ID + "/file",
 			Size:     size,
-			MimeType: firstNonEmptyString(res.MimeType, strings.TrimSpace(item.MimeType)),
+			MimeType: firstNonEmpty(res.MimeType, strings.TrimSpace(item.MimeType)),
 		})
 	}
 

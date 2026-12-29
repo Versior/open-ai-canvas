@@ -54,7 +54,7 @@ mock.module("@/services/canvas-edit-leases", () => ({ canvasEditLeases: { tick: 
 mock.module("@/services/canvas-sync-polling", () => ({ startCanvasSyncPolling: () => noop }));
 mock.module("@/services/canvas-realtime", () => ({ subscribeCanvasRealtime: () => noop }));
 mock.module("@/lib/canvas/canvas-project-generation", () => ({ resetInterruptedGeneration: (nodes: unknown) => nodes, hydrateAssistantImages: async (sessions: unknown) => sessions }));
-mock.module("@/lib/canvas/canvas-drawing-storage", () => ({ removeCanvasDrawing: noop }));
+mock.module("@/lib/canvas/canvas-drawing-storage", () => ({ cloneCanvasDrawing: noop, removeCanvasDrawing: noop }));
 mock.module("@/services/api/user-data", () => ({ getCanvasSyncStatus: noop }));
 let restore: (value: CanvasProject) => void;
 let finish: (value: CanvasProject) => void;

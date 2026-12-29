@@ -3,6 +3,7 @@ import type { CSSProperties, ReactNode } from "react";
 import { agentNodeEntranceDelay } from "@/lib/canvas/agent-canvas-entrance";
 import {
     AlertCircle,
+    ArrowRightLeft,
     BookOpenCheck,
     Check,
     ChevronRight,
@@ -15,6 +16,7 @@ import {
     Maximize2,
     Music2,
     Pencil,
+    Plus,
     RefreshCw,
     RotateCcw,
     ScanSearch,
@@ -37,11 +39,12 @@ import { ImageLayerRecoveryButtons } from "./canvas-node-status-content";
 import { imageLayerOrder } from "@/lib/canvas/canvas-image-layer-run.mjs";
 
 import { canvasThemes } from "@/lib/canvas-theme";
-import type { CanvasNodeRenderLOD } from "@/lib/canvas/canvas-node-lod";
+import { CANVAS_THUMBNAIL_WIDTH, type CanvasNodeRenderLOD } from "@/lib/canvas/canvas-node-lod";
 import { canvasConnectionTilt } from "@/lib/canvas/canvas-connection-tilt";
+import { CANVAS_SCREEN_CONTROL_SCALE, registerCanvasScreenControl, registerCanvasTitle, registerActiveCanvasTitle } from "@/lib/canvas/canvas-live-viewport";
+import { canvasNodePalette, canvasNodePreservesMediaSize, canvasNodeTitleMetrics, isCanvasNodeMediaInteractiveTarget } from "@/lib/canvas/canvas-node-presentation";
 import { hasImageBatchResult } from "@/lib/canvas/canvas-image-batch-retry";
 import { canvasPanelBase, canvasPanelScale, storyboardMinNodeHeight } from "@/lib/canvas/canvas-panel-layout.mjs";
-import { CANVAS_SCREEN_CONTROL_SCALE, registerCanvasScreenControl } from "@/lib/canvas/canvas-live-viewport";
 import { currentMediaVersion, hasMediaVersionHistory } from "@/lib/canvas/canvas-media-versions";
 import { resourceStorageLabel, resourceStorageLocation, resourceStorageTitle } from "@/lib/canvas/resource-storage-status";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
@@ -61,6 +64,7 @@ import { canvasNodeStateScale } from "@/lib/canvas/canvas-text-scale";
 import { CanvasReferenceNodeAction, type CanvasReferencePickState } from "./canvas-reference-picker";
 import "./canvas-node-state.css";
 import "./canvas-function-card.css";
+import "./canvas-node-fidelity.css";
 
 type CanvasTheme = (typeof canvasThemes)[keyof typeof canvasThemes];
 
@@ -71,11 +75,17 @@ type CanvasNodeProps = {
     scale: number;
     isSelected: boolean;
     useActiveSlot?: boolean;
+    /** 拖拽变暗：非操作对象时变暗。 */
+    isDimmed?: boolean;
+    /** 空白节点（无内容）：常驻细描边；拖拽变暗与其他节点一致。 */
+    isBlank?: boolean;
     mediaActive?: boolean;
     isRelated: boolean;
     isFocusRelated: boolean;
     isConnectionTarget: boolean;
     isConnecting?: boolean;
+    /** 多选时隐藏单个节点加号。 */
+    hideConnectionRails?: boolean;
     connectionApproach?: Position;
     forceInputMounted?: boolean;
     showImageInfo: boolean;
@@ -124,11 +134,14 @@ export const CanvasNode = React.memo(function CanvasNode({
     scale,
     isSelected,
     useActiveSlot = false,
+    isDimmed = false,
+    isBlank = false,
     mediaActive = false,
     isRelated,
     isFocusRelated,
     isConnectionTarget,
     isConnecting = false,
+    hideConnectionRails = false,
     connectionApproach,
     forceInputMounted = false,
     showImageInfo,
@@ -160,6 +173,7 @@ export const CanvasNode = React.memo(function CanvasNode({
     onRetry,
     layerRecoveryBusy,
     onReloadResource,
+    onReplaceMedia,
     onOpenTaskDetails,
     onViewImage,
     onOpenTextEditor,
@@ -168,16 +182,22 @@ export const CanvasNode = React.memo(function CanvasNode({
     onMediaPlayRequest,
     onContextMenu,
 }: CanvasNodeProps) {
-    const theme = canvasThemes[useActiveTheme()];
+    const themeName = useActiveTheme();
+    const theme = canvasThemes[themeName];
+    const palette = canvasNodePalette(themeName);
+    const preservesMediaSize = canvasNodePreservesMediaSize(data);
     const [hovered, setHovered] = useState(false);
+    const [focusWithin, setFocusWithin] = useState(false);
+    const hoverTimer = useRef<number | undefined>(undefined);
     const [isEditingContent, setIsEditingContent] = useState(false);
-    const [isEditingTitle, setIsEditingTitle] = useState(false);
-    const [titleDraft, setTitleDraft] = useState(data.title);
+    const [titleDraft, setTitleDraft] = useState<string | null>(null);
+    const titleEditSettledRef = useRef(false);
+    const isEditingTitle = titleDraft !== null;
     const { download: downloadNode, duplicate: duplicateNode, deleteNode, openMediaVersions, dramaStaleNodeIds, refreshFromDrama } = useCanvasNodeActions();
     const hasImageContent = data.type === CanvasNodeType.Image && hasImageBatchResult(data);
     const hasVideoContent = data.type === CanvasNodeType.Video && Boolean(data.metadata?.content || data.metadata?.storageKey);
     const hasAudioContent = data.type === CanvasNodeType.Audio && Boolean(data.metadata?.content || data.metadata?.storageKey);
-    const mediaDimensionLabel = formatMediaDimensionLabel(data, hasImageContent || hasVideoContent);
+    const mediaDimensionLabel = formatMediaDimensionLabel(data, data.type === CanvasNodeType.Image ? preservesMediaSize : hasVideoContent);
     const isComposerNode = data.type === CanvasNodeType.Config;
     const hasMediaContent = hasImageContent || hasVideoContent || hasAudioContent;
     const producedModelStored = data.metadata?.producedModel;
@@ -188,11 +208,14 @@ export const CanvasNode = React.memo(function CanvasNode({
     const dramaStale = !readOnly && Boolean(dramaStaleNodeIds?.has(data.id));
     const showStatusTrack = Boolean(resourceLabel || data.metadata?.locked || isBatchRoot || (isBatchChild && !readOnly) || (hasMediaContent && !readOnly) || showVersionBadge || dramaStale);
     const isActive = isConnectionTarget || isSelected || isFocusRelated;
-    const showConnectionRails = !isConnecting && (hovered || isSelected || isFocusRelated);
+    const showConnectionRails = !isConnecting && !hideConnectionRails && (hovered || isSelected || isFocusRelated);
     const definition = getNodeDefinition(data.type);
     const functionBase = canvasPanelBase(data, definition?.paletteGroup ? definition.defaultSize : undefined);
-    const effectiveRenderLOD: CanvasNodeRenderLOD = renderLOD === "full" || functionBase || hovered || isEditingContent || isEditingTitle || mediaActive ? "full" : renderLOD;
+    const effectiveRenderLOD: CanvasNodeRenderLOD = functionBase || hovered || focusWithin || isEditingContent || isEditingTitle || mediaActive || isConnectionTarget || isFocusRelated || (isSelected && !hideConnectionRails) ? "full" : renderLOD;
     const showChrome = effectiveRenderLOD === "full";
+    const showMediaLabels = showChrome || effectiveRenderLOD === "compact";
+    const thumbnail = data.width * scale < CANVAS_THUMBNAIL_WIDTH;
+    const compactPort = data.type === CanvasNodeType.Image ? data.width * scale < 320 : thumbnail;
     const nodeState = isFocusRelated ? "focus" : isConnectionTarget ? "target" : isSelected ? "selected" : isRelated && !isBatchChild ? "related" : "idle";
     const showOutputConnection = definition?.showOutputConnection !== false;
     // 已下线的电商节点只保留数据和占位，两侧都不提供连接点。
@@ -206,6 +229,8 @@ export const CanvasNode = React.memo(function CanvasNode({
     const toggleBatch = useCallback(() => onToggleBatch?.(data.id), [data.id, onToggleBatch]);
     const handleResizePointerDown = useCanvasNodeResize(data, scale, scriptMinHeight, onResize, readOnly, nodeRef);
     const generationStatus = data.metadata?.status;
+    const imageActions = hasImageContent && !readOnly && !thumbnail && !isBatchRoot && !isBatchChild && !data.metadata?.imageLayer && !data.metadata?.imageLayerGroup && !data.metadata?.layerExtraction;
+    const canReplace = imageActions && !onPickReference && !isConnecting && !data.metadata?.locked && generationStatus !== "loading" && data.metadata?.fileUpload !== "uploading" && onReplaceMedia;
     const generationRevealing = useGenerationReveal(generationStatus, disableMediaEffects);
     const statusShownInContent = canvasNodeRendersStatusContent(data, { isBatchRoot, isEditingContent, hasCustomRenderer: Boolean(renderNodeContent) });
     const statusBadge = generationStatus === "success" ? (generationRevealing ? generationStatus : undefined) : (generationStatus === "loading" || generationStatus === "error") && !statusShownInContent ? generationStatus : undefined;
@@ -229,9 +254,7 @@ export const CanvasNode = React.memo(function CanvasNode({
         textarea?.setSelectionRange(textarea.value.length, textarea.value.length);
     }, [isEditingContent]);
 
-    useEffect(() => {
-        if (!isEditingTitle) setTitleDraft(data.title);
-    }, [data.title, isEditingTitle]);
+    useEffect(() => () => window.clearTimeout(hoverTimer.current), []);
 
     useEffect(() => {
         if (!isEditingContent) return;
@@ -248,14 +271,22 @@ export const CanvasNode = React.memo(function CanvasNode({
         return () => window.removeEventListener("pointerdown", handleOutsidePointerDown, true);
     }, [isEditingContent]);
 
+    const startTitleEdit = () => {
+        titleEditSettledRef.current = false;
+        setTitleDraft(data.title);
+    };
+
     const commitTitle = () => {
-        const next = titleDraft.trim();
-        setIsEditingTitle(false);
-        if (!next) {
-            setTitleDraft(data.title);
-            return;
-        }
-        if (next !== data.title) onTitleChange?.(data.id, next);
+        if (titleEditSettledRef.current) return;
+        titleEditSettledRef.current = true;
+        const next = titleDraft?.trim();
+        setTitleDraft(null);
+        if (next && next !== data.title) onTitleChange?.(data.id, next);
+    };
+
+    const cancelTitle = () => {
+        titleEditSettledRef.current = true;
+        setTitleDraft(null);
     };
 
     const connectionTilt = isConnectionTarget && !disableMediaEffects && !dragOffset ? canvasConnectionTilt(data, connectionApproach) : undefined;
@@ -268,12 +299,19 @@ export const CanvasNode = React.memo(function CanvasNode({
             ref={nodeRef}
             data-node-id={data.id}
             slot={useActiveSlot && isActive && !(isSelected && data.type === CanvasNodeType.Video) ? CANVAS_ACTIVE_NODE_SLOT : undefined}
+            data-canvas-dimmed={isDimmed || undefined}
+            data-canvas-blank={isBlank || undefined}
             data-canvas-reference-state={referencePickState}
             data-node-kind={data.metadata?.workflowKind === "character" ? "character" : data.type}
             data-popover-anchor-container
             data-node-lod={effectiveRenderLOD}
+            onFocusCapture={() => setFocusWithin(true)}
+            onBlurCapture={(event) => {
+                if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setFocusWithin(false);
+            }}
+            data-thumbnail={thumbnail || undefined}
             data-agent-enter={entranceDelay === null ? undefined : "true"}
-            className={`node-element absolute flex select-none flex-col ${dragOffset ? "cursor-grabbing" : data.type === CanvasNodeType.Drawing ? "cursor-pointer" : "cursor-default"} ${isSelected && data.type === CanvasNodeType.Video ? "z-[var(--z-node-toolbar)]" : isSelected || isFocusRelated || isConnectionTarget ? "z-[var(--z-node-active)]" : "z-[var(--z-node)]"}`}
+            className={`node-element canvas-node-fidelity absolute flex select-none flex-col ${dragOffset ? "cursor-grabbing" : data.type === CanvasNodeType.Drawing ? "cursor-pointer" : "cursor-default"} ${isSelected && data.type === CanvasNodeType.Video ? "z-[var(--z-node-toolbar)]" : isSelected || isFocusRelated || isConnectionTarget ? "z-[var(--z-node-active)]" : "z-[var(--z-node)]"}`}
             style={
                 {
                     transform: `translate(${data.position.x + (dragOffset?.x || 0)}px, ${data.position.y + (dragOffset?.y || 0)}px)`,
@@ -282,15 +320,40 @@ export const CanvasNode = React.memo(function CanvasNode({
                     "--canvas-node-state-scale": canvasNodeStateScale(data.width, data.height),
                     ...(functionBase && { "--canvas-function-scale": canvasPanelScale(data, functionBase) }),
                     contain: "layout style",
+                    "--node-radius": "12px",
+                    "--canvas-node-surface": palette.surface,
+                    "--canvas-node-reserved-surface": palette.reservedSurface,
+                    "--canvas-node-border-color": palette.border,
+                    "--canvas-node-divider-color": palette.divider,
+                    "--canvas-node-selected-border": data.type === CanvasNodeType.Image && preservesMediaSize ? (themeName === "dark" ? "#e2e2e2" : "#303030") : palette.selectedBorder,
+                    "--canvas-node-title-color": theme.node.label,
+                    "--canvas-node-title-active": theme.node.text,
+                    "--canvas-node-muted-color": theme.node.muted,
+                    "--canvas-node-panel-color": themeName === "dark" ? "#171717" : "#ffffff",
+                    "--canvas-node-loading-surface": themeName === "dark" ? "#2a2a2a" : "#ffffff",
+                    "--canvas-node-sweep-dot": themeName === "dark" ? "rgba(255, 255, 255, .3)" : "rgba(0, 0, 0, .22)",
+                    "--canvas-node-error-ink": themeName === "dark" ? "#f87171" : "#ef4444",
+                    "--canvas-handle-border": themeName === "dark" ? "#86909c" : "#919191",
+                    "--canvas-handle-bg": themeName === "dark" ? "#1e1e1ee6" : "transparent",
+                    "--canvas-script-surface": palette.surface,
+                    "--canvas-node-toolbar-focus": theme.node.activeStroke,
                     ...(entranceDelay === null ? {} : { "--agent-enter-delay": `${entranceDelay}ms` }),
                 } as CSSProperties
             }
-            onMouseEnter={() => {
+            onMouseEnter={(event) => {
                 if (onPickReference) return;
-                setHovered(true);
                 onHoverStart(data.id);
+                // 扫过缩略图时只画轮廓，停留后再加载编辑器。单选和连线不等计时器。
+                if (renderLOD === "full" || isConnecting) setHovered(true);
+                else {
+                    const element = event.currentTarget;
+                    hoverTimer.current = window.setTimeout(() => {
+                        if (!element.closest('[data-canvas-viewport-interacting="true"], [data-canvas-node-dragging="true"]')) setHovered(true);
+                    }, 110);
+                }
             }}
             onMouseLeave={() => {
+                window.clearTimeout(hoverTimer.current);
                 setHovered(false);
                 onHoverEnd(data.id);
             }}
@@ -303,45 +366,42 @@ export const CanvasNode = React.memo(function CanvasNode({
             }}
             onPointerDownCapture={() => resizeMotion?.finishAll()}
         >
-            {showChrome ? (
+            {showMediaLabels ? (
                 <NodeExternalHeader
                     node={data}
                     scale={scale}
+                    themeName={themeName}
                     dimensionLabel={mediaDimensionLabel}
-                    active={isSelected || isFocusRelated}
+                    active={isSelected || isFocusRelated || hovered}
                     editable={!onPickReference && !readOnly && !data.metadata?.locked && Boolean(onTitleChange)}
                     editing={!onPickReference && isEditingTitle}
-                    draft={titleDraft}
+                    draft={titleDraft ?? data.title}
                     theme={theme}
-                    onDraftChange={(value) => {
-                        setTitleDraft(value);
-                    }}
-                    onEdit={() => {
-                        setTitleDraft(data.title);
-                        setIsEditingTitle(true);
-                    }}
+                    onDraftChange={setTitleDraft}
+                    onEdit={startTitleEdit}
                     onCommit={commitTitle}
-                    onCancel={() => {
-                        setTitleDraft(data.title);
-                        setIsEditingTitle(false);
-                    }}
+                    onCancel={cancelTitle}
                 />
             ) : null}
             <div
                 ref={shellRef}
                 inert={Boolean(onPickReference)}
-                className="canvas-node-shell relative h-full w-full overflow-visible rounded-[var(--node-radius)]"
+                className={`canvas-node-shell relative h-full w-full overflow-visible ${showChrome ? "canvas-interactive-shell" : ""}`}
                 data-node-state={nodeState}
+                data-selected={isSelected || isFocusRelated ? "true" : undefined}
+                data-preserve-media-size={preservesMediaSize ? "true" : undefined}
                 data-generation-reveal={generationRevealing && data.type !== CanvasNodeType.Image ? "true" : undefined}
                 data-connection-tilt={connectionTilt ? "true" : undefined}
                 data-state={data.metadata?.status || (isActive ? "active" : isRelated ? "related" : "idle")}
                 style={
                     {
-                        background: hasImageContent || hasVideoContent ? "transparent" : theme.node.fill,
-                        // 固定边框宽度；媒体保持无描边，浅色空节点用边缘区分白色画布。
-                        border: isComposerNode ? "0" : `1px solid ${hasImageContent || hasVideoContent ? "transparent" : theme.node.border}`,
-                        boxShadow: isComposerNode || !showChrome ? "none" : isSelected || isFocusRelated ? theme.node.hoverShadow : theme.node.shadow,
-                        outline: !showChrome && isActive ? `1px solid ${theme.node.activeStroke}` : undefined,
+                        background: preservesMediaSize ? "transparent" : palette.surface,
+                        border: preservesMediaSize || isComposerNode ? "0" : `1px solid ${isSelected || isFocusRelated ? palette.selectedBorder : palette.border}`,
+                        borderRadius: "var(--node-radius)",
+                        boxShadow: "none",
+                        outline: "none",
+                        outlineOffset: 0,
+                        "--node-focus": theme.node.activeStroke,
                     } as React.CSSProperties
                 }
                 onMouseDown={(event) => onMouseDown(event, data.id)}
@@ -349,12 +409,13 @@ export const CanvasNode = React.memo(function CanvasNode({
                     if (event.pointerType === "touch") onMouseDown(event, data.id);
                 }}
                 onDoubleClick={(event) => {
+                    if (isCanvasNodeMediaInteractiveTarget(event.target)) return;
                     if (isBatchRoot) {
                         event.stopPropagation();
                         onToggleBatch?.(data.id);
                         return;
                     }
-                    if (data.type === CanvasNodeType.Image && hasImageContent) {
+                    if (data.type === CanvasNodeType.Image) {
                         event.stopPropagation();
                         onViewImage?.(data);
                         return;
@@ -379,12 +440,14 @@ export const CanvasNode = React.memo(function CanvasNode({
                     setIsEditingContent(true);
                 }}
             >
+                {preservesMediaSize ? <div aria-hidden="true" className="canvas-node-backdrop" style={{ background: palette.surface }} /> : null}
                 <div
                     data-function-group={functionBase && definition?.paletteGroup}
-                    className={`relative flex h-full w-full items-center justify-center rounded-[inherit] ${functionBase && showChrome ? "canvas-function-surface" : ""} ${isBatchRoot || data.type === CanvasNodeType.Script || data.type === CanvasNodeType.BatchTable || isComposerNode ? "overflow-visible" : "overflow-hidden"}`}
+                    className={`canvas-node-content-surface relative flex h-full w-full items-center justify-center rounded-[inherit] ${functionBase && showChrome ? "canvas-function-surface" : ""} ${isBatchRoot || data.type === CanvasNodeType.Script || data.type === CanvasNodeType.BatchTable || isComposerNode ? "overflow-visible" : "overflow-hidden"}`}
                     style={
                         {
-                            background: hasImageContent || hasVideoContent || hasAudioContent ? "transparent" : theme.node.fill,
+                            background: preservesMediaSize ? "transparent" : palette.surface,
+                            borderRadius: "calc(var(--node-radius) - 1px)",
                             "--batch-from-x": `${batchMotion?.x || 0}px`,
                             "--batch-from-y": `${batchMotion?.y || 0}px`,
                             "--batch-from-rotate": `${6 + (batchMotion?.index || 0) * 4}deg`,
@@ -399,7 +462,7 @@ export const CanvasNode = React.memo(function CanvasNode({
                     }
                 >
                     {/* 节点状态徽章（对应 #97 决策2）：内容区已展示生成中/失败时不重复；完成徽章只在本次刚生成完时短暂出现。 */}
-                    {showChrome && statusBadge && data.type !== CanvasNodeType.Frame ? <NodeStatusBadge status={statusBadge} /> : null}
+                    {showMediaLabels && statusBadge && data.type !== CanvasNodeType.Frame ? <NodeStatusBadge status={statusBadge} /> : null}
                     <CanvasNodeContent
                         node={data}
                         theme={theme}
@@ -451,18 +514,34 @@ export const CanvasNode = React.memo(function CanvasNode({
                     </div>
                 ) : null}
 
-                {showChrome && showStatusTrack ? (
-                    <div className="absolute right-3 top-3 z-[var(--node-z-overlay)] flex min-w-0 items-center justify-end gap-1 max-w-[calc(100%-24px)]">
+                {showMediaLabels && showStatusTrack ? (
+                    <div className="canvas-node-badges absolute z-[var(--node-z-overlay)] flex min-w-0 items-center justify-end gap-1" data-compact={thumbnail || undefined} data-image-actions={imageActions || undefined}>
                         {resourceLabel && data.type !== CanvasNodeType.Image ? <ResourceLabelBadge reference={resourceLabel} /> : null}
                         {data.type === CanvasNodeType.Image && hasImageContent && data.metadata?.assetId ? <ArkCertificationBadge assetId={data.metadata.assetId} storageKey={data.metadata.storageKey} /> : null}
-                        {hasMediaContent && !readOnly ? <ResourceStorageBadge storageKey={data.metadata?.storageKey} active={isActive} theme={theme} /> : null}
+                        {hasMediaContent && !readOnly ? <ResourceStorageBadge storageKey={data.metadata?.storageKey} active={isActive} theme={theme} subtle={imageActions} /> : null}
                         {isBatchRoot ? <BatchToggleBadge count={batchCount} expanded={batchExpanded} theme={theme} onToggle={() => onToggleBatch?.(data.id)} /> : null}
                         {data.metadata?.imageLayerGroup && !readOnly ? <CanvasImageLayerControls node={data} /> : null}
                         {isBatchChild && hasImageContent && !data.metadata?.imageLayer && !data.metadata?.layerExtraction && !readOnly && !data.metadata?.locked ? (
                             <BatchPrimaryBadge visible={batchPrimary || hovered || isSelected} selected={batchPrimary} theme={theme} onSelect={() => onSetBatchPrimary?.(data)} />
                         ) : null}
                         {dramaStale ? <DramaStaleBadge theme={theme} onRefresh={refreshFromDrama ? () => refreshFromDrama(data) : undefined} /> : null}
-                        {showVersionBadge ? <MediaVersionBadge node={data} theme={theme} onOpen={() => openMediaVersions?.(data)} /> : null}
+                        {canReplace && (hovered || isSelected) ? (
+                            <button
+                                type="button"
+                                className="canvas-image-quick-action"
+                                aria-label="替换图片"
+                                title="替换图片"
+                                onPointerDown={(event) => event.stopPropagation()}
+                                onMouseDown={(event) => event.stopPropagation()}
+                                onClick={(event) => {
+                                    event.stopPropagation();
+                                    onReplaceMedia(data);
+                                }}
+                            >
+                                <ArrowRightLeft className="size-4" strokeWidth={1.6} aria-hidden />
+                            </button>
+                        ) : null}
+                        {showVersionBadge ? <MediaVersionBadge node={data} iconOnly={imageActions} onOpen={() => openMediaVersions?.(data)} /> : null}
                         {data.metadata?.locked ? <NodeLockBadge theme={theme} /> : null}
                     </div>
                 ) : null}
@@ -476,7 +555,12 @@ export const CanvasNode = React.memo(function CanvasNode({
                 ) : null}
                 {/* 拆层操作有独立的常驻入口；悬停只补充下载、副本等通用操作。 */}
                 {showChrome && isBatchChild && !readOnly && !data.metadata?.locked && (hasImageContent || data.metadata?.status === "error") && (hovered || isSelected) ? (
-                    <div className={`absolute z-[var(--node-z-overlay)] flex justify-center ${layer ? "left-2 top-2" : "inset-x-0 bottom-2"}`} onMouseDown={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()}>
+                    <div
+                        className={`absolute z-[var(--node-z-overlay)] flex justify-center ${layer ? "left-2 top-2" : "inset-x-0 bottom-2"}`}
+                        data-canvas-node-toolbar
+                        onMouseDown={(event) => event.stopPropagation()}
+                        onPointerDown={(event) => event.stopPropagation()}
+                    >
                         <div className="flex items-center gap-0.5 rounded-[var(--r-md)] border px-1 py-1 backdrop-blur-xl" style={{ background: `${theme.toolbar.panel}e6`, borderColor: theme.toolbar.border }}>
                             {hasImageContent ? <BatchChildActionButton theme={theme} label="下载图片" icon={<Download className="size-3.5" />} onClick={() => downloadNode?.(data)} /> : null}
                             {hasImageContent ? <BatchChildActionButton theme={theme} label="创建副本" icon={<Copy className="size-3.5" />} onClick={() => duplicateNode?.(data)} /> : null}
@@ -498,7 +582,7 @@ export const CanvasNode = React.memo(function CanvasNode({
                 ) : null}
                 {/* 批次主图位（折叠根节点封面）常驻下载按钮 */}
                 {showChrome && isBatchRoot && hasImageContent && !readOnly && (!data.metadata?.imageLayerGroup?.compositeStatus || data.metadata.imageLayerGroup.compositeStatus === "ready") ? (
-                    <div className="absolute bottom-2 right-2 z-[var(--node-z-overlay)]" onMouseDown={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()}>
+                    <div className="canvas-node-batch-download absolute bottom-2 right-2 z-[var(--node-z-overlay)]" onMouseDown={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()}>
                         <BatchChildActionButton theme={theme} label={data.metadata?.imageLayerGroup ? "下载合成图" : "下载主图"} icon={<Download className="size-3.5" />} onClick={() => downloadNode?.(data)} />
                     </div>
                 ) : null}
@@ -522,11 +606,11 @@ export const CanvasNode = React.memo(function CanvasNode({
                 ) : null}
             </div>
 
-            {!onPickReference && (showChrome || forceInputMounted) && !readOnly && data.type !== CanvasNodeType.Script && data.type !== CanvasNodeType.BatchTable ? (
-                <ConnectionSideRail side="left" theme={theme} visible={showConnectionRails} onPointerDown={(event, anchorRatio) => onConnectStart(event, data.id, "target", undefined, anchorRatio)} />
+            {!onPickReference && !hideConnectionRails && (showChrome || forceInputMounted) && !readOnly && data.type !== CanvasNodeType.Script && data.type !== CanvasNodeType.BatchTable ? (
+                <ConnectionSideRail side="left" image={data.type === CanvasNodeType.Image} compact={compactPort} visible={showConnectionRails} onPointerDown={(event, anchorRatio) => onConnectStart(event, data.id, "target", undefined, anchorRatio)} />
             ) : null}
-            {!onPickReference && showChrome && !readOnly && data.type !== CanvasNodeType.Script && data.type !== CanvasNodeType.Config && showOutputConnection ? (
-                <ConnectionSideRail side="right" theme={theme} visible={showConnectionRails} onPointerDown={(event, anchorRatio) => onConnectStart(event, data.id, "source", undefined, anchorRatio)} />
+            {!onPickReference && !hideConnectionRails && showChrome && !readOnly && data.type !== CanvasNodeType.Script && data.type !== CanvasNodeType.Config && showOutputConnection ? (
+                <ConnectionSideRail side="right" image={data.type === CanvasNodeType.Image} compact={compactPort} visible={showConnectionRails} onPointerDown={(event, anchorRatio) => onConnectStart(event, data.id, "source", undefined, anchorRatio)} />
             ) : null}
             {onPickReference && (referencePickState === "available" || referencePickState === "selected") ? (
                 <CanvasReferenceNodeAction title={resourceLabel?.title || resourceLabel?.label || data.title} selected={referencePickState === "selected"} onClick={() => onPickReference(data.id)} />
@@ -541,14 +625,17 @@ function areCanvasNodePropsEqual(previous: CanvasNodeProps, next: CanvasNodeProp
         previous.renderLOD === next.renderLOD &&
         previous.dragOffset?.x === next.dragOffset?.x &&
         previous.dragOffset?.y === next.dragOffset?.y &&
-        (previous.scale === next.scale || (!next.isSelected && previous.scale < NODE_EXTERNAL_HEADER_MIN_SCALE === next.scale < NODE_EXTERNAL_HEADER_MIN_SCALE)) &&
+        previous.scale === next.scale &&
         previous.isSelected === next.isSelected &&
         previous.useActiveSlot === next.useActiveSlot &&
+        previous.isDimmed === next.isDimmed &&
+        previous.isBlank === next.isBlank &&
         previous.mediaActive === next.mediaActive &&
         previous.isRelated === next.isRelated &&
         previous.isFocusRelated === next.isFocusRelated &&
         previous.isConnectionTarget === next.isConnectionTarget &&
         previous.isConnecting === next.isConnecting &&
+        previous.hideConnectionRails === next.hideConnectionRails &&
         previous.connectionApproach?.x === next.connectionApproach?.x &&
         previous.connectionApproach?.y === next.connectionApproach?.y &&
         previous.forceInputMounted === next.forceInputMounted &&
@@ -618,29 +705,29 @@ function ArkCertificationBadge({ assetId, storageKey }: { assetId: string; stora
     );
 }
 
-function ResourceStorageBadge({ storageKey, active, theme }: { storageKey?: string; active: boolean; theme: CanvasTheme }) {
+function ResourceStorageBadge({ storageKey, active, theme, subtle }: { storageKey?: string; active: boolean; theme: CanvasTheme; subtle?: boolean }) {
     const location = resourceStorageLocation(storageKey);
-    const background = active ? (location === "local" ? "#92400e" : theme.accent.primary) : "rgba(0,0,0,.65)";
+    const background = active && location !== "local" ? theme.accent.primary : "var(--canvas-node-media-label-bg)";
     return (
         <span
-            className="pointer-events-auto shrink-0 rounded-md px-2 py-1 text-[var(--fs-tiny)] font-medium leading-none"
-            style={{ background, color: active && location !== "local" ? theme.accent.onPrimary : "#ffffff" }}
+            className={`pointer-events-auto inline-flex h-5 shrink-0 items-center gap-1 rounded-md px-1.5 text-[length:var(--node-badge-fs)] font-medium leading-none ${subtle && location === "oss" ? "canvas-image-uploaded" : ""}`}
+            style={{ background, color: active && location !== "local" ? theme.accent.onPrimary : "var(--canvas-node-media-label-ink)" }}
             title={resourceStorageTitle(storageKey)}
         >
+            {location === "local" ? <span className="size-1.5 rounded-full bg-[var(--status-warning)]" aria-hidden /> : null}
             {resourceStorageLabel(storageKey)}
         </span>
     );
 }
 
-function MediaVersionBadge({ node, theme, onOpen }: { node: CanvasNodeData; theme: CanvasTheme; onOpen: () => void }) {
+function MediaVersionBadge({ node, onOpen, iconOnly }: { node: CanvasNodeData; onOpen: () => void; iconOnly?: boolean }) {
     const total = node.metadata?.mediaVersions?.length || 0;
     const current = currentMediaVersion(node);
     const label = current ? `当前 V${current.number}，共 ${total} 个版本，打开版本历史` : `共 ${total} 个历史版本，打开版本历史`;
     return (
         <button
             type="button"
-            className="canvas-node-tool-button inline-flex h-7 shrink-0 items-center gap-1 rounded-md border px-2 text-[var(--fs-tiny)] font-semibold tabular-nums backdrop-blur-md"
-            style={{ background: `${theme.toolbar.panel}d9`, borderColor: `${theme.toolbar.border}cc`, color: theme.node.text }}
+            className={iconOnly ? "canvas-image-quick-action" : "canvas-node-tool-button canvas-node-resource-label inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-[length:var(--fs-tiny)] font-semibold tabular-nums"}
             title={label}
             aria-label={label}
             onClick={(event) => {
@@ -650,11 +737,12 @@ function MediaVersionBadge({ node, theme, onOpen }: { node: CanvasNodeData; them
             onMouseDown={(event) => event.stopPropagation()}
             onPointerDown={(event) => event.stopPropagation()}
         >
-            <History className="size-3 opacity-70" />
-            <span className="leading-none">
-                {current ? `V${current.number}` : "V–"}
-                <span className="opacity-50">/{total}</span>
-            </span>
+            <History className={iconOnly ? "size-4" : "size-3"} strokeWidth={1.6} aria-hidden />
+            {!iconOnly && (
+                <span className="leading-none">
+                    {current ? `V${current.number}` : "V–"}/{total}
+                </span>
+            )}
         </button>
     );
 }
@@ -665,8 +753,8 @@ function DramaStaleBadge({ theme, onRefresh }: { theme: CanvasTheme; onRefresh?:
     return (
         <button
             type="button"
-            className="canvas-node-tool-button inline-flex h-7 shrink-0 items-center gap-1 rounded-md border px-2 text-[var(--fs-tiny)] font-semibold backdrop-blur-md disabled:cursor-default"
-            style={{ background: `${theme.toolbar.panel}d9`, borderColor: "color-mix(in srgb, var(--status-warning) 45%, transparent)", color: theme.node.text }}
+            className="canvas-node-tool-button inline-flex h-6 shrink-0 items-center gap-1 rounded-md border px-2 text-[length:var(--fs-tiny)] font-semibold disabled:cursor-default"
+            style={{ background: theme.toolbar.panel, borderColor: "color-mix(in srgb, var(--status-warning) 45%, transparent)", color: theme.node.text }}
             title={label}
             aria-label={label}
             disabled={!onRefresh}
@@ -695,10 +783,10 @@ function BatchToggleBadge({ count, expanded, theme, onToggle }: { count: number;
     return (
         <button
             type="button"
-            className="canvas-node-tool-button inline-flex h-7 shrink-0 items-center gap-1 rounded-md border px-2 text-[var(--fs-tiny)] font-semibold backdrop-blur-md"
-            style={{ background: `${theme.toolbar.panel}d9`, borderColor: `${theme.toolbar.border}cc`, color: theme.node.text }}
+            className="canvas-node-tool-button inline-flex h-6 shrink-0 items-center gap-1 rounded-md border px-1.5 text-[length:var(--fs-tiny)] font-semibold"
+            style={{ background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text }}
             aria-expanded={expanded}
-            aria-label={expanded ? "收起图片组" : "展开图片组"}
+            aria-label={`${expanded ? "收起" : "展开"}图片组，共 ${count} 张`}
             onClick={(event) => {
                 event.stopPropagation();
                 onToggle();
@@ -709,7 +797,7 @@ function BatchToggleBadge({ count, expanded, theme, onToggle }: { count: number;
             <span className="leading-none" style={{ color: theme.accent.primary }}>
                 {count}
             </span>
-            <ChevronRight className={`size-3 opacity-55 transition-transform ${expanded ? "rotate-90" : ""}`} />
+            <ChevronRight className={`size-3 opacity-55 motion-safe:transition-transform ${expanded ? "rotate-90" : ""}`} />
         </button>
     );
 }
@@ -810,18 +898,17 @@ function ResizeHandle({
     );
 }
 
-const NODE_EXTERNAL_HEADER_MIN_SCALE = 0.35;
-
 function formatMediaDimensionLabel(node: CanvasNodeData, hasVisualMediaContent: boolean) {
     const width = node.metadata?.naturalWidth;
     const height = node.metadata?.naturalHeight;
     if (!hasVisualMediaContent || !Number.isFinite(width) || !Number.isFinite(height) || !width || !height || width <= 0 || height <= 0) return null;
-    return `${Math.round(width)}*${Math.round(height)}`;
+    return `${Math.round(width)} × ${Math.round(height)}`;
 }
 
 function NodeExternalHeader({
     node,
     scale,
+    themeName,
     dimensionLabel,
     active,
     editable,
@@ -835,6 +922,7 @@ function NodeExternalHeader({
 }: {
     node: CanvasNodeData;
     scale: number;
+    themeName: "light" | "dark";
     dimensionLabel: string | null;
     active: boolean;
     editable: boolean;
@@ -846,86 +934,89 @@ function NodeExternalHeader({
     onCommit: () => void;
     onCancel: () => void;
 }) {
-    // 标题保持屏幕尺寸只适用于近景；远景继续反向缩放会遮住节点和连线。
-    if (scale < NODE_EXTERNAL_HEADER_MIN_SCALE && !editing) return null;
-    const inverseScale = 1 / Math.max(scale, 0.05);
+    // 活动标题逐帧补偿，其余标题在精化时更新。宽度使用同一系数，避免越过卡片右侧。
+    const metrics = canvasNodeTitleMetrics(node.width, scale);
+    const titleScale = metrics.scale;
+    const titleWidth = `calc(100% / var(--canvas-title-scale, ${titleScale}))`;
+    const textMaxWidth = `calc(${Math.max(0, node.width - 20)}px / var(--canvas-title-scale, ${titleScale}))`;
     const Icon = nodeTypeIcon(node);
-    const maxHeaderWidth = "min(240px, calc(var(--canvas-node-width) * var(--canvas-live-scale, 1)))";
+    // 图片用补偿后的标题容器宽度决定显隐，预览缩放时无需等 React 提交倍率。
+    const image = node.type === CanvasNodeType.Image;
+    const showIcon = image || metrics.showIcon;
+    const showDimensions = Boolean(dimensionLabel) && (image || metrics.showDimensions) && !editing;
+    const palette = canvasNodePalette(themeName);
 
     return (
         <div
+            ref={active ? registerActiveCanvasTitle : registerCanvasTitle}
             data-node-kind={node.metadata?.workflowKind === "character" ? "character" : node.type}
-            className="canvas-node-external-header absolute bottom-full left-0 z-[var(--node-z-overlay)] flex h-6 items-center gap-1 overflow-hidden"
+            data-image-title={image || undefined}
+            data-title-active={active ? "true" : undefined}
+            className="canvas-node-external-header"
             style={
                 {
-                    width: dimensionLabel ? "calc(var(--canvas-node-width) * var(--canvas-live-scale, 1))" : undefined,
-                    maxWidth: dimensionLabel ? undefined : maxHeaderWidth,
-                    "--canvas-node-width": `${node.width}px`,
-                    borderRadius: "var(--r-sm)",
-                    background: "transparent",
-                    paddingInline: "0",
-                    color: active ? theme.node.text : theme.node.label,
-                    transform: `scale(var(--canvas-live-inverse-scale, ${inverseScale}))`,
+                    width: titleWidth,
+                    maxWidth: titleWidth,
+                    "--canvas-title-scale": titleScale,
+                    color: image ? `var(--canvas-image-label, ${theme.node.label})` : active ? theme.node.text : theme.node.label,
+                    transform: `scale(var(--canvas-title-scale, ${titleScale}))`,
                     transformOrigin: "left bottom",
+                    borderRadius: "var(--r-sm)",
                 } as React.CSSProperties
             }
             onMouseDown={(event) => event.stopPropagation()}
             onPointerDown={(event) => event.stopPropagation()}
+            onDoubleClick={(event) => event.stopPropagation()}
         >
-            <div className="flex min-w-0 items-center gap-1" style={{ maxWidth: maxHeaderWidth }}>
-                {getNodeDefinition(node.type)?.paletteGroup ? (
-                    <span aria-hidden className="shrink-0 [&_svg]:size-3">
-                        {getNodeDefinition(node.type)?.icon}
-                    </span>
-                ) : (
-                    <Icon className="size-3 shrink-0" strokeWidth={1.8} />
-                )}
+            <div className="canvas-node-title-row">
+                {showIcon &&
+                    (Icon === ImageIcon ? (
+                        <svg className="canvas-node-title-icon" aria-hidden="true" viewBox="0 0 16 16">
+                            <path fill="currentColor" fillRule="evenodd" d="M2 0h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2V2a2 2 0 0 1 2-2Zm.3 13h11.4L10 7.3 7.7 10.4 5.6 8Zm2-8.1a1.45 1.45 0 1 0 2.9 0 1.45 1.45 0 0 0-2.9 0Z" />
+                        </svg>
+                    ) : (
+                        <Icon className="canvas-node-title-icon" strokeWidth={1.8} aria-hidden="true" />
+                    ))}
                 {editing ? (
                     <input
                         autoFocus
+                        aria-label="节点名称"
                         value={draft}
                         readOnly={!editable}
-                        className="h-6 min-w-20 max-w-[190px] flex-1 truncate rounded bg-transparent px-2 text-xs font-medium outline-none"
-                        style={{ background: "transparent", color: theme.node.text }}
+                        className="canvas-node-title-input"
+                        style={{ maxWidth: textMaxWidth, background: palette.surface, color: theme.node.text }}
                         onChange={(event) => onDraftChange(event.target.value)}
                         onFocus={(event) => event.currentTarget.select()}
                         onBlur={onCommit}
                         onKeyDown={(event) => {
+                            event.stopPropagation();
+                            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
                             if (event.key === "Enter") {
-                                event.stopPropagation();
+                                event.preventDefault();
                                 event.currentTarget.blur();
                             }
                             if (event.key === "Escape") {
-                                event.stopPropagation();
+                                event.preventDefault();
                                 onCancel();
                             }
                         }}
-                        aria-label="节点名称"
                     />
                 ) : editable ? (
-                    <button
-                        type="button"
-                        className="group flex min-w-0 flex-1 items-center gap-1 rounded px-0.5 text-xs font-medium outline-none transition-opacity hover:opacity-100 focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1"
-                        style={{ opacity: active ? 1 : 0.9, outlineColor: theme.node.muted }}
-                        onClick={onEdit}
-                        aria-label={`编辑节点名称：${node.title}`}
-                    >
-                        <span className="min-w-0 flex-1 truncate" title={node.title}>
+                    <button type="button" className="canvas-node-title-button" onClick={onEdit} aria-label={`编辑节点名称：${node.title}`}>
+                        <span className="canvas-node-title-text" style={{ maxWidth: textMaxWidth }} title={node.title}>
                             {node.title}
                         </span>
-                        <Pencil className="size-2.5 shrink-0 opacity-55 transition-opacity group-hover:opacity-100" />
+                        <Pencil className="canvas-node-title-pencil" aria-hidden="true" />
                     </button>
                 ) : (
-                    <span className="min-w-0 flex-1 truncate text-xs font-medium" title={node.title} style={{ opacity: active ? 1 : 0.9 }}>
-                        {node.title}
+                    <span className="canvas-node-title-static">
+                        <span className="canvas-node-title-text" style={{ maxWidth: textMaxWidth }} title={node.title}>
+                            {node.title}
+                        </span>
                     </span>
                 )}
             </div>
-            {dimensionLabel ? (
-                <span className="ml-auto shrink-0 whitespace-nowrap text-[var(--fs-micro)] font-medium leading-none tabular-nums" style={{ color: theme.node.muted }}>
-                    {dimensionLabel}
-                </span>
-            ) : null}
+            {showDimensions ? <span className="canvas-node-title-dimensions">{dimensionLabel}</span> : null}
         </div>
     );
 }
@@ -992,89 +1083,40 @@ function NodeStatusBadge({ status }: { status: "loading" | "success" | "error" }
     );
 }
 
-function ConnectionSideRail({ side, theme, visible, onPointerDown }: { side: "left" | "right"; theme: CanvasTheme; visible: boolean; onPointerDown: (event: React.PointerEvent, anchorRatio: number) => void }) {
-    const handleRef = useRef<HTMLSpanElement>(null);
+function ConnectionSideRail({ side, image, compact, visible, onPointerDown }: { side: "left" | "right"; image: boolean; compact: boolean; visible: boolean; onPointerDown: (event: React.PointerEvent, anchorRatio: number) => void }) {
     const [railHovered, setRailHovered] = useState(false);
-    const railSize = 80;
-    const handleSize = 20;
-    // 加号靠近节点边缘，连线锚点仍取边缘中点。
-    const sideOffset = side === "left" ? 25 : -25;
-
-    const resetHandle = useCallback(() => {
-        if (!handleRef.current) return;
-        handleRef.current.style.transform = `translate(${sideOffset}px, 0) scale(1)`;
-    }, [sideOffset]);
-
-    const updateHandle = (event: React.PointerEvent<HTMLButtonElement>) => {
-        const bounds = event.currentTarget.getBoundingClientRect();
-        const width = Math.max(bounds.width, 1);
-        const height = Math.max(bounds.height, 1);
-        const followLimit = 30;
-        const offsetX = Math.max(-followLimit, Math.min(followLimit, event.clientX - (bounds.left + width / 2)));
-        const offsetY = Math.max(-followLimit, Math.min(followLimit, event.clientY - (bounds.top + height / 2)));
-        const focus = 1 + Math.max(0, 1 - Math.hypot(offsetX, offsetY) / followLimit) * 0.1;
-        if (handleRef.current) handleRef.current.style.transform = `translate(${offsetX}px, ${offsetY}px) scale(${focus})`;
-    };
+    // 点击区与加号一起外移。先在屏幕单位下平移，再反向缩放，避免透明按钮盖住图片正文。
+    const railSize = image ? (compact ? 28 : 40) : compact ? 24 : 48;
+    const outward = (side === "left" ? -1 : 1) * (compact ? 12 : 18);
 
     return (
         <button
-            ref={registerCanvasScreenControl}
+            ref={visible || railHovered ? registerCanvasScreenControl : undefined}
             type="button"
             data-canvas-connection-rail={side}
-            className={`group pointer-events-auto absolute top-1/2 z-[var(--node-z-overlay)] flex -translate-y-1/2 items-center justify-center touch-none cursor-crosshair rounded-full outline-none transition-opacity duration-150 focus-visible:opacity-100 ${visible || railHovered ? "opacity-100" : "opacity-0"}`}
+            data-image-port={image ? (visible || railHovered ? "active" : "idle") : undefined}
+            className={`canvas-node-connection-rail group pointer-events-auto absolute z-[var(--node-z-overlay)] flex items-center justify-center touch-none cursor-crosshair rounded-full outline-none transition-opacity duration-150 focus-visible:opacity-100 ${visible || railHovered ? "opacity-100" : "opacity-0"}`}
             style={{
                 width: railSize,
-                height: `min(100%, ${railSize}px)`,
-                transform: CANVAS_SCREEN_CONTROL_SCALE,
-                transformOrigin: side === "left" ? "right center" : "left center",
-                ...(side === "left" ? { right: "100%" } : { left: "100%" }),
+                height: railSize,
+                top: "50%",
+                marginTop: -railSize / 2,
+                ...(side === "left" ? { left: -railSize / 2 } : { right: -railSize / 2 }),
+                transform: image ? `${CANVAS_SCREEN_CONTROL_SCALE} translateX(${outward}px)` : CANVAS_SCREEN_CONTROL_SCALE,
+                transformOrigin: "center",
             }}
-            onPointerEnter={(event) => {
-                setRailHovered(true);
-                updateHandle(event);
-            }}
-            onPointerMove={updateHandle}
-            onPointerLeave={() => {
-                setRailHovered(false);
-                resetHandle();
-            }}
+            onPointerEnter={() => setRailHovered(true)}
+            onPointerLeave={() => setRailHovered(false)}
             onPointerDown={(event) => onPointerDown(event, 0.5)}
             aria-label={`${side === "left" ? "输入" : "输出"}连接点，单击创建节点或拖动连线`}
         >
-            <span
-                ref={handleRef}
-                className="absolute left-1/2 top-1/2 block transition-transform duration-150 ease-out group-hover:brightness-125 group-focus-visible:brightness-125"
-                style={{
-                    width: handleSize,
-                    height: handleSize,
-                    marginLeft: -handleSize / 2,
-                    marginTop: -handleSize / 2,
-                    transform: `translate(${sideOffset}px, 0) scale(1)`,
-                    transition: "transform 80ms ease-out",
-                    transformOrigin: "center",
-                    willChange: "transform",
-                }}
-            >
-                <svg
-                    aria-hidden="true"
-                    className="block"
-                    width={handleSize}
-                    height={handleSize}
-                    viewBox="0 0 20 20"
-                    fill="none"
-                    style={{
-                        position: "absolute",
-                        left: "50%",
-                        top: "50%",
-                        marginLeft: -handleSize / 2,
-                        marginTop: -handleSize / 2,
-                    }}
-                >
-                    <circle cx="10" cy="10" r="9.35" fill={theme.spatial.elevated} />
-                    <circle cx="10" cy="10" r="9.35" stroke={theme.node.activeStroke} strokeWidth="1.2" />
-                    <path d="M10 6.5v7M6.5 10h7" stroke={theme.node.activeStroke} strokeWidth="1.5" strokeLinecap="round" />
-                </svg>
-            </span>
+            {image ? (
+                <span aria-hidden="true" className="canvas-node-connection-dot canvas-node-connection-plus">
+                    <Plus size={compact ? 12 : 16} strokeWidth={2} />
+                </span>
+            ) : (
+                <span aria-hidden="true" className="canvas-node-connection-dot" />
+            )}
         </button>
     );
 }

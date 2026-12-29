@@ -45,6 +45,7 @@ func (p *failingCloseStubProvider) DownloadTradeBill(context.Context, payment.Co
 
 func newZhiFuFMTestService(t *testing.T, extraProviders ...payment.Provider) (*Service, *gorm.DB, *model.PaymentProviderConfig, string, string) {
 	t.Helper()
+	t.Setenv("CANVAS_ALLOWED_PRIVATE_UPSTREAM_HOSTS", "127.0.0.1")
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	if err != nil {
 		t.Fatal(err)

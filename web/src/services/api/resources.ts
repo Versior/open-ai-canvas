@@ -81,6 +81,7 @@ export type ArkPrivateAssetSync = {
 };
 
 export type ResourceUploadMeta = {
+    personalUserId?: string;
     width?: number;
     height?: number;
     durationMs?: number;
@@ -274,15 +275,22 @@ export function isResourceUrl(url?: string) {
 const CHUNK_UPLOAD_THRESHOLD = 50 << 20;
 const CHUNK_UPLOAD_RETRIES = 2;
 
+type UploadBoundary = { expectedScope: string; signal?: AbortSignal; personal: boolean };
+
+function uploadBoundary(meta?: ResourceUploadMeta, options?: ResourceUploadOptions): UploadBoundary {
+    return { personal: Boolean(meta?.personalUserId), signal: options?.signal ?? meta?.signal, expectedScope: options?.expectedScope ?? meta?.expectedUserId ?? getActiveUserScope() };
+}
+
 export async function uploadResourceFile(file: Blob, kind: "image" | "video" | "audio" | "file", meta?: ResourceUploadMeta, onProgress?: (uploadedBytes: number, totalBytes: number) => void, options?: ResourceUploadOptions): Promise<RemoteResource> {
-    const boundary = { signal: options?.signal ?? meta?.signal, expectedScope: options?.expectedScope ?? meta?.expectedUserId ?? getActiveUserScope() };
+    const boundary = uploadBoundary(meta, options);
+    const scope = meta?.personalUserId ?? boundary.expectedScope;
     const name = meta?.fileName || (file instanceof File ? file.name : `${kind}.${extensionFromMime(file.type, kind)}`);
     // 分片与 multipart 两条路径的失败都要归一成 ResourceUploadError，
     // 否则调用方只能靠文案猜测该重试还是该报错。
     try {
         if (file.size > CHUNK_UPLOAD_THRESHOLD) {
             const resource = await uploadFileInChunks(file, name, kind, meta, onProgress, boundary);
-            resourceCache.set(resourceCacheKey(resource.id), resource);
+            resourceCache.set(resourceCacheKey(resource.id, scope), resource);
             return resource;
         }
         const formData = new FormData();
@@ -301,7 +309,7 @@ export async function uploadResourceFile(file: Blob, kind: "image" | "video" | "
                 : undefined,
         });
         assertUploadBoundary(boundary);
-        resourceCache.set(resourceCacheKey(data.resource.id), data.resource);
+        resourceCache.set(resourceCacheKey(data.resource.id, scope), data.resource);
         return data.resource;
     } catch (error) {
         throw normalizeUploadError(error);
@@ -310,7 +318,7 @@ export async function uploadResourceFile(file: Blob, kind: "image" | "video" | "
 
 // 分片上传：POST 开始会话 → 逐片 PUT 原始二进制（每片 8MB）→ POST 合并落库。
 // 单请求体积小、可断点续传/失败重试；单文件不再受 50MB 限制（仅日/总量配额约束）。
-async function uploadFileInChunks(file: Blob, name: string, kind: "image" | "video" | "audio" | "file", meta: ResourceUploadMeta | undefined, onProgress: ((uploadedBytes: number, totalBytes: number) => void) | undefined, boundary: ResourceUploadOptions) {
+async function uploadFileInChunks(file: Blob, name: string, kind: "image" | "video" | "audio" | "file", meta: ResourceUploadMeta | undefined, onProgress: ((uploadedBytes: number, totalBytes: number) => void) | undefined, boundary: UploadBoundary) {
     // 片级失败通常意味着会话过期/网络抖动：整体重开一次会话重传（整传重试）。
     for (let attempt = 0; attempt < CHUNK_UPLOAD_RETRIES; attempt++) {
         try {
@@ -324,7 +332,7 @@ async function uploadFileInChunks(file: Blob, name: string, kind: "image" | "vid
     throw new Error("上传失败");
 }
 
-async function runChunkedUpload(file: Blob, name: string, kind: "image" | "video" | "audio" | "file", meta: ResourceUploadMeta | undefined, onProgress: ((uploadedBytes: number, totalBytes: number) => void) | undefined, boundary: ResourceUploadOptions) {
+async function runChunkedUpload(file: Blob, name: string, kind: "image" | "video" | "audio" | "file", meta: ResourceUploadMeta | undefined, onProgress: ((uploadedBytes: number, totalBytes: number) => void) | undefined, boundary: UploadBoundary) {
     assertUploadBoundary(boundary);
     const session = await http.post<{ uploadId: string; chunkSize: number; chunkCount: number }>(
         "/resources/uploads",
@@ -337,11 +345,11 @@ async function runChunkedUpload(file: Blob, name: string, kind: "image" | "video
         const end = Math.min(file.size, start + session.chunkSize);
         const blob = file.slice(start, end);
         // raw 二进制直传，与后端按裸 body 逐片落盘对齐。
-        assertUploadBoundary(boundary);
+        const config = scopedUploadConfig(boundary);
         await http.put<{ index: number }>(`/resources/uploads/${encodeURIComponent(session.uploadId)}/chunks/${index}`, blob, {
-            ...scopedUploadConfig(boundary),
+            ...config,
             timeout: uploadTimeoutMs(blob.size),
-            headers: { ...scopedUploadConfig(boundary).headers, "Content-Type": "application/octet-stream" },
+            headers: { ...config.headers, "Content-Type": "application/octet-stream" },
             onUploadProgress: onProgress ? ({ loaded }) => onProgress(start + Math.min(loaded, blob.size), file.size) : undefined,
         });
         assertUploadBoundary(boundary);
@@ -376,11 +384,11 @@ function normalizeUploadError(error: unknown): ResourceUploadError {
 }
 
 export async function importResourceFromUrl(url: string, kind: "image" | "video" | "audio" | "file", meta?: Omit<ResourceUploadMeta, "fileName">, options?: ResourceUploadOptions) {
-    const boundary = { signal: options?.signal ?? meta?.signal, expectedScope: options?.expectedScope ?? meta?.expectedUserId ?? getActiveUserScope() };
+    const boundary = uploadBoundary(meta, options);
     assertUploadBoundary(boundary);
     const data = await http.post<{ resource: RemoteResource }>("/resources/import", { url, kind, width: meta?.width, height: meta?.height, durationMs: meta?.durationMs }, scopedUploadConfig(boundary, uploadRequestConfig(meta?.idempotencyKey)));
     assertUploadBoundary(boundary);
-    resourceCache.set(resourceCacheKey(data.resource.id), data.resource);
+    resourceCache.set(resourceCacheKey(data.resource.id, meta?.personalUserId ?? boundary.expectedScope), data.resource);
     return data.resource;
 }
 
@@ -405,9 +413,9 @@ function uploadRequestConfig(idempotencyKey?: string, bytes?: number) {
     return { timeout: uploadTimeoutMs(bytes), ...(value ? { headers: { "X-Idempotency-Key": value } } : {}) };
 }
 
-function scopedUploadConfig(boundary: ResourceUploadOptions, config?: ReturnType<typeof uploadRequestConfig>) {
+function scopedUploadConfig(boundary: UploadBoundary, config?: ReturnType<typeof uploadRequestConfig>) {
     assertUploadBoundary(boundary);
-    return { ...config, signal: boundary.signal, headers: { ...config?.headers, ...(boundary.expectedScope ? { "X-Canvas-Expected-User": boundary.expectedScope } : {}) } };
+    return { ...config, personal: boundary.personal, signal: boundary.signal, headers: { ...config?.headers, ...(boundary.expectedScope ? { "X-Canvas-Expected-User": boundary.expectedScope } : {}) } };
 }
 
 export function getResource(id: string): Promise<RemoteResource> {
@@ -605,8 +613,8 @@ export function resolveResourceAccessURL(url: string) {
     return new URL(url, `${base.replace(/\/+$/, "")}/`).toString();
 }
 
-function resourceCacheKey(id: string) {
-    return `${getActiveUserScope()}:${id}`;
+function resourceCacheKey(id: string, scope = getActiveUserScope()) {
+    return `${scope}:${id}`;
 }
 
 export function resourceFileUrl(id: string) {

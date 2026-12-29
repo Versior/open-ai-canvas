@@ -1,6 +1,6 @@
 import { ModelIcon } from "@/components/model-picker";
 import { modelGroupName } from "@/lib/model-group-name";
-import type { ChannelModel } from "@/services/api/wallet";
+import type { ChannelModel } from "@/services/api/admin-channels";
 import { ChannelModelDetailsCell } from "./channel-model-details-cell";
 
 export function ChannelModelIdentityCell({ item }: { item: ChannelModel }) {

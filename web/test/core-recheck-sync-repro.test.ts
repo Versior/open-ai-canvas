@@ -3,7 +3,7 @@ import localforage from "localforage";
 import { apiClient, ApiError } from "../src/services/api/request";
 import { buildLibTVCanvasNodes } from "../src/lib/canvas/libtv-import";
 import { setActiveUserScope } from "../src/lib/user-scope";
-import { initializeRemoteUserDataSession, loadCanvasProjectForEditing, resetRemoteUserDataSync, saveRemoteUserDataNow, syncRemoteUserData } from "../src/services/user-data-sync";
+import { initializeRemoteUserDataSession, loadCanvasProjectForEditing, resetRemoteUserDataSync, saveRemoteUserDataNow } from "../src/services/user-data-sync";
 import { flushCanvasStorePersistence, useCanvasStore, type CanvasProject } from "../src/stores/canvas/use-canvas-store";
 import { flushAssetStorePersistence, useAssetStore } from "../src/stores/use-asset-store";
 import type { CanvasOperationsRequest } from "../src/services/api/user-data";
@@ -136,7 +136,8 @@ beforeEach(async () => {
             data: { code: 0, data, msg: "ok" },
         };
     };
-    await syncRemoteUserData(scope);
+    await initializeRemoteUserDataSession(scope);
+    await loadCanvasProjectForEditing("canvas");
     mutations = [];
 });
 

@@ -19,7 +19,9 @@ export function createCanvasNodeGraph(nodes: CanvasNodeData[], connections: Canv
         if (edge.toNodeId !== edge.fromNodeId) append(attached, edge.toNodeId, edge);
     }
     const resources = (edges: CanvasConnection[], direction: "fromNodeId" | "toNodeId") =>
-        edges.map((edge) => byId.get(edge[direction])).filter((node): node is CanvasNodeData => Boolean(node && ((node.metadata?.workflowKind === "character" && node.metadata.characterAssetId) || getNodeResourceKind(node))));
+        edges
+            .map((edge) => byId.get(edge[direction]))
+            .filter((node): node is CanvasNodeData => Boolean(node && ((node.metadata?.workflowKind === "character" && (node.metadata.characterAssetId || node.metadata.officialAssetId)) || getNodeResourceKind(node))));
     const inputs = new Map<string, CanvasNodeData[]>();
     for (const [id, edges] of incoming) {
         const ids = new Set(edges.filter((edge) => edge.relation !== "batch-output").map((edge) => edge.fromNodeId));

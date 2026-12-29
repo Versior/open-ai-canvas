@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Alert, Button, Form, Select, type FormInstance } from "antd";
 import { ArrowRight, Copy } from "lucide-react";
 import type { ModelChannel } from "@/stores/use-config-store";
-import { listAdminChannelModels, type ChannelModel } from "@/services/api/wallet";
+import { listAdminChannelModels, type ChannelModel } from "@/services/api/admin-channels";
 import type { ModelProtocolDefinition } from "@/lib/model-protocols";
 import { priceCurrencyUnit } from "@/services/api/user-groups";
 import { formatModelPrice } from "./channel-model-pricing";

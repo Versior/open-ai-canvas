@@ -1,4 +1,4 @@
-import type { AgentEvent } from "@/services/api/agent";
+import { agentEventResult, agentEventToolName, type AgentEvent } from "@/services/api/agent";
 
 /** 助手改了生图台商品时在 window 上广播；生图台页面据此取回最新版本，面板与页面互不依赖。 */
 export const STUDIO_AGENT_CHANGE_EVENT = "ecommerce-studio:agent-change";
@@ -9,11 +9,10 @@ const STUDIO_WRITE_TOOLS = new Set(["studio_update_dossier", "studio_plan_shots"
 
 export function studioAgentChange(event: AgentEvent): StudioAgentChange | null {
     if (event.type !== "tool_completed") return null;
-    const toolName = String(event.payload?.toolName ?? "");
+    const toolName = agentEventToolName(event);
     if (!STUDIO_WRITE_TOOLS.has(toolName)) return null;
-    const result = event.payload?.result as { productId?: unknown } | undefined;
-    const productId = typeof result?.productId === "string" ? result.productId : "";
-    return productId ? { productId, toolName } : null;
+    const { productId } = agentEventResult(event);
+    return typeof productId === "string" && productId ? { productId, toolName } : null;
 }
 
 export function notifyStudioAgentEvent(event: AgentEvent) {

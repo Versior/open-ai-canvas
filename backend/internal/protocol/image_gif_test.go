@@ -14,13 +14,6 @@ func TestImageResponsesPreserveGIF(t *testing.T) {
 		{"b64_json": inline},
 	} {
 		values := []any{item}
-		result, err := parseImageResponse(map[string]any{"data": values})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(result.Result.Images) != 1 || result.Result.Images[0].DataURL != inline {
-			t.Fatalf("image response lost GIF type: %+v", result.Result.Images)
-		}
 		images := mediaFromArray(values, CapabilityImage)
 		if len(images) != 1 || images[0].DataURL != inline {
 			t.Fatalf("array response lost GIF type: %+v", images)

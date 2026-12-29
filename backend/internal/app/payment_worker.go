@@ -10,16 +10,16 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"regexp"
+	"strings"
 	"time"
 
+	"yingce/backend/internal/model"
 	"yingce/backend/internal/payment"
 	"yingce/backend/internal/repository"
 )
 
-var (
-	errPaymentNotificationNotPaid        = errors.New("支付通知不是成功状态")
-	errPaymentNotificationCorruptPayload = errors.New("支付通知载荷无效")
-)
+var errPaymentNotificationCorruptPayload = errors.New("支付通知载荷无效")
 
 func (s *Service) startPaymentWorker(ctx context.Context) {
 	s.runWorkerLoop(func(ctx context.Context) {
@@ -73,19 +73,29 @@ func (s *Service) drainPaymentNotifications() {
 	for index := range items {
 		item := &items[index]
 		if err := s.processPaymentNotification(item); err != nil {
-			s.recordPaymentNotificationFailure(item.ID, item.Attempts, err)
+			s.recordPaymentNotificationFailure(item, err)
 		}
 	}
 }
 
-func (s *Service) recordPaymentNotificationFailure(id string, attempts int, err error) {
+const maxPaymentNotificationAttempts = 20
+
+func (s *Service) recordPaymentNotificationFailure(item *model.PaymentNotification, err error) {
 	code := safePaymentError(err)
 	if isTerminalPaymentNotificationError(err) {
-		_ = s.repo.FailPaymentNotification(id, code)
+		if failErr := s.repo.FailPaymentNotification(item.ID, code); failErr != nil {
+			log.Printf("payment notification terminal failure write failed: notification_id=%s error_type=%T", item.ID, failErr)
+		}
 		return
 	}
-	delay := time.Duration(math.Pow(2, math.Min(float64(attempts), 8))) * 5 * time.Second
-	_ = s.repo.RetryPaymentNotification(id, code, time.Now().Add(delay))
+	delay := time.Duration(math.Pow(2, math.Min(float64(item.Attempts), 8))) * 5 * time.Second
+	if retryErr := s.repo.RetryPaymentNotification(item.ID, code, time.Now().Add(delay)); retryErr != nil {
+		log.Printf("payment notification retry write failed: notification_id=%s provider=%s error_type=%T", item.ID, item.ProviderID, retryErr)
+		return
+	}
+	if item.Attempts+1 >= maxPaymentNotificationAttempts {
+		log.Printf("payment notification retry limit reached: notification_id=%s provider=%s order_id=%s attempts=%d reason=%s", item.ID, item.ProviderID, item.PaymentOrderID, item.Attempts+1, code)
+	}
 }
 
 func isTerminalPaymentNotificationError(err error) bool {
@@ -93,7 +103,6 @@ func isTerminalPaymentNotificationError(err error) bool {
 		errors.Is(err, repository.ErrPaymentEvidenceMismatch) ||
 		errors.Is(err, repository.ErrPaymentTradeNoConflict) ||
 		errors.Is(err, repository.ErrPaymentCreditOverflow) ||
-		errors.Is(err, errPaymentNotificationNotPaid) ||
 		errors.Is(err, errPaymentNotificationCorruptPayload)
 }
 
@@ -109,7 +118,9 @@ func (s *Service) reconcileExpiredPaymentOrders(ctx context.Context) {
 		err := s.closePaymentOrder(operationContext, order, false)
 		cancel()
 		if err != nil {
-			_ = s.repo.RestoreClosingPaymentOrder(order.ID, safePaymentError(err))
+			if restoreErr := s.repo.RestoreClosingPaymentOrder(order.ID, safePaymentError(err)); restoreErr != nil {
+				log.Printf("payment order restore closing failed: order_id=%s provider=%s error_type=%T", order.ID, order.ProviderID, restoreErr)
+			}
 		}
 	}
 }
@@ -125,9 +136,38 @@ func (s *Service) queryPendingPaymentOrders(ctx context.Context) {
 		err := s.queryPaymentOrder(operationContext, &orders[index])
 		cancel()
 		if err != nil {
-			log.Printf("payment order compensation query failed: order=%s error_type=%T", orders[index].ID, err)
+			log.Printf("payment order compensation query failed: order=%s error_type=%T reason=%s", orders[index].ID, err, paymentSafeDiagnostic(err))
 		}
 	}
+}
+
+var paymentLogSensitiveParam = regexp.MustCompile(`(?i)([?&](?:key|sign|secret|token|appsecret)=)[^&\s]+`)
+
+// paymentSafeDiagnostic returns a concise, secret-safe reason for logs and alerts.
+// It never unwraps ProviderError.Cause (which can contain URLs with merchant keys).
+func paymentSafeDiagnostic(err error) string {
+	if err == nil {
+		return ""
+	}
+	text := ""
+	var providerErr *payment.ProviderError
+	if errors.As(err, &providerErr) {
+		code := strings.TrimSpace(providerErr.Code)
+		msg := strings.TrimSpace(providerErr.Message)
+		switch {
+		case code != "" && msg != "" && code != msg:
+			text = code + ": " + msg
+		case msg != "":
+			text = msg
+		default:
+			text = code
+		}
+	} else {
+		text = err.Error()
+	}
+	text = paymentLogSensitiveParam.ReplaceAllString(text, "$1[redacted]")
+	text = strings.Join(strings.Fields(text), " ")
+	return truncateRunes(text, 400)
 }
 
 func safePaymentError(err error) string {
@@ -145,8 +185,6 @@ func safePaymentError(err error) string {
 		return "PAYMENT_CREDIT_OVERFLOW"
 	case errors.Is(err, repository.ErrPaymentOrderStateConflict):
 		return "PAYMENT_ORDER_STATE_CONFLICT"
-	case errors.Is(err, errPaymentNotificationNotPaid):
-		return "NOTIFICATION_NOT_PAID"
 	case errors.Is(err, errPaymentNotificationCorruptPayload):
 		return "NOTIFICATION_CORRUPT_PAYLOAD"
 	}

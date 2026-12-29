@@ -174,7 +174,7 @@ func upstreamSchemaDatabase(t *testing.T, version int64) (*gorm.DB, map[int64]ti
 			}
 			fixtures = append(fixtures, migrationFixture{item.version - offset, item.name, item.checksum, item.apply, time.Date(2026, 11, 11, 9, int(item.version-100), 0, 0, time.UTC)})
 		}
-		if item.version >= 122 && item.version <= 129 {
+		if item.version >= 122 && item.version <= 144 {
 			fixtures = append(fixtures, migrationFixture{item.version - 10, item.name, item.checksum, item.apply, time.Date(2026, 11, 11, 9, int(item.version-100), 0, 0, time.UTC)})
 		}
 	}
@@ -399,7 +399,7 @@ func TestMigrateSchemaUpgradesFork97ReferenceControls(t *testing.T) {
 			t.Fatal("reference controls upgrade changed existing cast or segment data")
 		}
 		var count int64
-		if err := db.Model(&schemaMigration{}).Count(&count).Error; err != nil || count != int64(len(originalLedger))+CurrentSchemaVersion-97 {
+		if err := db.Model(&schemaMigration{}).Count(&count).Error; err != nil || count != int64(len(schemaMigrations)) {
 			t.Fatalf("upgrade must append migrations after version 97: count=%d err=%v", count, err)
 		}
 	}
@@ -488,6 +488,22 @@ func TestMigrateSchemaNormalizesUpstreamSchemas(t *testing.T) {
 				t.Fatalf("upstream referral data changed: %#v err=%v", profile, err)
 			}
 		})
+	}
+}
+
+func TestMigrateSchemaNormalizesUpstream194(t *testing.T) {
+	db, applied := upstreamSchemaDatabase(t, 134)
+	if err := MigrateSchema(db); err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range schemaMigrations {
+		if item.version < 130 || item.version > 144 {
+			continue
+		}
+		requireMigration(t, db, schemaMigration{Version: item.version, Name: item.name, Checksum: item.checksum, AppliedAt: applied[item.version-10]})
+	}
+	if err := RequireSchemaVersion(db); err != nil {
+		t.Fatal(err)
 	}
 }
 

@@ -130,6 +130,9 @@ func (s *Service) DeleteCanvasShare(userID string, projectID string) error {
 func (s *Service) PublicCanvasShare(token string) (PublicCanvasShare, error) {
 	share, project, err := s.sharedCanvasProject(token)
 	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return PublicCanvasShare{}, kernel.WrapAppError(404, "分享链接无效或已失效", err)
+		}
 		return PublicCanvasShare{}, err
 	}
 	publicProject, _, err := publicCanvasProject(project, token)
@@ -158,6 +161,9 @@ func (s *Service) OpenSharedCanvasResourceRange(token string, resourceID string,
 func (s *Service) PrepareSharedCanvasResourceDelivery(token string, resourceID string, options assets.AccessOptions, rangeHeader string) (*assets.ResourceDelivery, error) {
 	userID, resource, share, err := s.sharedCanvasResource(token, resourceID)
 	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, kernel.WrapAppError(404, "分享资源不存在", err)
+		}
 		return nil, err
 	}
 	if share.ExpiresAt != nil {
@@ -528,7 +534,7 @@ func publicCanvasNodeWithBuilder(node map[string]any, buildURL func(string) stri
 		if batchOutput && key != "naturalWidth" && key != "naturalHeight" && key != "mimeType" {
 			continue
 		}
-		if !publicCanvasMetadataKeys[key] {
+		if !publicCanvasMetadataKeys[key] || (key == "audioVoice" && strings.HasPrefix(kernel.StringValue(value), "profile:")) {
 			continue
 		}
 		publicMetadata[key] = scrubPublicCanvasValue(value)

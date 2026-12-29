@@ -336,53 +336,54 @@ export function ProfilePane() {
                 </Callout>
             ) : profile ? (
                 <div className="profile-sections">
-                    <section className="profile-overview" aria-labelledby="profile-avatar-title">
-                        <div className="profile-overview-heading">
-                            <h3 id="profile-avatar-title">{t("account.settings.profile.avatarTitle")}</h3>
-                            <p>{t("account.settings.profile.avatarDescription")}</p>
-                        </div>
-                        <div className="profile-overview-main">
-                            <UserAvatar user={profile.user} className="profile-avatar-preview" />
-                            <div className="profile-overview-identity">
-                                <strong>{profile.user.displayName || profile.user.username}</strong>
-                                <span>{t("account.settings.profile.account", { username: profile.user.username })}</span>
+                    <div className="profile-summary">
+                        <section className="profile-overview" aria-labelledby="profile-avatar-title">
+                            <div className="profile-overview-heading">
+                                <h3 id="profile-avatar-title">{t("account.settings.profile.avatarTitle")}</h3>
+                                <p>{t("account.settings.profile.avatarDescription")}</p>
                             </div>
-                            <Button type="primary" icon={<ImagePlus className="size-4" />} disabled={!!pending} onClick={openAvatarDialog}>
-                                {t("account.settings.profile.changeAvatar")}
-                            </Button>
-                        </div>
-                        <Form className="mt-5 max-w-sm" layout="vertical" onFinish={() => void saveNickname()} disabled={!!pending}>
-                            <Form.Item
-                                label={t("account.settings.profile.nickname")}
-                                htmlFor="profile-nickname"
-                                validateStatus={errors.nickname ? "error" : undefined}
-                                help={
-                                    errors.nickname ? (
-                                        <span id="profile-nickname-error" role="alert">
-                                            {errors.nickname}
-                                        </span>
-                                    ) : undefined
-                                }
-                            >
-                                <Input
-                                    id="profile-nickname"
-                                    autoComplete="nickname"
-                                    value={nickname}
-                                    aria-invalid={!!errors.nickname}
-                                    aria-describedby={errors.nickname ? "profile-nickname-error" : undefined}
-                                    onChange={(event) => {
-                                        setNicknameDraft(event.target.value);
-                                        setError("nickname", "");
-                                    }}
-                                />
-                            </Form.Item>
-                            <Button htmlType="submit" disabled={!canSaveNickname || !!pending} loading={pending === "nickname"}>
-                                {t("account.settings.profile.saveNickname")}
-                            </Button>
-                        </Form>
-                    </section>
-
-                    <PersonalSpaceCreditOverview />
+                            <div className="profile-overview-main">
+                                <UserAvatar user={profile.user} className="profile-avatar-preview" />
+                                <div className="profile-overview-identity">
+                                    <strong>{profile.user.displayName || profile.user.username}</strong>
+                                    <span>{t("account.settings.profile.account", { username: profile.user.username })}</span>
+                                </div>
+                                <Button type="primary" icon={<ImagePlus className="size-4" />} disabled={!!pending} onClick={openAvatarDialog}>
+                                    {t("account.settings.profile.changeAvatar")}
+                                </Button>
+                            </div>
+                            <Form className="mt-5 max-w-sm" layout="vertical" onFinish={() => void saveNickname()} disabled={!!pending}>
+                                <Form.Item
+                                    label={t("account.settings.profile.nickname")}
+                                    htmlFor="profile-nickname"
+                                    validateStatus={errors.nickname ? "error" : undefined}
+                                    help={
+                                        errors.nickname ? (
+                                            <span id="profile-nickname-error" role="alert">
+                                                {errors.nickname}
+                                            </span>
+                                        ) : undefined
+                                    }
+                                >
+                                    <Input
+                                        id="profile-nickname"
+                                        autoComplete="nickname"
+                                        value={nickname}
+                                        aria-invalid={!!errors.nickname}
+                                        aria-describedby={errors.nickname ? "profile-nickname-error" : undefined}
+                                        onChange={(event) => {
+                                            setNicknameDraft(event.target.value);
+                                            setError("nickname", "");
+                                        }}
+                                    />
+                                </Form.Item>
+                                <Button htmlType="submit" disabled={!canSaveNickname || !!pending} loading={pending === "nickname"}>
+                                    {t("account.settings.profile.saveNickname")}
+                                </Button>
+                            </Form>
+                        </section>
+                        <PersonalSpaceCreditOverview />
+                    </div>
 
                     {profile.wechatEnabled || profile.wechatBound ? (
                         <Callout

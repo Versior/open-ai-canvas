@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Alert, Button } from "antd";
 import type { ModelProtocolDefinition } from "@/lib/model-protocols";
 import { AdminModal } from "@/pages/admin/ui/overlays";
-import type { ChannelModel } from "@/services/api/wallet";
+import type { ChannelModel } from "@/services/api/admin-channels";
 import type { ModelChannel } from "@/stores/use-config-store";
 import { ChannelModelCopyPicker } from "./channel-model-copy-picker";
 import { copyChannelModelConfiguration, initialChannelModelValues, type ChannelModelFormValues } from "./channel-model-editor-form";

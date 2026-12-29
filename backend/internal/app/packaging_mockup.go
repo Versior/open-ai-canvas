@@ -118,11 +118,10 @@ func (s *Service) PackagingMockups(actor *model.User, projectID string, admin bo
 	if err != nil {
 		return nil, err
 	}
-	orders, err := s.repo.BillingOrdersByTaskIDs(project.UserID, taskBillingTaskIDs(tasks))
+	summaries, err := s.taskSummariesWithBilling(project.UserID, tasks)
 	if err != nil {
 		return nil, err
 	}
-	summaries := taskSummariesForOutputWithBilling(tasks, orders)
 	result := &PackagingMockupPage{Items: []PackagingMockupTask{}, Total: total, Page: page, PageSize: size}
 	for index, task := range tasks {
 		var input struct {

@@ -114,7 +114,7 @@ func TestWorkerRejectsProjectRemovedAfterTaskPersistence(t *testing.T) {
 			expires := time.Now().Add(time.Minute)
 			task := model.Task{
 				ID: "task-race", UserID: "user-a", ProjectID: project.ID,
-				Type: "canvas_text", Status: model.TaskStatusRunning, InputJSON: "{invalid",
+				Type: "canvas_text", Status: model.TaskStatusRunning, InputJSON: `{"mode":"text"}`,
 				BillingOrderID: "order-race", LeaseOwner: "worker-a", LeaseExpiresAt: &expires, Attempts: 1,
 			}
 			if err := db.Create(&model.CreditAccount{UserID: task.UserID, AvailableMicrocredits: 1000}).Error; err != nil {
@@ -138,8 +138,8 @@ func TestWorkerRejectsProjectRemovedAfterTaskPersistence(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if stored.Status != model.TaskStatusFailed {
-				t.Fatalf("task status = %q, want failed", stored.Status)
+			if stored.Status != model.TaskStatusFailed || stored.Stage != "项目不可用" {
+				t.Fatalf("task status = %q, stage = %q, want failed for unavailable project", stored.Status, stored.Stage)
 			}
 			storedOrder, err := service.repo.BillingOrder(task.BillingOrderID)
 			if err != nil {

@@ -14,6 +14,7 @@ import (
 )
 
 func TestMembershipPaidLifecycle(t *testing.T) {
+	t.Setenv("CANVAS_ALLOWED_PRIVATE_UPSTREAM_HOSTS", "127.0.0.1")
 	s, db, _, _ := creationTestService(t)
 	admin := &model.User{ID: "admin", Role: model.UserRoleAdmin}
 	user, err := s.repo.User("user")
@@ -50,7 +51,7 @@ func TestMembershipPaidLifecycle(t *testing.T) {
 	}
 
 	// 使用真实易支付适配器生成收银台并查单，隔离的本地网关返回支付凭据。
-	gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	gateway := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id := r.URL.Query().Get("out_trade_no")
 		if r.URL.Path != "/api.php" || id == "" {
 			http.Error(w, "unknown order", 400)

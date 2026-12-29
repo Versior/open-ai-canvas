@@ -4,7 +4,7 @@ import { catalogCapabilityConfig, type ChannelModelCatalogItem } from "@/lib/cha
 import { defaultModelCapabilityConfig, pluginWorkflowCapabilityConfig } from "@/lib/model-capabilities";
 import { applyModelMetadataPreset, matchingModelPresets, modelFamilyIdentity, modelMatchScore, presetApplicationError, type ModelMetadataPreset } from "@/lib/model-metadata-presets";
 import type { ModelProtocolDefinition } from "@/lib/model-protocols";
-import type { ChannelModel } from "@/services/api/wallet";
+import type { ChannelModel } from "@/services/api/admin-channels";
 import { initialChannelModelValues, updateChannelModelUpstreamCapabilities, validateChannelModelProtocol, withoutStrictRegionVerification, type ChannelModelFormValues } from "./channel-model-editor-form";
 
 // Explicit identification only changes model metadata. Prices and activation remain under administrator control.

@@ -267,6 +267,10 @@
                 "label": {
                   "description": "选项文字",
                   "type": "string"
+                },
+                "recommended": {
+                  "description": "推荐项，界面会预选",
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -1966,7 +1970,7 @@
             "type": "integer"
           },
           "globalPrompt": {
-            "description": "set_global_prompt 使用；非空时覆盖各任务提示词，空字符串清除全局提示词",
+            "description": "set_global_prompt 覆盖各行提示词，空串清除",
             "type": "string"
           },
           "nodeId": {
@@ -2005,11 +2009,11 @@
             "type": "object"
           },
           "rowId": {
-            "description": "update/remove 使用 canvas_read_batch_table 返回的真实 rowId；其他操作留空",
+            "description": "仅 update/remove 填读取到的真实 rowId",
             "type": "string"
           },
           "snapshotHash": {
-            "description": "最近一次 canvas_read_batch_table 返回的 snapshotHash（这个表节点的版本；其它节点的改动不影响它）",
+            "description": "最新表节点版本，其他节点改动不影响它",
             "type": "string"
           }
         },

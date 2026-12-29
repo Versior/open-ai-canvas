@@ -30,7 +30,7 @@ import {
 import { Link } from "react-router";
 
 import { cn } from "@/lib/utils";
-import { getAdminFeatureAvailability, updateAdminFeatureAvailability } from "@/services/api/auth";
+import { getAdminFeatureAvailability, updateAdminFeatureAvailability } from "@/services/api/admin-settings";
 import { useUserStore, type FeatureAvailability, type HomeHallMode } from "@/stores/use-user-store";
 import { AdminStatusBadge } from "./admin-ui";
 import { InspirationFeedRow } from "./inspiration-feed-row";
@@ -53,7 +53,8 @@ type FeatureKey =
     | "ecommerceStudioEnabled"
     | "videoReplicationEnabled"
     | "socialVideoImportEnabled"
-    | "interiorEnabled";
+    | "interiorEnabled"
+    | "localBridgeEnabled";
 
 /** 跨分组的依赖：开关本身可以打开，但缺少这一项时功能只部分可用。 */
 type FeatureRequirement = { key: FeatureKey; effect: string };
@@ -97,6 +98,7 @@ const editableFeatureKeys: FeatureKey[] = [
     "frontendModelsEnabled",
     "pluginCenterEnabled",
     "systemPluginsVisibleToUsers",
+    "localBridgeEnabled",
 ];
 
 const featureGroups: FeatureGroup[] = [
@@ -207,6 +209,13 @@ const featureGroups: FeatureGroup[] = [
                         icon: <ShieldCheck className="size-4" aria-hidden="true" />,
                     },
                 ],
+            },
+            {
+                key: "localBridgeEnabled",
+                title: "本地连接 (yingce-bridge)",
+                location: "侧栏 · 本地连接",
+                description: "允许用户安装桌面桥接客户端，安全联动本机 MCP、受控 Shell 及双向画布工具。默认关闭。",
+                icon: <MonitorCog className="size-4" aria-hidden="true" />,
             },
             {
                 key: "taskCenterEnabled",
@@ -700,6 +709,7 @@ function parseFeatureAvailability(value: unknown): FeatureAvailability {
         frontendModelsEnabled: record.frontendModelsEnabled as boolean,
         pluginCenterEnabled: record.pluginCenterEnabled as boolean,
         systemPluginsVisibleToUsers: record.systemPluginsVisibleToUsers as boolean,
+        localBridgeEnabled: record.localBridgeEnabled as boolean,
         homeHallMode: normalizeHomeHallMode(record.homeHallMode),
         configured: typeof record.configured === "boolean" ? record.configured : undefined,
         updatedBy: typeof record.updatedBy === "string" ? record.updatedBy : undefined,

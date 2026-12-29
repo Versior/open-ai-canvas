@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from "react";
 import { useLocation } from "react-router";
 import { ConfigProvider } from "antd";
 
@@ -52,7 +52,7 @@ export default function UserLayout({ children }: { children: ReactNode }) {
             document.removeEventListener("visibilitychange", refresh);
         };
     }, [userId, adminWorkspace]);
-    // Agent 停靠在画布右侧时，工作区让出同样的宽度，画布、顶栏和角落控件都不被遮挡。
+    // 画布自己为停靠栏留位，外层工作区保持全宽，避免裁掉顶栏右侧的操作。
     const agentDock = useAgentPanelDock();
     const agentDocked = Boolean(userId) && !teamWorkspace && canvasEditor && agentDock.active;
     const creationWorkspace = pathname === "/" || pathname === "/create";
@@ -105,7 +105,7 @@ export default function UserLayout({ children }: { children: ReactNode }) {
             >
                 <div
                     className={cn("app-user-workspace h-dvh overflow-hidden text-foreground", spatialWorkbench && "app-spatial-workspace", productWorkspace && "app-product-workspace")}
-                    style={agentDocked ? { paddingRight: agentDock.width } : undefined}
+                    style={agentDocked ? ({ "--agent-dock-width": `${agentDock.width}px` } as CSSProperties) : undefined}
                     data-agent-docked={agentDocked || undefined}
                 >
                     <AppWorkspaceShell>{children}</AppWorkspaceShell>

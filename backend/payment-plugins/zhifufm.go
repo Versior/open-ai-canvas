@@ -29,10 +29,13 @@ type ZhiFuFMProvider struct {
 
 func NewZhiFuFMProvider(client *http.Client) *ZhiFuFMProvider {
 	if client == nil {
-		client = http.DefaultClient
+		client = defaultPluginHTTPClient()
 	}
 	return &ZhiFuFMProvider{client: client, now: time.Now}
 }
+
+// zhifuFMAllowPrivateGatewayForTest is an unexported test-only hook for httptest servers.
+var zhifuFMAllowPrivateGatewayForTest bool
 
 func (p *ZhiFuFMProvider) Descriptor() Descriptor {
 	return Descriptor{
@@ -56,8 +59,12 @@ func (p *ZhiFuFMProvider) ValidateConfig(config Config) error {
 		return errors.New("支付FM checkoutMode 必须是 qr_code 或 redirect")
 	}
 	gateway := zhifuFMGateway(config)
-	if _, err := url.Parse(gateway); err != nil || (!strings.HasPrefix(gateway, "http://") && !strings.HasPrefix(gateway, "https://")) {
-		return fmt.Errorf("支付FM网关地址无效: %s", gateway)
+	parsed, err := url.Parse(gateway)
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+		return errors.New("支付FM网关地址无效")
+	}
+	if err := validatePluginGatewayHost(parsed, zhifuFMAllowPrivateGatewayForTest); err != nil {
+		return err
 	}
 	return nil
 }
@@ -157,10 +164,7 @@ func (p *ZhiFuFMProvider) CreateOrder(ctx context.Context, config Config, reques
 }
 
 func (p *ZhiFuFMProvider) QueryOrder(ctx context.Context, config Config, request QueryRequest) (Result, error) {
-	return Result{
-		MerchantOrderNo: request.MerchantOrderNo,
-		Currency:        "CNY",
-	}, nil
+	return Result{}, &ProviderError{Code: "zhifufm_query_unsupported", Message: "支付FM查单接口未在当前协议中实现，请在支付网关核对订单"}
 }
 
 func (p *ZhiFuFMProvider) CloseOrder(ctx context.Context, config Config, request CloseRequest) (Result, error) {
@@ -208,20 +212,24 @@ func (p *ZhiFuFMProvider) VerifyNotification(_ context.Context, config Config, h
 	}
 
 	amountFen, err := parseYuanToFen(amountStr)
-	if err != nil {
-		return Notification{}, fmt.Errorf("支付FM异步通知金额格式错误: %s", amountStr)
+	if err != nil || amountFen <= 0 {
+		return Notification{}, errors.New("支付FM异步通知金额格式错误")
 	}
 	if actualAmountStr := strings.TrimSpace(params.Get("actualPayAmount")); actualAmountStr != "" {
-		actualAmountFen, err := parseYuanToFen(actualAmountStr)
-		if err != nil {
-			return Notification{}, errors.New("支付FM异步通知实付金额格式错误")
-		}
-		if actualAmountFen != amountFen {
-			return Notification{}, errors.New("支付FM异步通知实付金额与订单金额不一致")
+		actualFen, actualErr := parseYuanToFen(actualAmountStr)
+		if actualErr != nil || actualFen != amountFen {
+			return Notification{}, errors.New("支付FM异步通知实付金额与签名金额不一致")
 		}
 	}
 
-	paid := state == "1"
+	// 宿主通知队列只处理到账事件，非成功状态不得占用幂等键。
+	if state != "1" {
+		return Notification{}, errors.New("支付FM异步通知不是成功状态")
+	}
+	if platformOrderNo == "" {
+		return Notification{}, errors.New("支付FM成功通知缺少支付流水号")
+	}
+	paid := true
 	paidAt := time.Now()
 	if payTimeStr := strings.TrimSpace(params.Get("payTime")); payTimeStr != "" {
 		if t, err := time.ParseInLocation("2006-01-02 15:04:05", payTimeStr, time.Local); err == nil {

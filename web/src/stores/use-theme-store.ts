@@ -14,7 +14,7 @@ export const useThemeStore = create<ThemeStore>()(
     persist(
         (set) => ({
             theme: "dark",
-            // 写入前校验：非法 theme 直接忽略，防止 syncRemoteUserData 等路径绕过 merge 写入坏值
+            // 写入前校验：非法 theme 直接忽略，防止远端同步等路径绕过 merge 写入坏值
             setTheme: (next) => set((state) => (VALID_THEMES.includes(next) ? { theme: next } : state)),
         }),
         {

@@ -35,24 +35,6 @@ type cloudAgentSkill struct {
 
 const cloudAgentSkillEntryPath = "SKILL.md"
 
-func cloudAgentSkillPaths(skill cloudAgentSkill) []string {
-	paths := make([]string, 0, len(skill.Files)+1)
-	seen := make(map[string]struct{}, len(skill.Files)+1)
-	if strings.TrimSpace(skill.Instruction) != "" {
-		paths = append(paths, cloudAgentSkillEntryPath)
-		seen[cloudAgentSkillEntryPath] = struct{}{}
-	}
-	for path := range skill.Files {
-		if _, exists := seen[path]; exists {
-			continue
-		}
-		paths = append(paths, path)
-		seen[path] = struct{}{}
-	}
-	sort.Strings(paths)
-	return paths
-}
-
 const (
 	cloudAgentSkillSearchTokenMax = 8
 	cloudAgentSkillSearchDefault  = 8
@@ -776,16 +758,16 @@ func (s *Service) cloudAgentReadSkillReferenceFile(userID string, ref cloudAgent
 	if err := s.cloudAgentRevalidateSkillReference(userID, ref); err != nil {
 		return nil, err
 	}
-	paths := cloudAgentSkillPaths(ref)
-	files := make([]string, 0, len(paths))
-	for _, path := range paths {
+	files := make([]string, 0, len(ref.Files))
+	for path := range ref.Files {
 		files = append(files, path)
 	}
+	sort.Strings(files)
 	if args.Path == "" {
 		return map[string]any{"skillId": ref.ID, "skillName": ref.Name, "version": ref.Version, "entryPath": cloudAgentSkillEntryPath, "files": files,
 			"guidance": "先读取 SKILL.md，再只读取入口明确引用且当前任务需要的参考文件。只能读取 files 中列出的路径；不要重复列目录或猜测路径"}, nil
 	}
-	if !slices.Contains(paths, args.Path) {
+	if _, exists := ref.Files[args.Path]; !exists {
 		shown := files
 		if len(shown) > 40 {
 			shown = shown[:40]

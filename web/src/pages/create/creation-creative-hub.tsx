@@ -365,7 +365,7 @@ function ProcessStageVisual({ stage }: { stage: ProcessStage }) {
     );
 }
 
-export function CreationCreativeHub({ onStartPrompt }: { onStartPrompt: (mode: CreationMode, prompt: string) => void }) {
+export function CreationCreativeHub({ onStartPrompt }: { onStartPrompt: (mode: CreationMode, prompt: string, title: string) => void }) {
     const navigate = useNavigate();
     const userId = useUserStore((state) => state.user?.id);
     const features = useUserStore((state) => state.features);
@@ -405,7 +405,7 @@ export function CreationCreativeHub({ onStartPrompt }: { onStartPrompt: (mode: C
             navigate(workspacePath(card.action.to));
             return;
         }
-        onStartPrompt(card.action.mode, card.action.prompt);
+        onStartPrompt(card.action.mode, card.action.prompt, card.title);
     };
 
     return (

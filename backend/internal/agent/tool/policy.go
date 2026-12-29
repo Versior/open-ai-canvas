@@ -69,6 +69,8 @@ type Policy struct {
 	// 画布对话仍可导航和读取工作区，但不会携带无效的页面控件工具 schema。
 	RequiresWorkspacePageContext bool
 	RequiresWorkspaceAdmin       bool
+	// RequiresBridge 只在管理员开启本地连接且当前用户至少有一台已绑定设备时暴露。
+	RequiresBridge bool
 	// AlwaysApprove 让写入在 auto 模式下也先审批：写入会改变画布以外的业务对象（如短剧版本）。
 	AlwaysApprove bool
 	// OutsideTransaction performs storage IO before the checkpoint transaction.
@@ -94,27 +96,31 @@ type Scope struct {
 	Memory bool
 	// Studio 表示本轮绑定了当前用户的电商生图台商品，由服务端建 run 时校验归属。
 	Studio bool
+	// Bridge 表示本轮启用了本地 Bridge 节点工具，由服务端建 run 时推导。
+	Bridge bool
 }
 
 func (p Policy) Allowed(scope Scope) bool {
-	return p.Name != "" && p.capabilitiesAllowed(scope) && p.workspaceAllowed(scope) && p.modeAllowed(scope) && p.profileAllowed(scope)
+	if p.Name == "" || (p.Name == AgentProfileRead && !scope.IncludeProfile) {
+		return false
+	}
+	if !p.contextAllowed(scope) || !p.workspaceAllowed(scope) {
+		return false
+	}
+	if (p.Vision && !scope.Vision) || ((p.Write() || p.RequiresWriteMode) && scope.ReadOnly) {
+		return false
+	}
+	return true
 }
 
-func (p Policy) capabilitiesAllowed(scope Scope) bool {
+func (p Policy) contextAllowed(scope Scope) bool {
 	return (!p.RequiresCanvas || scope.Canvas) &&
 		(!p.RequiresSkills || scope.Skills) &&
 		(!p.RequiresMemory || scope.Memory) &&
+		(!p.RequiresBridge || scope.Bridge) &&
 		(!p.RequiresDrama || scope.Drama) &&
 		(!p.RequiresStudio || scope.Studio) &&
 		(!p.RequiresDramaPageContext || scope.DramaPageContext)
-}
-
-func (p Policy) modeAllowed(scope Scope) bool {
-	return (!p.Vision || scope.Vision) && (!p.Write() && !p.RequiresWriteMode || !scope.ReadOnly)
-}
-
-func (p Policy) profileAllowed(scope Scope) bool {
-	return p.Name != AgentProfileRead || scope.IncludeProfile
 }
 
 func (p Policy) workspaceAllowed(scope Scope) bool {
@@ -163,6 +169,11 @@ const (
 	MemorySearch           = "memory_search"
 	MCPListTools           = "mcp_list_tools"
 	MCPCallTool            = "mcp_call_tool"
+	BridgeListDevices      = "bridge_list_devices"
+	BridgeListCapabilities = "bridge_list_capabilities"
+	BridgeSubmitJob        = "bridge_submit_job"
+	BridgeGetJob           = "bridge_get_job"
+	BridgeCancelJob        = "bridge_cancel_job"
 	ImageLayerSplit        = "image_layer_split"
 	ModelList              = "model_list"
 	CanvasCreateStoryboard = "canvas_create_storyboard"
@@ -220,6 +231,11 @@ func policies() []Policy {
 		{Name: MemorySearch, Kind: KindRead, RequiresMemory: true, OutsideTransaction: true},
 		{Name: MCPListTools, Kind: KindRead, OutsideTransaction: true},
 		{Name: MCPCallTool, Kind: KindWrite, AlwaysApprove: true, OutsideTransaction: true},
+		{Name: BridgeListDevices, Kind: KindRead, RequiresBridge: true, OutsideTransaction: true},
+		{Name: BridgeListCapabilities, Kind: KindRead, RequiresBridge: true, OutsideTransaction: true},
+		{Name: BridgeSubmitJob, Kind: KindWrite, RequiresBridge: true, AlwaysApprove: true, OutsideTransaction: true},
+		{Name: BridgeGetJob, Kind: KindRead, RequiresBridge: true, OutsideTransaction: true},
+		{Name: BridgeCancelJob, Kind: KindWrite, RequiresBridge: true, AlwaysApprove: true, OutsideTransaction: true},
 		{Name: PlanUpdate, Kind: KindControl},
 		{Name: AskUser, Kind: KindControl},
 		{Name: PrevisSceneRead, Kind: KindRead, Cacheable: true, CacheScope: CacheCanvasRevision, RequiresCanvas: true},

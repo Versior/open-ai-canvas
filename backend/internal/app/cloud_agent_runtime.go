@@ -276,13 +276,7 @@ func (s *Service) ensureCloudAgentExecution(task *model.Task, initial cloudAgent
 	// immutable task-history anchor. Leaving this nil makes every new Pi run
 	// fail its first checkpoint with "Agent runtime task history is invalid".
 	state := cloudAgentRuntime{Request: initial.Request, Policy: initial.Policy, ParentID: initial.ParentID, Fingerprint: initial.Fingerprint, CreativeAnchor: initial.CreativeAnchor, TextHistory: input.TextHistory, Skills: initial.Skills, SkillReferences: initial.SkillReferences, SkillVersions: initial.SkillVersions, SkillHints: initial.SkillHints, Memory: initial.Memory, Profile: initial.Profile, Canonical: canonical, ActiveTaskID: "", TaskIDs: []string{task.ID}, Step: 0, Decisions: map[string]string{}, Plan: initial.Plan, ConfirmationRounds: initial.ConfirmationRounds, ConfirmationFingerprints: append([]string(nil), initial.ConfirmationFingerprints...), PendingConfirmationFingerprint: "", Events: []CloudAgentEvent{}, StepLimits: limits}
-	if state.Request.CanvasID != "" && len(state.Request.ContextScope) > 0 {
-		if metadata, metadataErr := s.repo.CanvasProjectMetadataForUser(task.UserID, state.Request.CanvasID); metadataErr == nil {
-			state.CatalogRevision = metadata.Revision
-		} else {
-			return metadataErr
-		}
-	}
+	state.CatalogRevision = initial.CatalogRevision
 	if !carrier {
 		state.ActiveTaskID = task.ID
 		state.Step = 1
@@ -299,17 +293,8 @@ func (s *Service) ensureCloudAgentExecution(task *model.Task, initial cloudAgent
 		// 界面会一直停在上一轮（已结束）的清单上，显示"未完成项已停止"。
 		state.event(task.ID, "plan_updated", map[string]any{"items": state.Plan, "pendingTitles": cloudAgentPendingPlanItems(state.Plan), "inherited": true})
 	}
-	if carrier {
-		// The carrier is deliberately not a model call. Pi will create the first
-		// governed cloud_agent_step through the model bridge below.
-		run := &model.CloudAgentExecution{ID: task.ID, UserID: task.UserID, Status: "running", Revision: 1, CreatedAt: task.CreatedAt, UpdatedAt: time.Now()}
-		if err := cloudAgentSave(run, &state); err != nil {
-			return err
-		}
-		return s.repo.EnsureCloudAgent(run)
-	}
-	// 非 Pi 的旧入口仍保留运行状态初始化，但上下文占用统一由 Pi SDK
-	// 在实际模型调用前上报；这里不再生成 Go 侧估算读数。
+	// carrier 不直接作为模型调用（首个受管 cloud_agent_step 由 Pi 经模型桥创建），但两条路径的运行记录初始化一致。
+	// 上下文占用统一由 Pi SDK 在实际模型调用前上报；这里不再生成 Go 侧估算读数。
 	run := &model.CloudAgentExecution{ID: task.ID, UserID: task.UserID, Status: "running", Revision: 1, CreatedAt: task.CreatedAt, UpdatedAt: time.Now()}
 	if err := cloudAgentSave(run, &state); err != nil {
 		return err

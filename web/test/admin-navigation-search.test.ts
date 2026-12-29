@@ -23,17 +23,21 @@ test("精确页面名优先，搜索不引入调用方未提供的入口", () =>
     expect(searchAdminNavigation(entries.slice(0, 1), "SMTP")).toEqual([]);
 });
 
-test("搜索和侧栏共用菜单，每个搜索入口都对应已注册后台路由", () => {
+test("搜索覆盖收敛后的侧栏中心与子页签，每个搜索入口都对应已注册后台路由", () => {
     const shell = readFileSync(new URL("../src/pages/admin/components/admin-shell.tsx", import.meta.url), "utf8");
     const router = readFileSync(new URL("../src/router.tsx", import.meta.url), "utf8");
     const menu = shell.slice(shell.indexOf("const adminNavigation:"), shell.indexOf("function isAdminNavigationPath"));
-    const paths = [...menu.matchAll(/path: "([^"]+)"/g)].map((match) => match[1]);
+    const paths = Array.from(new Set([...menu.matchAll(/path: "([^"]+)"/g)].map((match) => match[1])));
+    const hubPaths = [...menu.matchAll(/path: "([^"]+)"[^{}]*?shortLabel:/g)].map((match) => match[1]);
+    const studioPaths = new Set(["/admin/settings/ecommerce", "/admin/settings/studio-models", "/admin/video-replication", "/admin/lut-library", "/admin/settings/agent-styles", "/admin/interior", "/admin/packaging"]);
+    expect(new Set(hubPaths).size).toBe(hubPaths.length);
+    for (const path of studioPaths) expect(hubPaths).toContain(path);
+    expect(hubPaths.filter((path) => !studioPaths.has(path)).length).toBeLessThanOrEqual(20);
     expect(paths.length).toBeGreaterThan(30);
-    expect(new Set(paths).size).toBe(paths.length);
     for (const path of paths) {
         if (path !== "/admin") expect(router).toContain(`path: "${path.slice("/admin/".length)}"`);
     }
-    expect(shell).toContain("visibleNavigationGroups(features).flatMap");
+    expect(shell).toContain("buildAdminSearchEntries(features)");
     expect(shell).toContain("<AdminGlobalSearch entries={searchEntries} />");
 });
 
@@ -61,7 +65,7 @@ test("创作后台按产品分成独立一级分组", () => {
     const group = (key: string, nextKey: string) => shell.slice(shell.indexOf(`key: "${key}"`), shell.indexOf(`key: "${nextKey}"`));
     const ecommerce = group("ecommerce-studio", "video-creation");
     const video = group("video-creation", "agent-styles");
-    const agentStyles = group("agent-styles", "ecommerce-agent");
+    const agentStyles = group("agent-styles", "interior");
     expect(ecommerce).toContain('label: "电商生图台"');
     expect(ecommerce).toContain('path: "/admin/settings/ecommerce"');
     expect(ecommerce).toContain('path: "/admin/settings/studio-models"');

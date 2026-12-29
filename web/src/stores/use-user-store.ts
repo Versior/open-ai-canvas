@@ -53,6 +53,7 @@ export type FeatureAvailability = {
     /** 粘贴短视频分享链接导入（画布粘贴和视频复刻共用）。 */
     socialVideoImportEnabled: boolean;
     interiorEnabled: boolean;
+    localBridgeEnabled: boolean;
     homeHallMode: HomeHallMode;
     configured?: boolean;
     updatedBy?: string;
@@ -78,6 +79,7 @@ export const defaultFeatureAvailability: FeatureAvailability = {
     videoReplicationEnabled: true,
     socialVideoImportEnabled: true,
     interiorEnabled: false,
+    localBridgeEnabled: false,
     homeHallMode: "inspirations",
 };
 

@@ -128,15 +128,13 @@ func (p *RPCProvider) call(ctx context.Context, request rpcRequest, output any) 
 	if err != nil {
 		return err
 	}
-	stderr, err := cmd.StderrPipe()
-	if err != nil {
-		return err
-	}
+	// 交给 exec 的独立 goroutine 并发排空 stderr，避免子进程写满 stderr 管道后阻塞 stdout。
+	// 只丢弃不落日志，既不消耗内存也不向错误信息泄露 stderr 内容。
+	cmd.Stderr = io.Discard
 	if err := cmd.Start(); err != nil {
 		return p.startError(err)
 	}
 	data, readErr := io.ReadAll(io.LimitReader(stdout, pluginRPCMaxOutput+1))
-	_, _ = io.ReadAll(io.LimitReader(stderr, 64<<10))
 	waitErr := cmd.Wait()
 	if readErr != nil {
 		return &ProviderError{Code: "plugin_read_failed", Message: "读取支付插件响应失败", Temporary: true, Cause: readErr}

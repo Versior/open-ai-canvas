@@ -16,6 +16,7 @@ export function generationTaskInput(task: Pick<GenerationTask, "inputJson">) {
             metadata?: {
                 nodeId?: string;
                 sourceNodeId?: string;
+                videoDraft?: boolean;
                 domainProjectId?: string;
                 layerDecomposition?: boolean;
                 layeredGeneration?: { enabled?: boolean; layerCount?: number; layerDescriptions?: string[] };

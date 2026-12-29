@@ -27,6 +27,9 @@ func TestCurrentSchemaVersionMatchesMigrationPlan(t *testing.T) {
 		if want >= 44 { // Both published branches left 44 reserved.
 			want++
 		}
+		if want >= 140 { // Upstream skipped 130, which maps to 140 in this fork.
+			want++
+		}
 		if item.version != want {
 			t.Fatalf("main migration %d has version %d, want %d", index, item.version, want)
 		}

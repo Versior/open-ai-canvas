@@ -5,11 +5,12 @@ import { useLocaleStore } from "@/stores/use-locale-store";
 import { DEFAULT_LOCALE, type AppLocale } from "./locales";
 import zhCN from "./catalogs/zh-CN";
 import { personalAppearanceMessages } from "./personal-appearance-messages";
+import { workspaceAppearanceMessages } from "./workspace-appearance-messages";
 import { personalAvatarMessages } from "./personal-avatar-messages";
 import { membershipMessages } from "./membership-messages";
 
 function translation(locale: AppLocale, catalog: object) {
-    return { ...catalog, personalAppearance: personalAppearanceMessages[locale], personalAvatar: personalAvatarMessages[locale], membership: membershipMessages[locale] };
+    return { ...catalog, personalAppearance: personalAppearanceMessages[locale], workspaceAppearance: workspaceAppearanceMessages[locale], personalAvatar: personalAvatarMessages[locale], membership: membershipMessages[locale] };
 }
 
 const loaders = {

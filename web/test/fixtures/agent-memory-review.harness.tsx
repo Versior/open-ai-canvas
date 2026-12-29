@@ -43,7 +43,7 @@ const { setActiveUserScope } = await import("../../src/lib/user-scope");
 const { MotionConfig } = await import("motion/react");
 const { i18nReady } = await import("../../src/i18n");
 await i18nReady;
-const { default: AgentMemoryPane } = await import("../../src/pages/settings/agent-memory-pane");
+const { default: AgentMemoryPane } = await import("../../src/components/settings/agent-memory-pane");
 const { AgentMemoryUpdateCard } = await import("../../src/components/canvas/canvas-cloud-agent-memory-cards");
 const { AgentConversation } = await import("../../src/components/canvas/canvas-cloud-agent-panel-parts");
 const { loadCloudAgentConversation } = await import("../../src/services/cloud-agent-history");

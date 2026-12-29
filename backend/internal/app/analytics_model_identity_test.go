@@ -20,7 +20,16 @@ func TestAnalyticsBaseModelIdentityMatchesTasksRequestsAndFinance(t *testing.T) 
 		{ID: "request-a", TaskID: "a", Model: "image-model", Capability: "image", UserID: "user", Status: model.ApiCallStatusSucceeded},
 		{ID: "request-b", TaskID: "b", Model: "channel-b::image-model", Capability: "image", UserID: "user", Status: model.ApiCallStatusFailed},
 	}
-	rows := buildAnalyticsModels(tasks, logs)
+	rows := buildAnalyticsModels(tasks, repository.AnalyticsAPICallLogAggregate{
+		Models: []repository.APICallLogModelAggregate{
+			{Model: logs[0].Model, Capability: "image", Requests: 1, Succeeded: 1},
+			{Model: logs[1].Model, Capability: "image", Requests: 1, Failed: 1},
+		},
+		ModelUsers: []repository.APICallLogModelUser{
+			{Model: logs[0].Model, Capability: "image", UserID: logs[0].UserID},
+			{Model: logs[1].Model, Capability: "image", UserID: logs[1].UserID},
+		},
+	})
 	if len(rows) != 1 || rows[0].Model != "image-model" || rows[0].Tasks != 2 || rows[0].Requests != 2 || rows[0].UniqueUsers != 1 {
 		t.Fatalf("model rows = %+v", rows)
 	}
@@ -39,7 +48,7 @@ func TestAdminAnalyticsModelAndChannelFiltersShareModelIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&model.BillingOrder{}, &model.ApiCallLog{}, &model.Task{}, &model.UserDailyActivity{}, &model.User{}); err != nil {
+	if err := db.AutoMigrate(&model.BillingOrder{}, &model.ApiCallLog{}, &model.Task{}, &model.UserDailyActivity{}, &model.User{}, &model.CreditAccount{}); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC()

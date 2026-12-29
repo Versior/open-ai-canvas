@@ -1,19 +1,23 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
-import { Group, Leafer, Path, Rect } from "leafer-ui";
+import { Group, Leafer, Path, Rect, RenderEvent } from "leafer-ui";
 
-import { canvasConnectionPath } from "@/components/canvas/canvas-connections";
+import { canvasConnectionPath } from "@/lib/canvas/canvas-connection-path";
 import { CanvasConnectionDrafts } from "./canvas-connection-drafts";
 import { useCanvasNodeResizeMotion } from "./canvas-node-resize-motion";
 import type { CanvasNodeResizeMotion } from "@/lib/canvas/canvas-node-resize-motion";
 import type { CanvasBatchConnectionPreview } from "@/lib/canvas/canvas-batch-connection";
 import { agentConnectionEntranceDelay, prefersReducedMotion } from "@/lib/canvas/agent-canvas-entrance";
-import type { BatchScroll } from "@/lib/canvas/canvas-batch-references";
-import { subscribeCanvasGraphicsViewportPreview, subscribeCanvasNodeDragPreview, subscribeCanvasSelectionPreview, type CanvasNodeDragPreview } from "@/lib/canvas/canvas-live-viewport";
+import { type BatchScroll } from "@/lib/canvas/canvas-batch-references";
+import { refineCanvasTitles, subscribeCanvasEdgeSelectionPreview, subscribeCanvasGraphicsViewportPreview, subscribeCanvasNodeDragPreview, subscribeCanvasSelectionPreview, type CanvasNodeDragPreview } from "@/lib/canvas/canvas-live-viewport";
 import { calculateCanvasPreviewTransform, sameCanvasViewport, shouldRebaseCanvasRaster } from "@/lib/canvas/canvas-leafer-viewport";
+import { canvasRasterPixelRatio, canvasRenderPolicy } from "@/lib/canvas/canvas-render-motion";
+import { startCanvasRenderSession } from "@/lib/canvas/canvas-render-session";
 import { offsetSelectedNodeBounds } from "@/lib/canvas/canvas-selection";
 import { CANVAS_CONNECTION_STROKE_WIDTH, type CanvasTheme } from "@/lib/canvas-theme";
 import type { CanvasDisplayConnection, CanvasNodeData, ConnectionHandle, Position, SelectionBox, ViewportTransform } from "@/types/canvas";
 
+// 两侧预绘的像素也计入纹理预算，合成平移时连线可以从视口外连续进入。
+const RASTER_MARGIN = 192;
 type NodeBounds = { left: number; top: number; width: number; height: number; count: number } | null;
 
 type CanvasLeaferGraphicsLayerProps = {
@@ -35,6 +39,8 @@ type LeaferScene = {
     leafer: Leafer;
     world: Group;
     host: HTMLDivElement;
+    session?: ReturnType<typeof startCanvasRenderSession>;
+    layer: "underlay" | "overlay";
 };
 
 type UnderlayScene = LeaferScene & {
@@ -47,6 +53,7 @@ type UnderlayScene = LeaferScene & {
     dragPreview: CanvasNodeDragPreview | null;
     dragEdges: Set<ConnectionSceneEntry>;
     wholeLayerMoving: boolean;
+    previewEdges?: ReadonlySet<string>;
 };
 
 type ConnectionScrolls = Pick<CanvasLeaferGraphicsLayerProps, "scriptScrollTopById" | "batchScrollById">;
@@ -93,40 +100,89 @@ export function CanvasLeaferGraphicsLayer(props: CanvasLeaferGraphicsLayerProps)
         underlayRef.current = underlay;
         overlayRef.current = overlay;
 
+        let rasterDpr = 0;
         const resize = () => {
             const rect = container.getBoundingClientRect();
+            if (!rect.width || !rect.height) return;
+            const width = rect.width + RASTER_MARGIN * 2;
+            const height = rect.height + RASTER_MARGIN * 2;
+            const pixelRatio = canvasRasterPixelRatio(width, height, window.devicePixelRatio, canvasRenderPolicy(container).textureMiB);
+            if (rasterDpr === pixelRatio && rect.width === containerSizeRef.current.width && rect.height === containerSizeRef.current.height) return;
+            rasterDpr = pixelRatio;
             containerSizeRef.current = { width: Math.max(1, rect.width), height: Math.max(1, rect.height) };
-            const size = { ...containerSizeRef.current, pixelRatio: canvasPixelRatio() };
+            const size = { width, height, pixelRatio };
             underlay.leafer.resize(size);
             overlay.leafer.resize(size);
-            syncViewport(rasterViewportRef.current, size.width, size.height, underlay, overlay, propsRef.current);
+            syncViewport(rasterViewportRef.current, rect.width, rect.height, underlay, overlay, propsRef.current);
             if (isViewportPreview(container, viewportRef.current, rasterViewportRef.current)) {
                 applyScenePreview(viewportRef.current, rasterViewportRef.current, underlay, overlay);
             }
         };
+        const flushRaster = () => {
+            const next = viewportRef.current;
+            if (!sameCanvasViewport(next, rasterViewportRef.current)) {
+                syncViewport(next, containerSizeRef.current.width, containerSizeRef.current.height, underlay, overlay, propsRef.current);
+                rasterViewportRef.current = next;
+                forceSceneRender(underlay, overlay);
+            }
+            resetScenePreview(underlay, overlay);
+        };
+        const session = startCanvasRenderSession(container, {
+            resample: () => {
+                if (viewportRef.current.k !== rasterViewportRef.current.k) flushRaster();
+            },
+            refine: () => {
+                refineCanvasTitles(container, viewportRef.current.k);
+                resize();
+                if (hasScenePreview(underlay, overlay)) flushRaster();
+            },
+            changeTier: resize,
+        });
+        for (const scene of [underlay, overlay]) {
+            scene.session = session;
+            scene.leafer.on(RenderEvent.START, () => session.startPaint(scene.layer));
+            scene.leafer.on(RenderEvent.END, () => session.endPaint(scene.layer));
+        }
         const resizeObserver = new ResizeObserver(resize);
         resizeObserver.observe(container);
         window.addEventListener("resize", resize);
         const unsubscribe = subscribeCanvasGraphicsViewportPreview(container, (next) => {
+            const scaleChanged = viewportRef.current.k !== next.k;
             viewportRef.current = next;
+            session.preview(scaleChanged && Boolean(underlay.connectionEntries.size || hasOverlayContent(overlay)));
             if (isViewportPreview(container, next, rasterViewportRef.current)) {
-                if (shouldRebaseCanvasRaster(next, rasterViewportRef.current)) {
-                    syncViewport(next, containerSizeRef.current.width, containerSizeRef.current.height, underlay, overlay, propsRef.current);
-                    rasterViewportRef.current = next;
-                    forceSceneRender(underlay, overlay);
-                    resetScenePreview(underlay, overlay);
+                const raster = rasterViewportRef.current;
+                const { x, y, ratio } = calculateCanvasPreviewTransform(next, raster);
+                const { width, height } = containerSizeRef.current;
+                const exposed = Math.max(x, y, width * (1 - ratio) - x, height * (1 - ratio) - y) > RASTER_MARGIN * ratio;
+                if (shouldRebaseCanvasRaster(next, raster) || exposed) {
+                    session.paint("rebase", flushRaster);
                     return;
                 }
                 applyScenePreview(next, rasterViewportRef.current, underlay, overlay);
                 return;
             }
-            resetScenePreview(underlay, overlay);
+            if (hasScenePreview(underlay, overlay)) {
+                session.paint("settle", flushRaster);
+                return;
+            }
             if (sameCanvasViewport(next, rasterViewportRef.current)) return;
             syncViewport(next, containerSizeRef.current.width, containerSizeRef.current.height, underlay, overlay, propsRef.current);
             rasterViewportRef.current = next;
         });
         const unsubscribeSelection = subscribeCanvasSelectionPreview(container, (selection) => {
             syncSelection(overlay.selection, selection, propsRef.current.theme);
+        });
+        const unsubscribeEdges = subscribeCanvasEdgeSelectionPreview(container, (ids) => {
+            const previous = underlay.previewEdges;
+            underlay.previewEdges = ids ?? undefined;
+            // 只改变进出选框的描边，无需重建几何或把每帧命中写回页面。
+            previous?.forEach((id) => {
+                if (!ids?.has(id)) underlay.connectionEntries.get(id)?.path.set(connectionStroke(propsRef.current, false));
+            });
+            ids?.forEach((id) => {
+                if (!previous?.has(id)) underlay.connectionEntries.get(id)?.path.set(connectionStroke(propsRef.current, true));
+            });
         });
         const unsubscribeNodeDrag = subscribeCanvasNodeDragPreview(container, (preview) => {
             applyConnectionDragPreview(underlay, propsRef.current, preview);
@@ -135,7 +191,7 @@ export function CanvasLeaferGraphicsLayer(props: CanvasLeaferGraphicsLayerProps)
             if (previous?.vertical !== preview?.guides?.vertical || previous?.horizontal !== preview?.guides?.horizontal) {
                 syncGuidePath(overlay, rasterViewportRef.current, containerSizeRef.current.width, containerSizeRef.current.height);
             }
-            syncLiveSelectionBounds(overlay, propsRef.current, viewportRef.current.k);
+            syncOverlayBoundsAndVisibility(overlay, propsRef.current, viewportRef.current.k);
         });
         const unsubscribeResize = resizeMotion?.subscribe((nodeId) => {
             // 只刷新这个节点的相邻连线，不重建整张图的连接索引。
@@ -149,8 +205,10 @@ export function CanvasLeaferGraphicsLayer(props: CanvasLeaferGraphicsLayerProps)
         return () => {
             unsubscribe();
             unsubscribeSelection();
+            unsubscribeEdges();
             unsubscribeNodeDrag();
             unsubscribeResize?.();
+            session.dispose();
             resizeObserver.disconnect();
             window.removeEventListener("resize", resize);
             underlay.leafer.destroy(true);
@@ -184,7 +242,7 @@ export function CanvasLeaferGraphicsLayer(props: CanvasLeaferGraphicsLayerProps)
         }
         rasterViewportRef.current = props.viewport;
         // 新视口先同步到真实 DPR backing store，再撤销交互期的合成变换，避免出现跳帧。
-        if (hadPreview) forceSceneRender(underlay, overlay);
+        if (hadPreview) underlay.session?.paint("settle", () => forceSceneRender(underlay, overlay));
         resetScenePreview(underlay, overlay);
     }, [props.containerRef, props.viewport]);
 
@@ -201,8 +259,8 @@ export function CanvasLeaferGraphicsLayer(props: CanvasLeaferGraphicsLayerProps)
 
     return (
         <>
-            <div ref={underlayHostRef} data-canvas-leafer-underlay className="pointer-events-none absolute inset-0 z-0 overflow-hidden" aria-hidden />
-            <div ref={overlayHostRef} data-canvas-leafer-overlay className="pointer-events-none absolute inset-0 z-[var(--z-canvas-overlay)] overflow-hidden" aria-hidden />
+            <div ref={underlayHostRef} data-canvas-leafer-underlay className="pointer-events-none absolute z-0 overflow-hidden" style={{ inset: -RASTER_MARGIN, visibility: props.displayConnections.length ? undefined : "hidden" }} aria-hidden />
+            <div ref={overlayHostRef} data-canvas-leafer-overlay className="pointer-events-none absolute z-[var(--z-canvas-overlay)] overflow-hidden" style={{ inset: -RASTER_MARGIN }} aria-hidden />
             <CanvasConnectionDrafts {...props} />
         </>
     );
@@ -216,7 +274,21 @@ function createUnderlayScene(host: HTMLDivElement, resizeMotion: CanvasNodeResiz
     world.add(connections);
     world.add(movingConnections);
     leafer.add(world);
-    return { leafer, world, host, resizeMotion, connections, movingConnections, connectionEntries: new Map(), connectionIdsByNodeId: new Map(), scrolls: { scriptScrollTopById: {} }, dragPreview: null, dragEdges: new Set(), wholeLayerMoving: false };
+    return {
+        layer: "underlay",
+        leafer,
+        world,
+        host,
+        resizeMotion,
+        connections,
+        movingConnections,
+        connectionEntries: new Map(),
+        connectionIdsByNodeId: new Map(),
+        scrolls: { scriptScrollTopById: {} },
+        dragPreview: null,
+        dragEdges: new Set(),
+        wholeLayerMoving: false,
+    };
 }
 
 function createOverlayScene(host: HTMLDivElement): OverlayScene {
@@ -229,7 +301,7 @@ function createOverlayScene(host: HTMLDivElement): OverlayScene {
     world.add(selectionBounds);
     world.add(guides);
     leafer.add(world);
-    return { leafer, world, host, selection, selectionBounds, guides, dragPreview: null };
+    return { layer: "overlay", leafer, world, host, selection, selectionBounds, guides, dragPreview: null };
 }
 
 const AGENT_CONNECTION_FADE_MS = 360;
@@ -248,6 +320,9 @@ function fadeInAgentConnection(path: Path, delay: number) {
     requestAnimationFrame(step);
 }
 
+function connectionStroke(props: CanvasLeaferGraphicsLayerProps, selected: boolean) {
+    return { stroke: selected ? props.theme.connection.beam : props.theme.connection.stroke, strokeWidth: selected ? 1.5 : CANVAS_CONNECTION_STROKE_WIDTH };
+}
 function rebuildConnections(scene: UnderlayScene, props: CanvasLeaferGraphicsLayerProps) {
     const nextIds = new Set<string>();
     const moving = scene.dragPreview?.nodeIds;
@@ -261,7 +336,7 @@ function rebuildConnections(scene: UnderlayScene, props: CanvasLeaferGraphicsLay
         nextIds.add(connection.id);
         let entry = scene.connectionEntries.get(connection.id);
         if (!entry) {
-            const path = new Path({ hittable: false, stroke: props.theme.connection.stroke, strokeWidth: CANVAS_CONNECTION_STROKE_WIDTH, strokeScaleFixed: true, strokeCap: "round", opacity: 0.8 });
+            const path = new Path({ hittable: false, ...connectionStroke(props, Boolean(scene.previewEdges?.has(connection.id))), strokeScaleFixed: true, strokeCap: "round", opacity: 0.8 });
             entry = { path, connection, from, to, resizeMotion: scene.resizeMotion, pathOrigin: from.position, resized: false };
             scene.connectionEntries.set(connection.id, entry);
             indexConnection(scene, entry, true);
@@ -282,7 +357,8 @@ function rebuildConnections(scene: UnderlayScene, props: CanvasLeaferGraphicsLay
         entry.to = to;
         if (redirected) indexConnection(scene, entry, true);
         const boundaryChanged = moving && syncConnectionDragMode(scene, entry);
-        if (entry.path.stroke !== props.theme.connection.stroke) entry.path.stroke = props.theme.connection.stroke;
+        const stroke = connectionStroke(props, Boolean(scene.previewEdges?.has(connection.id)));
+        if (entry.path.stroke !== stroke.stroke || entry.path.strokeWidth !== stroke.strokeWidth) entry.path.set(stroke);
         if (samePorts && !boundaryChanged) {
             const dx = from.position.x - oldFrom.position.x;
             const dy = from.position.y - oldFrom.position.y;
@@ -363,6 +439,9 @@ function syncConnectionDragMode(scene: UnderlayScene, entry: ConnectionSceneEntr
 function applyConnectionDragPreview(scene: UnderlayScene, props: CanvasLeaferGraphicsLayerProps, preview: CanvasNodeDragPreview | null) {
     const previous = scene.dragPreview;
     scene.dragPreview = preview;
+    if (Boolean(previous?.moved) !== Boolean(preview?.moved)) {
+        scene.connections.opacity = scene.movingConnections.opacity = preview?.moved ? 0.275 : 1;
+    }
     if (previous?.nodeIds !== preview?.nodeIds) {
         scene.wholeLayerMoving = Boolean(preview && [...scene.connectionIdsByNodeId.keys()].every((nodeId) => preview.nodeIds.has(nodeId)));
         for (const entry of scene.connectionEntries.values()) {
@@ -390,13 +469,7 @@ function syncOverlayContent(scene: OverlayScene, props: CanvasLeaferGraphicsLaye
     if (selection) {
         syncSelection(scene.selection, selection, props.theme);
     }
-
-    const bounds = props.selectedNodeBounds;
-    scene.selectionBounds.visible = Boolean(bounds && !selection);
-    if (bounds && !selection) {
-        syncSelectionBounds(scene.selectionBounds, liveSelectedNodeBounds(bounds, scene.dragPreview), viewportScale);
-        scene.selectionBounds.stroke = props.theme.node.label;
-    }
+    syncOverlayBoundsAndVisibility(scene, props, viewportScale);
 }
 
 function syncSelection(rect: Rect, selection: SelectionBox, theme: CanvasTheme) {
@@ -413,7 +486,7 @@ function syncSelection(rect: Rect, selection: SelectionBox, theme: CanvasTheme) 
 
 function syncViewport(viewport: ViewportTransform, width: number, height: number, underlay: UnderlayScene, overlay: OverlayScene, props: CanvasLeaferGraphicsLayerProps) {
     const scale = Math.max(viewport.k, 0.05);
-    for (const scene of [underlay, overlay]) scene.world.set({ x: viewport.x, y: viewport.y, scaleX: scale, scaleY: scale });
+    for (const scene of [underlay, overlay]) scene.world.set({ x: viewport.x + RASTER_MARGIN, y: viewport.y + RASTER_MARGIN, scaleX: scale, scaleY: scale });
 
     overlay.selection.set({
         strokeWidth: 1 / scale,
@@ -444,7 +517,8 @@ function applyScenePreview(viewport: ViewportTransform, rasterViewport: Viewport
     // 将已栅格画面的屏幕坐标映射到实时视口，缩放手势期间不触碰 Leafer 场景树。
     const { ratio, x, y } = calculateCanvasPreviewTransform(viewport, rasterViewport);
     for (const scene of scenes) {
-        scene.host.style.transformOrigin = "0 0";
+        scene.session?.transform(scene.layer);
+        scene.host.style.transformOrigin = `${RASTER_MARGIN}px ${RASTER_MARGIN}px`;
         scene.host.style.transform = `translate3d(${x}px, ${y}px, 0) scale(${ratio})`;
         scene.host.style.willChange = "transform";
         scene.host.dataset.canvasLeaferPreview = "true";
@@ -464,18 +538,26 @@ function resetScenePreview(...scenes: LeaferScene[]) {
     }
 }
 
-function forceSceneRender(...scenes: LeaferScene[]) {
-    for (const scene of scenes) scene.leafer.forceRender(undefined, true);
+function hasOverlayContent(overlay: OverlayScene) {
+    return overlay.selection.visible || overlay.selectionBounds.visible || overlay.guides.visible;
+}
+
+function forceSceneRender(underlay: UnderlayScene, overlay: OverlayScene) {
+    if (underlay.connectionEntries.size) underlay.leafer.forceRender(undefined, true);
+    if (hasOverlayContent(overlay)) overlay.leafer.forceRender(undefined, true);
 }
 
 function liveSelectedNodeBounds(bounds: NonNullable<NodeBounds>, preview: CanvasNodeDragPreview | null) {
     return offsetSelectedNodeBounds(bounds, preview);
 }
 
-function syncLiveSelectionBounds(scene: OverlayScene, props: CanvasLeaferGraphicsLayerProps, viewportScale: number) {
+function syncOverlayBoundsAndVisibility(scene: OverlayScene, props: CanvasLeaferGraphicsLayerProps, viewportScale: number) {
     const bounds = props.selectedNodeBounds;
     const selection = props.selectionBox;
     scene.selectionBounds.visible = Boolean(bounds && !selection);
+    // 空的透明位图也会逐帧参与合成。保留尺寸和相机变换，框选、多选或辅助线出现时立即恢复。
+    const visibility = hasOverlayContent(scene) ? "" : "hidden";
+    if (scene.host.style.visibility !== visibility) scene.host.style.visibility = visibility;
     if (!bounds || selection) return;
     syncSelectionBounds(scene.selectionBounds, liveSelectedNodeBounds(bounds, scene.dragPreview), viewportScale);
     scene.selectionBounds.stroke = props.theme.node.label;

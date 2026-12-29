@@ -341,11 +341,11 @@ cd docs && bun run types:check
 
 ## Upstream & License
 
-STAGE 基于 [Open AI Canvas](https://github.com/ddcat-ai/open-ai-canvas) / 影策二次开发。感谢原项目作者和所有贡献者提供的产品基础与开源工作。
+STAGE 基于 [Open AI Canvas](https://github.com/ddcat-ai/open-ai-canvas) / 影策二次开发。感谢原项目作者和所有贡献者提供的产品基础与代码。
 
 原项目贡献者名单见 [项目贡献者](CONTRIBUTORS.md)，欢迎页从该名单展示团队信息。上游合作方和支持者由影策维护，详见[上游赞助商](https://github.com/ddcat-ai/open-ai-canvas#赞助商)与[世界引擎赞助用户](https://github.com/ddcat-ai/open-ai-canvas#世界引擎赞助用户)。
 
-本项目继续采用 [MIT License](LICENSE)。依据许可证要求，原版权声明完整保留：
+上游从 v1.9.4 起采用 [MIT + No Capture License (MITNC-1.1)](LICENSE)（`LicenseRef-MITNC-1.1`）。本版本保留上游版权、许可条件与 [NOTICE](NOTICE) 中的第三方声明。
 
 > Copyright (c) 2026 ddcat and Open AI Canvas contributors
 

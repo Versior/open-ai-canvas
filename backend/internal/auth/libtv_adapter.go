@@ -119,6 +119,9 @@ func adaptLibTVDetail(detail *libTVDetail) (*LibTVImportResult, error) {
 			} else {
 				item.Status = "idle"
 			}
+			if hasLibTVMediaCandidate(data.URL) || (sourceType == "material-style" && strings.TrimSpace(data.CoverURL) != "") {
+				result.Warnings = append(result.Warnings, LibTVImportWarning{ID: nodeKey, Message: fmt.Sprintf("节点“%s”的媒体地址不属于 LibTV 官方 CDN，已保留为占位节点。", item.Title)})
+			}
 		} else {
 			item.Status = "success"
 			if taskStatus == 3 {
@@ -193,10 +196,29 @@ func isLibTVProjectUUID(value string) bool {
 
 func normalizeLibTVMediaURL(value string) string {
 	parsed, err := url.Parse(strings.TrimSpace(value))
-	if err != nil || parsed.Scheme != "https" || parsed.Hostname() == "" || parsed.User != nil {
+	if err != nil || parsed.Scheme != "https" || parsed.Hostname() == "" || parsed.User != nil || parsed.Port() != "" || !isLibTVMediaHost(parsed.Hostname()) {
 		return ""
 	}
 	return parsed.String()
+}
+
+// LibTV 导入的媒体会由宿主服务端再次抓取，必须限制在官方资源域名，避免借导入触发任意出站请求。
+func isLibTVMediaHost(host string) bool {
+	switch strings.ToLower(strings.TrimSpace(host)) {
+	case "libtv-res.liblib.art":
+		return true
+	default:
+		return false
+	}
+}
+
+func hasLibTVMediaCandidate(values []string) bool {
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func finiteFloat(value string) (float64, bool) {

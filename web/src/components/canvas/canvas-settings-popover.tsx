@@ -17,6 +17,7 @@ type SettingsPopoverProps = {
     placement?: CanvasSettingsPlacement;
     buttonClassName?: string;
     width?: number;
+    open?: boolean;
     onOpenChange?: (open: boolean) => void;
     getPopupContainer?: (triggerNode: HTMLElement) => HTMLElement;
     autoAdjustOverflow?: boolean;

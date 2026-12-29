@@ -12,7 +12,7 @@ import { isPngTaskChild, isPngTaskStack } from "@/lib/canvas/canvas-transparent-
 import { isRetiredEcommerceNode } from "@/lib/canvas/canvas-retired-nodes";
 import { applyCanvasGenerationTaskNodeEffect, CanvasGenerationDurableAckError, isCanvasGenerationDurableAckError } from "@/services/canvas-generation-consumer";
 import { consumeGenerationTaskNode, ensureCanvasNodeAsset, isGenerationOutputAssetDeletedError, retryCanvasAssetSyncAfterRateLimit, subscribeCanvasProjectAssetLinkFailures } from "@/services/project-asset-sync";
-import { listGenerationTasks, listTaskLogs, queryGenerationTask, subscribeGenerationTasks, waitForGenerationTask, type GenerationTask, type TaskLog } from "@/services/api/task-center";
+import { listGenerationTasks, queryGenerationTask, waitForGenerationTask, subscribeGenerationTasks, type GenerationTask } from "@/services/api/task-center";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
 import { useCanvasStore } from "@/stores/canvas/use-canvas-store";
 import { cinematicStoryboardColumns, storyboardRowsFromTask } from "@/lib/canvas/canvas-project-domain";
@@ -217,14 +217,11 @@ export function useCanvasGeneration({ projectId, domainProjectId, projectLoaded,
     const autoSavedTaskIdsRef = useRef(new Set<string>());
     const failedAutoSaveAtRef = useRef(new Map<string, { failedAt: number; attempts: number }>());
     const consumerControllerRef = useRef(new AbortController());
-    const taskDetailControllerRef = useRef<AbortController | null>(null);
-    const taskDetailReqIdRef = useRef(0);
     const recoveryCoordinatorRef = useRef<ReturnType<typeof createCanvasGenerationRecoveryCoordinator> | null>(null);
     if (!recoveryCoordinatorRef.current) recoveryCoordinatorRef.current = createCanvasGenerationRecoveryCoordinator();
     const [runningNodeId, setRunningNodeId] = useState<string | null>(null);
     const [taskDetail, setTaskDetail] = useState<GenerationTask | null>(null);
-    const [taskDetailLogs, setTaskDetailLogs] = useState<TaskLog[]>([]);
-    const [taskDetailLoading, setTaskDetailLoading] = useState(false);
+    const closeTaskDetails = useCallback(() => setTaskDetail(null), []);
 
     const startGenerationRequest = useCallback((targetNodeId: string, originNodeId: string, runningId = originNodeId, controller = new AbortController()) => {
         const previous = generationRequestsRef.current.get(targetNodeId);
@@ -240,42 +237,25 @@ export function useCanvasGeneration({ projectId, domainProjectId, projectLoaded,
 
     const isLayerRequestBusy = useCallback((node: CanvasNodeData) => imageLayerRequestBusy(node, generationRequestsRef.current, recoveringTaskIdsRef.current), []);
 
-    const openNodeTaskDetails = useCallback(
-        async (node: CanvasNodeData) => {
-            const taskId = node.metadata?.taskId;
-            if (!taskId) return;
-            taskDetailControllerRef.current?.abort();
-            const controller = new AbortController();
-            taskDetailControllerRef.current = controller;
-            const reqId = ++taskDetailReqIdRef.current;
-            setTaskDetailLoading(true);
-            setTaskDetailLogs([]);
-            setTaskDetail({
-                id: taskId,
-                type: "",
-                status: (node.metadata?.taskStatus as GenerationTask["status"]) || "running",
-                stage: node.metadata?.taskStage,
-                progress: node.metadata?.taskProgress,
-                prompt: nodeGenerationPrompt(node),
-                attempts: 1,
-                createdAt: node.metadata?.taskCreatedAt || new Date().toISOString(),
-                updatedAt: node.metadata?.taskUpdatedAt || new Date().toISOString(),
-            });
-            try {
-                const [task, logs] = await Promise.all([queryGenerationTask(taskId, { signal: controller.signal }), listTaskLogs(taskId)]);
-                if (controller.signal.aborted || taskDetailReqIdRef.current !== reqId) return;
-                setTaskDetail(task);
-                setTaskDetailLogs(logs);
-            } catch (error) {
-                if (controller.signal.aborted || taskDetailReqIdRef.current !== reqId || isAbortError(error)) return;
-                message.error(error instanceof Error ? error.message : translate("canvasPage.taskRecovery.detailFailed"));
-            } finally {
-                if (taskDetailControllerRef.current === controller) taskDetailControllerRef.current = null;
-                if (!controller.signal.aborted && taskDetailReqIdRef.current === reqId) setTaskDetailLoading(false);
-            }
-        },
-        [message],
-    );
+    const openNodeTaskDetails = useCallback((node: CanvasNodeData) => {
+        const meta = node.metadata;
+        if (!meta?.taskId) return;
+        setTaskDetail({
+            id: meta.taskId,
+            type: `canvas_${node.type}`,
+            status: (meta.taskStatus as GenerationTask["status"]) || (meta.status === "error" ? "failed" : "running"),
+            stage: meta.taskStage,
+            mediaStage: meta.taskMediaStage,
+            canRecoverMedia: meta.taskCanRecoverMedia,
+            progress: meta.taskProgress,
+            prompt: nodeGenerationPrompt(node),
+            attempts: 0,
+            createdAt: meta.taskCreatedAt || "",
+            startedAt: meta.taskStartedAt,
+            completedAt: meta.taskCompletedAt,
+            updatedAt: meta.taskUpdatedAt || "",
+        });
+    }, []);
 
     const bindGenerationTask = useCallback(
         (targetNodeId: string, task: GenerationTask) => {
@@ -646,20 +626,10 @@ export function useCanvasGeneration({ projectId, domainProjectId, projectLoaded,
         };
     }, [message, projectId, projectLoaded, recoverInterruptedGenerationTasks]);
 
-    useEffect(
-        () => () => {
-            taskDetailReqIdRef.current += 1;
-            taskDetailControllerRef.current?.abort();
-            taskDetailControllerRef.current = null;
-        },
-        [projectId],
-    );
+    useEffect(() => () => {}, [projectId]);
 
     useEffect(
         () => () => {
-            taskDetailReqIdRef.current += 1;
-            taskDetailControllerRef.current?.abort();
-            taskDetailControllerRef.current = null;
             void recoveryCoordinatorRef.current?.abortAndDrain();
             consumerControllerRef.current.abort();
             generationRequestsRef.current.forEach((request) => request.controller.abort());
@@ -705,16 +675,14 @@ export function useCanvasGeneration({ projectId, domainProjectId, projectLoaded,
     return {
         applyGenerationTaskResult,
         bindGenerationTask,
+        closeTaskDetails,
         finishGenerationRequest,
         isLayerRequestBusy,
         openNodeTaskDetails,
         resyncGenerationTaskNode,
         runningNodeId,
         setRunningNodeId,
-        setTaskDetail,
         startGenerationRequest,
         taskDetail,
-        taskDetailLoading,
-        taskDetailLogs,
     };
 }

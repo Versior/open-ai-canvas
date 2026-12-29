@@ -113,6 +113,12 @@ const PROMPT_EDITOR_MODAL_DEFAULT_WIDTH = 1200;
 const PROMPT_EDITOR_MODAL_DEFAULT_HEIGHT = 420;
 const imagePresetMenuItems = getNineGridMenuItems();
 
+// 放大编辑弹窗渲染在提示词优化 Popover 的层级上下文里，实际 z-index 是 1200 而不是 AntD 默认的 1000。
+// 设置浮层固定在 --z-dialog-popover（1100），挂到 body 会被弹窗盖住；挂进弹窗才参与它的层叠上下文。
+export function expandedPromptPopupContainer(trigger: HTMLElement) {
+    return trigger.closest<HTMLElement>(".ant-modal") ?? document.body;
+}
+
 export function CanvasNodePromptPanel({
     projectId,
     node,
@@ -172,7 +178,7 @@ export function CanvasNodePromptPanel({
     const [layerAssignmentsOpen, setLayerAssignmentsOpen] = useState(false);
     const [expandedModalSize, setExpandedModalSize] = useState<{ width: number; height: number } | null>(null);
     const expandedModalRef = useRef<HTMLDivElement>(null);
-    const [promptContentHeight, setPromptContentHeight] = useState(() => estimatePromptContentHeight(savedPrompt, false, fontSize));
+    const [, setPromptContentHeight] = useState(() => estimatePromptContentHeight(savedPrompt, false, fontSize));
     const [expandedPromptContentHeight, setExpandedPromptContentHeight] = useState(() => estimatePromptContentHeight(savedPrompt, true, fontSize));
     const [manualPromptHeight, setManualPromptHeight] = useState<number | null>(null);
     const [promptOptimizerOpen, setPromptOptimizerOpen] = useState(false);
@@ -195,7 +201,7 @@ export function CanvasNodePromptPanel({
     const activeMotionTools = useMemo(() => parseToolMentionTokens(prompt).filter((tool) => tool.type === "motion"), [prompt]);
     const activeMotionTool = activeMotionTools[0];
     const normalizedSavedPrompt = useMemo(() => normalizeCanvasNodeMentionTokens(savedPrompt, mentionReferences), [mentionReferences, savedPrompt]);
-    const activeReferences = resolvedMentionReferences.filter((item) => item.active && item.kind !== "skill" && item.kind !== "tool");
+    const activeReferences = resolvedMentionReferences.filter((item) => item.active && item.kind !== "skill" && item.kind !== "tool" && !item.pendingGeneration);
     const assetIds = useMemo(() => (mode === "video" ? canvasPromptAssetMentionIds(prompt) : []), [mode, prompt]);
     const assets = useAssetStore((state) => (assetIds.length ? state.assets : undefined));
     const mentionedAssets = useMemo(() => (assets ? buildAssetMentionReferences(assets.filter((asset) => assetIds.includes(asset.id))) : []), [assets, assetIds]);
@@ -283,22 +289,26 @@ export function CanvasNodePromptPanel({
     const quoteRequestKey = JSON.stringify(quoteRequest || null);
     const [routeQuote, setRouteQuote] = useState<LogicalModelQuote | null>(null);
     const credits = routeQuote ? batchQuoteTotal(routeQuote.amountMicrocredits, mode === "image" ? generationCount : 1) : configuredCredits;
-    const activeReferenceCount = activeReferences.length;
+    const activeReferenceCount = resolvedMentionReferences.filter((item) => item.active && item.kind !== "skill" && item.kind !== "tool").length;
     const canPickReferences = Boolean(onAddReference && !node.metadata?.locked);
     const hasShelf = activeReferenceCount > 0 || canPickReferences;
+    const imageComposer = mode === "image";
     const monochromeAccent = theme.node.activeStroke;
-    const composerTokens = {
-        "--canvas-composer-surface": theme.node.panel,
-        "--canvas-composer-control-surface": theme.toolbar.itemHover,
-        "--canvas-composer-control-hover": theme.toolbar.activeBg,
-        "--canvas-composer-shadow": theme.node.shadow,
-        "--canvas-composer-edge": theme.node.stroke,
-        "--cn-text": theme.node.text,
-    } as CSSProperties;
+    const composerTokens = imageComposer
+        ? undefined
+        : ({
+              "--canvas-composer-surface": theme.node.panel,
+              "--canvas-composer-control-surface": theme.toolbar.itemHover,
+              "--canvas-composer-control-hover": theme.toolbar.activeBg,
+              "--canvas-composer-shadow": theme.node.shadow,
+              "--canvas-composer-edge": theme.node.stroke,
+              "--cn-text": theme.node.text,
+          } as CSSProperties);
     const promptBounds = promptEditorBounds(false, hasShelf, fontSize);
     const expandedPromptBounds = promptEditorBounds(true, hasShelf, fontSize);
     const shelfHeight = hasShelf ? PROMPT_REFERENCE_SHELF_HEIGHT : 0;
-    const composerHeight = clampPromptHeight(manualPromptHeight ?? promptContentHeight + shelfHeight, promptBounds);
+    const uniformPromptHeight = Math.ceil(fontSize * 1.6) * 4 + PROMPT_EDITOR_VERTICAL_PADDING + shelfHeight;
+    const composerHeight = clampPromptHeight(manualPromptHeight ?? uniformPromptHeight, promptBounds);
     const expandedComposerHeight = clampPromptHeight(expandedPromptContentHeight + shelfHeight, expandedPromptBounds);
     const measureExpandedModalSize = () => {
         const rect = expandedModalRef.current?.getBoundingClientRect();
@@ -319,8 +329,11 @@ export function CanvasNodePromptPanel({
     const remakeIssue = videoRemakeInputIssue(node.metadata, inputSummary.imageCount + inputSummary.characterCount, inputSummary.videoDurationsMs || [], config);
     const videoIssue = remakeIssue || frameIssue || mentionIssue || (videoMode && config.model ? modelCompatibilityError(config, config.model, resolvedRequirements) : "");
     const teamGenerationIssue = workspaceTeamId && mode !== "text" ? "团队空间当前仅支持文本生成，图片和视频模型暂不可用" : "";
+    // 复刻缺图时让位给可操作的缺图提示与上传按钮，通用 pending 提示不抢占状态行。
+    const remakeUploadAvailable = Boolean(onUploadRemakeImage && !inputSummary.imageCount && !inputSummary.characterCount);
+    const pendingReferenceIssue = !(remakeIssue && remakeUploadAvailable) && resolvedMentionReferences.some((item) => item.active && item.pendingGeneration) ? "参考素材未生成或生成中，生成完成后可继续" : "";
     const hasDraftReferences = config.videoDraftMode && videoDraftCapabilityFor(config, config.model)?.referenceOnly && activeReferences.some((reference) => reference.kind !== "text");
-    const isSubmitDisabled = Boolean(settingsError || videoIssue || teamGenerationIssue || (!prompt.trim() && !hasDraftReferences) || isRunning || pickingCanvasReference);
+    const isSubmitDisabled = Boolean(settingsError || videoIssue || teamGenerationIssue || pendingReferenceIssue || (!prompt.trim() && !hasDraftReferences) || isRunning || pickingCanvasReference);
     const canExpandPrompt = mode === "image" || mode === "video";
     const canOptimizePrompt = Boolean(promptOptimizerProvider) && canExpandPrompt;
     const isPortraitTexture = mode === "image" && Boolean(node.metadata?.portraitTexture);
@@ -514,10 +527,10 @@ export function CanvasNodePromptPanel({
             }}
         >
             {isPortraitTexture ? (
-                <CanvasPortraitTexturePopover value={node.metadata?.portraitTexture} placement={expanded ? "topRight" : "topLeft"} onChange={(portraitTexture) => onConfigChange(node.id, { portraitTexture })} />
+                <CanvasPortraitTexturePopover value={node.metadata?.portraitTexture} placement={expanded ? "topRight" : "topLeft"} autoAdjustOverflow={expanded} onChange={(portraitTexture) => onConfigChange(node.id, { portraitTexture })} />
             ) : (
                 <div className="canvas-node-composer-mode">
-                    <span className="canvas-node-composer-mode-icon" style={{ color: monochromeAccent }}>
+                    <span className="canvas-node-composer-mode-icon" style={{ color: imageComposer ? "currentColor" : monochromeAccent }}>
                         <GenerationModeIcon mode={mode} />
                     </span>
                     <span className="canvas-node-composer-mode-title truncate">{modeDisplayName(mode)}生成</span>
@@ -581,6 +594,7 @@ export function CanvasNodePromptPanel({
                                     onClear={() => updatePromptFromCurrent((currentPrompt) => removeToolMentions(currentPrompt, "style"))}
                                 />
                                 <CanvasNineGridPicker
+                                    shiftIntoViewport={expanded}
                                     open={expanded ? expandedNineGridOpen : nineGridOpen}
                                     onOpenChange={expanded ? setExpandedNineGridOpen : setNineGridOpen}
                                     icon={activeNineGridIcon}
@@ -611,7 +625,16 @@ export function CanvasNodePromptPanel({
                     </div>
                 ) : null}
                 {showPromptTemplates ? (
-                    <CanvasPresetPicker mode={mode} skillReferences={skillReferences} open={expanded ? expandedPresetOpen : presetOpen} onOpenChange={expanded ? setExpandedPresetOpen : setPresetOpen} onSelect={applyPreset} dense appearance="quiet" />
+                    <CanvasPresetPicker
+                        mode={mode}
+                        skillReferences={skillReferences}
+                        open={expanded ? expandedPresetOpen : presetOpen}
+                        onOpenChange={expanded ? setExpandedPresetOpen : setPresetOpen}
+                        onSelect={applyPreset}
+                        dense
+                        appearance="quiet"
+                        shiftIntoViewport={expanded}
+                    />
                 ) : null}
                 {canOptimizePrompt ? (
                     <Tooltip title="用 AI 润色提示词">
@@ -709,6 +732,7 @@ export function CanvasNodePromptPanel({
                             showOptionPrices={creditsEnabled}
                             variant="creation"
                             showConfiguredModelName
+                            fixedPlacement
                             videoDraftMode={mode === "video" && Boolean(node.metadata?.videoDraftMode)}
                             onVideoDraftModeChange={
                                 mode === "video"
@@ -795,7 +819,8 @@ export function CanvasNodePromptPanel({
                                 config={config}
                                 referenceCounts={[inputSummary.imageCount + inputSummary.characterCount]}
                                 countLimit={batchLimit}
-                                placement={expanded ? "topRight" : "topLeft"}
+                                autoAdjustOverflow={expanded}
+                                getPopupContainer={expanded ? expandedPromptPopupContainer : undefined}
                                 buttonClassName="canvas-node-composer-settings-trigger [&>span]:min-w-0 [&_.lucide]:!size-3"
                                 onConfigChange={(key, value) => onConfigChange(node.id, key === "count" ? { count: Number(value) || 1 } : key === "size" ? { size: value, imageSizeSource: "user" } : { [key]: value })}
                                 onMissingConfig={() => navigateToSettings({ continueCreation: true })}
@@ -806,8 +831,8 @@ export function CanvasNodePromptPanel({
                         <CanvasVideoSettingsPopover
                             config={config}
                             operation={resolvedRequirements.videoOperation}
-                            placement={expanded ? "topRight" : "topLeft"}
-                            getPopupContainer={expanded ? (trigger) => trigger.closest<HTMLElement>(".ant-modal") ?? document.body : undefined}
+                            autoAdjustOverflow={expanded}
+                            getPopupContainer={expanded ? expandedPromptPopupContainer : undefined}
                             buttonClassName="canvas-node-composer-settings-trigger [&>span]:min-w-0 [&_.lucide]:!size-3"
                             onConfigChange={(key, value) => onConfigChange(node.id, videoConfigPatch(key, value))}
                         />
@@ -817,6 +842,8 @@ export function CanvasNodePromptPanel({
                             references={activeReferences}
                             referenceAudioLabels={activeReferences.filter((reference) => reference.kind === "audio").map(canvasReferenceDisplayName)}
                             onBindingsChange={(bindings) => onConfigChange(node.id, { audioVoiceBindings: bindings })}
+                            autoAdjustOverflow={expanded}
+                            getPopupContainer={expanded ? expandedPromptPopupContainer : undefined}
                             buttonClassName="canvas-node-composer-settings-trigger [&>span]:min-w-0 [&_.lucide]:!size-3"
                             onConfigChange={(key, value) => onConfigChange(node.id, audioConfigPatch(key, value))}
                         />
@@ -929,7 +956,7 @@ export function CanvasNodePromptPanel({
                                 ? "thin-scrollbar h-full w-full resize-none overflow-y-auto border-none bg-transparent py-2 text-[var(--fs-body-lg)] leading-6 !outline-none !ring-0 !shadow-none focus:!outline-none focus:!ring-0 focus:!shadow-none placeholder:text-current placeholder:opacity-35"
                                 : "thin-scrollbar h-full w-full resize-none overflow-y-auto border-none bg-transparent py-2 text-[var(--fs-body)] leading-5 !outline-none !ring-0 !shadow-none focus:!outline-none focus:!ring-0 focus:!shadow-none placeholder:text-current placeholder:opacity-35"
                         }
-                        style={{ color: theme.node.text, outline: "none", boxShadow: "none", fontSize, lineHeight: 1.6 }}
+                        style={{ color: "var(--cn-text)", outline: "none", boxShadow: "none", fontSize, lineHeight: 1.6 }}
                         placeholder={selectedPresetPlaceholder || (mode === "image" && layeredGenerationEnabled ? "描述画面，模型会一次生成背景与透明前景图层" : promptPlaceholder(mode, hasImageContent, hasTextContent))}
                         aria-label={`${modeDisplayName(mode)}提示词`}
                     />
@@ -937,11 +964,15 @@ export function CanvasNodePromptPanel({
                 {renderLayeredLayerAssignments(expanded)}
                 {!expanded && <PromptResizeHandle height={height} min={bounds.min} max={bounds.max} onResize={setManualPromptHeight} />}
                 {videoMode === "frames" && (
-                    <div className="canvas-node-composer-parameters shrink-0">
+                    <div className="canvas-node-composer-parameters thin-scrollbar max-h-[200px] shrink-0 overflow-y-auto" data-canvas-no-zoom data-canvas-wheel-scroll>
                         <CanvasVideoPromptTools metadata={node.metadata} frameOptions={videoFrameOptions} singleFrame={singleFrame} disabled={Boolean(node.metadata?.locked) || isRunning} onMetadataChange={(patch) => onConfigChange(node.id, patch)} />
                     </div>
                 )}
-                {teamGenerationIssue ? (
+                {pendingReferenceIssue ? (
+                    <span role="status" className="canvas-video-reference-issue">
+                        {pendingReferenceIssue}
+                    </span>
+                ) : teamGenerationIssue ? (
                     <span role="status" className="canvas-video-reference-issue">
                         {teamGenerationIssue}
                     </span>
@@ -974,7 +1005,7 @@ export function CanvasNodePromptPanel({
             onClose={() => setPromptOptimizerOpen(false)}
             onApply={(nextPrompt) => updatePrompt(nextPrompt)}
         >
-            <div className="canvas-node-composer" style={composerTokens} onMouseDown={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()} onWheel={(event) => event.stopPropagation()}>
+            <div className="canvas-node-composer" data-composer-mode={mode} style={composerTokens} onMouseDown={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()} onWheel={(event) => event.stopPropagation()}>
                 {renderComposerHeader(false)}
 
                 {renderPromptEditor(false)}
@@ -996,14 +1027,15 @@ export function CanvasNodePromptPanel({
                         setExpandedPromptOpen(false);
                     }}
                     styles={{
-                        container: { borderRadius: "var(--canvas-composer-radius)", background: theme.node.panel, boxShadow: theme.node.shadow },
+                        container: { borderRadius: "var(--canvas-composer-radius)", background: imageComposer ? "var(--popover)" : theme.node.panel, boxShadow: theme.node.shadow },
                         body: { minHeight: 0 },
                     }}
                 >
                     <div
                         ref={expandedModalRef}
                         className="relative flex min-h-0 flex-col"
-                        style={{ ...composerTokens, color: theme.node.text, maxHeight: `calc(100dvh - ${PROMPT_EDITOR_VIEWPORT_MARGIN}px)`, ...(expandedModalSize ? { height: expandedModalSize.height } : null) }}
+                        data-composer-mode={mode}
+                        style={{ ...composerTokens, color: "var(--cn-text)", maxHeight: `calc(100dvh - ${PROMPT_EDITOR_VIEWPORT_MARGIN}px)`, ...(expandedModalSize ? { height: expandedModalSize.height } : null) }}
                     >
                         <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3">
                             <div className="shrink-0 pr-8">{renderComposerHeader(true)}</div>

@@ -10,6 +10,7 @@ import type { CanvasViewportSize } from "@/lib/canvas/canvas-viewport";
 import type { ViewportTransform } from "@/types/canvas";
 import { defaultToolbarPrefs, readToolbarPrefs, resolveToolbarEntries, type ToolContext, type ToolbarHandlers } from "@/lib/canvas/tool-registry";
 import type { CanvasAlignmentMode } from "@/lib/canvas/canvas-layout";
+import type { CanvasArrangeMode } from "@/lib/canvas/canvas-node-arrangement";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
 
 type CanvasProjectSelectionToolbarProps = {
@@ -21,7 +22,7 @@ type CanvasProjectSelectionToolbarProps = {
     selectedVideoCount: number;
     mergingVideos: boolean;
     onAlign: (mode: CanvasAlignmentMode) => void;
-    onArrange: (mode: "row" | "column" | "grid" | "flow") => void;
+    onArrange: (mode: CanvasArrangeMode) => void;
     onCreateStoryboard: () => void;
     onCreateFrame: () => void;
     onCreateReferenceGroup: () => void;

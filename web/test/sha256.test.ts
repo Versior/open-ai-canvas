@@ -1,6 +1,7 @@
-import { describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
+import { afterEach, describe, expect, test } from "bun:test";
 
-import { sha256Hex, sha256HexFallback } from "../src/lib/sha256";
+import { sha256Hex } from "../src/lib/sha256";
 
 const VECTORS: Array<{ label: string; input: string; expected: string }> = [
     {
@@ -25,46 +26,38 @@ const VECTORS: Array<{ label: string; input: string; expected: string }> = [
     },
 ];
 
+const secureCrypto = globalThis.crypto;
+
+afterEach(() => {
+    globalThis.crypto = secureCrypto;
+});
+
 describe("sha256Hex", () => {
-    test("pure TypeScript fallback matches NIST FIPS 180-4 test vectors", () => {
-        for (const vector of VECTORS) {
-            expect(sha256HexFallback(vector.input)).toBe(vector.expected);
+    test("没有 crypto.subtle 时与标准 SHA-256 逐字节一致", async () => {
+        globalThis.crypto = {} as Crypto;
+        for (const vector of VECTORS) expect(await sha256Hex(vector.input)).toBe(vector.expected);
+        expect(await sha256Hex("abc")).toBe("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        // 0–200 覆盖 55/56/64/119/120 等补位与分块边界。
+        for (let length = 0; length <= 200; length += 1) {
+            const text = "a".repeat(length);
+            expect(await sha256Hex(text)).toBe(createHash("sha256").update(text).digest("hex"));
+        }
+        const chinese = "materialize:任务\0重试:0".repeat(20);
+        expect(await sha256Hex(chinese)).toBe(createHash("sha256").update(chinese).digest("hex"));
+    });
+
+    test("二进制数据按实际视图范围计算摘要", async () => {
+        const bytes = new TextEncoder().encode("prefix:sliced-payload:suffix");
+        for (const sample of [bytes.subarray(7, 21), bytes.buffer]) {
+            const expected = createHash("sha256").update(new Uint8Array(sample)).digest("hex");
+            globalThis.crypto = secureCrypto;
+            expect(await sha256Hex(sample)).toBe(expected);
+            globalThis.crypto = {} as Crypto;
+            expect(await sha256Hex(sample)).toBe(expected);
         }
     });
 
-    test("Web Crypto and pure fallback agree across edge lengths, UTF-8, ArrayBuffer, and Uint8Array views", async () => {
-        const samples: Array<string | Uint8Array | ArrayBuffer> = [
-            "",
-            "abc",
-            "a".repeat(55),
-            "a".repeat(56),
-            "a".repeat(63),
-            "a".repeat(64),
-            "a".repeat(65),
-            "影策画布非安全上下文 SHA-256 兼容性测试 🚀".repeat(17),
-            new TextEncoder().encode("prefix:sliced-payload:suffix").subarray(7, 21),
-            new TextEncoder().encode("array-buffer-sample").buffer,
-        ];
-
-        for (const sample of samples) {
-            const nativeDigest = await sha256Hex(sample);
-            const fallbackDigest = sha256HexFallback(sample);
-            expect(fallbackDigest).toBe(nativeDigest);
-            expect(fallbackDigest).toMatch(/^[a-f0-9]{64}$/);
-        }
-    });
-
-    test("sha256Hex automatically falls back when crypto.subtle is unavailable", async () => {
-        const originalCrypto = Object.getOwnPropertyDescriptor(globalThis, "crypto");
-        try {
-            Object.defineProperty(globalThis, "crypto", {
-                configurable: true,
-                value: {},
-            });
-            expect(await sha256Hex("")).toBe("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
-            expect(await sha256Hex("abc")).toBe("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
-        } finally {
-            if (originalCrypto) Object.defineProperty(globalThis, "crypto", originalCrypto);
-        }
+    test("安全上下文继续使用 Web Crypto，结果相同", async () => {
+        expect(await sha256Hex("abc")).toBe("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     });
 });

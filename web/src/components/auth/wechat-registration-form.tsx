@@ -3,7 +3,7 @@ import { Button, Checkbox, Input, Skeleton } from "antd";
 import { Info, TriangleAlert } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
-import { authPageURL, clearReferralCode, readReferralCode, safeAuthNext } from "@/lib/auth-entry";
+import { REFERRAL_CODE_LENGTH, authPageURL, clearReferralCode, formatReferralCodeInput, isValidReferralCode, readReferralCode, safeAuthNext } from "@/lib/auth-entry";
 import { applyUserSession } from "@/lib/user-session";
 import { getAuthSession, invalidateAuthSessionCache, type AuthSettings } from "@/services/api/auth";
 import { cancelWechatRegistration, completeWechatRegistration, getWechatRegistration, type WechatRegistrationInfo } from "@/services/api/wechat";
@@ -28,6 +28,9 @@ export function WechatRegistrationForm({ settings, settingsFailed, onReloadSetti
     const [email, setEmail] = useState("");
     const [qq, setQq] = useState("");
     const [displayName, setDisplayName] = useState("");
+    const [referralCode, setReferralCode] = useState(() => readReferralCode());
+    const normalizedReferralCode = formatReferralCodeInput(referralCode);
+    const referralCodeInvalid = Boolean(normalizedReferralCode && !isValidReferralCode(normalizedReferralCode));
     const [accepted, setAccepted] = useState(false);
     const [agreementOpen, setAgreementOpen] = useState(false);
     const required = settings ? registrationVerificationRequired(settings) : true;
@@ -44,7 +47,6 @@ export function WechatRegistrationForm({ settings, settingsFailed, onReloadSetti
             .then((value) => {
                 if (!controller.signal.aborted) {
                     setInfo(value);
-                    setAccepted(value.acceptedTerms);
                 }
             })
             .catch((cause) => {
@@ -97,7 +99,7 @@ export function WechatRegistrationForm({ settings, settingsFailed, onReloadSetti
                         qq: qq.trim(),
                         displayName: displayName.trim() || undefined,
                         acceptedTerms: accepted,
-                        referralCode: readReferralCode() || undefined,
+                        ...(normalizedReferralCode ? { referralCode: normalizedReferralCode } : {}),
                         ...proof,
                     }),
                 );
@@ -172,6 +174,7 @@ export function WechatRegistrationForm({ settings, settingsFailed, onReloadSetti
                     onChange={(value) => {
                         setChosenMethod(value);
                         setVerification({ ...emptyVerification });
+                        setAccepted(false);
                     }}
                 />
             ) : null}
@@ -189,6 +192,25 @@ export function WechatRegistrationForm({ settings, settingsFailed, onReloadSetti
                 />
             ) : null}
             <Input size="large" value={qq} onChange={(event) => setQq(event.target.value.replace(/\D/g, "").slice(0, 12))} aria-label="QQ号" placeholder="QQ号（必填，用于头像）" inputMode="numeric" autoComplete="off" required disabled={submitting} />
+            <div className="flex flex-col gap-1">
+                <Input
+                    size="large"
+                    allowClear
+                    value={referralCode}
+                    maxLength={REFERRAL_CODE_LENGTH}
+                    onChange={(event) => setReferralCode(formatReferralCodeInput(event.target.value))}
+                    aria-label={t("auth.register.referralCode")}
+                    placeholder={t("auth.register.referralCodePlaceholder")}
+                    autoComplete="off"
+                    disabled={submitting}
+                    status={referralCodeInvalid ? "warning" : undefined}
+                />
+                {referralCodeInvalid ? (
+                    <span className="auth-turnstile-status" role="note">
+                        {t("auth.register.referralCodeInvalidHint")}
+                    </span>
+                ) : null}
+            </div>
             {captcha.widget}
             {settings && !settingsFailed ? (
                 <div className="auth-agreement-row" data-accepted={accepted ? "true" : "false"}>

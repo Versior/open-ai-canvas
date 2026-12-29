@@ -13,7 +13,8 @@ test("创作主页「创意制作」保留 8 种过程舞台、有效路由与�
     const createPage = readFileSync(resolve(import.meta.dir, "../src/pages/create/index.tsx"), "utf8");
 
     expect(createPage).toContain("<CreationCreativeHub");
-    expect(createPage).not.toContain("<InspirationHall");
+    expect(createPage).toContain('const showLandingInspirations = landingHome && (effectiveHomeHallMode === "inspirations" || effectiveHomeHallMode === "both")');
+    expect(createPage).toContain("<InspirationHall landing onUse=");
     expect(source).not.toContain("影策");
     expect(css).not.toContain("影策");
     expect(source).not.toContain("cch-filters");
@@ -96,7 +97,7 @@ test("在创作页滚动容器内按卡片加载配图，图片失败不影响�
             prompt.querySelector("img")?.dispatchEvent(new Event("error"));
             prompt.click();
         });
-        expect(startPrompt).toHaveBeenCalledWith("video", expect.any(String));
+        expect(startPrompt).toHaveBeenCalledWith("video", expect.any(String), expect.any(String));
         expect(scroll.querySelectorAll("img")).toHaveLength(6);
     } finally {
         await act(() => root.unmount());

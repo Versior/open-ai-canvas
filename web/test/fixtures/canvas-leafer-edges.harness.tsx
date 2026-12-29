@@ -1,11 +1,13 @@
 import { expect, mock, test } from "bun:test";
 import { Window } from "happy-dom";
-import { Group, Path, Rect } from "@leafer-ui/draw";
+import { Group, Path, Rect, RenderEvent } from "@leafer-ui/draw";
 import type { CanvasDisplayConnection, CanvasNodeData } from "@/types/canvas";
 
 const dom = new Window({ url: "http://localhost/canvas/test" });
 Object.assign(globalThis, {
     window: dom,
+    requestAnimationFrame: dom.requestAnimationFrame.bind(dom),
+    cancelAnimationFrame: dom.cancelAnimationFrame.bind(dom),
     document: dom.document,
     navigator: dom.navigator,
     HTMLElement: dom.HTMLElement,
@@ -42,7 +44,7 @@ class MeteredPath extends Path {
         return super.set(...args);
     }
 }
-mock.module("leafer-ui", () => ({ Group: MeteredGroup, Path: MeteredPath, Rect, Leafer: RasterHost }));
+mock.module("leafer-ui", () => ({ RenderEvent, Group: MeteredGroup, Path: MeteredPath, Rect, Leafer: RasterHost }));
 const { act, createRef } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { CanvasLeaferGraphicsLayer } = await import("@/components/canvas/canvas-leafer-graphics-layer");

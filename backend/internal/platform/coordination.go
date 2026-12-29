@@ -18,7 +18,7 @@ import (
 
 const (
 	localRateCleanupThreshold = 2048
-	localRateHardLimit        = 16384
+	localRateHardLimit        = 10000
 )
 
 type localRateEntry struct {
@@ -506,18 +506,59 @@ func (c *Coordinator) BumpRouteCatalogVersion(ctx context.Context) error {
 
 func routeHealthKey(key string) string { return "canvas:logical-route-health:" + key }
 
+func parseRouteBlockedUntil(raw any) (time.Time, bool, error) {
+	var text string
+	switch value := raw.(type) {
+	case nil:
+		return time.Time{}, false, nil
+	case string:
+		text = value
+	case []byte:
+		text = string(value)
+	case int64:
+		return time.UnixMilli(value), true, nil
+	default:
+		text = fmt.Sprint(value)
+	}
+	milliseconds, err := strconv.ParseInt(strings.TrimSpace(text), 10, 64)
+	if err != nil {
+		return time.Time{}, false, fmt.Errorf("无效的线路禁用时间：%w", err)
+	}
+	return time.UnixMilli(milliseconds), true, nil
+}
+
 func (c *Coordinator) RouteBlockedUntil(ctx context.Context, key string) (time.Time, error) {
-	if c == nil || c.redis == nil {
-		return time.Time{}, nil
-	}
-	value, err := c.redis.Get(ctx, routeHealthKey(key)).Int64()
-	if err == redis.Nil {
-		return time.Time{}, nil
-	}
+	blocked, err := c.RouteBlockedUntilBatch(ctx, []string{key})
 	if err != nil {
 		return time.Time{}, err
 	}
-	return time.UnixMilli(value), nil
+	return blocked[key], nil
+}
+
+// RouteBlockedUntilBatch 一次取回多条线路的禁用截止时间；未配置 Redis 时返回空集合。
+func (c *Coordinator) RouteBlockedUntilBatch(ctx context.Context, keys []string) (map[string]time.Time, error) {
+	result := make(map[string]time.Time, len(keys))
+	if c == nil || c.redis == nil || len(keys) == 0 {
+		return result, nil
+	}
+	redisKeys := make([]string, len(keys))
+	for index, key := range keys {
+		redisKeys[index] = routeHealthKey(key)
+	}
+	values, err := c.redis.MGet(ctx, redisKeys...).Result()
+	if err != nil {
+		return nil, fmt.Errorf("批量读取线路健康状态失败：%w", err)
+	}
+	for index, raw := range values {
+		until, ok, parseErr := parseRouteBlockedUntil(raw)
+		if parseErr != nil {
+			return nil, fmt.Errorf("解析线路 %s 的禁用时间失败：%w", keys[index], parseErr)
+		}
+		if ok {
+			result[keys[index]] = until
+		}
+	}
+	return result, nil
 }
 
 func (c *Coordinator) BlockRoute(ctx context.Context, key string, until time.Time) error {
@@ -545,13 +586,6 @@ func defaultWorkerConcurrencyLimit() int {
 
 func defaultChannelConcurrencyLimit() int {
 	return envInt("CANVAS_CHANNEL_CONCURRENCY", defaultChannelConcurrencyValue)
-}
-
-func effectiveChannelConcurrencyLimit(configured int) int {
-	if configured < MinChannelConcurrencyLimit || configured > MaxChannelConcurrencyLimit {
-		return defaultChannelConcurrencyLimit()
-	}
-	return configured
 }
 
 func (s *Service) AcquireChannelSlot(ctx context.Context, channelID string, fallbackScope string, ttl time.Duration) (func(), int, error) {

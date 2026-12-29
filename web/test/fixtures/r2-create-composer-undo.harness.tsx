@@ -27,11 +27,8 @@ for (const [key, value] of Object.entries({
     ResizeObserver: dom.ResizeObserver,
     matchMedia: () => ({ matches: false, media: "", onchange: null, addListener: () => {}, removeListener: () => {}, addEventListener: () => {}, removeEventListener: () => {}, dispatchEvent: () => false }),
     getComputedStyle: dom.getComputedStyle.bind(dom),
-    requestAnimationFrame: (callback: FrameRequestCallback) => {
-        callback(0);
-        return 1;
-    },
-    cancelAnimationFrame: () => {},
+    requestAnimationFrame: dom.requestAnimationFrame.bind(dom),
+    cancelAnimationFrame: dom.cancelAnimationFrame.bind(dom),
     IS_REACT_ACT_ENVIRONMENT: true,
 })) {
     Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
@@ -46,6 +43,7 @@ const { createRoot } = await import("react-dom/client");
 const { MemoryRouter } = await import("react-router");
 const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
 const { App, ConfigProvider } = await import("antd");
+const { MotionConfig } = await import("motion/react");
 const { setActiveUserScope } = await import("@/lib/user-scope");
 const { apiClient } = await import("@/services/api/request");
 const { useUserStore } = await import("@/stores/use-user-store");
@@ -102,7 +100,9 @@ async function mountCreatePage() {
                 <QueryClientProvider client={queryClient}>
                     <ConfigProvider theme={{ token: { motion: false } }}>
                         <App>
-                            <CreatePage />
+                            <MotionConfig skipAnimations>
+                                <CreatePage />
+                            </MotionConfig>
                         </App>
                     </ConfigProvider>
                 </QueryClientProvider>
@@ -224,11 +224,17 @@ test("invalidates undo toast on mode switch and blocks stale restore", async () 
     await clearComposerViaUi();
     expect(capturedUndos).toHaveLength(1);
 
-    const textTab = [...host.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.trim() === "文本");
-    expect(textTab).toBeDefined();
+    const modePicker = host.querySelector<HTMLButtonElement>("button.studio-mode-picker");
+    expect(modePicker).not.toBeNull();
     await act(async () => {
-        textTab!.click();
+        modePicker!.click();
     });
+    const textOption = [...document.querySelectorAll<HTMLElement>('.creation-mode-dropdown [role="menuitem"]')].find((item) => item.textContent?.trim() === "文本");
+    expect(textOption).toBeDefined();
+    await act(async () => {
+        textOption!.click();
+    });
+    expect(modePicker!.getAttribute("aria-label")).toBe("创作模式：文本");
     expect(capturedUndos[0].closed).toBe(true);
 
     await act(async () => {

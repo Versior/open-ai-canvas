@@ -1,11 +1,10 @@
 package handler
 
 import (
-	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"time"
+	"yingce/backend/internal/model"
 
 	"yingce/backend/internal/service"
 
@@ -13,6 +12,7 @@ import (
 )
 
 func RegisterWorkbenchRoutes(r *gin.RouterGroup, svc *service.Service) {
+	registerMediaParseRoutes(r, svc)
 	r.GET("/workbench/tools", func(c *gin.Context) {
 		if _, err := currentUser(c, svc); err != nil {
 			failService(c, err)
@@ -26,12 +26,7 @@ func RegisterWorkbenchRoutes(r *gin.RouterGroup, svc *service.Service) {
 		}
 		ok(c, gin.H{"tools": tools})
 	})
-	r.GET("/workbench/tasks", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	r.GET("/workbench/tasks", withUser(svc, func(c *gin.Context, user *model.User) {
 		limit, err := parsePositiveQueryInt(c.Query("pageSize"), 50)
 		if err != nil {
 			fail(c, http.StatusBadRequest, err)
@@ -43,19 +38,14 @@ func RegisterWorkbenchRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, tasks)
-	})
-	r.POST("/workbench/tasks", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
+	}))
+	r.POST("/workbench/tasks", withUser(svc, func(c *gin.Context, user *model.User) {
 		policy, available := loadRuntimePolicy(c, svc)
 		if !available || !enforceRateLimit(c, "tasks:"+user.ID, policy.Request.TaskCreatePerMinute, time.Minute) {
 			return
 		}
 		var req service.WorkbenchTaskInput
-		if err := decodeWorkbenchJSON(c, &req, 16<<20); err != nil {
+		if err := decodeStrictJSON(c, &req, 16<<20); err != nil {
 			failWorkbenchDecode(c, err)
 			return
 		}
@@ -65,7 +55,7 @@ func RegisterWorkbenchRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, task)
-	})
+	}))
 	admin := r.Group("/admin/workbench/tools")
 	admin.GET("", func(c *gin.Context) {
 		user, err := currentUser(c, svc)
@@ -87,7 +77,7 @@ func RegisterWorkbenchRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		var req service.WorkbenchToolInput
-		if err := decodeWorkbenchJSON(c, &req, 2<<20); err != nil {
+		if err := decodeStrictJSON(c, &req, 2<<20); err != nil {
 			failWorkbenchDecode(c, err)
 			return
 		}
@@ -105,7 +95,7 @@ func RegisterWorkbenchRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		var req service.WorkbenchToolInput
-		if err := decodeWorkbenchJSON(c, &req, 2<<20); err != nil {
+		if err := decodeStrictJSON(c, &req, 2<<20); err != nil {
 			failWorkbenchDecode(c, err)
 			return
 		}
@@ -125,7 +115,7 @@ func RegisterWorkbenchRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		var req service.WorkbenchPresetInput
-		if err := decodeWorkbenchJSON(c, &req, 1<<20); err != nil {
+		if err := decodeStrictJSON(c, &req, 1<<20); err != nil {
 			failWorkbenchDecode(c, err)
 			return
 		}
@@ -147,7 +137,7 @@ func RegisterWorkbenchRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		var req service.WorkbenchPresetInput
-		if err := decodeWorkbenchJSON(c, &req, 2<<20); err != nil {
+		if err := decodeStrictJSON(c, &req, 2<<20); err != nil {
 			failWorkbenchDecode(c, err)
 			return
 		}
@@ -188,27 +178,10 @@ func setWorkbenchPresetState(c *gin.Context, svc *service.Service, enabled bool)
 }
 
 func failWorkbenchDecode(c *gin.Context, err error) {
-	var maxBytesErr *http.MaxBytesError
-	if errors.As(err, &maxBytesErr) {
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
 		fail(c, http.StatusRequestEntityTooLarge, errors.New("请求体过大"))
 		return
 	}
-	fail(c, http.StatusBadRequest, err)
-}
-
-func decodeWorkbenchJSON(c *gin.Context, target any, limit int64) error {
-	if limit <= 0 {
-		limit = 2 << 20
-	}
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, limit)
-	decoder := json.NewDecoder(c.Request.Body)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(target); err != nil {
-		return err
-	}
-	var trailing any
-	if err := decoder.Decode(&trailing); err != io.EOF {
-		return errors.New("请求必须只包含一个 JSON 对象")
-	}
-	return nil
+	failBind(c, err)
 }

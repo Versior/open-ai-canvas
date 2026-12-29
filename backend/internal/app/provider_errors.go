@@ -85,7 +85,6 @@ type providerAnalyticsContext struct {
 	TraceID               string
 	RequestID             string
 	BillingOrderID        string
-	BillingMode           string
 	Capability            string
 	Operation             string
 	ChannelID             string
@@ -95,6 +94,8 @@ type providerAnalyticsContext struct {
 	RequestKind           string
 	ProviderRequestID     string
 	ProtocolReceipt       *protocolHTTPReceipt
+	PrivateVoice          bool
+	VoiceCreation         *protocol.ManifestVoices
 	ConcurrencyLimit      int
 	GenerationContentJSON string
 	PrivateInstruction    bool
@@ -114,12 +115,6 @@ func withProviderAnalytics(ctx context.Context, service *Service, task model.Tas
 	if service != nil {
 		metadata.Billing = service.taskBilling()
 	}
-	// 账单模式随请求上下文传递，流式协议据此只为 Token 计费开启 usage 终态块。
-	if service != nil && task.BillingOrderID != "" {
-		if order, err := service.repo.BillingOrder(task.BillingOrderID); err == nil {
-			metadata.BillingMode = order.BillingMode
-		}
-	}
 	var input struct {
 		Mode     string         `json:"mode"`
 		Config   providerConfig `json:"config"`
@@ -127,6 +122,7 @@ func withProviderAnalytics(ctx context.Context, service *Service, task model.Tas
 	}
 	if json.Unmarshal([]byte(task.InputJSON), &input) == nil {
 		metadata.PrivateInstruction = ecommercePrivateInstruction(input.Metadata)
+		metadata.PrivateVoice = task.Type == voiceTaskType || input.Config.VoiceProfileID != "" || strings.HasPrefix(input.Config.AudioVoice, "profile:")
 		metadata.ChannelID = firstNonEmpty(input.Config.ChannelID, systemChannelIDFromBaseURL(input.Config.BaseURL))
 		metadata.Model = firstNonEmpty(input.Config.ChannelModelKey, input.Config.Model, metadata.Model)
 		metadata.VideoSeconds, _ = strconv.Atoi(input.Config.VideoSeconds)

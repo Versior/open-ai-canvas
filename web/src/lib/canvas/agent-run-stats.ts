@@ -5,7 +5,7 @@
 // 不参与统计。断线重放、补读会让同一事件重复到达，按序号去重；合计按 taskId / callId 覆盖写入。
 // 序号必须从 1 连续：本机没见过这一轮的开头或中间缺事件时合计不完整，展示层直接不给数字。
 
-import type { AgentEvent } from "@/services/api/agent";
+import { agentEventPayload, type AgentEvent } from "@/services/api/agent";
 import { formatContextBytes, formatContextTokens, type AgentContextUsageView } from "@/lib/canvas/agent-context-usage";
 
 /** 一个模型步骤的上游用量（model_usage 事件）；usageAvailable=false 时没有 token 数。 */
@@ -174,7 +174,7 @@ export function reduceAgentRunStats(current: AgentRunStats, event: AgentEvent): 
     const previous = current.runs[event.runId] ?? { runId: event.runId, seqFloor: 0, seqAhead: [], steps: {}, tools: {}, modelSeq: 0 };
     if (seq <= previous.seqFloor || previous.seqAhead.includes(seq)) return current;
     const run: AgentRunStatsRun = { ...previous, ...markSeq(previous, seq) };
-    const payload = event.payload && typeof event.payload === "object" ? event.payload : {};
+    const payload = agentEventPayload(event);
     const at = Date.parse(event.createdAt);
     if (Number.isFinite(at) && !AFTERMATH_EVENTS.has(event.type)) {
         run.firstEventAt = run.firstEventAt === undefined ? at : Math.min(run.firstEventAt, at);

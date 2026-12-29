@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { AdminPageFrame } from "@/pages/admin/components/admin-shell";
 import { AdminStudioSubnav } from "@/pages/admin/components/admin-studio-layout";
-import { getAdminFeatureAvailability } from "@/services/api/auth";
+import { getAdminFeatureAvailability } from "@/services/api/admin-settings";
 import { getSocialVideoParseOverview, type SocialVideoParseOverview } from "@/services/api/social-video-parse";
 import { getAdminVideoReplicationOverview, type AdminVideoReplicationOverview } from "@/services/api/video-replication-admin";
 import type { FeatureAvailability } from "@/stores/use-user-store";

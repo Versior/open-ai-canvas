@@ -13,24 +13,30 @@ import {
 const viewport = () => ({ width: window.innerWidth, height: window.innerHeight });
 const positionKey = () => (window.innerWidth < AGENT_LAUNCHER_COMPACT_VIEWPORT_WIDTH ? `${AGENT_LAUNCHER_POSITION_KEY}:compact` : AGENT_LAUNCHER_POSITION_KEY);
 
-const readPosition = (size: { width: number; height: number }, inCanvasEditor: boolean, allowDock: boolean) => {
-    try {
-        const restored = restoreAgentLauncherPosition(localStorage.getItem(positionKey()), viewport(), size, inCanvasEditor);
-        return allowDock || !restored.dock ? restored : clampAgentLauncherPosition({ right: restored.right, bottom: restored.bottom }, viewport(), size);
-    } catch (error) {
-        console.warn("Agent 入口位置无法读取", error);
-        return restoreAgentLauncherPosition(null, viewport(), size, inCanvasEditor);
-    }
-};
+type LauncherInsets = { allowDock?: boolean; minRight?: number; minBottom?: number; defaultBottom?: number };
 
 /**
  * 入口的拖拽、点击与键盘移动。指针处理器（onPointer*）可以挂在入口按钮上，也可以挂在按钮内的身体热区上
  * （大形象外框不接收指针）；指针捕获落在挂处理器的元素上，因此该元素必须能被命中。
  */
-export function useAgentLauncherPosition(onOpen: () => void, width = 76, height = 76, { allowDock = false, inCanvasEditor = true, minRight = 0 } = {}) {
+export function useAgentLauncherPosition(onOpen: () => void, width = 76, height = 76, inCanvasEditor = true, { minRight = 0, minBottom = 0, allowDock = false, defaultBottom }: LauncherInsets = {}) {
     const size = { width, height };
-    const [position, setPosition] = useState(() => readPosition(size, inCanvasEditor, allowDock));
-    const shown = minRight > 0 && position.right < minRight ? clampAgentLauncherPosition({ right: minRight, bottom: position.bottom }, viewport(), size) : position;
+
+    const restore = () => {
+        let preference: string | null = null;
+        try {
+            preference = localStorage.getItem(positionKey());
+        } catch (error) {
+            console.warn("Agent 入口位置无法读取", error);
+        }
+        const anchor = restoreAgentLauncherPosition(preference, viewport(), size, inCanvasEditor);
+        if (!allowDock && anchor.dock) return clampAgentLauncherPosition({ right: anchor.right, bottom: anchor.bottom }, viewport(), size);
+        return defaultBottom === undefined || preference ? anchor : clampAgentLauncherPosition({ ...anchor, bottom: defaultBottom }, viewport(), size);
+    };
+    const [position, setPosition] = useState(restore);
+    // 滚动条和形象下方的标签只影响显示位置，不改写用户保存的锚点。
+    const shown =
+        (minRight > 0 && position.right < minRight) || (minBottom > 0 && position.bottom < minBottom) ? clampAgentLauncherPosition({ right: Math.max(position.right, minRight), bottom: Math.max(position.bottom, minBottom) }, viewport(), size) : position;
     const [dragging, setDragging] = useState(false);
     const gestureRef = useRef<(AgentLauncherGesture & { pointerId: number }) | null>(null);
     const suppressClick = useRef(false);
@@ -44,11 +50,11 @@ export function useAgentLauncherPosition(onOpen: () => void, width = 76, height 
     };
 
     useEffect(() => {
-        const resize = () => setPosition((current) => (gestureRef.current ? clampAgentLauncherPosition(current, viewport(), size) : readPosition(size, inCanvasEditor, allowDock)));
+        const resize = () => setPosition((current) => (gestureRef.current ? clampAgentLauncherPosition(current, viewport(), size) : restore()));
         resize();
         window.addEventListener("resize", resize);
         return () => window.removeEventListener("resize", resize);
-    }, [width, height, inCanvasEditor, allowDock]);
+    }, [width, height, inCanvasEditor, allowDock, defaultBottom]);
 
     const onPointerDown = (event: PointerEvent<HTMLElement>) => {
         event.stopPropagation();

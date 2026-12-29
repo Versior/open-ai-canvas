@@ -74,7 +74,7 @@ func TestLibTVTemplatePreservesVideoAndAudioResultDurations(t *testing.T) {
 }
 
 func TestLibTVPrivateImportKeepsResourceIndicesAfterInvalidURLs(t *testing.T) {
-	detail := &libTVDetail{NodeList: []libTVRawNode{{NodeKey: "video", Data: `{"type":"video","url":["javascript:skip","https://example.com/one.mp4","https://example.com/two.mp4"],"_resourceMeta":{"items":[{"durationSec":99},{"durationSec":1.25,"width":1280,"height":720},{"durationSec":2.5,"width":1920,"height":1080}]}}`}}}
+	detail := &libTVDetail{NodeList: []libTVRawNode{{NodeKey: "video", Data: `{"type":"video","url":["javascript:skip","https://libtv-res.liblib.art/one.mp4","https://libtv-res.liblib.art/two.mp4"],"_resourceMeta":{"items":[{"durationSec":99},{"durationSec":1.25,"width":1280,"height":720},{"durationSec":2.5,"width":1920,"height":1080}]}}`}}}
 	detail.NodeList[0].Position.X, detail.NodeList[0].Position.Y = "0", "0"
 	result, err := adaptLibTVDetail(detail)
 	if err != nil {

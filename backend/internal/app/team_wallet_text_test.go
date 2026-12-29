@@ -128,7 +128,7 @@ func TestTeamWorkspaceTaskQuoteExecutionAndReplay(t *testing.T) {
 	if err != nil || order.Status != model.BillingStatusSettled || order.UserID != "worker" || order.BillingAccountID != model.TeamMemberCreditAccountID("worker-member") {
 		t.Fatalf("order: %+v, %v", order, err)
 	}
-	detail, err := svc.TaskWithBilling(model.TeamContentKey("team"), task.ID)
+	detail, err := svc.Task(model.TeamContentKey("team"), task.ID)
 	if err != nil || detail.Billing == nil || detail.Billing.Status != model.BillingStatusSettled {
 		t.Fatalf("team task missing its billing summary: %v", err)
 	}
