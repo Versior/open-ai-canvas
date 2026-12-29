@@ -265,7 +265,7 @@ export async function checkCreationZoom({ browser, contextOptions, origin, fixtu
             const p = await ctx.newPage();
             p.setDefaultTimeout(10000);
             await p.goto(`${origin}/canvas/${data.id}`, { waitUntil: "domcontentloaded" });
-            const rail = p.getByRole("navigation", { name: "画布左侧菜单" });
+            const rail = p.getByRole("navigation", { name: "画布工作区菜单" });
             await rail.waitFor();
             if (k !== 1) {
                 await p.getByRole("button", { name: "精确缩放", exact: true }).click();
@@ -377,7 +377,7 @@ export async function checkPalette({ browser, contextOptions, origin, fixture, p
             p.setDefaultTimeout(10000);
             await p.goto(`${origin}/canvas/${data.id}`, { waitUntil: "domcontentloaded" });
             if (touch) await p.getByRole("button", { name: "退出专注模式", exact: true }).tap({ timeout: 45000 });
-            const rail = p.getByRole("navigation", { name: "画布左侧菜单" });
+            const rail = p.getByRole("navigation", { name: "画布工作区菜单" });
             await rail.waitFor({ timeout: 45000 });
             assert.equal(await p.getByRole("complementary", { name: "画布工作区" }).count(), 0);
             const basics = rail.getByRole("group", { name: "常用创作工具" });

@@ -332,11 +332,11 @@ export async function checkStudioDirectOrder({ page, context, browser, contextOp
                 assert.deepEqual([output?.taskId, output?.storageKey, output?.taskBillingStatus], [item.taskId, item.resultStorageKey, "settled"]);
                 assert.deepEqual(await (await imageResponses[index]).body(), retry.heroRenders.get(item.taskId));
             }
-            await freshPage.getByRole("navigation", { name: "画布左侧菜单" }).getByRole("button", { name: "历史", exact: true }).click();
+            await freshPage.getByRole("navigation", { name: "画布工作区菜单" }).getByRole("button", { name: "历史", exact: true }).click();
             const history = freshPage.locator("#canvas-workspace-details");
             await history.locator('button[aria-expanded="false"]').filter({ hasText: "已完成" }).first().click();
             await history.getByText("已结算 3 积分", { exact: true }).waitFor();
-            await freshPage.getByRole("navigation", { name: "画布左侧菜单" }).getByRole("button", { name: "历史", exact: true }).click();
+            await freshPage.getByRole("navigation", { name: "画布工作区菜单" }).getByRole("button", { name: "历史", exact: true }).click();
             await freshCard.getByRole("button", { name: "再做一版", exact: true }).click();
             assert.equal(await freshCard.getByRole("textbox", { name: "已核实的卖点" }).inputValue(), copy);
             assert.deepEqual(writes, [], "重开画布及重新编辑时不应再次创建任务、重试或上传成品");
@@ -537,7 +537,7 @@ export async function checkBatchTableWiring({ browser, contextOptions, observe, 
         await context.route(`${origin}/api/features`, (route) => route.fulfill({ json: { code: 0, data: { features } } }));
         const { tasks, uploads } = await interceptStrictRequests(context, origin, 2);
         await page.goto(`${origin}/canvas/${data.id}`, { waitUntil: "domcontentloaded" });
-        const rail = page.getByRole("navigation", { name: "画布左侧菜单" });
+        const rail = page.getByRole("navigation", { name: "画布工作区菜单" });
         const palette = page.getByRole("region", { name: "创建节点" });
         const create = rail.getByRole("button", { name: "更多节点", exact: true });
         await create.click();

@@ -170,7 +170,17 @@ async function runChecks() {
             const projectAssets = fashionAssets.get(project.id);
             let data;
             if (path === "/api/auth/session") data = { user: { id: "region-tester", username: "region-tester", role: "user", status: "active" } };
-            else if (path === `/api/canvas-projects/${project.id}` && req.method() === "GET") data = { project };
+            else if (path === "/api/agent-pets/selection" && req.method() === "GET") data = { pet: null };
+            else if (path === "/api/wallet" && req.method() === "GET") {
+                data = {
+                    account: { userId: "region-tester", availableMicrocredits: 0, reservedMicrocredits: 0, version: 1, createdAt: date, updatedAt: date },
+                    entries: [],
+                    total: 0,
+                    page: 1,
+                    pageSize: 1,
+                    policy: { signupBonusMicrocredits: 0, checkinBonusMicrocredits: 0, checkedInToday: false },
+                };
+            } else if (path === `/api/canvas-projects/${project.id}` && req.method() === "GET") data = { project };
             else if (path === "/api/user-data/snapshot") data = { projects: [project], assets: [sourceAsset], folders: [] };
             else if (projectAssets && path === "/api/assets/batch" && req.method() === "POST") data = { assets: req.postDataJSON().ids.flatMap((id) => (projectAssets.has(id) ? [projectAssets.get(id)] : [])) };
             else if (projectAssets && /^\/api\/assets\/[^/]+$/.test(path) && ["GET", "PUT"].includes(req.method())) {
@@ -383,7 +393,7 @@ async function runChecks() {
             await page.keyboard.press("Escape");
             await dialog.waitFor({ state: "hidden" });
         }
-        const menu = page.getByRole("navigation", { name: "画布左侧菜单" });
+        const menu = page.getByRole("navigation", { name: "画布工作区菜单" });
         const panel = page.locator("#canvas-workspace-details");
         const panelPrompts = [];
         for (const label of ["任务", "历史"]) {
@@ -853,7 +863,7 @@ async function runChecks() {
     await dialog.waitFor({ state: "hidden" });
     console.log("PASS Chrome: strict region blocks an untested model and keyboard submission; reference redraw stays disabled while a protection rectangle exists, available only after undo.");
 
-    const rail = page.getByRole("navigation", { name: "画布左侧菜单" });
+    const rail = page.getByRole("navigation", { name: "画布工作区菜单" });
     const create = rail.getByRole("button", { name: "更多节点", exact: true });
     await create.click({ timeout: 3500 });
     const palette = page.getByRole("region", { name: "创建节点" });
