@@ -68,8 +68,10 @@ func TestParseUnixSecondsInvalidValue(t *testing.T) {
 }
 
 func TestParseCallbackTenantKeyFromHeader(t *testing.T) {
+	headers := http.Header{}
+	headers.Set("X-Lark-Request-Timestamp", strconv.FormatInt(time.Now().Unix(), 10))
 	body := []byte(`{"header":{"event_id":"evt-1","token":"verify","tenant_key":"  tenant-1  "},"event":{"message":{"message_id":"om-1","chat_id":"oc-1","message_type":"text","content":"{\"text\":\"bug\"}"}}}`)
-	result, err := ParseCallback(body, http.Header{}, Config{VerificationToken: "verify"})
+	result, err := ParseCallback(body, headers, Config{VerificationToken: "verify"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +79,7 @@ func TestParseCallbackTenantKeyFromHeader(t *testing.T) {
 		t.Fatalf("unexpected tenant key: %+v", result.Feedback)
 	}
 	noTenant := []byte(`{"header":{"event_id":"evt-2","token":"verify"},"event":{"message":{"message_id":"om-2","chat_id":"oc-1","message_type":"text","content":"{\"text\":\"bug\"}"}}}`)
-	result, err = ParseCallback(noTenant, http.Header{}, Config{VerificationToken: "verify"})
+	result, err = ParseCallback(noTenant, headers, Config{VerificationToken: "verify"})
 	if err != nil {
 		t.Fatal(err)
 	}

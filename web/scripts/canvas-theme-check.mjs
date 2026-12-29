@@ -20,7 +20,10 @@ export async function checkCanvasTheme({ browser, contextOptions, origin, fixtur
         const errors = [];
         p.on("pageerror", (error) => errors.push(error.message));
         const theme = () => p.locator("html").evaluate((el) => (el.classList.contains("dark") ? "dark" : "light"));
-        const open = () => p.locator(`.creation-recent-canvases a[href="/canvas/${data.id}"]`).click();
+        const open = async () => {
+            await p.getByRole("radiogroup", { name: "开始创作" }).getByRole("radio", { name: "画布", exact: true }).click();
+            await p.locator(`.creation-recent-canvases a[href="/canvas/${data.id}"]`).click();
+        };
         const checkEditor = async (action, expected) => {
             const [response] = await Promise.all([p.waitForResponse((r) => r.url() === `${origin}/api/canvas-projects/${data.id}` && r.request().method() === "GET"), action()]);
             assert.ok(response.ok(), "需要实际收到项目回填");
@@ -28,10 +31,15 @@ export async function checkCanvasTheme({ browser, contextOptions, origin, fixtur
             await main.getByText(data.title, { exact: true }).first().waitFor();
             const viewport = main.locator("[data-canvas-viewport]").first();
             assert.equal(await theme(), expected, "项目回填不能改变主页明暗");
-            const background = expected === "dark" ? "rgb(0, 0, 0)" : "rgb(255, 255, 255)";
-            assert.equal(await viewport.evaluate((el) => getComputedStyle(el).backgroundColor), background, "画纸与外壳必须一起切换");
-            assert.equal(await main.evaluate((el) => getComputedStyle(el).backgroundColor), background);
-            assert.equal(await main.getByRole("button", { name: "打开画布菜单" }).evaluate((el) => getComputedStyle(el).color), await main.evaluate((el) => getComputedStyle(el).color), "工具栏须与画布使用同一色系");
+            const dark = expected === "dark";
+            const frame = dark ? "rgb(19, 20, 22)" : "rgb(255, 255, 255)";
+            const paper = dark ? "rgb(26, 26, 26)" : "rgb(255, 255, 255)";
+            const toolbar = main.locator(".canvas-editor-shell > .canvas-topbar");
+            assert.equal(await main.getAttribute("data-canvas-theme"), expected);
+            assert.equal(await viewport.evaluate((el) => getComputedStyle(el).backgroundColor), paper, "画纸应使用当前主题的底色");
+            assert.equal(await main.evaluate((el) => getComputedStyle(el).backgroundColor), frame);
+            assert.equal(await toolbar.evaluate((el) => getComputedStyle(el).backgroundColor), frame, "顶栏应与外框保持一致");
+            assert.equal(await toolbar.evaluate((el) => getComputedStyle(el).color), dark ? "rgb(245, 245, 245)" : "rgb(36, 36, 36)");
         };
         await p.goto(`${origin}/`);
         const toggle = p.getByRole("button", { name: "切换主题", exact: true }).first();

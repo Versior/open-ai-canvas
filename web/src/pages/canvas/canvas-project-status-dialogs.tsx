@@ -11,6 +11,7 @@ import { CanvasTaskDetails } from "./canvas-task-details";
 
 type CanvasProjectStatusDialogsProps = {
     task: GenerationTask | null;
+    hideTaskPrompt: boolean;
     onCloseTask: () => void;
     onCancelTask?: (task: GenerationTask) => void;
     superResolveNode: CanvasNodeData | null;
@@ -22,10 +23,10 @@ type CanvasProjectStatusDialogsProps = {
     onConfirmClear: () => void;
 };
 
-export function CanvasProjectStatusDialogs({ task, superResolveNode, previewNode, clearConfirmOpen, onCloseTask, onCancelTask, onCloseSuperResolve, onClosePreview, onCancelClear, onConfirmClear }: CanvasProjectStatusDialogsProps) {
+export function CanvasProjectStatusDialogs({ task, hideTaskPrompt, superResolveNode, previewNode, clearConfirmOpen, onCloseTask, onCancelTask, onCloseSuperResolve, onClosePreview, onCancelClear, onConfirmClear }: CanvasProjectStatusDialogsProps) {
     return (
         <>
-            {task ? <CanvasTaskDetails key={task.id} initialTask={task} onCancel={onCancelTask} onClose={onCloseTask} /> : null}
+            {task ? <CanvasTaskDetails key={task.id} initialTask={task} hidePrompt={hideTaskPrompt} onCancel={onCancelTask} onClose={onCloseTask} /> : null}
 
             <Modal title="AI 超分" open={Boolean(superResolveNode?.metadata?.content)} centered footer={null} onCancel={onCloseSuperResolve}>
                 <div className="py-8 text-center text-base font-medium">暂未实现</div>

@@ -3,6 +3,51 @@ import dayjs from "dayjs";
 import { taskBillingDisplay } from "@/lib/generation-task-billing";
 import { formatTaskLog, type GenerationTask, type TaskLog } from "@/services/api/task-center";
 
+function asRecord(value: unknown): Record<string, unknown> {
+    return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+}
+
+function booleanLabel(value: unknown) {
+    if (value === true || value === "true") return "开启";
+    if (value === false || value === "false") return "关闭";
+}
+
+// 功能图和普通节点共用参数区，只展示明确允许的字段，避免带出提示词和素材地址。
+export function canvasTaskParameters(inputJson?: string) {
+    const rows: Array<{ label: string; value: string }> = [];
+    if (!inputJson) return rows;
+    let input: Record<string, unknown>;
+    try {
+        input = asRecord(JSON.parse(inputJson));
+    } catch {
+        return rows;
+    }
+    const config = asRecord(input.config);
+    const add = (label: string, value: unknown, suffix = "") => {
+        if (typeof value === "number" || (typeof value === "string" && value.trim())) rows.push({ label, value: String(value) + suffix });
+    };
+    add("尺寸 / 比例", config.size);
+    add("分辨率", config.vquality || config.quality);
+    add("秒数", config.videoSeconds, " 秒");
+    add("生成数量", config.count);
+    add("生成声音", booleanLabel(config.videoGenerateAudio));
+    add("水印", booleanLabel(config.videoWatermark));
+    add("音色", config.audioVoice);
+    add("音频格式", config.audioFormat);
+    add("音频速度", config.audioSpeed);
+    addReference("图片", input.referenceImages);
+    addReference("视频", input.referenceVideos);
+    addReference("音频", input.referenceAudios);
+    return rows;
+
+    function addReference(kind: string, items: unknown) {
+        if (!Array.isArray(items) || !items.length) return;
+        const names = items.map((item) => asRecord(item).name).filter((name): name is string => typeof name === "string" && !!name.trim() && !/^(https?:|data:|blob:)/i.test(name.trim()));
+        const suffix = names.length ? `（${names.slice(0, 3).join("、")}${names.length > 3 ? "…" : ""}）` : "";
+        add(`引用${kind}`, `${items.length} 个${kind}${suffix}`);
+    }
+}
+
 export function canvasBillingInfo(billing: GenerationTask["billing"], loading = false, unavailable = false) {
     if (!billing) return { amount: loading ? "查询中…" : "—", note: loading ? "" : unavailable ? "暂未获取到账单" : "暂无计费记录" };
     if (billing.status === "settled" && !Number.isFinite(billing.chargedMicrocredits)) return { amount: "—", note: "已结算，金额暂缺" };

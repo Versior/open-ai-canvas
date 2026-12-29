@@ -313,7 +313,7 @@ async function runChecks() {
             status,
             prompt: `${sample} 任务提示词测试文本`,
             model: "gpt-image-2",
-            inputJson: JSON.stringify({ config: { size: "1024x1024", count: 1 } }),
+            inputJson: JSON.stringify({ config: { size: "1024x1024", count: 1, prompt: "参数中的内部文本" }, referenceImages: [{ name: "https://private.invalid/reference" }] }),
             error: status === "failed" ? "上游样片生成失败" : undefined,
             attempts: 1,
             createdAt: date,
@@ -348,19 +348,36 @@ async function runChecks() {
                 const url = new URL(req.url());
                 const [, taskId, logs] = url.pathname.slice("/api/".length).split("/");
                 const task = tasks.find((item) => item.id === taskId);
-                const data = url.pathname === "/api/tasks" ? tasks.filter((item) => !url.searchParams.has("activeOnly") || item.status !== "failed") : task && (logs === "logs" ? [{ level: "info", message: "调度回执已核对", createdAt: date }] : task);
+                const data =
+                    url.pathname === "/api/tasks"
+                        ? tasks.filter((item) => !url.searchParams.has("activeOnly") || item.status !== "failed")
+                        : task && (logs === "logs" ? [{ level: "info", message: "调度回执已核对", payload: task.prompt, createdAt: date }] : task);
                 return data ? route.fulfill({ json: { code: 0, msg: "", data } }) : route.fallback();
             },
         );
         await page.goto(`${origin}/canvas/${draft.id}`, { waitUntil: "domcontentloaded" });
-        const dialog = page.getByRole("dialog", { name: "任务详情" });
+        const dialog = page.getByRole("dialog", { name: /生成失败|排队中|生成中/ });
+        await page.evaluate(() => {
+            navigator.clipboard.writeText = async (text) => {
+                window.copiedTaskLog = text;
+            };
+        });
         const detailPrompts = [];
         for (const [i, task] of tasks.entries()) {
             const node = page.locator(`[data-node-id="${samples[i].id}"]`);
             await node.getByRole("button", { name: "查看详情" }).click();
-            await dialog.getByText("1024x1024", { exact: true }).waitFor();
-            await dialog.getByText(/调度回执已核对/).waitFor();
             await dialog.getByText(task.id, { exact: true }).waitFor();
+            const toggleLogs = dialog.getByRole("button", { name: "任务日志", expanded: task.status === "failed" });
+            await toggleLogs.waitFor();
+            if (task.status !== "failed") await toggleLogs.click();
+            await dialog.getByText(/调度回执已核对/).waitFor();
+            await dialog.getByText("1024x1024", { exact: true }).waitFor();
+            await dialog.getByText("1 个图片", { exact: true }).waitFor();
+            assert.doesNotMatch(await dialog.innerText(), /参数中的内部文本|private.invalid|节点提示词测试文本/);
+            await dialog.getByRole("button", { name: "复制日志和 ID" }).click();
+            const copied = await page.evaluate(() => window.copiedTaskLog);
+            assert.ok(copied.includes(task.id) && copied.includes("调度回执已核对"));
+            assert.doesNotMatch(copied, /提示词测试文本|参数中的内部文本|private.invalid/);
             assert.equal(await dialog.getByText("提示词", { exact: true }).isVisible(), samples[i].id === "ordinary");
             detailPrompts.push(await dialog.getByText(task.prompt, { exact: true }).isVisible());
             await page.keyboard.press("Escape");

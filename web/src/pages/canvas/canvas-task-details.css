@@ -92,6 +92,35 @@
     color: var(--text-primary);
 }
 
+.canvas-task-details .canvas-task-parameters {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+    gap: var(--space-3);
+    margin: var(--space-3) 0;
+    font-size: var(--fs-ui);
+    line-height: var(--lh-body);
+    overflow-wrap: anywhere;
+}
+
+.canvas-task-parameters dt {
+    color: var(--text-secondary);
+    font-size: var(--fs-caption);
+}
+
+.canvas-task-parameters dd {
+    margin: var(--space-1) 0 0;
+}
+
+.canvas-task-prompt {
+    grid-column: 1 / -1;
+}
+
+.canvas-task-prompt dd {
+    max-height: min(128px, 24dvh);
+    overflow-y: auto;
+    white-space: pre-wrap;
+}
+
 .canvas-task-id-row,
 .canvas-task-log-header {
     display: flex;

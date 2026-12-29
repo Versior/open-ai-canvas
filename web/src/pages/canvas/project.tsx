@@ -4709,6 +4709,7 @@ function CanvasViewportPage() {
 
                             <CanvasProjectStatusDialogs
                                 task={taskDetail}
+                                hideTaskPrompt={Boolean(taskDetail && functionImageTaskIds.has(taskDetail.id))}
                                 onCloseTask={closeTaskDetails}
                                 onCancelTask={cancelCanvasTask}
                                 superResolveNode={superResolveNode}

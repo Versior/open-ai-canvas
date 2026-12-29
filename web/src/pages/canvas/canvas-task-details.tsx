@@ -6,7 +6,7 @@ import { AlertCircle, CheckCircle2, ChevronDown, ClipboardList, Clock3, Copy, XC
 import { AppModal } from "@/components/ui/product/app-modal";
 import { useTaskElapsed } from "@/hooks/use-task-elapsed";
 import { producedModelLabel } from "@/lib/canvas/produced-model";
-import { canvasBillingInfo, canvasLogRows, canvasTaskTime, canvasTaskTiming, supportLogText } from "@/lib/canvas/canvas-task-details";
+import { canvasBillingInfo, canvasLogRows, canvasTaskParameters, canvasTaskTime, canvasTaskTiming, supportLogText } from "@/lib/canvas/canvas-task-details";
 import { generationErrorMessage } from "@/lib/generation-error";
 import { canCancelGenerationTask, formatTaskKind, generationTaskPhase, generationTaskShowsProgress, generationTaskStageLabel, generationTaskStatusLabel, operationLabelByValue } from "@/lib/generation-task-display";
 import { getActiveUserScope } from "@/lib/user-scope";
@@ -20,9 +20,9 @@ export function canvasTaskDetailKey(id: string) {
     return ["canvas-task-detail", getActiveUserScope(), id] as const;
 }
 
-type Props = { initialTask: GenerationTask; onCancel?: (task: GenerationTask) => void; onClose: () => void };
+type Props = { initialTask: GenerationTask; hidePrompt: boolean; onCancel?: (task: GenerationTask) => void; onClose: () => void };
 
-export function CanvasTaskDetails({ initialTask, onCancel, onClose }: Props) {
+export function CanvasTaskDetails({ initialTask, hidePrompt, onCancel, onClose }: Props) {
     const { message } = App.useApp();
     const config = useEffectiveConfig();
     const userId = useUserStore((s) => s.user?.id);
@@ -31,6 +31,7 @@ export function CanvasTaskDetails({ initialTask, onCancel, onClose }: Props) {
     const id = initialTask.id;
     const detail = useQuery({ queryKey: canvasTaskDetailKey(id), queryFn: ({ signal }) => queryGenerationTask(id, { signal }), gcTime: 0, retry: false });
     const task = detail.data ?? initialTask;
+    const parameters = canvasTaskParameters(task.inputJson);
     const active = task.status === "queued" || task.status === "running";
     const follow = active && !!detail.data;
     useEffect(() => {
@@ -114,6 +115,22 @@ export function CanvasTaskDetails({ initialTask, onCancel, onClose }: Props) {
                     </div>
                 )}
                 <TaskFacts task={task} billing={billingInfo} />
+                {(parameters.length > 0 || (!hidePrompt && task.prompt)) && (
+                    <dl className="canvas-task-parameters" aria-label="生成参数">
+                        {parameters.map(({ label, value }) => (
+                            <div key={label}>
+                                <dt>{label}</dt>
+                                <dd>{value}</dd>
+                            </div>
+                        ))}
+                        {!hidePrompt && task.prompt && (
+                            <div className="canvas-task-prompt">
+                                <dt>提示词</dt>
+                                <dd data-canvas-wheel-scroll>{task.prompt}</dd>
+                            </div>
+                        )}
+                    </dl>
+                )}
                 <div className="canvas-task-id-row">
                     <span>任务 ID</span>
                     <code>{id}</code>
